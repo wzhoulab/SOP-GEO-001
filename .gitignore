@@ -1,0 +1,81 @@
+# Pipeline-generated projects and working data
+/Lab_Project/
+/geo_results/
+/data/
+/raw_data/
+/downloads/
+/results/
+/output/
+/outputs/
+/cache/
+/tmp/
+/temp/
+
+# Local agent state
+/.agents/
+/.codex/
+
+# R local state and local dependency material
+.Rhistory
+.RData
+.Ruserdata
+.Rproj.user/
+.Renviron
+.Renviron.*
+/renv/library/
+/renv/staging/
+/renv/local/
+/packrat/lib*/
+*.Rcheck/
+
+# Environment-variable and credential files
+.env
+.env.*
+.netrc
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Large raw, assay-level, or binary biological data
+*.fastq
+*.FASTQ
+*.fq
+*.FQ
+*.bam
+*.BAM
+*.cram
+*.CRAM
+*.sam
+*.SAM
+*.sra
+*.SRA
+*.cel
+*.CEL
+*.idat
+*.IDAT
+*.h5
+*.hdf5
+*.h5ad
+*.loom
+*.rds
+*.RDS
+*.rda
+
+# Archives and compressed downloads
+*.zip
+*.tar
+*.tgz
+*.tar.gz
+*.gz
+*.bz2
+*.xz
+*.7z
+*.rar
+
+# Operating-system and editor temporary files
+.DS_Store
+Thumbs.db
+*~
+*.swp
+*.swo
