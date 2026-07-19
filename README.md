@@ -5,10 +5,18 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-- `SOP_GEO_expression_pipeline_v0.4.15.R` is the Frozen Internal Development
-  Baseline for subsequent v0.5 development.
-- v0.4.15 is not a Stable Production Release and is not approved for public
-  distribution.
+This repository tree contains the SOP-GEO-001 v0.5.0 release content. It is an
+Internal Stable Production Release only when obtained from the PI-approved
+annotated v0.5.0 tag.
+
+- The current version is `0.5.0`, recorded in `VERSION`.
+- The CLI entry point is
+  `Rscript SOP_GEO_expression_pipeline_v0.5.0.R <GSE_ACCESSION>`; `--help` and
+  `--version` are non-network informational actions.
+- `SOP_GEO_expression_pipeline_v0.4.15.R` remains the immutable Frozen Internal
+  Development Baseline from which v0.5.0 was derived.
+- v0.4.15 remains an internal development baseline, not a Stable Production
+  Release or an approval for public distribution.
 - Routine users must not modify source selection, technology classification,
   expression-scale assessment, sample mapping, annotation, gene-level rules,
   or other scientific workflow logic.
