@@ -9,6 +9,8 @@ readonly FROZEN_FILE="SOP_GEO_expression_pipeline_v0.4.15.R"
 readonly EXPECTED_LINES="5525"
 readonly EXPECTED_SHA256="4471ff14c0621ad9e26f5c2f5e2ae50f10b812d06838d664f6acba1a6cd2fd0d"
 readonly EXPECTED_COMMIT="d83e1891ecf536838e4a5d07f584ecf64921272f"
+readonly EXPECTED_TAG_OBJECT="2674257769a5cc001e79a5bef6b3f0b4d3525a6c"
+readonly EXPECTED_FROZEN_BLOB="d30cfe0d6aecf02a7d06a6d02f3bff07ba5de4bb"
 readonly VERSION_TAG="v0.4.15"
 readonly MANIFEST="validation/v0.4.15.sha256"
 readonly MAX_BINARY_BYTES="1048576"
@@ -211,60 +213,93 @@ test_base_r_parse() {
   return 0
 }
 
-test_git_reference_mapping() {
-  local main_commit
+test_release_provenance() {
+  local actual_lines
+  local actual_sha256
+  local commit_type
+  local frozen_blob
+  local head_blob
+  local index_blob
   local tag_commit
   local tag_object
+  local tag_payload
   local tag_type
-  local tagged_file_sha256
   local status=0
 
-  if ! git show-ref --verify --quiet refs/heads/main; then
-    error "local branch refs/heads/main is missing"
-    return 1
-  fi
   if ! git show-ref --verify --quiet "refs/tags/$VERSION_TAG"; then
     error "tag refs/tags/$VERSION_TAG is missing"
     return 1
   fi
 
-  main_commit=$(git rev-parse refs/heads/main^{commit}) || return 1
   tag_object=$(git rev-parse "refs/tags/$VERSION_TAG") || return 1
   tag_type=$(git cat-file -t "$tag_object") || return 1
   tag_commit=$(git rev-parse "refs/tags/$VERSION_TAG^{commit}") || return 1
+  tag_payload=$(git cat-file -p "$tag_object") || return 1
 
-  if [[ $tag_type != tag ]]; then
-    error "$VERSION_TAG is a lightweight tag; an annotated tag is required"
+  if [[ $tag_object != "$EXPECTED_TAG_OBJECT" ]]; then
+    error "$VERSION_TAG object is $tag_object; expected $EXPECTED_TAG_OBJECT"
     status=1
   fi
-  if [[ $main_commit != "$EXPECTED_COMMIT" ]]; then
-    error "main resolves to $main_commit; expected frozen commit $EXPECTED_COMMIT"
+  if [[ $tag_type != tag ]]; then
+    error "$VERSION_TAG is a lightweight tag; an annotated tag is required"
     status=1
   fi
   if [[ $tag_commit != "$EXPECTED_COMMIT" ]]; then
     error "$VERSION_TAG resolves to $tag_commit; expected frozen commit $EXPECTED_COMMIT"
     status=1
   fi
-  if [[ $main_commit != "$tag_commit" ]]; then
-    error "main ($main_commit) and $VERSION_TAG ($tag_commit) do not identify the same commit"
+  if [[ $(grep -c "^object $EXPECTED_COMMIT$" <<< "$tag_payload") != 1 ]]; then
+    error "$VERSION_TAG payload does not declare the frozen commit object"
     status=1
   fi
-  if ! git merge-base --is-ancestor "$EXPECTED_COMMIT" HEAD; then
-    error "HEAD is not derived from frozen commit $EXPECTED_COMMIT"
+  if [[ $(grep -c '^type commit$' <<< "$tag_payload") != 1 ]]; then
+    error "$VERSION_TAG payload does not declare type commit"
     status=1
   fi
-  if [[ $(git cat-file -p "$tag_object" | grep -c "^tag $VERSION_TAG$") != 1 ]]; then
-    error "annotated tag object does not declare the expected tag name: $VERSION_TAG"
+  if [[ $(grep -c "^tag $VERSION_TAG$" <<< "$tag_payload") != 1 ]]; then
+    error "$VERSION_TAG payload does not declare tag $VERSION_TAG"
     status=1
   fi
 
-  tagged_file_sha256=$(git show "$EXPECTED_COMMIT:$FROZEN_FILE" | sha256sum) || {
-    error "could not read $FROZEN_FILE from frozen commit $EXPECTED_COMMIT"
+  commit_type=$(git cat-file -t "$EXPECTED_COMMIT") || {
+    error "frozen commit object is unavailable: $EXPECTED_COMMIT"
     return 1
   }
-  tagged_file_sha256=${tagged_file_sha256%% *}
-  if [[ $tagged_file_sha256 != "$EXPECTED_SHA256" ]]; then
-    error "frozen commit contains SHA-256 $tagged_file_sha256 for $FROZEN_FILE; expected $EXPECTED_SHA256"
+  if [[ $commit_type != commit ]] || ! git cat-file -e "$EXPECTED_COMMIT^{commit}"; then
+    error "frozen commit is not a valid commit object: $EXPECTED_COMMIT"
+    status=1
+  fi
+
+  frozen_blob=$(git rev-parse "$EXPECTED_COMMIT:$FROZEN_FILE") || return 1
+  head_blob=$(git rev-parse "HEAD:$FROZEN_FILE") || return 1
+  index_blob=$(git rev-parse ":$FROZEN_FILE") || return 1
+  if [[ $frozen_blob != "$EXPECTED_FROZEN_BLOB" ]]; then
+    error "frozen commit blob is $frozen_blob; expected $EXPECTED_FROZEN_BLOB"
+    status=1
+  fi
+  if [[ $head_blob != "$frozen_blob" ]]; then
+    error "HEAD blob $head_blob differs from frozen commit blob $frozen_blob"
+    status=1
+  fi
+  if [[ $index_blob != "$frozen_blob" ]]; then
+    error "index blob $index_blob differs from frozen commit blob $frozen_blob"
+    status=1
+  fi
+
+  actual_lines=$(wc -l < "$FROZEN_FILE") || return 1
+  if [[ $actual_lines != "$EXPECTED_LINES" ]]; then
+    error "$FROZEN_FILE has $actual_lines lines; expected $EXPECTED_LINES"
+    status=1
+  fi
+  actual_sha256=$(sha256sum -- "$FROZEN_FILE") || return 1
+  actual_sha256=${actual_sha256%% *}
+  if [[ $actual_sha256 != "$EXPECTED_SHA256" ]]; then
+    error "$FROZEN_FILE SHA-256 is $actual_sha256; expected $EXPECTED_SHA256"
+    status=1
+  fi
+
+  if ! git merge-base --is-ancestor "$EXPECTED_COMMIT" HEAD; then
+    error "frozen commit $EXPECTED_COMMIT is not an ancestor of HEAD"
     status=1
   fi
 
@@ -448,7 +483,7 @@ run_test "frozen filename, line count, and SHA-256" test_frozen_identity
 run_test "validation/v0.4.15.sha256 manifest" test_checksum_manifest
 run_test "frozen filename and approved content are unique" test_frozen_uniqueness
 run_test "base R parse() syntax check without source or execution" test_base_r_parse
-run_test "main, annotated v0.4.15 tag, and frozen commit mapping" test_git_reference_mapping
+run_test "annotated v0.4.15 tag object and frozen commit provenance remain pinned" test_release_provenance
 run_test "repository text files use the LF Git-attribute policy" test_lf_policy
 run_test "tracked repository excludes data, results, credentials, large binaries, and local paths" test_tracked_repository_hygiene
 

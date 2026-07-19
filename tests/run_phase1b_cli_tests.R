@@ -22,11 +22,17 @@ DERIVED_FILE <- "SOP_GEO_expression_pipeline_v0.5.0.R"
 EXPECTED_FROZEN_LINES <- 5525L
 EXPECTED_FROZEN_SHA256 <-
   "4471ff14c0621ad9e26f5c2f5e2ae50f10b812d06838d664f6acba1a6cd2fd0d"
+EXPECTED_DERIVED_SHA256 <-
+  "1b5355f5b47afc1606bc050a448ab01db91e51cf2151e91dde563b9c652bb05b"
 EXPECTED_MAIN_LINES <- 5172L
 EXPECTED_MAIN_SHA256 <-
   "5fa39b3aa5de08e7d0c70247a36f30ba98cbe22ce07ee35521edd8b878880833"
 EXPECTED_VERSION <- "0.5.0"
 EXPECTED_VERSION_OUTPUT <- "SOP-GEO-001 0.5.0\n"
+EXPECTED_RELEASE_STATUS <- paste0(
+  "# Status: Internal Stable Production Release only when obtained from the ",
+  "PI-approved annotated v0.5.0 tag"
+)
 EXPECTED_CLI_USAGE <- paste0(
   "Usage: Rscript SOP_GEO_expression_pipeline_v0.5.0.R <GSE_ACCESSION>\n",
   "       Rscript SOP_GEO_expression_pipeline_v0.5.0.R --help\n",
@@ -216,7 +222,8 @@ cat("Repository: ", repo_root, "\n\n", sep = "")
 
 run_test("required Phase 1B files and local tools are available", function() {
   expect_true(file.exists(FROZEN_FILE), "Frozen script is missing.")
-  expect_true(file.exists(DERIVED_FILE), "Derived candidate script is missing.")
+  expect_true(file.exists(DERIVED_FILE), "Derived release-content script is missing.")
+  expect_true(file.exists("VERSION"), "VERSION file is missing.")
   for (command in c("Rscript", "sha256sum")) {
     expect_true(nzchar(Sys.which(command)), paste0("Required tool is missing: ", command))
   }
@@ -235,20 +242,51 @@ run_test("derived script parses with base R", function() {
   expect_true(length(parsed) > 0L, "Derived script parsed to no expressions.")
 })
 
-run_test("candidate filename, version constant, output and provenance agree", function() {
+run_test("v0.5.0 filename, release-status text, version constant, output and provenance agree", function() {
   expect_identical(basename(DERIVED_FILE),
                    "SOP_GEO_expression_pipeline_v0.5.0.R",
                    "Derived filename is incorrect.")
+  expect_identical(sha256_file(DERIVED_FILE), EXPECTED_DERIVED_SHA256,
+                   "Derived release-content SHA-256 changed.")
+  script_lines <- readLines(DERIVED_FILE, warn = FALSE, encoding = "UTF-8")
+  expect_identical(sum(script_lines == EXPECTED_RELEASE_STATUS), 1L,
+                   "Conditional release-status line is missing or duplicated.")
+  forbidden_status <- c(
+    "v0.5.0 candidate", "not merged", "not tagged", "not released",
+    "v0.5.0 CANDIDATE"
+  )
+  script_text <- paste(script_lines, collapse = "\n")
+  for (text in forbidden_status) {
+    expect_true(!grepl(text, script_text, fixed = TRUE),
+                paste0("Transient release-status text remains: ", text))
+  }
+  expect_identical(read_text_file("VERSION"), paste0(EXPECTED_VERSION, "\n"),
+                   "VERSION must contain exactly 0.5.0 and a final newline.")
   parsed <- parse(file = DERIVED_FILE, keep.source = FALSE)
   version_assignment <- top_assignment(parsed, "PIPELINE_VERSION")
   expect_identical(version_assignment[[3L]], EXPECTED_VERSION,
                    "PIPELINE_VERSION is incorrect.")
+  usage_assignment <- top_assignment(parsed, "CLI_USAGE")
+  usage_output <- paste0(
+    paste(eval(usage_assignment[[3L]], envir = baseenv()), collapse = "\n"),
+    "\n"
+  )
+  expect_identical(usage_output, EXPECTED_CLI_USAGE,
+                   "Embedded CLI usage is inconsistent.")
   pipeline_assignment <- top_assignment(parsed, "PIPELINE_NAME")
   provenance <- paste0(
     pipeline_assignment[[3L]], "_v", version_assignment[[3L]], ".R"
   )
   expect_identical(provenance, EXPECTED_PROVENANCE,
                    "Provenance script name is inconsistent.")
+  release_script <- normalizePath(DERIVED_FILE, winslash = "/", mustWork = TRUE)
+  version_result <- run_rscript(release_script, "--version")
+  expect_identical(version_result$status, 0L, "--version exit status changed.")
+  expect_identical(version_result$stdout, EXPECTED_VERSION_OUTPUT,
+                   "--version output is inconsistent.")
+  expect_identical(version_result$stderr, "", "--version wrote stderr.")
+  expect_identical(version_result$work_files, character(),
+                   "--version created files or directories.")
 })
 
 run_test("main source slice and golden SHA-256 are unchanged", function() {

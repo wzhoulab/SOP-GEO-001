@@ -2,7 +2,7 @@
 # SOP-GEO-001: GEO Expression Acquisition and Harmonization Workflow
 #
 # Version: 0.5.0
-# Status: v0.5.0 candidate; not merged, tagged, released or Stable Production Release
+# Status: Internal Stable Production Release only when obtained from the PI-approved annotated v0.5.0 tag
 # Intended use: Internal laboratory research
 #
 # =============================================================================
@@ -43,7 +43,7 @@
 #
 # SOP MAINTAINER (PRINCIPAL INVESTIGATOR ONLY)
 #
-# At the current development stage, the Principal Investigator is the only SOP
+# Under current repository governance, the Principal Investigator is the only SOP
 # maintainer. The maintainer reviews uncertain studies, approves scientific or
 # software-environment changes, updates tests and completes regression
 # validation before releasing a new version.
@@ -214,7 +214,7 @@
 ###############################################################################
 
 # ============================================================================
-# COMMAND-LINE ENTRY -- v0.5.0 CANDIDATE
+# COMMAND-LINE ENTRY -- v0.5.0
 # ============================================================================
 # Supply exactly one GSE accession to Rscript. Help, version and invalid
 # invocations stop before main(), package handling, network access or directory

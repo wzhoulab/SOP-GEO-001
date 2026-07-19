@@ -20,8 +20,8 @@ root:
 bash tests/run_all_offline_tests.sh
 ```
 
-The unified runner executes the unchanged Phase 1A suite first and stops if it
-fails. It then runs the Phase 1B CLI suite. Neither phase performs a valid-GSE
+The unified runner executes the Phase 1A suite first and stops if it fails. It
+then runs the Phase 1B CLI suite. Neither phase performs a valid-GSE
 production run, accesses the network, installs packages, or creates
 `Lab_Project`.
 
@@ -46,18 +46,20 @@ The checks protect the following Phase 1A contracts:
 - neither the approved filename nor the approved file content is duplicated in
   the repository;
 - base R `parse()` accepts the frozen script without sourcing or executing it;
-- local `main`, the annotated `v0.4.15` tag, and the pinned frozen commit map to
-  the approved baseline, and the current work derives from that commit;
+- the annotated `v0.4.15` tag ref, exact tag object and payload remain pinned to
+  the approved frozen commit; the frozen script blob in that commit, current
+  `HEAD`, and the index remain identical; the working file retains its approved
+  line count and SHA-256; and the frozen commit remains an ancestor of `HEAD`;
 - repository text files have LF-only content and an applicable Git
   `text eol=lf` attribute (the policy files themselves are checked for LF bytes
   but exempted from checking whether they apply an attribute to themselves); and
 - tracked paths and content do not match guarded GEO/raw-data, result,
   credential, large-binary, or machine-local absolute-path signatures.
 
-The exact `main`-to-frozen-commit equality is a temporary guard for v0.5.0
-development. Before formal merge or any approved advance of `main`, the PI must
-approve an adjustment to this guard while the `v0.4.15` tag and frozen commit
-remain pinned.
+The development-period freeze of `main` at v0.4.15 was enforced by the
+pre-release governance gate. The durable Phase 1A contract does not require
+`main` to remain equal to the frozen commit; it permanently pins the annotated
+`v0.4.15` tag, frozen commit and frozen script blob instead.
 
 These are static guardrails, not scientific validation. In particular, they
 cannot prove that arbitrary, deceptively named text is not real GEO data or a
@@ -73,9 +75,11 @@ bash tests/run_phase1b_cli_tests.sh
 ```
 
 The Phase 1B suite uses base R, shell utilities, and isolated temporary
-directories. It verifies the `0.5.0` candidate identity, parses the derived
-script, and proves that its complete `main()` source slice, golden SHA-256, and
-AST are identical to the frozen v0.4.15 `main()`. It also protects the 16
+directories. It verifies the v0.5.0 release-content identity, including the
+conditional tag-based status, exact `VERSION`, CLI identity and hard-coded full
+script SHA-256. It parses the derived script and proves that its complete
+`main()` source slice, golden SHA-256, and AST are identical to the frozen
+v0.4.15 `main()`. It also protects the 16
 unchanged maintainer settings, the internal GSE validator semantics, the original
 `run_context`/outer-error-handler expressions, and the explicit production
 binding from the direct-execution guard to `execute_pipeline`.
