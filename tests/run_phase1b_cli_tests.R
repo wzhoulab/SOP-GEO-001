@@ -18,28 +18,28 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 
 FROZEN_FILE <- "SOP_GEO_expression_pipeline_v0.4.15.R"
-DERIVED_FILE <- "SOP_GEO_expression_pipeline_v0.5.0-dev.R"
+DERIVED_FILE <- "SOP_GEO_expression_pipeline_v0.5.0.R"
 EXPECTED_FROZEN_LINES <- 5525L
 EXPECTED_FROZEN_SHA256 <-
   "4471ff14c0621ad9e26f5c2f5e2ae50f10b812d06838d664f6acba1a6cd2fd0d"
 EXPECTED_MAIN_LINES <- 5172L
 EXPECTED_MAIN_SHA256 <-
   "5fa39b3aa5de08e7d0c70247a36f30ba98cbe22ce07ee35521edd8b878880833"
-EXPECTED_VERSION <- "0.5.0-dev"
-EXPECTED_VERSION_OUTPUT <- "SOP-GEO-001 0.5.0-dev\n"
+EXPECTED_VERSION <- "0.5.0"
+EXPECTED_VERSION_OUTPUT <- "SOP-GEO-001 0.5.0\n"
 EXPECTED_CLI_USAGE <- paste0(
-  "Usage: Rscript SOP_GEO_expression_pipeline_v0.5.0-dev.R <GSE_ACCESSION>\n",
-  "       Rscript SOP_GEO_expression_pipeline_v0.5.0-dev.R --help\n",
-  "       Rscript SOP_GEO_expression_pipeline_v0.5.0-dev.R --version\n",
+  "Usage: Rscript SOP_GEO_expression_pipeline_v0.5.0.R <GSE_ACCESSION>\n",
+  "       Rscript SOP_GEO_expression_pipeline_v0.5.0.R --help\n",
+  "       Rscript SOP_GEO_expression_pipeline_v0.5.0.R --version\n",
   "\n",
   "Arguments:\n",
   "  GSE_ACCESSION  One GEO Series accession matching GSE followed by digits.\n",
   "\n",
   "Options:\n",
   "  --help         Show this help and exit.\n",
-  "  --version      Show the development version and exit.\n"
+  "  --version      Show the pipeline version and exit.\n"
 )
-EXPECTED_PROVENANCE_NAME <- "SOP-GEO-001_v0.5.0-dev.R"
+EXPECTED_PROVENANCE <- "SOP-GEO-001_v0.5.0.R"
 
 tests_run <- 0L
 failures <- 0L
@@ -216,7 +216,7 @@ cat("Repository: ", repo_root, "\n\n", sep = "")
 
 run_test("required Phase 1B files and local tools are available", function() {
   expect_true(file.exists(FROZEN_FILE), "Frozen script is missing.")
-  expect_true(file.exists(DERIVED_FILE), "Derived development script is missing.")
+  expect_true(file.exists(DERIVED_FILE), "Derived candidate script is missing.")
   for (command in c("Rscript", "sha256sum")) {
     expect_true(nzchar(Sys.which(command)), paste0("Required tool is missing: ", command))
   }
@@ -235,9 +235,9 @@ run_test("derived script parses with base R", function() {
   expect_true(length(parsed) > 0L, "Derived script parsed to no expressions.")
 })
 
-run_test("development filename, version constant, output and provenance agree", function() {
+run_test("candidate filename, version constant, output and provenance agree", function() {
   expect_identical(basename(DERIVED_FILE),
-                   "SOP_GEO_expression_pipeline_v0.5.0-dev.R",
+                   "SOP_GEO_expression_pipeline_v0.5.0.R",
                    "Derived filename is incorrect.")
   parsed <- parse(file = DERIVED_FILE, keep.source = FALSE)
   version_assignment <- top_assignment(parsed, "PIPELINE_VERSION")
@@ -247,7 +247,7 @@ run_test("development filename, version constant, output and provenance agree", 
   provenance <- paste0(
     pipeline_assignment[[3L]], "_v", version_assignment[[3L]], ".R"
   )
-  expect_identical(provenance, EXPECTED_PROVENANCE_NAME,
+  expect_identical(provenance, EXPECTED_PROVENANCE,
                    "Provenance script name is inconsistent.")
 })
 

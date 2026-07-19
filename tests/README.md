@@ -73,10 +73,10 @@ bash tests/run_phase1b_cli_tests.sh
 ```
 
 The Phase 1B suite uses base R, shell utilities, and isolated temporary
-directories. It verifies the `0.5.0-dev` identity, parses the derived script,
-and proves that its complete `main()` source slice, golden SHA-256, and AST are
-identical to the frozen v0.4.15 `main()`. It also protects the 16 unchanged
-maintainer settings, the internal GSE validator semantics, the original
+directories. It verifies the `0.5.0` candidate identity, parses the derived
+script, and proves that its complete `main()` source slice, golden SHA-256, and
+AST are identical to the frozen v0.4.15 `main()`. It also protects the 16
+unchanged maintainer settings, the internal GSE validator semantics, the original
 `run_context`/outer-error-handler expressions, and the explicit production
 binding from the direct-execution guard to `execute_pipeline`.
 
