@@ -2,15 +2,19 @@
 
 These rules apply to the entire repository.
 
-## Frozen baseline
+## Frozen historical baseline and formal releases
 
 - `SOP_GEO_expression_pipeline_v0.4.15.R` is immutable. Do not edit, format,
   normalize line endings, rename, move, or regenerate it.
 - Its approved SHA-256 is
   `4471ff14c0621ad9e26f5c2f5e2ae50f10b812d06838d664f6acba1a6cd2fd0d`,
   and its approved line count is 5525.
-- v0.5 work may only be derived from this frozen baseline and must not silently
-  replace it.
+- It must not be silently replaced by any development candidate.
+- `SOP_GEO_expression_pipeline_v0.5.0.R` and its annotated `v0.5.0` tag are
+  immutable historical release identities.
+- `SOP_GEO_expression_pipeline_v0.5.1.R` was derived from the formal v0.5.0
+  file through the PI-approved Phase 0C change set and release promotion.
+- Annotated release tags must not be moved, rebuilt, overwritten, or deleted.
 
 ## Scientific change control
 

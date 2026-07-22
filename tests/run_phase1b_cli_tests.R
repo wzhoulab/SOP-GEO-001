@@ -183,6 +183,13 @@ read_text_file <- function(path) {
   paste0(paste(readLines(path, warn = FALSE), collapse = "\n"), "\n")
 }
 
+git_show_text <- function(object_path) {
+  output <- system2("git", c("show", shQuote(object_path)), stdout = TRUE)
+  status <- attr(output, "status")
+  if (!is.null(status) && status != 0L) fail("git show failed for ", object_path)
+  paste0(paste(output, collapse = "\n"), "\n")
+}
+
 run_rscript <- function(script, trailing_args = character()) {
   work_dir <- tempfile("sop_geo_phase1b_work_")
   dir.create(work_dir)
@@ -260,8 +267,10 @@ run_test("v0.5.0 filename, release-status text, version constant, output and pro
     expect_true(!grepl(text, script_text, fixed = TRUE),
                 paste0("Transient release-status text remains: ", text))
   }
-  expect_identical(read_text_file("VERSION"), paste0(EXPECTED_VERSION, "\n"),
-                   "VERSION must contain exactly 0.5.0 and a final newline.")
+  expect_identical(
+    git_show_text("v0.5.0:VERSION"), paste0(EXPECTED_VERSION, "\n"),
+    "The annotated v0.5.0 release VERSION must remain exactly 0.5.0."
+  )
   parsed <- parse(file = DERIVED_FILE, keep.source = FALSE)
   version_assignment <- top_assignment(parsed, "PIPELINE_VERSION")
   expect_identical(version_assignment[[3L]], EXPECTED_VERSION,

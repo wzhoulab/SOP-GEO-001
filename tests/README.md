@@ -13,17 +13,17 @@ is outside automated-test authority and requires PI execution and approval.
 
 ## Unified offline entry point
 
-Run every authorized Phase 1A and Phase 1B offline check from the repository
-root:
+Run every authorized Phase 1A, Phase 1B and Phase 0C offline check from the
+repository root:
 
 ```sh
 bash tests/run_all_offline_tests.sh
 ```
 
 The unified runner executes the Phase 1A suite first and stops if it fails. It
-then runs the Phase 1B CLI suite. Neither phase performs a valid-GSE
-production run, accesses the network, installs packages, or creates
-`Lab_Project`.
+then runs the Phase 1B historical v0.5.0 CLI suite and the Phase 0C v0.5.1
+release suite. No phase performs a valid-GSE production run, accesses the
+network, installs packages, or creates `Lab_Project`.
 
 ## Phase 1A offline regression entry point
 
@@ -75,9 +75,10 @@ bash tests/run_phase1b_cli_tests.sh
 ```
 
 The Phase 1B suite uses base R, shell utilities, and isolated temporary
-directories. It verifies the v0.5.0 release-content identity, including the
-conditional tag-based status, exact `VERSION`, CLI identity and hard-coded full
-script SHA-256. It parses the derived script and proves that its complete
+directories. It verifies the historical v0.5.0 release-content identity,
+including the conditional tag-based status, the `VERSION` stored in the v0.5.0
+tag, CLI identity and hard-coded full script SHA-256. It parses the derived
+script and proves that its complete
 `main()` source slice, golden SHA-256, and AST are identical to the frozen
 v0.4.15 `main()`. It also protects the 16
 unchanged maintainer settings, the internal GSE validator semantics, the original
@@ -97,3 +98,35 @@ The CLI AST denylist is a defense-in-depth check, not a syscall-level network
 or filesystem sandbox. The no-side-effect conclusion is supported jointly by
 the AST check, the injected-runner boundary, source-mode tests, and isolated
 temporary-working-directory checks.
+
+## Phase 0C RNA-seq coverage entry point
+
+Run the v0.5.1 expected-sample coverage and release checks alone from the
+repository root:
+
+```sh
+bash tests/run_phase0c_rnaseq_coverage_tests.sh
+```
+
+The suite sources the formal `SOP_GEO_expression_pipeline_v0.5.1.R` script into
+an isolated environment. It verifies filename, SHA-256, line count, `VERSION`,
+`PIPELINE_VERSION`, CLI identity, source safety, historical v0.4.15/v0.5.0
+identities and, after tag creation, annotated v0.5.1 tag provenance. To require
+the tag gate explicitly:
+
+```sh
+SOP_GEO_REQUIRE_V051_TAG=1 bash tests/run_all_offline_tests.sh
+```
+
+The suite calls the top-level base-R control helpers and extracts the release's
+actual local
+table-parsing, scale, mapping, bijection and supplementary-validation functions
+from `main()` for offline execution. Synthetic SOFT headers, standardized-count
+headers, matrix payloads and 34-sample author tables exercise both coverage
+gates, exact rejection evidence, narrow route-2 fallback, unique-candidate
+selection, GSEMatrix cross-checks and injected route callbacks. A retained-
+failure test starts from an empty temporary staging root and executes the
+production early-provenance writer, gate, dispatcher, blocked-decision writer,
+outer error handler and failure coordinator. It verifies real staging-to-failed
+movement and retained evidence without loading Bioconductor or contacting
+GEO/NCBI.

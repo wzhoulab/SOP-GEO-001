@@ -8,15 +8,46 @@ source evidence, sample identity, scientific uncertainty, and run provenance.
 
 ## Current release content
 
-This repository tree contains the SOP-GEO-001 v0.5.0 release content. It is an
-Internal Stable Production Release only when obtained from the PI-approved
-annotated v0.5.0 tag.
+This tree contains v0.5.1 release content. It carries the Internal Stable
+Production Release identity only through the PI-approved annotated `v0.5.1`
+tag. The version is `0.5.1`; the CLI is
+`Rscript SOP_GEO_expression_pipeline_v0.5.1.R <GSE_ACCESSION>`, with `--help`
+and `--version` as non-network informational actions. A branch, working tree or
+untagged commit does not independently carry release identity.
 
-The current version is `0.5.0`. Its CLI entry point is
-`Rscript SOP_GEO_expression_pipeline_v0.5.0.R <GSE_ACCESSION>`, with `--help`
-and `--version` available as non-network informational actions. A branch,
-working tree, or untagged commit containing these files does not by itself carry
-the conditional Internal Stable Production Release identity.
+The v0.5.0 script and annotated tag remain unmodified historical release
+identities. The v0.5.1 executable was promoted from the Phase 0C candidate by
+changing only version identity and filename references.
+
+## v0.5.1 RNA-seq source decision
+
+Bulk RNA-seq source priority is NCBI uniformly computed counts, then one unique
+validated author supplementary matrix, then a usable RNA-seq Series Matrix.
+
+Route 1 may continue to route 2 with status
+`rejected_incomplete_authoritative_coverage` only when a complete Series SOFT
+authoritative roster proves that the header schema is valid, the observed set
+only lacks expected GSMs, and the unexpected, duplicate and unparseable counts
+are all zero. Network, retrieval, object parsing, Gate 2, scale conflict,
+identity ambiguity and other failures remain blocking. Route 2 must be
+independently validated against metadata parsed from the full Series SOFT
+roster; route-1 rejection never grants route-2 acceptance.
+
+## v0.5.1 validation boundary
+
+- GSE164073: complete NCBI standardized raw-count route 1, 39,376 x 18 and
+  authoritative sample coverage 18/18.
+- GSE186775: NCBI Gate 1 rejected at 31/34; the unique validated author matrix
+  was 33,394 x 34 with authoritative coverage 34/34.
+- GSE325374: v0.5.0 microarray technical-equivalence validation, not rerun in
+  this release cycle.
+
+The validated accessions are representative release evidence, not a claim that
+every GEO layout or RNA-seq supplementary matrix is supported. Wider
+route/accession validation is deferred. Non-blocking risks include suspected
+Excel date-conversion-like strings in author gene symbols, source-only MSTRG and
+symbol-less features, and reliance on the author's GEO submission for the
+biological correctness of C/N labels.
 
 ## Frozen historical baseline
 
