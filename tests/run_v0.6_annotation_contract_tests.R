@@ -1653,6 +1653,102 @@ run_v060_behavior_test(
 )
 
 run_v060_behavior_test(
+  "missing official symbol omits authority and selected authority provenance",
+  function() {
+    require_candidate()
+    snapshot <- load_human_fixture_snapshot()
+    row <- which(snapshot$data$fixture_case == "known_tp53")
+    expect_identical(length(row), 1L, "TP53 fixture row is unavailable.")
+    snapshot$data$official_gene_symbol[row] <- NA_character_
+    snapshot$index <- candidate_env$build_annotation_reference_index(
+      snapshot$data
+    )
+    source <- data.frame(
+      original_feature_id = "ENSG00000141510",
+      ensembl_gene_id = "ENSG00000141510",
+      stringsAsFactors = FALSE,
+      row.names = "missing_symbol"
+    )
+    resolved <- resolve_candidate_source(
+      standardize_candidate_source(source), snapshot
+    )
+    expect_true(
+      is.na(resolved$annotation$official_gene_symbol),
+      "Missing reference official symbol was populated."
+    )
+    expect_true(
+      is.na(resolved$annotation$official_symbol_authority),
+      "Authority was retained without an official symbol."
+    )
+    selected_authority <- resolved$provenance[
+      resolved$provenance$record_id == "missing_symbol" &
+        resolved$provenance$field_name == "official_symbol_authority" &
+        resolved$provenance$resolution_status == "selected",
+    ]
+    expect_identical(
+      nrow(selected_authority), 0L,
+      "Selected authority provenance exists without an official symbol."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "present fixed-reference symbols use HGNC and MGI authorities",
+  function() {
+    require_candidate()
+    cases <- list(
+      list(
+        id = "ENSG00000141510", symbol = "TP53", authority = "HGNC",
+        species = "human", snapshot = load_human_fixture_snapshot(),
+        attribute = "hgnc_symbol"
+      ),
+      list(
+        id = "ENSMUSG00000059552", symbol = "Trp53", authority = "MGI",
+        species = "mouse", snapshot = load_mouse_fixture_snapshot(),
+        attribute = "mgi_symbol"
+      )
+    )
+    for (case in cases) {
+      source <- data.frame(
+        original_feature_id = case$id,
+        ensembl_gene_id = case$id,
+        stringsAsFactors = FALSE,
+        row.names = paste0(case$species, "_official_symbol")
+      )
+      resolved <- resolve_candidate_source(
+        standardize_candidate_source(source),
+        case$snapshot,
+        species = case$species
+      )
+      expect_identical(
+        resolved$annotation$official_gene_symbol, case$symbol,
+        paste0(case$species, " official symbol is incorrect.")
+      )
+      expect_identical(
+        resolved$annotation$official_symbol_authority, case$authority,
+        paste0(case$species, " official symbol authority is incorrect.")
+      )
+      selected_authority <- resolved$provenance[
+        resolved$provenance$field_name == "official_symbol_authority" &
+          resolved$provenance$resolution_status == "selected",
+      ]
+      expect_identical(
+        nrow(selected_authority), 1L,
+        paste0(case$species, " authority provenance count is incorrect.")
+      )
+      expect_identical(
+        selected_authority$field_value, case$authority,
+        paste0(case$species, " authority provenance value is incorrect.")
+      )
+      expect_identical(
+        selected_authority$source_column_or_attribute, case$attribute,
+        paste0(case$species, " authority provenance attribute is incorrect.")
+      )
+    }
+  }
+)
+
+run_v060_behavior_test(
   "resolver uses keyed summaries and vectorized field provenance",
   function() {
     require_candidate()
@@ -1787,7 +1883,7 @@ success <-
   expected_v051_failures_detected == expected_failure_tests_run &&
   expected_failure_tests_run == 12L &&
   v060_behavior_passes == v060_behavior_tests_run &&
-  v060_behavior_tests_run == 16L &&
+  v060_behavior_tests_run == 18L &&
   unexpected_test_failures == 0L
 
 if (!success) {

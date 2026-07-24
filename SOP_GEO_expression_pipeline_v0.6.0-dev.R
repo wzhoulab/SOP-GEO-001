@@ -6918,6 +6918,7 @@ resolve_annotation_fixed_reference <- function(
     selected_authority <- safe_character(
       selected$official_symbol_authority
     )
+    selected_authority[is.na(selected_symbol)] <- NA_character_
     selected_description <- safe_character(selected$description)
     key_namespace <- ifelse(
       !is.na(selected_ensembl), "ensembl_gene", "entrez_gene"
