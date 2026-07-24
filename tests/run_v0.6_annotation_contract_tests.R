@@ -1,0 +1,763 @@
+#!/usr/bin/env Rscript
+
+# SOP-GEO-001 v0.6 annotation contract baseline.
+#
+# This suite is deliberately independent from the historical/global runners.
+# It performs no network access, package installation, GEO access or production
+# annotation lookup. Legacy behavior is loaded from the immutable v0.5.1 tag
+# tree in memory. Local helpers below are test assertions/oracles only.
+
+script_arg <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+if (length(script_arg) != 1L) {
+  stop("Could not resolve this test script from --file.", call. = FALSE)
+}
+test_script <- normalizePath(sub("^--file=", "", script_arg), mustWork = TRUE)
+repo_root <- normalizePath(file.path(dirname(test_script), ".."), mustWork = TRUE)
+setwd(repo_root)
+
+EXPECTED_TAG_OBJECT <- "8777ed42e5403aa69fdea8b6182f1b3e0737fddd"
+EXPECTED_PEELED_COMMIT <- "598e2ce854e500c28741dc86d9eb1cf0a38af131"
+EXPECTED_SCRIPT <- "SOP_GEO_expression_pipeline_v0.5.1.R"
+EXPECTED_SCRIPT_LINES <- 7204L
+EXPECTED_SCRIPT_SHA256 <-
+  "a8f05b92e7c947b687821253d5241133901c805e03d971b0e4a95829cff96de7"
+
+CONTRACT_PATH <- "docs/annotation_contract_v1.md"
+FIXTURE_ROOT <- "tests/fixtures/annotation_reference"
+HUMAN_FIXTURE <- file.path(
+  FIXTURE_ROOT, "ensembl110_human_gene_crosswalk_fixture.tsv"
+)
+MOUSE_FIXTURE <- file.path(
+  FIXTURE_ROOT, "ensembl110_mouse_gene_crosswalk_fixture.tsv"
+)
+HUMAN_MANIFEST <- file.path(
+  FIXTURE_ROOT, "ensembl110_human_gene_crosswalk_fixture.manifest.tsv"
+)
+MOUSE_MANIFEST <- file.path(
+  FIXTURE_ROOT, "ensembl110_mouse_gene_crosswalk_fixture.manifest.tsv"
+)
+
+EXPECTED_FIXTURE_COLUMNS <- c(
+  "fixture_case", "ensembl_gene_id", "official_gene_symbol",
+  "official_symbol_authority", "entrezgene_id", "description",
+  "test_source_symbol"
+)
+EXPECTED_MANIFEST_COLUMNS <- c("field", "value")
+EXPECTED_MANIFEST_FIELDS <- c(
+  "snapshot_id", "schema_version", "ensembl_release", "species", "dataset",
+  "official_symbol_attribute", "row_count", "file_sha256"
+)
+
+fixture_tests_run <- 0L
+fixture_contract_passes <- 0L
+expected_failure_tests_run <- 0L
+expected_v051_failures_detected <- 0L
+unexpected_test_failures <- 0L
+
+fail <- function(...) {
+  stop(paste0(..., collapse = ""), call. = FALSE)
+}
+
+expect_true <- function(value, message) {
+  if (!isTRUE(value)) fail(message)
+  invisible(TRUE)
+}
+
+expect_identical <- function(actual, expected, message) {
+  if (!identical(actual, expected)) {
+    fail(
+      message,
+      "\nExpected: ", paste(capture.output(str(expected)), collapse = " "),
+      "\nActual: ", paste(capture.output(str(actual)), collapse = " ")
+    )
+  }
+  invisible(TRUE)
+}
+
+run_fixture_contract_test <- function(description, fn) {
+  fixture_tests_run <<- fixture_tests_run + 1L
+  outcome <- tryCatch(
+    {
+      fn()
+      TRUE
+    },
+    error = function(e) {
+      cat("[FAIL] ", description, ": ", conditionMessage(e), "\n", sep = "")
+      FALSE
+    }
+  )
+  if (outcome) {
+    fixture_contract_passes <<- fixture_contract_passes + 1L
+    cat("[PASS] ", description, "\n", sep = "")
+  } else {
+    unexpected_test_failures <<- unexpected_test_failures + 1L
+  }
+  invisible(outcome)
+}
+
+run_expected_contract_failure <- function(description, fn) {
+  expected_failure_tests_run <<- expected_failure_tests_run + 1L
+  outcome <- tryCatch(
+    isTRUE(fn()),
+    error = function(e) {
+      cat(
+        "[UNEXPECTED_TEST_FAILURE] ", description, ": ",
+        conditionMessage(e), "\n", sep = ""
+      )
+      NA
+    }
+  )
+  if (isTRUE(outcome)) {
+    expected_v051_failures_detected <<-
+      expected_v051_failures_detected + 1L
+    cat("[EXPECTED_CONTRACT_FAILURE] ", description, "\n", sep = "")
+  } else {
+    unexpected_test_failures <<- unexpected_test_failures + 1L
+    if (!is.na(outcome)) {
+      cat(
+        "[UNEXPECTED_TEST_FAILURE] Expected legacy defect was not detected: ",
+        description, "\n", sep = ""
+      )
+    }
+  }
+  invisible(outcome)
+}
+
+git_output <- function(args) {
+  output <- suppressWarnings(system2("git", args, stdout = TRUE, stderr = TRUE))
+  status <- attr(output, "status")
+  if (!is.null(status) && status != 0L) {
+    fail(
+      "git command failed: git ", paste(args, collapse = " "),
+      "\n", paste(output, collapse = "\n")
+    )
+  }
+  output
+}
+
+sha256_file <- function(path) {
+  output <- suppressWarnings(
+    system2("sha256sum", path, stdout = TRUE, stderr = TRUE)
+  )
+  status <- attr(output, "status")
+  if (!is.null(status) && status != 0L) {
+    fail("sha256sum failed for ", path, ": ", paste(output, collapse = "\n"))
+  }
+  strsplit(output[[1L]], "[[:space:]]+")[[1L]][[1L]]
+}
+
+manifest_value <- function(manifest, field) {
+  hits <- which(manifest$field == field)
+  expect_identical(
+    length(hits), 1L, paste0("Manifest field count is not one: ", field)
+  )
+  manifest$value[[hits]]
+}
+
+read_fixture <- function(path) {
+  utils::read.delim(
+    path,
+    stringsAsFactors = FALSE,
+    check.names = FALSE,
+    quote = "",
+    comment.char = "",
+    colClasses = "character",
+    na.strings = character()
+  )
+}
+
+read_manifest <- function(path) {
+  utils::read.delim(
+    path,
+    stringsAsFactors = FALSE,
+    check.names = FALSE,
+    quote = "",
+    comment.char = "",
+    colClasses = "character",
+    na.strings = character()
+  )
+}
+
+cat("SOP-GEO-001 v0.6 annotation contract baseline tests\n")
+cat("Repository: ", repo_root, "\n", sep = "")
+cat("Network/GEO/package operations: disabled by suite design\n\n")
+
+release_lines <- git_output(c("show", paste0("v0.5.1:", EXPECTED_SCRIPT)))
+release_text <- paste0(paste(release_lines, collapse = "\n"), "\n")
+release_sha_output <- suppressWarnings(
+  system(
+    paste0(
+      "git show v0.5.1:", EXPECTED_SCRIPT,
+      " | sha256sum"
+    ),
+    intern = TRUE
+  )
+)
+release_sha <- strsplit(
+  release_sha_output[[1L]], "[[:space:]]+"
+)[[1L]][[1L]]
+
+human_fixture <- read_fixture(HUMAN_FIXTURE)
+mouse_fixture <- read_fixture(MOUSE_FIXTURE)
+human_manifest <- read_manifest(HUMAN_MANIFEST)
+mouse_manifest <- read_manifest(MOUSE_MANIFEST)
+contract_lines <- readLines(CONTRACT_PATH, warn = FALSE)
+contract_text <- paste(contract_lines, collapse = "\n")
+
+# ---------------------------------------------------------------------------
+# F1. Fixture and contract self-checks
+# ---------------------------------------------------------------------------
+
+run_fixture_contract_test("v0.5.1 release identity gate", function() {
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.5.1"))[[1L]],
+    EXPECTED_TAG_OBJECT,
+    "Annotated tag object changed."
+  )
+  expect_identical(
+    git_output(c("cat-file", "-t", EXPECTED_TAG_OBJECT))[[1L]],
+    "tag",
+    "v0.5.1 is not an annotated tag object."
+  )
+  expect_identical(
+    git_output(c("rev-parse", "v0.5.1^{}"))[[1L]],
+    EXPECTED_PEELED_COMMIT,
+    "v0.5.1 peeled commit changed."
+  )
+  expect_identical(
+    length(release_lines), EXPECTED_SCRIPT_LINES,
+    "v0.5.1 script line count changed."
+  )
+  expect_identical(
+    release_sha, EXPECTED_SCRIPT_SHA256,
+    "v0.5.1 script SHA-256 changed."
+  )
+})
+
+run_fixture_contract_test("human fixture schema is exact", function() {
+  expect_identical(
+    colnames(human_fixture), EXPECTED_FIXTURE_COLUMNS,
+    "Human fixture columns changed."
+  )
+})
+
+run_fixture_contract_test("mouse fixture schema is exact", function() {
+  expect_identical(
+    colnames(mouse_fixture), EXPECTED_FIXTURE_COLUMNS,
+    "Mouse fixture columns changed."
+  )
+})
+
+run_fixture_contract_test("fixture manifest schemas are exact", function() {
+  for (manifest in list(human_manifest, mouse_manifest)) {
+    expect_identical(
+      colnames(manifest), EXPECTED_MANIFEST_COLUMNS,
+      "Fixture manifest columns changed."
+    )
+    expect_identical(
+      manifest$field, EXPECTED_MANIFEST_FIELDS,
+      "Fixture manifest fields changed."
+    )
+    expect_true(!anyDuplicated(manifest$field), "Manifest fields are duplicated.")
+  }
+})
+
+run_fixture_contract_test("manifest row counts match fixtures", function() {
+  expect_identical(
+    as.integer(manifest_value(human_manifest, "row_count")),
+    nrow(human_fixture),
+    "Human fixture row count does not match its manifest."
+  )
+  expect_identical(
+    as.integer(manifest_value(mouse_manifest, "row_count")),
+    nrow(mouse_fixture),
+    "Mouse fixture row count does not match its manifest."
+  )
+})
+
+run_fixture_contract_test("fixture SHA-256 values independently verify", function() {
+  expect_identical(
+    sha256_file(HUMAN_FIXTURE),
+    manifest_value(human_manifest, "file_sha256"),
+    "Human fixture SHA-256 does not verify."
+  )
+  expect_identical(
+    sha256_file(MOUSE_FIXTURE),
+    manifest_value(mouse_manifest, "file_sha256"),
+    "Mouse fixture SHA-256 does not verify."
+  )
+})
+
+run_fixture_contract_test("Entrez fixture IDs remain character scalars", function() {
+  expect_true(
+    is.character(human_fixture$entrezgene_id),
+    "Human Entrez IDs were not read as character."
+  )
+  expect_true(
+    is.character(mouse_fixture$entrezgene_id),
+    "Mouse Entrez IDs were not read as character."
+  )
+  expect_true(
+    all(grepl("^[0-9]+$", human_fixture$entrezgene_id)),
+    "Human fixture contains a non-scalar or non-numeric Entrez ID."
+  )
+  expect_true(
+    all(grepl("^[0-9]+$", mouse_fixture$entrezgene_id)),
+    "Mouse fixture contains a non-scalar or non-numeric Entrez ID."
+  )
+})
+
+run_fixture_contract_test("official symbol authorities are HGNC and MGI", function() {
+  expect_identical(
+    unique(human_fixture$official_symbol_authority), "HGNC",
+    "Human fixture authority is not HGNC."
+  )
+  expect_identical(
+    unique(mouse_fixture$official_symbol_authority), "MGI",
+    "Mouse fixture authority is not MGI."
+  )
+  expect_identical(
+    manifest_value(human_manifest, "official_symbol_attribute"),
+    "hgnc_symbol",
+    "Human manifest does not pin hgnc_symbol."
+  )
+  expect_identical(
+    manifest_value(mouse_manifest, "official_symbol_attribute"),
+    "mgi_symbol",
+    "Mouse manifest does not pin mgi_symbol."
+  )
+})
+
+run_fixture_contract_test("human fixture covers every approved synthetic case", function() {
+  required_cases <- c(
+    "known_tp53", "known_brca2", "alternative_source_symbol",
+    "unique_symbol_lookup", "ambiguous_symbol_a", "ambiguous_symbol_b",
+    "ensembl_multi_entrez_a", "ensembl_multi_entrez_b",
+    "conflict_entity_a", "conflict_entity_b",
+    "date_like_1_mar_a", "date_like_1_mar_b",
+    "date_like_2_mar_a", "date_like_2_mar_b"
+  )
+  expect_identical(
+    sort(human_fixture$fixture_case), sort(required_cases),
+    "Human fixture case coverage changed."
+  )
+  expect_identical(
+    sum(human_fixture$test_source_symbol == "1-Mar"), 2L,
+    "Human fixture does not contain two 1-Mar stable entities."
+  )
+  expect_identical(
+    sum(human_fixture$test_source_symbol == "2-Mar"), 2L,
+    "Human fixture does not contain two 2-Mar stable entities."
+  )
+  multi <- human_fixture[
+    human_fixture$fixture_case %in%
+      c("ensembl_multi_entrez_a", "ensembl_multi_entrez_b"),
+  ]
+  expect_identical(
+    length(unique(multi$ensembl_gene_id)), 1L,
+    "Human multi-Entrez case no longer shares one Ensembl ID."
+  )
+  expect_identical(
+    length(unique(multi$entrezgene_id)), 2L,
+    "Human multi-Entrez case no longer has two Entrez candidates."
+  )
+})
+
+run_fixture_contract_test(
+  "mouse fixture covers approved cases and rejects a human species ID",
+  function() {
+    required_cases <- c(
+      "known_trp53", "known_gapdh", "unique_entrez_lookup",
+      "unique_symbol_lookup", "ambiguous_symbol_a", "ambiguous_symbol_b"
+    )
+    expect_identical(
+      sort(mouse_fixture$fixture_case), sort(required_cases),
+      "Mouse fixture case coverage changed."
+    )
+    expect_true(
+      all(grepl("^ENSMUSG[0-9]+$", mouse_fixture$ensembl_gene_id)),
+      "Mouse fixture contains a non-mouse Ensembl namespace."
+    )
+    human_test_id <- human_fixture$ensembl_gene_id[
+      human_fixture$fixture_case == "known_tp53"
+    ]
+    expect_identical(
+      length(human_test_id), 1L,
+      "Human species-mismatch test ID is unavailable."
+    )
+    expect_true(
+      !(human_test_id %in% mouse_fixture$ensembl_gene_id),
+      "Human Ensembl ID incorrectly resolves in the mouse fixture."
+    )
+  }
+)
+
+run_fixture_contract_test("contract contains no floating reference wording", function() {
+  forbidden <- grepl(
+    "\\b(current|latest)\\b", contract_text,
+    ignore.case = TRUE, perl = TRUE
+  )
+  expect_true(
+    !forbidden,
+    "Contract contains a floating current/latest reference."
+  )
+})
+
+run_fixture_contract_test("contract pins Ensembl 110 and stable_gene_key_v1", function() {
+  required <- c(
+    "ensembl_release: 110",
+    "hsapiens_gene_ensembl",
+    "hgnc_symbol",
+    "mmusculus_gene_ensembl",
+    "mgi_symbol",
+    "stable_gene_key_v1",
+    "ensembl-r110-gene-crosswalk-v1"
+  )
+  missing <- required[!vapply(
+    required, function(value) grepl(value, contract_text, fixed = TRUE),
+    logical(1)
+  )]
+  expect_identical(
+    missing, character(), "Contract is missing fixed reference/key tokens."
+  )
+})
+
+run_fixture_contract_test("gene expression first four columns are exact", function() {
+  schema <- paste(
+    c(
+      "official_gene_symbol",
+      "entrez_gene_id",
+      "ensembl_gene_id",
+      "gene_key",
+      "<sample columns...>"
+    ),
+    collapse = "\n"
+  )
+  expect_true(
+    grepl(schema, contract_text, fixed = TRUE),
+    "Gene-level expression schema does not contain the exact first four columns."
+  )
+})
+
+# ---------------------------------------------------------------------------
+# Load immutable v0.5.1 helpers from the tag tree in memory.
+# ---------------------------------------------------------------------------
+
+release_expressions <- parse(text = release_text, keep.source = FALSE)
+top_assignment <- function(expressions, name) {
+  hits <- Filter(
+    function(x) {
+      is.call(x) && identical(x[[1L]], as.name("<-")) &&
+        identical(as.character(x[[2L]]), name)
+    },
+    as.list(expressions)
+  )
+  if (length(hits) != 1L) {
+    fail("Expected one top-level assignment of ", name, "; found ", length(hits))
+  }
+  hits[[1L]]
+}
+
+legacy_container <- new.env(parent = baseenv())
+eval(top_assignment(release_expressions, "main"), envir = legacy_container)
+legacy_main_expressions <- as.list(body(legacy_container$main))[-1L]
+legacy_env <- new.env(parent = environment(legacy_container$main))
+
+extract_legacy_local <- function(name) {
+  hits <- Filter(
+    function(x) {
+      is.call(x) && identical(x[[1L]], as.name("<-")) &&
+        identical(as.character(x[[2L]]), name)
+    },
+    legacy_main_expressions
+  )
+  if (length(hits) != 1L) {
+    fail(
+      "Expected one direct v0.5.1 main() definition of ", name,
+      "; found ", length(hits)
+    )
+  }
+  eval(hits[[1L]], envir = legacy_env)
+}
+
+for (name in c(
+  "normalize_name", "find_column", "safe_character",
+  "strip_ensembl_version", "is_ensembl_gene",
+  "parse_affymetrix_gene_assignment", "standardize_annotation",
+  "choose_gene_key", "collapse_expression"
+)) {
+  extract_legacy_local(name)
+}
+legacy_env$MICROARRAY_GENE_COLLAPSE <- "max_mean"
+
+# TEST-ONLY ORACLE: construct only the seven-column legacy annotation shape.
+# This helper is not a resolver, stable-key implementation or production API.
+legacy_annotation <- function(
+    feature_rows, symbols, ensembl = NA_character_, entrez = NA_character_,
+    descriptions = NA_character_) {
+  n <- length(feature_rows)
+  recycle <- function(x) {
+    if (length(x) == 1L) rep(x, n) else x
+  }
+  data.frame(
+    feature_row_id = feature_rows,
+    original_feature_id = feature_rows,
+    gene_symbol = recycle(symbols),
+    ensembl_gene_id = recycle(ensembl),
+    entrez_gene_id = recycle(entrez),
+    description = recycle(descriptions),
+    annotation_source = rep("synthetic_source", n),
+    stringsAsFactors = FALSE,
+    row.names = feature_rows
+  )
+}
+
+legacy_rnaseq_collapse <- function(annotation, values = NULL) {
+  n <- nrow(annotation)
+  if (is.null(values)) values <- seq_len(n)
+  expression <- cbind(sample_a = values, sample_b = values + 1)
+  rownames(expression) <- annotation$feature_row_id
+  legacy_env$collapse_expression(
+    expression, annotation, "rnaseq", "rnaseq_raw_counts", "gene"
+  )
+}
+
+# ---------------------------------------------------------------------------
+# F2. v0.5.1 behavior calibration.
+#
+# TRUE means that the approved v0.6 contract violation was detected. These are
+# expected calibration findings, not unhandled test errors.
+# ---------------------------------------------------------------------------
+
+run_expected_contract_failure(
+  "same symbol plus different stable IDs is merged by the old symbol key",
+  function() {
+    annotation <- legacy_annotation(
+      c("f1", "f2"), c("SHARED", "SHARED"),
+      c("ENSG90000000001", "ENSG90000000002"), c("900001", "900002")
+    )
+    collapsed <- legacy_rnaseq_collapse(annotation, c(3, 7))
+    nrow(collapsed$expr) == 1L &&
+      identical(rownames(collapsed$expr), "SHARED") &&
+      identical(unname(collapsed$expr[1L, ]), c(10, 12))
+  }
+)
+
+run_expected_contract_failure(
+  "two stable IDs carrying 1-Mar are merged by the old symbol key",
+  function() {
+    rows <- human_fixture[human_fixture$test_source_symbol == "1-Mar", ]
+    annotation <- legacy_annotation(
+      paste0("mar1_", seq_len(nrow(rows))),
+      rows$test_source_symbol, rows$ensembl_gene_id, rows$entrezgene_id
+    )
+    collapsed <- legacy_rnaseq_collapse(annotation)
+    nrow(rows) == 2L && nrow(collapsed$expr) == 1L &&
+      identical(rownames(collapsed$expr), "1-Mar")
+  }
+)
+
+run_expected_contract_failure(
+  "two stable IDs carrying 2-Mar are merged by the old symbol key",
+  function() {
+    rows <- human_fixture[human_fixture$test_source_symbol == "2-Mar", ]
+    annotation <- legacy_annotation(
+      paste0("mar2_", seq_len(nrow(rows))),
+      rows$test_source_symbol, rows$ensembl_gene_id, rows$entrezgene_id
+    )
+    collapsed <- legacy_rnaseq_collapse(annotation)
+    nrow(rows) == 2L && nrow(collapsed$expr) == 1L &&
+      identical(rownames(collapsed$expr), "2-Mar")
+  }
+)
+
+run_expected_contract_failure(
+  "same stable ID plus different aliases is split by the old symbol key",
+  function() {
+    annotation <- legacy_annotation(
+      c("alias1", "alias2"), c("EGFR", "ERBB"),
+      c("ENSG00000146648", "ENSG00000146648"), c("1956", "1956")
+    )
+    collapsed <- legacy_rnaseq_collapse(annotation)
+    nrow(collapsed$expr) == 2L &&
+      setequal(rownames(collapsed$expr), c("EGFR", "ERBB"))
+  }
+)
+
+run_expected_contract_failure(
+  "generic gene_id containing Ensembl values can populate legacy Entrez",
+  function() {
+    source_annotation <- data.frame(
+      gene_id = c("ENSG00000141510", "ENSG00000139618"),
+      gene_symbol = c("TP53", "BRCA2"),
+      stringsAsFactors = FALSE,
+      row.names = c("f1", "f2")
+    )
+    result <- legacy_env$standardize_annotation(
+      source_annotation, c("f1", "f2"), "rnaseq",
+      "series_matrix", "GPL_included"
+    )$annotation
+    identical(
+      result$entrez_gene_id,
+      c("ENSG00000141510", "ENSG00000139618")
+    )
+  }
+)
+
+run_expected_contract_failure(
+  "semicolon multi-Entrez is accepted in a legacy scalar field",
+  function() {
+    source_annotation <- data.frame(
+      original_feature_id = "f1",
+      gene_symbol = "TP53",
+      ensembl_gene_id = "ENSG00000141510",
+      entrez_gene_id = "7157;900001",
+      stringsAsFactors = FALSE,
+      row.names = "f1"
+    )
+    result <- legacy_env$standardize_annotation(
+      source_annotation, "f1", "rnaseq",
+      "validated_supplementary_table", "GPL_included"
+    )$annotation
+    identical(result$entrez_gene_id, "7157;900001")
+  }
+)
+
+run_expected_contract_failure(
+  "row-level annotation_source cannot represent field-level provenance",
+  function() {
+    source_annotation <- data.frame(
+      gene_symbol = "TP53",
+      ensembl_gene_id = "ENSG00000141510",
+      description = "source description",
+      stringsAsFactors = FALSE,
+      row.names = "f1"
+    )
+    result <- legacy_env$standardize_annotation(
+      source_annotation, "f1", "rnaseq",
+      "validated_supplementary_table", "GPL_included"
+    )$annotation
+    identical(
+      colnames(result),
+      c(
+        "feature_row_id", "original_feature_id", "gene_symbol",
+        "ensembl_gene_id", "entrez_gene_id", "description",
+        "annotation_source"
+      )
+    ) &&
+      !any(grepl("provenance", colnames(result), fixed = TRUE))
+  }
+)
+
+run_expected_contract_failure(
+  "equal-row-count unmatched annotation is accepted positionally",
+  function() {
+    source_annotation <- data.frame(
+      gene_symbol = c("WRONG_FOR_F1", "WRONG_FOR_F2"),
+      stringsAsFactors = FALSE,
+      row.names = c("unmatched_a", "unmatched_b")
+    )
+    result <- legacy_env$standardize_annotation(
+      source_annotation, c("f1", "f2"), "rnaseq",
+      "series_matrix", "GPL_included"
+    )$annotation
+    identical(result$feature_row_id, c("f1", "f2")) &&
+      identical(result$gene_symbol, c("WRONG_FOR_F1", "WRONG_FOR_F2"))
+  }
+)
+
+run_expected_contract_failure(
+  "Microarray max-mean expression and first-row annotation contributors differ",
+  function() {
+    annotation <- legacy_annotation(
+      c("probe_low", "probe_high"), c("GENE1", "GENE1"),
+      ensembl = c(NA_character_, NA_character_),
+      entrez = c("100", "100"),
+      descriptions = c("first probe annotation", "selected probe annotation")
+    )
+    expression <- rbind(
+      probe_low = c(sample_a = 1, sample_b = 1),
+      probe_high = c(sample_a = 10, sample_b = 10)
+    )
+    collapsed <- legacy_env$collapse_expression(
+      expression, annotation, "microarray",
+      "microarray_processed_log_like", "microarray_probe"
+    )
+    identical(collapsed$report$source_feature_rows, "probe_high") &&
+      identical(collapsed$annotation$original_feature_id, "probe_low") &&
+      identical(collapsed$annotation$description, "first probe annotation")
+  }
+)
+
+run_expected_contract_failure(
+  "source symbol-only annotation becomes an old gene key without reference",
+  function() {
+    annotation <- legacy_annotation(
+      "symbol_only", "ONLYSYM",
+      ensembl = NA_character_, entrez = NA_character_
+    )
+    identical(legacy_env$choose_gene_key(annotation), "ONLYSYM")
+  }
+)
+
+run_expected_contract_failure(
+  "legacy gene output identity is a symbol rather than a stable machine key",
+  function() {
+    annotation <- legacy_annotation(
+      "f1", "TP53", "ENSG00000141510", "7157"
+    )
+    collapsed <- legacy_rnaseq_collapse(annotation)
+    source_declares_symbol_identifier <- grepl(
+      'identifier_column = "gene_symbol"', release_text, fixed = TRUE
+    )
+    identical(collapsed$annotation$gene_key, "TP53") &&
+      identical(rownames(collapsed$expr), "TP53") &&
+      source_declares_symbol_identifier
+  }
+)
+
+run_expected_contract_failure(
+  "Excel-date source symbol is not explicitly flagged by v0.5.1",
+  function() {
+    source_annotation <- data.frame(
+      gene_symbol = "1-Mar",
+      ensembl_gene_id = "ENSG90000000006",
+      stringsAsFactors = FALSE,
+      row.names = "f1"
+    )
+    result <- legacy_env$standardize_annotation(
+      source_annotation, "f1", "rnaseq",
+      "validated_supplementary_table", "GPL_included"
+    )$annotation
+    identical(result$gene_symbol, "1-Mar") &&
+      !("excel_date_like" %in% colnames(result)) &&
+      !("symbol_status" %in% colnames(result))
+  }
+)
+
+cat("\nContract baseline summary\n")
+cat(
+  "fixture_contract_passes=", fixture_contract_passes, "/",
+  fixture_tests_run, "\n", sep = ""
+)
+cat(
+  "expected_v0.5.1_contract_failures_detected=",
+  expected_v051_failures_detected, "/", expected_failure_tests_run,
+  "\n", sep = ""
+)
+cat(
+  "unexpected_test_failures=", unexpected_test_failures, "\n", sep = ""
+)
+
+success <-
+  fixture_contract_passes == fixture_tests_run &&
+  expected_v051_failures_detected == expected_failure_tests_run &&
+  expected_failure_tests_run == 12L &&
+  unexpected_test_failures == 0L
+
+if (!success) {
+  cat("PHASE_B1_CONTRACT_TESTS_FAILED\n")
+  quit(save = "no", status = 1L, runLast = FALSE)
+}
+
+cat("PHASE_B1_CONTRACT_TESTS_PASS\n")

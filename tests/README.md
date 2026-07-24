@@ -130,3 +130,27 @@ production early-provenance writer, gate, dispatcher, blocked-decision writer,
 outer error handler and failure coordinator. It verifies real staging-to-failed
 movement and retained evidence without loading Bioconductor or contacting
 GEO/NCBI.
+
+## v0.6 annotation contract baseline draft
+
+Run the independent Phase B1 annotation contract baseline from the repository
+root:
+
+```sh
+bash tests/run_v0.6_annotation_contract_tests.sh
+```
+
+This suite is intentionally not included in `run_all_offline_tests.sh`. It uses
+only base R, Git, SHA-256 tooling, the frozen annotation contract and minimal
+synthetic reference fixtures. It does not contact GEO or Ensembl, load
+biomaRt, install packages or execute a production pipeline.
+
+The first test group verifies the Ensembl 110 human/mouse fixture schemas,
+manifests, row counts, SHA-256 values, character Entrez IDs, official-symbol
+authorities and exact contract output columns. The second group loads selected
+annotation helpers directly from the immutable v0.5.1 tag tree in memory and
+records known differences from the v0.6 contract as
+`EXPECTED_CONTRACT_FAILURE`. Expected legacy findings are calibration evidence,
+not suite errors. The wrapper exits zero only when every fixture/contract check
+passes, all expected legacy defects are detected and unexpected failures are
+zero.
