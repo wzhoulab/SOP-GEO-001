@@ -21,6 +21,7 @@ EXPECTED_SCRIPT <- "SOP_GEO_expression_pipeline_v0.5.1.R"
 EXPECTED_SCRIPT_LINES <- 7204L
 EXPECTED_SCRIPT_SHA256 <-
   "a8f05b92e7c947b687821253d5241133901c805e03d971b0e4a95829cff96de7"
+CANDIDATE_SCRIPT <- "SOP_GEO_expression_pipeline_v0.6.0-dev.R"
 
 CONTRACT_PATH <- "docs/annotation_contract_v1.md"
 FIXTURE_ROOT <- "tests/fixtures/annotation_reference"
@@ -47,11 +48,33 @@ EXPECTED_MANIFEST_FIELDS <- c(
   "snapshot_id", "schema_version", "ensembl_release", "species", "dataset",
   "official_symbol_attribute", "row_count", "file_sha256"
 )
+EXPECTED_FEATURE_ANNOTATION_COLUMNS <- c(
+  "feature_row_id", "original_feature_id", "feature_id_namespace",
+  "source_gene_symbol", "source_ensembl_gene_id", "source_entrez_gene_id",
+  "source_description", "official_gene_symbol", "official_symbol_authority",
+  "gene_symbol", "ensembl_gene_id", "entrez_gene_id", "description",
+  "gene_key", "gene_key_namespace", "gene_key_value", "mapping_status",
+  "symbol_status", "excel_date_like", "annotation_source",
+  "annotation_reference_id", "annotation_conflict_detail"
+)
+EXPECTED_GENE_ANNOTATION_COLUMNS <- c(
+  "gene_key", "gene_key_namespace", "gene_key_value",
+  "official_gene_symbol", "gene_symbol", "ensembl_gene_id",
+  "entrez_gene_id", "description", "mapping_status",
+  "annotation_reference_id", "n_source_features"
+)
+EXPECTED_FIELD_PROVENANCE_COLUMNS <- c(
+  "record_type", "record_id", "field_name", "field_value", "source_kind",
+  "source_locator", "source_column_or_attribute", "reference_id",
+  "transformation", "resolution_status"
+)
 
 fixture_tests_run <- 0L
 fixture_contract_passes <- 0L
 expected_failure_tests_run <- 0L
 expected_v051_failures_detected <- 0L
+v060_behavior_tests_run <- 0L
+v060_behavior_passes <- 0L
 unexpected_test_failures <- 0L
 
 fail <- function(...) {
@@ -119,6 +142,30 @@ run_expected_contract_failure <- function(description, fn) {
         description, "\n", sep = ""
       )
     }
+  }
+  invisible(outcome)
+}
+
+run_v060_behavior_test <- function(description, fn) {
+  v060_behavior_tests_run <<- v060_behavior_tests_run + 1L
+  outcome <- tryCatch(
+    {
+      fn()
+      TRUE
+    },
+    error = function(e) {
+      cat(
+        "[FAIL] v0.6 behavior: ", description, ": ",
+        conditionMessage(e), "\n", sep = ""
+      )
+      FALSE
+    }
+  )
+  if (outcome) {
+    v060_behavior_passes <<- v060_behavior_passes + 1L
+    cat("[PASS] v0.6 behavior: ", description, "\n", sep = "")
+  } else {
+    unexpected_test_failures <<- unexpected_test_failures + 1L
   }
   invisible(outcome)
 }
@@ -735,6 +782,779 @@ run_expected_contract_failure(
   }
 )
 
+# ---------------------------------------------------------------------------
+# F3. v0.6 direct behavior tests.
+#
+# These tests exercise only the annotation functions introduced by Phase B2.
+# They use the committed synthetic fixtures and temporary writer targets.
+# ---------------------------------------------------------------------------
+
+candidate_setup_error <- NULL
+candidate_ready <- tryCatch(
+  {
+    if (!file.exists(CANDIDATE_SCRIPT)) {
+      fail("Missing v0.6 candidate script: ", CANDIDATE_SCRIPT)
+    }
+    candidate_lines <- readLines(CANDIDATE_SCRIPT, warn = FALSE)
+    candidate_text <- paste0(paste(candidate_lines, collapse = "\n"), "\n")
+    candidate_expressions <- parse(text = candidate_text, keep.source = FALSE)
+    candidate_container <- new.env(parent = baseenv())
+    eval(
+      top_assignment(candidate_expressions, "main"),
+      envir = candidate_container
+    )
+    candidate_main_expressions <-
+      as.list(body(candidate_container$main))[-1L]
+    extract_literal_manifest_fields <- function(name) {
+      hits <- Filter(
+        function(x) {
+          is.call(x) && identical(x[[1L]], as.name("<-")) &&
+            identical(as.character(x[[2L]]), name) &&
+            is.call(x[[3L]]) &&
+            identical(x[[3L]][[1L]], as.name("data.frame"))
+        },
+        candidate_main_expressions
+      )
+      if (length(hits) != 1L) {
+        fail("Expected one literal data.frame assignment for ", name, ".")
+      }
+      arguments <- as.list(hits[[1L]][[3L]])[-1L]
+      argument_names <- names(hits[[1L]][[3L]])[-1L]
+      field_index <- which(argument_names == "field")
+      if (length(field_index) != 1L) {
+        fail("Expected one literal field vector for ", name, ".")
+      }
+      eval(arguments[[field_index]], envir = baseenv())
+    }
+    candidate_manifest_fields <- c(
+      extract_literal_manifest_fields("manifest"),
+      extract_literal_manifest_fields("annotation_manifest")
+    )
+    candidate_env <- new.env(parent = environment(candidate_container$main))
+    extract_candidate_local <- function(name) {
+      hits <- Filter(
+        function(x) {
+          is.call(x) && identical(x[[1L]], as.name("<-")) &&
+            identical(as.character(x[[2L]]), name)
+        },
+        candidate_main_expressions
+      )
+      if (length(hits) != 1L) {
+        fail(
+          "Expected one direct v0.6 main() definition of ", name,
+          "; found ", length(hits)
+        )
+      }
+      eval(hits[[1L]], envir = candidate_env)
+    }
+    for (name in c(
+      "write_tsv", "normalize_name", "find_column", "safe_character",
+      "strip_ensembl_version", "is_ensembl_gene", "sha256_file",
+      "is_valid_entrez_id", "unique_scalar",
+      "annotation_reference_spec", "validate_annotation_snapshot_manifest",
+      "load_annotation_snapshot", "is_excel_date_like_symbol",
+      "classify_feature_id_namespace", "parse_affymetrix_gene_assignment",
+      "standardize_annotation", "resolve_annotation_fixed_reference",
+      "choose_gene_key", "collapse_expression",
+      "validate_expression_output", "write_feature_expression",
+      "write_gene_expression"
+    )) {
+      extract_candidate_local(name)
+    }
+    candidate_env$MICROARRAY_GENE_COLLAPSE <- "max_mean"
+    candidate_env$ANNOTATION_REFERENCE_ID <-
+      "ensembl-r110-gene-crosswalk-v1"
+    TRUE
+  },
+  error = function(e) {
+    candidate_setup_error <<- conditionMessage(e)
+    FALSE
+  }
+)
+
+require_candidate <- function() {
+  if (!isTRUE(candidate_ready)) {
+    fail("v0.6 candidate API setup failed: ", candidate_setup_error)
+  }
+}
+
+fixture_expected_spec <- function(manifest) {
+  list(
+    snapshot_id = manifest_value(manifest, "snapshot_id"),
+    schema_version = manifest_value(manifest, "schema_version"),
+    ensembl_release = manifest_value(manifest, "ensembl_release"),
+    species = manifest_value(manifest, "species"),
+    dataset = manifest_value(manifest, "dataset"),
+    official_symbol_attribute =
+      manifest_value(manifest, "official_symbol_attribute")
+  )
+}
+
+load_human_fixture_snapshot <- function() {
+  candidate_env$load_annotation_snapshot(
+    HUMAN_FIXTURE, HUMAN_MANIFEST, fixture_expected_spec(human_manifest)
+  )
+}
+
+load_mouse_fixture_snapshot <- function() {
+  candidate_env$load_annotation_snapshot(
+    MOUSE_FIXTURE, MOUSE_MANIFEST, fixture_expected_spec(mouse_manifest)
+  )
+}
+
+standardize_candidate_source <- function(
+    rows, technology = "rnaseq",
+    selected_source = "validated_supplementary_table") {
+  feature_ids <- rownames(rows)
+  candidate_env$standardize_annotation(
+    rows, feature_ids, technology, selected_source, "GPL_included"
+  )
+}
+
+resolve_candidate_source <- function(
+    standardized, snapshot, technology = "rnaseq", species = "human") {
+  candidate_env$resolve_annotation_fixed_reference(
+    standardized$annotation,
+    standardized$provenance,
+    snapshot,
+    technology,
+    species
+  )
+}
+
+run_v060_behavior_test(
+  "immutable snapshot loader validates human and mouse fixtures",
+  function() {
+    require_candidate()
+    human <- load_human_fixture_snapshot()
+    mouse <- load_mouse_fixture_snapshot()
+    expect_identical(human$status, "available", "Human snapshot unavailable.")
+    expect_identical(mouse$status, "available", "Mouse snapshot unavailable.")
+    expect_identical(nrow(human$data), 14L, "Human snapshot row count changed.")
+    expect_identical(nrow(mouse$data), 6L, "Mouse snapshot row count changed.")
+    expect_true(
+      is.character(human$data$entrezgene_id),
+      "Human snapshot Entrez IDs are not character."
+    )
+    expect_true(
+      is.character(mouse$data$entrezgene_id),
+      "Mouse snapshot Entrez IDs are not character."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "snapshot loader rejects hash corruption and reports a missing snapshot",
+  function() {
+    require_candidate()
+    altered <- tempfile("sop_geo_annotation_snapshot_", fileext = ".tsv")
+    file.copy(HUMAN_FIXTURE, altered)
+    on.exit(unlink(altered, force = TRUE), add = TRUE)
+    write("corrupt", file = altered, append = TRUE)
+    corrupted <- tryCatch(
+      {
+        candidate_env$load_annotation_snapshot(
+          altered, HUMAN_MANIFEST, fixture_expected_spec(human_manifest)
+        )
+        NULL
+      },
+      error = identity
+    )
+    expect_true(inherits(corrupted, "error"), "Corrupt snapshot was accepted.")
+    missing <- candidate_env$load_annotation_snapshot(
+      tempfile("missing_snapshot_"),
+      tempfile("missing_manifest_"),
+      fixture_expected_spec(human_manifest)
+    )
+    expect_identical(
+      missing$status, "missing", "Missing snapshot status is not explicit."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "candidate pins the offline reference and required manifest contract",
+  function() {
+    require_candidate()
+    expect_true(
+      grepl("# Version: 0.6.0-dev", candidate_text, fixed = TRUE) &&
+        grepl(
+          'PIPELINE_VERSION <- "0.6.0-dev"',
+          candidate_text, fixed = TRUE
+        ),
+      "Candidate filename target, header and PIPELINE_VERSION do not agree."
+    )
+    forbidden_live_calls <- c(
+      "biomaRt::", "useEnsembl(", "getBM("
+    )
+    expect_true(
+      !any(vapply(
+        forbidden_live_calls,
+        function(value) grepl(value, candidate_text, fixed = TRUE),
+        logical(1)
+      )),
+      "Candidate contains a live annotation call."
+    )
+    required_manifest_fields <- c(
+      "annotation_schema_version", "annotation_reference_mode",
+      "annotation_reference_id", "annotation_reference_release",
+      "annotation_reference_species", "annotation_reference_dataset",
+      "annotation_reference_host", "annotation_reference_attributes",
+      "annotation_reference_snapshot_file",
+      "annotation_reference_snapshot_sha256",
+      "annotation_reference_snapshot_rows", "annotation_reference_status",
+      "annotation_source_symbol_nonempty",
+      "annotation_official_symbol_nonempty",
+      "annotation_ensembl_nonempty", "annotation_entrez_nonempty",
+      "annotation_all_three_nonempty",
+      "annotation_excel_date_like_count",
+      "annotation_excel_date_resolved_count",
+      "annotation_excel_date_unresolved_count",
+      "annotation_conflict_count", "annotation_ambiguous_count",
+      "annotation_unmapped_count", "gene_key_contract_version",
+      "gene_key_namespace_counts", "gene_level_features_eligible",
+      "gene_level_features_excluded", "gene_level_exclusion_reasons",
+      "gene_level_duplicate_groups", "gene_level_identifier",
+      "annotation_field_provenance_file",
+      "visualization_output_status", "visualization_input_level",
+      "visualization_identifier_column", "visualization_output_file"
+    )
+    expect_true(
+      !anyDuplicated(candidate_manifest_fields),
+      "Candidate manifest fields are not unique."
+    )
+    expect_true(
+      all(required_manifest_fields %in% candidate_manifest_fields),
+      "Candidate is missing a required annotation manifest field."
+    )
+    expect_true(
+      grepl(
+        'ANNOTATION_REFERENCE_RELEASE <- "110"',
+        candidate_text, fixed = TRUE
+      ),
+      "Candidate does not pin Ensembl release 110."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "source standardization preserves fields and enforces exact schema",
+  function() {
+    require_candidate()
+    source <- data.frame(
+      original_feature_id = c("ENSG00000141510.7", "custom_feature"),
+      gene_symbol = c("P53", "CUSTOM"),
+      ensembl_gene_id = c("ENSG00000141510.7", NA_character_),
+      gene_id = c("ENSG00000141510", "not_entrez"),
+      description = c("source TP53 alias", "source custom"),
+      stringsAsFactors = FALSE,
+      row.names = c("f1", "f2")
+    )
+    standardized <- standardize_candidate_source(source)
+    annotation <- standardized$annotation
+    expect_identical(
+      colnames(annotation), EXPECTED_FEATURE_ANNOTATION_COLUMNS,
+      "Feature annotation columns changed."
+    )
+    expect_identical(
+      annotation$source_gene_symbol, c("P53", "CUSTOM"),
+      "Source symbols were not preserved."
+    )
+    expect_identical(
+      annotation$source_ensembl_gene_id,
+      c("ENSG00000141510.7", NA_character_),
+      "Source Ensembl values were not preserved."
+    )
+    expect_true(
+      all(is.na(annotation$source_entrez_gene_id)),
+      "Generic nonnumeric gene_id values entered source Entrez."
+    )
+    expect_identical(
+      colnames(standardized$provenance), EXPECTED_FIELD_PROVENANCE_COLUMNS,
+      "Source provenance schema changed."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "equal-length unmatched source annotation stops instead of positional use",
+  function() {
+    require_candidate()
+    source <- data.frame(
+      gene_symbol = c("WRONG1", "WRONG2"),
+      stringsAsFactors = FALSE,
+      row.names = c("unmatched1", "unmatched2")
+    )
+    error <- tryCatch(
+      {
+        candidate_env$standardize_annotation(
+          source, c("f1", "f2"), "rnaseq",
+          "series_matrix", "GPL_included"
+        )
+        NULL
+      },
+      error = identity
+    )
+    expect_true(
+      inherits(error, "error"),
+      "Equal-length unmatched annotation was accepted positionally."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "human resolver handles stable IDs, aliases and Excel-date flags",
+  function() {
+    require_candidate()
+    snapshot <- load_human_fixture_snapshot()
+    source <- data.frame(
+      original_feature_id = c(
+        "ENSG00000141510", "ENSG00000146648", "ENSG90000000006"
+      ),
+      gene_symbol = c("TP53", "ERBB", "1-Mar"),
+      ensembl_gene_id = c(
+        "ENSG00000141510", "ENSG00000146648", "ENSG90000000006"
+      ),
+      stringsAsFactors = FALSE,
+      row.names = c("tp53", "alias", "date")
+    )
+    resolved <- resolve_candidate_source(
+      standardize_candidate_source(source), snapshot
+    )
+    annotation <- resolved$annotation
+    expect_identical(
+      annotation$gene_key,
+      c(
+        "ensembl_gene:ENSG00000141510",
+        "ensembl_gene:ENSG00000146648",
+        "ensembl_gene:ENSG90000000006"
+      ),
+      "Human stable keys are incorrect."
+    )
+    expect_identical(
+      annotation$official_gene_symbol, c("TP53", "EGFR", "SYNDATEMAR1"),
+      "Human official symbols are incorrect."
+    )
+    expect_identical(
+      annotation$source_gene_symbol, c("TP53", "ERBB", "1-Mar"),
+      "Human source symbols changed."
+    )
+    expect_identical(
+      annotation$excel_date_like, c(FALSE, FALSE, TRUE),
+      "Excel-date flags are incorrect."
+    )
+    expect_identical(
+      annotation$symbol_status,
+      c(
+        "source_equals_official",
+        "source_differs_from_official",
+        "suspected_excel_date"
+      ),
+      "Human symbol statuses are incorrect."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "resolver excludes ambiguous, multi-Entrez and conflicting evidence",
+  function() {
+    require_candidate()
+    snapshot <- load_human_fixture_snapshot()
+    source <- data.frame(
+      original_feature_id = c(
+        "probe_amb", "ENSG90000000003", "conflict", "multi_source"
+      ),
+      gene_symbol = c("SYNAMB", "SYNMULTI", "SYNCONFA", NA_character_),
+      ensembl_gene_id = c(
+        NA_character_, "ENSG90000000003", "ENSG90000000004",
+        NA_character_
+      ),
+      entrez_gene_id = c(
+        NA_character_, NA_character_, "900006", "7157;675"
+      ),
+      stringsAsFactors = FALSE,
+      row.names = c(
+        "ambiguous_symbol", "multi_entrez", "conflict_pair",
+        "multi_source"
+      )
+    )
+    resolution <- resolve_candidate_source(
+      standardize_candidate_source(source, "microarray"),
+      snapshot,
+      "microarray"
+    )
+    resolved <- resolution$annotation
+    expect_identical(
+      resolved$mapping_status,
+      c("ambiguous", "ambiguous", "conflict", "ambiguous"),
+      "Ambiguity/conflict statuses are incorrect."
+    )
+    expect_true(
+      all(is.na(resolved$gene_key)),
+      "Ambiguous/conflicting rows received stable keys."
+    )
+    expect_true(
+      all(is.na(resolved$entrez_gene_id)),
+      "Ambiguous/conflicting rows received scalar Entrez IDs."
+    )
+    expect_identical(
+      resolved$source_entrez_gene_id[4L], "7157;675",
+      "Delimited source Entrez evidence was not preserved."
+    )
+    expect_true(
+      grepl(
+        "entrez_gene:675|entrez_gene:7157",
+        resolved$annotation_conflict_detail[4L],
+        fixed = TRUE
+      ),
+      "Delimited source candidates are not deterministically audited."
+    )
+    ambiguous_candidates <- resolution$provenance[
+      resolution$provenance$record_id == "ambiguous_symbol" &
+        resolution$provenance$resolution_status == "ambiguous",
+    ]
+    expect_true(
+      nrow(ambiguous_candidates) > 1L,
+      "Ambiguous reference candidates are absent from field provenance."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "symbol-only Microarray and mouse species rules use fixed reference",
+  function() {
+    require_candidate()
+    human_snapshot <- load_human_fixture_snapshot()
+    mouse_snapshot <- load_mouse_fixture_snapshot()
+    human_source <- data.frame(
+      original_feature_id = c("probe_braf", "probe_alias"),
+      gene_symbol = c("BRAF", "ERBB"),
+      stringsAsFactors = FALSE,
+      row.names = c("probe_braf", "probe_alias")
+    )
+    human_resolved <- resolve_candidate_source(
+      standardize_candidate_source(human_source, "microarray"),
+      human_snapshot,
+      "microarray"
+    )$annotation
+    expect_identical(
+      human_resolved$mapping_status,
+      c("reference_mapped", "unmapped"),
+      "Symbol-only Microarray eligibility is incorrect."
+    )
+    expect_identical(
+      human_resolved$gene_key,
+      c("ensembl_gene:ENSG00000157764", NA_character_),
+      "Symbol-only Microarray keys are incorrect."
+    )
+    expect_true(
+      is.na(human_resolved$annotation_conflict_detail[2L]),
+      "Unmapped symbol incorrectly received conflict detail."
+    )
+    mouse_source <- data.frame(
+      original_feature_id = c("probe_gapdh", "ENSG00000141510"),
+      gene_symbol = c("Gapdh", "TP53"),
+      ensembl_gene_id = c(NA_character_, "ENSG00000141510"),
+      stringsAsFactors = FALSE,
+      row.names = c("probe_gapdh", "human_id")
+    )
+    mouse_resolved <- resolve_candidate_source(
+      standardize_candidate_source(mouse_source, "microarray"),
+      mouse_snapshot,
+      "microarray",
+      "mouse"
+    )$annotation
+    expect_identical(
+      mouse_resolved$gene_key,
+      c("ensembl_gene:ENSMUSG00000057666", NA_character_),
+      "Mouse symbol resolution or species guard is incorrect."
+    )
+    expect_identical(
+      mouse_resolved$mapping_status,
+      c("reference_mapped", "conflict"),
+      "Mouse species mismatch is not a conflict."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "missing snapshot preserves source annotation and suppresses stable keys",
+  function() {
+    require_candidate()
+    source <- data.frame(
+      original_feature_id = "ENSG00000141510",
+      gene_symbol = "TP53",
+      ensembl_gene_id = "ENSG00000141510",
+      stringsAsFactors = FALSE,
+      row.names = "f1"
+    )
+    standardized <- standardize_candidate_source(source)
+    missing <- list(
+      status = "missing",
+      data = NULL,
+      manifest = NULL,
+      spec = fixture_expected_spec(human_manifest)
+    )
+    resolved <- resolve_candidate_source(standardized, missing)$annotation
+    expect_identical(
+      resolved$source_gene_symbol, "TP53",
+      "Missing snapshot changed source annotation."
+    )
+    expect_identical(
+      resolved$mapping_status, "missing_snapshot",
+      "Missing snapshot mapping status is incorrect."
+    )
+    expect_true(is.na(resolved$gene_key), "Missing snapshot produced a key.")
+  }
+)
+
+run_v060_behavior_test(
+  "unique scalar Entrez fallback creates an Entrez namespaced key",
+  function() {
+    require_candidate()
+    snapshot <- load_mouse_fixture_snapshot()
+    fallback_row <- which(
+      snapshot$data$fixture_case == "unique_entrez_lookup"
+    )
+    expect_identical(
+      length(fallback_row), 1L,
+      "Entrez fallback fixture row is unavailable."
+    )
+    snapshot$data$ensembl_gene_id[fallback_row] <- NA_character_
+    source <- data.frame(
+      original_feature_id = "custom_entrez_feature",
+      entrez_gene_id = "990001",
+      stringsAsFactors = FALSE,
+      row.names = "entrez_only"
+    )
+    resolved <- resolve_candidate_source(
+      standardize_candidate_source(source),
+      snapshot,
+      species = "mouse"
+    )$annotation
+    expect_identical(
+      resolved$gene_key, "entrez_gene:990001",
+      "Unique Entrez fallback did not create the approved key."
+    )
+    expect_identical(
+      resolved$gene_key_namespace, "entrez_gene",
+      "Entrez fallback namespace is incorrect."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "stable-key RNA-seq collapse separates shared symbols and merges aliases",
+  function() {
+    require_candidate()
+    snapshot <- load_human_fixture_snapshot()
+    source <- data.frame(
+      original_feature_id = c(
+        "ENSG90000000006", "ENSG90000000007",
+        "ENSG00000146648", "ENSG00000146648"
+      ),
+      gene_symbol = c("1-Mar", "1-Mar", "EGFR", "ERBB"),
+      ensembl_gene_id = c(
+        "ENSG90000000006", "ENSG90000000007",
+        "ENSG00000146648", "ENSG00000146648"
+      ),
+      stringsAsFactors = FALSE,
+      row.names = c("date_a", "date_b", "alias_a", "alias_b")
+    )
+    resolved <- resolve_candidate_source(
+      standardize_candidate_source(source), snapshot
+    )
+    expression <- rbind(
+      date_a = c(s1 = 1, s2 = 2),
+      date_b = c(s1 = 3, s2 = 4),
+      alias_a = c(s1 = 5, s2 = 6),
+      alias_b = c(s1 = 7, s2 = 8)
+    )
+    collapsed <- candidate_env$collapse_expression(
+      expression, resolved$annotation, "rnaseq", "rnaseq_raw_counts", "gene"
+    )
+    expect_identical(
+      nrow(collapsed$expr), 3L,
+      "Stable-key collapse produced the wrong group count."
+    )
+    expect_true(
+      all(c(
+        "ensembl_gene:ENSG90000000006",
+        "ensembl_gene:ENSG90000000007",
+        "ensembl_gene:ENSG00000146648"
+      ) %in% rownames(collapsed$expr)),
+      "Stable-key collapse lost or merged distinct entities."
+    )
+    expect_identical(
+      unname(
+        collapsed$expr["ensembl_gene:ENSG00000146648", ]
+      ),
+      c(12, 14),
+      "Aliases sharing one stable key were not summed."
+    )
+    expect_identical(
+      colnames(collapsed$annotation), EXPECTED_GENE_ANNOTATION_COLUMNS,
+      "Gene annotation schema changed."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "Microarray max-mean gene annotation follows the selected contributor",
+  function() {
+    require_candidate()
+    snapshot <- load_human_fixture_snapshot()
+    source <- data.frame(
+      original_feature_id = c("probe_low", "probe_high"),
+      gene_symbol = c("BRAF", "BRAF"),
+      description = c("low probe", "high probe"),
+      stringsAsFactors = FALSE,
+      row.names = c("probe_low", "probe_high")
+    )
+    resolved <- resolve_candidate_source(
+      standardize_candidate_source(source, "microarray"),
+      snapshot,
+      "microarray"
+    )
+    expression <- rbind(
+      probe_low = c(s1 = 1, s2 = 1),
+      probe_high = c(s1 = 10, s2 = 10)
+    )
+    collapsed <- candidate_env$collapse_expression(
+      expression, resolved$annotation, "microarray",
+      "microarray_processed_log_like", "microarray_probe"
+    )
+    expect_identical(
+      collapsed$report$selected_feature_row, "probe_high",
+      "Max-mean report selected the wrong probe."
+    )
+    expect_identical(
+      collapsed$annotation$description, "high probe",
+      "Gene annotation did not follow the selected max-mean probe."
+    )
+    tied_expression <- rbind(
+      probe_low = c(s1 = 5, s2 = 5),
+      probe_high = c(s1 = 5, s2 = 5)
+    )
+    tied <- candidate_env$collapse_expression(
+      tied_expression, resolved$annotation, "microarray",
+      "microarray_processed_log_like", "microarray_probe"
+    )
+    expect_identical(
+      tied$report$selected_feature_row, "probe_high",
+      "Max-mean tie did not use lexical feature_row_id order."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "field provenance is exact and records reference-selected values",
+  function() {
+    require_candidate()
+    source <- data.frame(
+      original_feature_id = "ENSG00000141510",
+      gene_symbol = "P53",
+      ensembl_gene_id = "ENSG00000141510",
+      stringsAsFactors = FALSE,
+      row.names = "f1"
+    )
+    resolved <- resolve_candidate_source(
+      standardize_candidate_source(source), load_human_fixture_snapshot()
+    )
+    expect_identical(
+      colnames(resolved$provenance), EXPECTED_FIELD_PROVENANCE_COLUMNS,
+      "Field provenance columns changed."
+    )
+    official <- resolved$provenance[
+      resolved$provenance$record_id == "f1" &
+        resolved$provenance$field_name == "official_gene_symbol" &
+        resolved$provenance$resolution_status == "selected",
+    ]
+    expect_identical(nrow(official), 1L, "Official-symbol provenance missing.")
+    expect_identical(
+      official$source_kind, "reference_snapshot",
+      "Official symbol is not reference-provenanced."
+    )
+    expect_identical(
+      official$source_column_or_attribute, "hgnc_symbol",
+      "Official symbol attribute provenance is incorrect."
+    )
+    annotation <- resolved$annotation
+    for (field in colnames(annotation)) {
+      value <- as.character(annotation[[field]][1L])
+      if (is.na(value) || !nzchar(value)) next
+      selected_count <- sum(
+        resolved$provenance$record_id == "f1" &
+          resolved$provenance$field_name == field &
+          resolved$provenance$resolution_status == "selected"
+      )
+      expect_identical(
+        selected_count, 1L,
+        paste0("Selected provenance count is not one for ", field, ".")
+      )
+    }
+  }
+)
+
+run_v060_behavior_test(
+  "feature and gene expression writers enforce approved schemas",
+  function() {
+    require_candidate()
+    root <- tempfile("sop_geo_v060_writer_")
+    dir.create(root)
+    on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+    feature_expression <- rbind(
+      f1 = c(s1 = 1, s2 = 2),
+      f2 = c(s1 = 3, s2 = 4)
+    )
+    feature_path <- file.path(root, "feature.tsv")
+    candidate_env$write_feature_expression(
+      feature_expression, feature_path, c("sample_1", "sample_2")
+    )
+    feature_header <- strsplit(
+      readLines(feature_path, n = 1L), "\t", fixed = TRUE
+    )[[1L]]
+    expect_identical(
+      feature_header, c("feature_row_id", "sample_1", "sample_2"),
+      "Feature expression schema is incorrect."
+    )
+    gene_expression <- matrix(
+      c(5, 6), nrow = 1L,
+      dimnames = list("ensembl_gene:ENSG00000141510", c("s1", "s2"))
+    )
+    gene_annotation <- data.frame(
+      gene_key = "ensembl_gene:ENSG00000141510",
+      gene_key_namespace = "ensembl_gene",
+      gene_key_value = "ENSG00000141510",
+      official_gene_symbol = "TP53",
+      gene_symbol = "TP53",
+      ensembl_gene_id = "ENSG00000141510",
+      entrez_gene_id = "7157",
+      description = "tumor protein p53",
+      mapping_status = "reference_mapped",
+      annotation_reference_id =
+        "ensembl-r110-human-gene-crosswalk-fixture-v1",
+      n_source_features = 1L,
+      stringsAsFactors = FALSE
+    )
+    gene_path <- file.path(root, "gene.tsv")
+    candidate_env$write_gene_expression(
+      gene_expression, gene_annotation, gene_path, c("sample_1", "sample_2")
+    )
+    gene_header <- strsplit(
+      readLines(gene_path, n = 1L), "\t", fixed = TRUE
+    )[[1L]]
+    expect_identical(
+      gene_header,
+      c(
+        "official_gene_symbol", "entrez_gene_id", "ensembl_gene_id",
+        "gene_key", "sample_1", "sample_2"
+      ),
+      "Gene expression schema is incorrect."
+    )
+  }
+)
+
 cat("\nContract baseline summary\n")
 cat(
   "fixture_contract_passes=", fixture_contract_passes, "/",
@@ -746,6 +1566,10 @@ cat(
   "\n", sep = ""
 )
 cat(
+  "v0.6_behavior_passes=", v060_behavior_passes, "/",
+  v060_behavior_tests_run, "\n", sep = ""
+)
+cat(
   "unexpected_test_failures=", unexpected_test_failures, "\n", sep = ""
 )
 
@@ -753,6 +1577,8 @@ success <-
   fixture_contract_passes == fixture_tests_run &&
   expected_v051_failures_detected == expected_failure_tests_run &&
   expected_failure_tests_run == 12L &&
+  v060_behavior_passes == v060_behavior_tests_run &&
+  v060_behavior_tests_run == 14L &&
   unexpected_test_failures == 0L
 
 if (!success) {
