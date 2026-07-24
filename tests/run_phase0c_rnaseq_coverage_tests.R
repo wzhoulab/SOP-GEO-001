@@ -255,7 +255,7 @@ run_test("release sources without output, messages, files or package loading", f
   expect_true(!("package:Biobase" %in% search()), "Biobase was loaded.")
 })
 
-run_test("v0.5.1 release filename, version fields and source-safe CLI agree", function() {
+run_test("historical v0.5.1 filename, version fields and source-safe CLI agree", function() {
   expect_true(file.exists(RELEASE), "The v0.5.1 release script is missing.")
   expect_true(!file.exists("SOP_GEO_expression_pipeline_v0.5.1-dev.R"),
               "The development candidate remains as a second entry point.")
@@ -266,12 +266,8 @@ run_test("v0.5.1 release filename, version fields and source-safe CLI agree", fu
                    "The v0.5.1 release SHA-256 changed.")
   expect_true(nzchar(DEVELOPMENT_CANDIDATE_SHA),
               "The development candidate SHA-256 record is missing.")
-  expect_identical(
-    paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
-    RELEASE_VERSION, "VERSION does not match the v0.5.1 release."
-  )
   expect_identical(api$PIPELINE_VERSION, RELEASE_VERSION,
-                   "PIPELINE_VERSION does not match VERSION.")
+                   "Historical v0.5.1 PIPELINE_VERSION changed.")
   expect_identical(
     paste0(api$PIPELINE_NAME, "_v", api$PIPELINE_VERSION, ".R"),
     "SOP-GEO-001_v0.5.1.R", "Self-archive filename identity changed."

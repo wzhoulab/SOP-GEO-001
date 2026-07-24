@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Unified non-network entry point for Phase 1A, Phase 1B and Phase 0C checks.
+# Unified non-network entry point for historical and current release checks.
 
 set -uo pipefail
 
@@ -21,5 +21,6 @@ cd "$repo_root" || {
 bash tests/run_offline_tests.sh || exit $?
 bash tests/run_phase1b_cli_tests.sh || exit $?
 bash tests/run_phase0c_rnaseq_coverage_tests.sh || exit $?
+bash tests/run_v0.6_annotation_contract_tests.sh || exit $?
 
 printf '\nAll SOP-GEO-001 offline test phases passed.\n'

@@ -21,7 +21,30 @@ EXPECTED_SCRIPT <- "SOP_GEO_expression_pipeline_v0.5.1.R"
 EXPECTED_SCRIPT_LINES <- 7204L
 EXPECTED_SCRIPT_SHA256 <-
   "a8f05b92e7c947b687821253d5241133901c805e03d971b0e4a95829cff96de7"
-CANDIDATE_SCRIPT <- "SOP_GEO_expression_pipeline_v0.6.0-dev.R"
+CANDIDATE_SCRIPT <- "SOP_GEO_expression_pipeline_v0.6.0.R"
+EXPECTED_V060_SCRIPT_LINES <- 9030L
+EXPECTED_V060_SCRIPT_SHA256 <-
+  "e9d9884e31a872a25bb878d063c6032ddfe1c9393dd32f78d474dc6a8d4bbea6"
+SNAPSHOT_CHECKSUM_MANIFEST <-
+  "validation/ensembl110_annotation_snapshot_artifacts.sha256"
+EXPECTED_SNAPSHOT_CHECKSUMS <- c(
+  paste0(
+    "5b9de1572db5cfecedbee00295ab7736e2c313ce209a3b0d2ac2ae67017fc788",
+    "  ensembl110_human_gene_crosswalk.tsv"
+  ),
+  paste0(
+    "7bf6abdf3287b4a409b640a965dc54acbeb23ba7db443a522221fdbfbfd05904",
+    "  ensembl110_human_gene_crosswalk.manifest.tsv"
+  ),
+  paste0(
+    "b3b08ca0b51a66be658d4c93cd817426c50d3568eb0294914f1e41f5822d2d74",
+    "  ensembl110_mouse_gene_crosswalk.tsv"
+  ),
+  paste0(
+    "80599d106e4e747d38bab5710a02dbd774222c795f8f774ab1c2ed076f51cf97",
+    "  ensembl110_mouse_gene_crosswalk.manifest.tsv"
+  )
+)
 
 CONTRACT_PATH <- "docs/annotation_contract_v1.md"
 FIXTURE_ROOT <- "tests/fixtures/annotation_reference"
@@ -279,6 +302,45 @@ run_fixture_contract_test("v0.5.1 release identity gate", function() {
   expect_identical(
     release_sha, EXPECTED_SCRIPT_SHA256,
     "v0.5.1 script SHA-256 changed."
+  )
+})
+
+run_fixture_contract_test("v0.6.0 release-preparation identity is exact", function() {
+  expect_true(file.exists(CANDIDATE_SCRIPT), "Formal v0.6.0 script is missing.")
+  expect_true(
+    !file.exists("SOP_GEO_expression_pipeline_v0.6.0-dev.R"),
+    "v0.6.0-dev remains as a second production entry point."
+  )
+  lines <- readLines(CANDIDATE_SCRIPT, warn = FALSE)
+  expect_identical(
+    length(lines), EXPECTED_V060_SCRIPT_LINES,
+    "Formal v0.6.0 script line count changed."
+  )
+  expect_identical(
+    sha256_file(CANDIDATE_SCRIPT), EXPECTED_V060_SCRIPT_SHA256,
+    "Formal v0.6.0 script SHA-256 changed."
+  )
+  expect_identical(
+    sum(lines == "# Version: 0.6.0"), 1L,
+    "Formal v0.6.0 header identity is missing or duplicated."
+  )
+  expect_identical(
+    sum(lines == paste0(
+      "# Status: Internal Stable Production Release only when obtained from ",
+      "the PI-approved annotated v0.6.0 tag"
+    )),
+    1L,
+    "Formal v0.6.0 conditional release status changed."
+  )
+  expect_identical(
+    paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
+    "0.6.0",
+    "Repository VERSION is not v0.6.0."
+  )
+  expect_identical(
+    readLines(SNAPSHOT_CHECKSUM_MANIFEST, warn = FALSE),
+    EXPECTED_SNAPSHOT_CHECKSUMS,
+    "Ensembl 110 deployment artifact checksums changed."
   )
 })
 
@@ -1002,11 +1064,16 @@ run_v060_behavior_test(
   function() {
     require_candidate()
     expect_true(
-      grepl("# Version: 0.6.0-dev", candidate_text, fixed = TRUE) &&
+      grepl("# Version: 0.6.0", candidate_text, fixed = TRUE) &&
         grepl(
-          'PIPELINE_VERSION <- "0.6.0-dev"',
+          'PIPELINE_VERSION <- "0.6.0"',
           candidate_text, fixed = TRUE
-        ),
+        ) &&
+        identical(
+          paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
+          "0.6.0"
+        ) &&
+        !file.exists("SOP_GEO_expression_pipeline_v0.6.0-dev.R"),
       "Candidate filename target, header and PIPELINE_VERSION do not agree."
     )
     forbidden_live_calls <- c(
