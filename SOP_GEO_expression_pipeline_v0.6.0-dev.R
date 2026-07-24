@@ -7330,6 +7330,8 @@ collapse_expression <- function(
                 dimnames = list(names(groups), colnames(expr2)))
   selected_rows <- rep(NA_character_, length(groups))
   method <- character(length(groups))
+  contribution_role <- rep(NA_character_, nrow(ann2))
+  group_authority <- rep(NA_character_, length(groups))
   gene_annotation_rows <- vector("list", length(groups))
 
   j <- 0L
@@ -7343,6 +7345,7 @@ collapse_expression <- function(
       selected_local <- 1L
       selected_rows[j] <- ann2$feature_row_id[idx[1L]]
       method[j] <- "single_feature"
+      contribution_role[idx] <- "selected_single_feature"
     } else if (technology == "microarray" && MICROARRAY_GENE_COLLAPSE == "max_mean") {
       feature_means <- rowMeans(sub, na.rm = TRUE)
       feature_means[is.nan(feature_means)] <- -Inf
@@ -7352,21 +7355,29 @@ collapse_expression <- function(
       selected_local <- local
       selected_rows[j] <- ann2$feature_row_id[idx[local]]
       method[j] <- "microarray_max_mean_probe"
+      contribution_role[idx] <- "not_selected_probe"
+      contribution_role[idx[local]] <- "selected_max_mean_probe"
     } else if (technology == "microarray" && MICROARRAY_GENE_COLLAPSE == "mean") {
       out[j, ] <- colMeans(sub, na.rm = TRUE)
       method[j] <- "microarray_probe_mean"
+      contribution_role[idx] <- "mean_contributor"
     } else if (technology == "microarray" && MICROARRAY_GENE_COLLAPSE == "none") {
       return(list(expr = NULL, annotation = NULL, provenance = NULL,
                   report = data.frame(note = "Gene-level collapse disabled")))
     } else if (scale_type == "rnaseq_raw_counts") {
       out[j, ] <- colSums(sub, na.rm = TRUE)
       method[j] <- "rnaseq_duplicate_gene_sum"
+      contribution_role[idx] <- "sum_contributor"
     } else {
       out[j, ] <- colMeans(sub, na.rm = TRUE)
       method[j] <- "duplicate_abundance_mean"
+      contribution_role[idx] <- "mean_contributor"
     }
 
     group_annotation <- ann2[idx, , drop = FALSE]
+    group_authority[j] <- unique_scalar(
+      group_annotation$official_symbol_authority
+    )
     representative <- if (!is.na(selected_local)) {
       group_annotation[selected_local, , drop = FALSE]
     } else {
@@ -7421,6 +7432,11 @@ collapse_expression <- function(
     ),
     selected_feature_row = selected_rows,
     collapse_method = method,
+    contribution_roles = vapply(
+      groups,
+      function(idx) paste(contribution_role[idx], collapse = ";"),
+      character(1)
+    ),
     stringsAsFactors = FALSE
   )
   excluded <- which(!keep)
@@ -7433,6 +7449,7 @@ collapse_expression <- function(
       source_feature_rows = NA_character_,
       selected_feature_row = NA_character_,
       collapse_method = NA_character_,
+      contribution_roles = NA_character_,
       exclusion_reason = annotation_df$mapping_status[excluded],
       stringsAsFactors = FALSE
     )
@@ -7441,105 +7458,200 @@ collapse_expression <- function(
   } else {
     report$exclusion_reason <- NA_character_
   }
-  gene_provenance <- list()
-  for (i in seq_len(nrow(gene_ann))) {
-    reference_fields <- c(
-      official_gene_symbol = "official_symbol",
-      gene_symbol = "official_symbol",
-      ensembl_gene_id = "ensembl_gene_id",
-      entrez_gene_id = "entrezgene_id"
+  contributor_map <- data.frame(
+    gene_key = key2,
+    feature_row_id = ann2$feature_row_id,
+    contribution_role = contribution_role,
+    contributor_order = seq_along(key2),
+    stringsAsFactors = FALSE
+  )
+  if (any(is.na(contributor_map$contribution_role)) ||
+      anyDuplicated(contributor_map$feature_row_id)) {
+    stop("Stable-key collapse contributor map is incomplete or duplicated.")
+  }
+
+  gene_provenance_started_at <- Sys.time()
+  provenance_join <- NULL
+  if (!is.null(field_provenance)) {
+    selected_feature_provenance <- field_provenance[
+      field_provenance$record_type == "feature" &
+        field_provenance$resolution_status == "selected",
+      c(
+        "record_id", "field_name", "field_value", "source_kind",
+        "source_locator", "source_column_or_attribute", "reference_id",
+        "transformation", "resolution_status"
+      ),
+      drop = FALSE
+    ]
+    colnames(selected_feature_provenance)[
+      colnames(selected_feature_provenance) == "record_id"
+    ] <- "feature_row_id"
+    selected_feature_provenance$provenance_order <-
+      seq_len(nrow(selected_feature_provenance))
+    provenance_join <- merge(
+      contributor_map,
+      selected_feature_provenance,
+      by = "feature_row_id",
+      all = FALSE,
+      sort = FALSE
     )
-    group_authority <- unique_scalar(
-      ann2[
-        groups[[gene_ann$gene_key[i]]],
-        "official_symbol_authority"
-      ]
-    )
-    authority_attribute <- if (identical(group_authority, "MGI")) {
-      "mgi_symbol"
-    } else {
-      "hgnc_symbol"
-    }
-    reference_fields[reference_fields == "official_symbol"] <-
-      authority_attribute
-    for (field in colnames(gene_ann)) {
-      value <- safe_character(gene_ann[[field]][i])
-      if (is.na(value)) next
-      is_reference <- field %in% names(reference_fields)
-      lineage <- if (!is.null(field_provenance) && field == "description") {
-        contributor_ids <- ann2$feature_row_id[
-          groups[[gene_ann$gene_key[i]]]
-        ]
-        candidates <- field_provenance[
-          field_provenance$record_type == "feature" &
-            field_provenance$record_id %in% contributor_ids &
-            field_provenance$field_name == "description" &
-            !is.na(field_provenance$field_value) &
-            field_provenance$field_value == value &
-            field_provenance$resolution_status == "selected",
-          c(
-            "source_kind", "source_locator",
-            "source_column_or_attribute", "reference_id"
-          ),
-          drop = FALSE
-        ]
-        unique(candidates)
-      } else {
-        NULL
-      }
-      has_lineage <- !is.null(lineage) && nrow(lineage) == 1L
-      gene_provenance[[length(gene_provenance) + 1L]] <- data.frame(
-        record_type = "gene",
-        record_id = gene_ann$gene_key[i],
-        field_name = field,
-        field_value = value,
-        source_kind = if (has_lineage) {
-          lineage$source_kind
-        } else if (is_reference) {
-          "reference_snapshot"
-        } else {
-          "derived_contract_field"
-        },
-        source_locator = if (has_lineage) {
-          lineage$source_locator
-        } else if (is_reference) {
-          gene_ann$annotation_reference_id[i]
-        } else {
-          "stable_gene_key_v1"
-        },
-        source_column_or_attribute = if (has_lineage) {
-          lineage$source_column_or_attribute
-        } else if (is_reference) {
-          unname(reference_fields[field])
-        } else {
-          field
-        },
-        reference_id = if (has_lineage) {
-          lineage$reference_id
-        } else if (is_reference) {
-          gene_ann$annotation_reference_id[i]
-        } else {
-          NA_character_
-        },
-        transformation = if (field == "description" &&
-                             !is.na(selected_rows[i])) {
-          "representative_feature_selection"
-        } else {
-          "stable_key_collapse"
-        },
-        resolution_status = "selected",
-        stringsAsFactors = FALSE
+    provenance_join <- provenance_join[
+      order(
+        provenance_join$contributor_order,
+        provenance_join$provenance_order
+      ),
+      , drop = FALSE
+    ]
+    rownames(provenance_join) <- NULL
+  }
+
+  lineage_summary <- NULL
+  if (!is.null(provenance_join) && nrow(provenance_join)) {
+    description_lineage <- provenance_join[
+      provenance_join$field_name == "description" &
+        !is.na(provenance_join$field_value) &
+        provenance_join$contribution_role != "not_selected_probe",
+      c(
+        "gene_key", "field_value", "source_kind", "source_locator",
+        "source_column_or_attribute", "reference_id"
+      ),
+      drop = FALSE
+    ]
+    description_lineage <- unique(description_lineage)
+    if (nrow(description_lineage)) {
+      lineage_key <- paste(
+        description_lineage$gene_key,
+        description_lineage$field_value,
+        sep = "\035"
       )
+      key_levels <- unique(lineage_key)
+      key_index <- match(lineage_key, key_levels)
+      key_count <- tabulate(key_index, nbins = length(key_levels))
+      first <- !duplicated(lineage_key)
+      lineage_summary <- description_lineage[first, , drop = FALSE]
+      lineage_summary$lineage_key <- lineage_key[first]
+      lineage_summary$n_lineages <- key_count[
+        match(lineage_summary$lineage_key, key_levels)
+      ]
     }
   }
-  gene_provenance <- if (length(gene_provenance)) {
-    do.call(rbind, gene_provenance)
+
+  reference_fields <- c(
+    "official_gene_symbol", "gene_symbol",
+    "ensembl_gene_id", "entrez_gene_id"
+  )
+  gene_provenance_rows <- list()
+  for (field in colnames(gene_ann)) {
+    values <- safe_character(gene_ann[[field]])
+    keep_field <- which(!is.na(values))
+    if (!length(keep_field)) next
+    n_field <- length(keep_field)
+    is_reference <- field %in% reference_fields
+    source_kind <- rep(
+      if (is_reference) {
+        "reference_snapshot"
+      } else {
+        "derived_contract_field"
+      },
+      n_field
+    )
+    source_locator <- if (is_reference) {
+      safe_character(gene_ann$annotation_reference_id[keep_field])
+    } else {
+      rep("stable_gene_key_v1", n_field)
+    }
+    source_column_or_attribute <- rep(field, n_field)
+    if (field %in% c("official_gene_symbol", "gene_symbol")) {
+      source_column_or_attribute <- ifelse(
+        group_authority[keep_field] == "MGI",
+        "mgi_symbol", "hgnc_symbol"
+      )
+    } else if (field == "entrez_gene_id") {
+      source_column_or_attribute[] <- "entrezgene_id"
+    }
+    provenance_reference_id <- if (is_reference) {
+      safe_character(gene_ann$annotation_reference_id[keep_field])
+    } else {
+      rep(NA_character_, n_field)
+    }
+    transformation <- if (
+      field == "description"
+    ) {
+      ifelse(
+        !is.na(selected_rows[keep_field]),
+        "representative_feature_selection",
+        "stable_key_collapse"
+      )
+    } else {
+      rep("stable_key_collapse", n_field)
+    }
+
+    if (field == "description" && !is.null(lineage_summary)) {
+      target_key <- paste(
+        gene_ann$gene_key[keep_field], values[keep_field], sep = "\035"
+      )
+      lineage_position <- match(
+        target_key, lineage_summary$lineage_key
+      )
+      has_lineage <- !is.na(lineage_position) &
+        lineage_summary$n_lineages[lineage_position] == 1L
+      if (any(has_lineage)) {
+        position <- lineage_position[has_lineage]
+        source_kind[has_lineage] <-
+          lineage_summary$source_kind[position]
+        source_locator[has_lineage] <-
+          lineage_summary$source_locator[position]
+        source_column_or_attribute[has_lineage] <-
+          lineage_summary$source_column_or_attribute[position]
+        provenance_reference_id[has_lineage] <-
+          lineage_summary$reference_id[position]
+      }
+    }
+    gene_provenance_rows[[
+      length(gene_provenance_rows) + 1L
+    ]] <- data.frame(
+      record_type = "gene",
+      record_id = gene_ann$gene_key[keep_field],
+      field_name = field,
+      field_value = values[keep_field],
+      source_kind = source_kind,
+      source_locator = source_locator,
+      source_column_or_attribute = source_column_or_attribute,
+      reference_id = provenance_reference_id,
+      transformation = transformation,
+      resolution_status = "selected",
+      stringsAsFactors = FALSE
+    )
+  }
+  gene_provenance <- if (length(gene_provenance_rows)) {
+    do.call(rbind, gene_provenance_rows)
   } else {
     NULL
   }
+  if (!is.null(gene_provenance)) {
+    gene_provenance_key <- paste(
+      gene_provenance$record_id,
+      gene_provenance$field_name,
+      sep = "\035"
+    )
+    if (anyDuplicated(gene_provenance_key)) {
+      stop("Gene-level selected provenance is duplicated by gene and field.")
+    }
+    rownames(gene_provenance) <- NULL
+  }
+  gene_provenance_elapsed_seconds <- as.numeric(
+    difftime(Sys.time(), gene_provenance_started_at, units = "secs")
+  )
   list(
     expr = out, annotation = gene_ann,
-    provenance = gene_provenance, report = report
+    provenance = gene_provenance, report = report,
+    contributors = contributor_map[, c(
+      "gene_key", "feature_row_id", "contribution_role"
+    ), drop = FALSE],
+    timing = list(
+      gene_provenance_elapsed_seconds =
+        gene_provenance_elapsed_seconds
+    )
   )
 }
 
@@ -7713,9 +7825,39 @@ if (scale_class$confidence == "low" && STOP_WHEN_UNCERTAIN) {
 }
 
 feature_type <- infer_feature_type(annotation_std, study_class$technology)
+gene_collapse_started_at <- Sys.time()
+log_message(
+  "INFO", "Stable-key gene collapse started: eligible_features=",
+  sum(!is.na(choose_gene_key(annotation_std))),
+  "; feature_type=", feature_type,
+  "; scale_type=", scale_class$type
+)
 collapsed <- collapse_expression(
   expr, annotation_std, study_class$technology, scale_class$type, feature_type,
   field_provenance = annotation_field_provenance
+)
+gene_collapse_elapsed_seconds <- as.numeric(
+  difftime(Sys.time(), gene_collapse_started_at, units = "secs")
+)
+gene_provenance_elapsed_seconds <- if (
+  is.list(collapsed$timing) &&
+  !is.null(collapsed$timing$gene_provenance_elapsed_seconds)
+) {
+  collapsed$timing$gene_provenance_elapsed_seconds
+} else {
+  NA_real_
+}
+log_message(
+  "INFO", "Stable-key gene collapse completed: elapsed_seconds=",
+  format(round(gene_collapse_elapsed_seconds, 3), nsmall = 3),
+  "; gene_provenance_elapsed_seconds=",
+  if (is.na(gene_provenance_elapsed_seconds)) {
+    "not_applicable"
+  } else {
+    format(round(gene_provenance_elapsed_seconds, 3), nsmall = 3)
+  },
+  "; gene_rows=",
+  if (is.null(collapsed$expr)) 0L else nrow(collapsed$expr)
 )
 
 gene_level_identifier <- "not_generated"

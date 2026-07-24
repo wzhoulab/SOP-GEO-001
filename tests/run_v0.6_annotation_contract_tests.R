@@ -1450,7 +1450,8 @@ run_v060_behavior_test(
     )
     collapsed <- candidate_env$collapse_expression(
       expression, resolved$annotation, "microarray",
-      "microarray_processed_log_like", "microarray_probe"
+      "microarray_processed_log_like", "microarray_probe",
+      field_provenance = resolved$provenance
     )
     expect_identical(
       collapsed$report$selected_feature_row, "probe_high",
@@ -1459,6 +1460,28 @@ run_v060_behavior_test(
     expect_identical(
       collapsed$annotation$description, "high probe",
       "Gene annotation did not follow the selected max-mean probe."
+    )
+    expect_identical(
+      collapsed$contributors$contribution_role,
+      c("not_selected_probe", "selected_max_mean_probe"),
+      "Max-mean contributor roles are incorrect."
+    )
+    description_provenance <- collapsed$provenance[
+      collapsed$provenance$field_name == "description",
+      , drop = FALSE
+    ]
+    expect_identical(
+      description_provenance$field_value, "high probe",
+      "Gene description provenance did not follow the selected probe."
+    )
+    expect_identical(
+      description_provenance$source_kind, "author_table",
+      "Selected probe description lost source provenance."
+    )
+    expect_identical(
+      description_provenance$transformation,
+      "representative_feature_selection",
+      "Selected probe provenance lacks representative-selection lineage."
     )
     tied_expression <- rbind(
       probe_low = c(s1 = 5, s2 = 5),
@@ -1471,6 +1494,111 @@ run_v060_behavior_test(
     expect_identical(
       tied$report$selected_feature_row, "probe_high",
       "Max-mean tie did not use lexical feature_row_id order."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "gene provenance joins multiple contributors without duplication",
+  function() {
+    require_candidate()
+    source <- data.frame(
+      original_feature_id = c(
+        "ENSG00000141510", "ENSG00000141510",
+        "ENSG00000139618", "ENSG00000139618"
+      ),
+      gene_symbol = c("TP53", "P53", "BRCA2", "BRCC2"),
+      ensembl_gene_id = c(
+        "ENSG00000141510", "ENSG00000141510",
+        "ENSG00000139618", "ENSG00000139618"
+      ),
+      description = c(
+        "TP53 source lineage", "TP53 source lineage",
+        "BRCA2 source lineage", "BRCA2 source lineage"
+      ),
+      stringsAsFactors = FALSE,
+      row.names = c("tp53_a", "tp53_b", "brca2_a", "brca2_b")
+    )
+    resolved <- resolve_candidate_source(
+      standardize_candidate_source(source),
+      load_human_fixture_snapshot()
+    )
+    expression <- rbind(
+      tp53_a = c(s1 = 1, s2 = 2),
+      tp53_b = c(s1 = 3, s2 = 4),
+      brca2_a = c(s1 = 5, s2 = 6),
+      brca2_b = c(s1 = 7, s2 = 8)
+    )
+    collapsed <- candidate_env$collapse_expression(
+      expression, resolved$annotation, "rnaseq",
+      "rnaseq_raw_counts", "gene",
+      field_provenance = resolved$provenance
+    )
+    expect_identical(
+      nrow(collapsed$expr), 2L,
+      "Four features did not collapse to two stable genes."
+    )
+    expect_identical(
+      colnames(collapsed$contributors),
+      c("gene_key", "feature_row_id", "contribution_role"),
+      "Contributor-map schema is incorrect."
+    )
+    expect_identical(
+      collapsed$contributors$feature_row_id,
+      rownames(expression),
+      "Contributor map changed feature order."
+    )
+    expect_true(
+      all(collapsed$contributors$contribution_role == "sum_contributor"),
+      "RNA-seq contributors lack sum roles."
+    )
+    provenance_key <- paste(
+      collapsed$provenance$record_id,
+      collapsed$provenance$field_name,
+      sep = "\035"
+    )
+    expect_true(
+      !anyDuplicated(provenance_key),
+      "Gene selected provenance is duplicated by gene and field."
+    )
+    expected_rows <- sum(vapply(
+      collapsed$annotation,
+      function(values) {
+        values <- as.character(values)
+        sum(!is.na(values) & nzchar(values))
+      },
+      integer(1)
+    ))
+    expect_identical(
+      nrow(collapsed$provenance), expected_rows,
+      "Gene provenance inflated beyond one selected row per populated field."
+    )
+    description_provenance <- collapsed$provenance[
+      collapsed$provenance$field_name == "description",
+      , drop = FALSE
+    ]
+    expect_identical(
+      sort(description_provenance$field_value),
+      sort(c("TP53 source lineage", "BRCA2 source lineage")),
+      "Joined description lineage is incorrect."
+    )
+    expect_true(
+      all(description_provenance$source_kind == "author_table"),
+      "Joined source description provenance was not retained."
+    )
+    collapse_text <- paste(
+      deparse(candidate_env$collapse_expression), collapse = "\n"
+    )
+    expect_true(
+      !grepl(
+        "for (i in seq_len(nrow(gene_ann)))",
+        collapse_text, fixed = TRUE
+      ) &&
+        !grepl(
+          "field_provenance$record_id %in% contributor_ids",
+          collapse_text, fixed = TRUE
+        ),
+      "Gene provenance retains a per-gene full-table filter."
     )
   }
 )
@@ -1659,7 +1787,7 @@ success <-
   expected_v051_failures_detected == expected_failure_tests_run &&
   expected_failure_tests_run == 12L &&
   v060_behavior_passes == v060_behavior_tests_run &&
-  v060_behavior_tests_run == 15L &&
+  v060_behavior_tests_run == 16L &&
   unexpected_test_failures == 0L
 
 if (!success) {
