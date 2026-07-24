@@ -45,8 +45,9 @@ EXPECTED_FIXTURE_COLUMNS <- c(
 )
 EXPECTED_MANIFEST_COLUMNS <- c("field", "value")
 EXPECTED_MANIFEST_FIELDS <- c(
-  "snapshot_id", "schema_version", "ensembl_release", "species", "dataset",
-  "official_symbol_attribute", "row_count", "file_sha256"
+  "snapshot_id", "schema_version", "archive_host", "ensembl_release",
+  "species", "dataset", "official_symbol_attribute", "row_count",
+  "file_sha256"
 )
 EXPECTED_FEATURE_ANNOTATION_COLUMNS <- c(
   "feature_row_id", "original_feature_id", "feature_id_namespace",
@@ -372,6 +373,16 @@ run_fixture_contract_test("official symbol authorities are HGNC and MGI", functi
     manifest_value(mouse_manifest, "official_symbol_attribute"),
     "mgi_symbol",
     "Mouse manifest does not pin mgi_symbol."
+  )
+  expect_identical(
+    manifest_value(human_manifest, "archive_host"),
+    "https://jul2023.archive.ensembl.org",
+    "Human manifest does not pin the Ensembl 110 archive host."
+  )
+  expect_identical(
+    manifest_value(mouse_manifest, "archive_host"),
+    "https://jul2023.archive.ensembl.org",
+    "Mouse manifest does not pin the Ensembl 110 archive host."
   )
 })
 
@@ -852,9 +863,11 @@ candidate_ready <- tryCatch(
       "strip_ensembl_version", "is_ensembl_gene", "sha256_file",
       "is_valid_entrez_id", "unique_scalar",
       "annotation_reference_spec", "validate_annotation_snapshot_manifest",
-      "load_annotation_snapshot", "is_excel_date_like_symbol",
+      "build_annotation_reference_index", "load_annotation_snapshot",
+      "is_excel_date_like_symbol",
       "classify_feature_id_namespace", "parse_affymetrix_gene_assignment",
-      "standardize_annotation", "resolve_annotation_fixed_reference",
+      "standardize_annotation", "complete_selected_annotation_provenance",
+      "resolve_annotation_fixed_reference",
       "choose_gene_key", "collapse_expression",
       "validate_expression_output", "write_feature_expression",
       "write_gene_expression"
@@ -882,6 +895,7 @@ fixture_expected_spec <- function(manifest) {
   list(
     snapshot_id = manifest_value(manifest, "snapshot_id"),
     schema_version = manifest_value(manifest, "schema_version"),
+    archive_host = manifest_value(manifest, "archive_host"),
     ensembl_release = manifest_value(manifest, "ensembl_release"),
     species = manifest_value(manifest, "species"),
     dataset = manifest_value(manifest, "dataset"),
@@ -939,6 +953,17 @@ run_v060_behavior_test(
     expect_true(
       is.character(mouse$data$entrezgene_id),
       "Mouse snapshot Entrez IDs are not character."
+    )
+    expect_identical(
+      human$index$schema_version,
+      "annotation_reference_index_v1",
+      "Human keyed reference index is unavailable."
+    )
+    expect_true(
+      all(c(
+        "ensembl_gene_id", "entrez_gene_id", "official_gene_symbol"
+      ) %in% names(human$index)),
+      "Human keyed reference summaries are incomplete."
     )
   }
 )
@@ -1321,6 +1346,9 @@ run_v060_behavior_test(
       "Entrez fallback fixture row is unavailable."
     )
     snapshot$data$ensembl_gene_id[fallback_row] <- NA_character_
+    snapshot$index <- candidate_env$build_annotation_reference_index(
+      snapshot$data
+    )
     source <- data.frame(
       original_feature_id = "custom_entrez_feature",
       entrez_gene_id = "990001",
@@ -1497,6 +1525,59 @@ run_v060_behavior_test(
 )
 
 run_v060_behavior_test(
+  "resolver uses keyed summaries and vectorized field provenance",
+  function() {
+    require_candidate()
+    resolver_text <- paste(
+      deparse(candidate_env$resolve_annotation_fixed_reference),
+      collapse = "\n"
+    )
+    provenance_text <- paste(
+      deparse(candidate_env$complete_selected_annotation_provenance),
+      collapse = "\n"
+    )
+    expect_true(
+      !grepl("which(reference$", resolver_text, fixed = TRUE) &&
+        !grepl(
+          "for (i in seq_len(nrow(annotation_df)))",
+          resolver_text, fixed = TRUE
+        ),
+      "Resolver still performs a per-feature full reference scan."
+    )
+    expect_true(
+      !grepl(
+        "for (i in seq_len(nrow(annotation)))",
+        provenance_text, fixed = TRUE
+      ),
+      "Field provenance still performs a feature-by-field scan."
+    )
+    n <- 2000L
+    source <- data.frame(
+      original_feature_id = rep("ENSG00000141510", n),
+      gene_symbol = rep("TP53", n),
+      ensembl_gene_id = rep("ENSG00000141510", n),
+      stringsAsFactors = FALSE,
+      row.names = paste0("indexed_", seq_len(n))
+    )
+    elapsed <- system.time({
+      resolved <- resolve_candidate_source(
+        standardize_candidate_source(source),
+        load_human_fixture_snapshot()
+      )
+    })[["elapsed"]]
+    expect_identical(
+      unique(resolved$annotation$gene_key),
+      "ensembl_gene:ENSG00000141510",
+      "Indexed resolver changed stable-key output."
+    )
+    expect_true(
+      elapsed < 10,
+      paste0("Indexed synthetic resolution exceeded 10 seconds: ", elapsed)
+    )
+  }
+)
+
+run_v060_behavior_test(
   "feature and gene expression writers enforce approved schemas",
   function() {
     require_candidate()
@@ -1578,7 +1659,7 @@ success <-
   expected_v051_failures_detected == expected_failure_tests_run &&
   expected_failure_tests_run == 12L &&
   v060_behavior_passes == v060_behavior_tests_run &&
-  v060_behavior_tests_run == 14L &&
+  v060_behavior_tests_run == 15L &&
   unexpected_test_failures == 0L
 
 if (!success) {

@@ -2244,8 +2244,9 @@ validate_annotation_snapshot_manifest <- function(manifest_path, snapshot_path,
   )
   expected_columns <- c("field", "value")
   expected_fields <- c(
-    "snapshot_id", "schema_version", "ensembl_release", "species", "dataset",
-    "official_symbol_attribute", "row_count", "file_sha256"
+    "snapshot_id", "schema_version", "archive_host", "ensembl_release",
+    "species", "dataset", "official_symbol_attribute", "row_count",
+    "file_sha256"
   )
   if (!identical(colnames(manifest), expected_columns) ||
       !identical(manifest$field, expected_fields) ||
@@ -2256,6 +2257,7 @@ validate_annotation_snapshot_manifest <- function(manifest_path, snapshot_path,
   checks <- c(
     snapshot_id = expected_spec$snapshot_id,
     schema_version = expected_spec$schema_version,
+    archive_host = expected_spec$archive_host,
     ensembl_release = expected_spec$ensembl_release,
     species = expected_spec$species,
     dataset = expected_spec$dataset,
@@ -2291,6 +2293,70 @@ validate_annotation_snapshot_manifest <- function(manifest_path, snapshot_path,
     values = stats::setNames(manifest$value, manifest$field),
     row_count = row_count,
     file_sha256 = observed_sha256
+  )
+}
+
+build_annotation_reference_index <- function(snapshot) {
+  entity_columns <- c(
+    "ensembl_gene_id", "official_gene_symbol",
+    "official_symbol_authority", "entrezgene_id", "description"
+  )
+  if (!all(entity_columns %in% colnames(snapshot))) {
+    stop("Cannot index an annotation snapshot with missing entity fields.")
+  }
+  entities <- unique(snapshot[, entity_columns, drop = FALSE])
+  rownames(entities) <- NULL
+  pair_separator <- "\034"
+  pair_key <- ifelse(
+    !is.na(entities$ensembl_gene_id) & !is.na(entities$entrezgene_id),
+    paste(
+      entities$ensembl_gene_id, entities$entrezgene_id,
+      sep = pair_separator
+    ),
+    NA_character_
+  )
+  build_keyed_summary <- function(values) {
+    valid <- !is.na(values) & nzchar(values)
+    keys <- unique(values[valid])
+    if (!length(keys)) {
+      return(data.frame(
+        key = character(),
+        candidate_signature = character(),
+        n_candidates = integer(),
+        entity_row = integer(),
+        stringsAsFactors = FALSE
+      ))
+    }
+    key_index <- match(values[valid], keys)
+    groups <- split(
+      which(valid),
+      factor(key_index, levels = seq_along(keys)),
+      drop = FALSE
+    )
+    n_candidates <- lengths(groups)
+    data.frame(
+      key = keys,
+      candidate_signature = vapply(
+        groups, paste, collapse = ",", character(1)
+      ),
+      n_candidates = as.integer(n_candidates),
+      entity_row = as.integer(vapply(
+        groups,
+        function(rows) if (length(rows) == 1L) rows else NA_integer_,
+        integer(1)
+      )),
+      stringsAsFactors = FALSE
+    )
+  }
+  list(
+    schema_version = "annotation_reference_index_v1",
+    pair_separator = pair_separator,
+    entities = entities,
+    ensembl_gene_id = build_keyed_summary(entities$ensembl_gene_id),
+    entrez_gene_id = build_keyed_summary(entities$entrezgene_id),
+    official_gene_symbol =
+      build_keyed_summary(entities$official_gene_symbol),
+    ensembl_entrez_pair = build_keyed_summary(pair_key)
   )
 }
 
@@ -2375,9 +2441,11 @@ load_annotation_snapshot <- function(snapshot_path, manifest_path,
   if (any(!valid_ensembl)) {
     stop("Annotation snapshot contains a wrong-species Ensembl gene ID.")
   }
+  index <- build_annotation_reference_index(snapshot)
   list(
     status = "available",
     data = snapshot,
+    index = index,
     manifest = manifest,
     spec = expected_spec,
     detail = "Fixed annotation snapshot verified."
@@ -6327,6 +6395,183 @@ standardize_annotation <- function(annotation_df, feature_ids, technology,
   )
 }
 
+complete_selected_annotation_provenance <- function(
+    annotation, provenance, snapshot_result, reference_id) {
+  provenance_columns <- c(
+    "record_type", "record_id", "field_name", "field_value", "source_kind",
+    "source_locator", "source_column_or_attribute", "reference_id",
+    "transformation", "resolution_status"
+  )
+  key_separator <- "\035"
+  selected_rows <- provenance$record_type == "feature" &
+    provenance$resolution_status == "selected"
+  selected_key <- paste(
+    provenance$record_id[selected_rows],
+    provenance$field_name[selected_rows],
+    sep = key_separator
+  )
+  if (anyDuplicated(selected_key)) {
+    stop("Field provenance has multiple selected records for one field.")
+  }
+  selected_index <- which(selected_rows)
+  names(selected_index) <- selected_key
+  derived_attribute <- c(
+    feature_row_id = "expression_rowname",
+    feature_id_namespace = "original_feature_id",
+    gene_key = "stable_gene_key_v1",
+    gene_key_namespace = "stable_gene_key_v1",
+    gene_key_value = "stable_gene_key_v1",
+    mapping_status = "annotation_contract_v1",
+    symbol_status = "annotation_contract_v1",
+    excel_date_like = "excel_date_policy_v1",
+    annotation_source = "annotation_contract_v1",
+    annotation_conflict_detail = "source_reference_conflict_policy_v1"
+  )
+  symbol_attribute <- if (
+    is.list(snapshot_result$spec) &&
+    !is.null(snapshot_result$spec$official_symbol_attribute)
+  ) {
+    snapshot_result$spec$official_symbol_attribute
+  } else {
+    "official_gene_symbol"
+  }
+  snapshot_id <- if (
+    is.list(snapshot_result$spec) &&
+    !is.null(snapshot_result$spec$snapshot_id)
+  ) {
+    snapshot_result$spec$snapshot_id
+  } else {
+    "annotation_contract_v1"
+  }
+  append_rows <- list()
+  for (field in colnames(annotation)) {
+    values <- safe_character(annotation[[field]])
+    keep <- which(!is.na(values))
+    if (!length(keep)) next
+    field_key <- paste(
+      annotation$feature_row_id[keep], field, sep = key_separator
+    )
+    keep <- keep[is.na(match(field_key, selected_key))]
+    if (!length(keep)) next
+
+    n <- length(keep)
+    source_kind <- rep("derived_contract_field", n)
+    source_locator <- rep("annotation_contract_v1", n)
+    source_attribute <- rep(
+      if (field %in% names(derived_attribute)) {
+        unname(derived_attribute[field])
+      } else {
+        field
+      },
+      n
+    )
+    provenance_reference_id <- rep(NA_character_, n)
+    transformation <- rep(
+      if (field == "feature_id_namespace") {
+        "namespace_classification"
+      } else if (field == "excel_date_like") {
+        "excel_date_detection"
+      } else if (field %in% c(
+        "gene_key", "gene_key_namespace", "gene_key_value"
+      )) {
+        "stable_gene_key_v1"
+      } else {
+        "none"
+      },
+      n
+    )
+
+    source_field <- rep(NA_character_, n)
+    source_symbol <- safe_character(annotation$source_gene_symbol[keep])
+    source_description <- safe_character(annotation$source_description[keep])
+    annotation_reference <- safe_character(
+      annotation$annotation_reference_id[keep]
+    )
+    if (field == "gene_symbol") {
+      copied <- is.na(annotation_reference) &
+        !is.na(source_symbol) & values[keep] == source_symbol
+      source_field[copied] <- "source_gene_symbol"
+    } else if (field == "description") {
+      copied <- !is.na(source_description) &
+        values[keep] == source_description
+      source_field[copied] <- "source_description"
+    }
+    source_copy <- which(!is.na(source_field))
+    if (length(source_copy)) {
+      template_key <- paste(
+        annotation$feature_row_id[keep[source_copy]],
+        source_field[source_copy],
+        sep = key_separator
+      )
+      template_index <- unname(selected_index[template_key])
+      valid_template <- !is.na(template_index)
+      target <- source_copy[valid_template]
+      template_index <- template_index[valid_template]
+      source_kind[target] <- provenance$source_kind[template_index]
+      source_locator[target] <- provenance$source_locator[template_index]
+      source_attribute[target] <-
+        provenance$source_column_or_attribute[template_index]
+      provenance_reference_id[target] <-
+        provenance$reference_id[template_index]
+      transformation[target] <- "display_selection"
+    }
+
+    reference_derived <- !is.na(annotation_reference) & (
+      field %in% c(
+        "official_gene_symbol", "official_symbol_authority",
+        "gene_symbol", "ensembl_gene_id", "entrez_gene_id",
+        "annotation_reference_id"
+      ) |
+        (
+          field == "description" &
+            is.na(source_description)
+        )
+    )
+    if (any(reference_derived)) {
+      source_kind[reference_derived] <- "reference_snapshot"
+      source_locator[reference_derived] <- snapshot_id
+      provenance_reference_id[reference_derived] <- reference_id
+      source_attribute[reference_derived] <- if (
+        field %in% c(
+          "official_gene_symbol", "official_symbol_authority", "gene_symbol"
+        )
+      ) {
+        symbol_attribute
+      } else if (field == "entrez_gene_id") {
+        "entrezgene_id"
+      } else {
+        field
+      }
+      transformation[reference_derived] <- if (field == "gene_symbol") {
+        "display_selection"
+      } else if (field == "annotation_reference_id") {
+        "none"
+      } else {
+        "reference_crosswalk"
+      }
+    }
+
+    append_rows[[length(append_rows) + 1L]] <- data.frame(
+      record_type = "feature",
+      record_id = annotation$feature_row_id[keep],
+      field_name = field,
+      field_value = values[keep],
+      source_kind = source_kind,
+      source_locator = source_locator,
+      source_column_or_attribute = source_attribute,
+      reference_id = provenance_reference_id,
+      transformation = transformation,
+      resolution_status = "selected",
+      stringsAsFactors = FALSE
+    )
+  }
+  if (length(append_rows)) {
+    provenance <- rbind(provenance, do.call(rbind, append_rows))
+  }
+  rownames(provenance) <- NULL
+  provenance[, provenance_columns, drop = FALSE]
+}
+
 resolve_annotation_fixed_reference <- function(
     annotation_df, source_provenance, snapshot_result,
     technology, species) {
@@ -6360,128 +6605,6 @@ resolve_annotation_fixed_reference <- function(
     stop("Fixed annotation snapshot result is invalid.")
   }
   reference_id <- ANNOTATION_REFERENCE_ID
-  complete_selected_provenance <- function(annotation, provenance) {
-    derived_attribute <- c(
-      feature_row_id = "expression_rowname",
-      feature_id_namespace = "original_feature_id",
-      gene_key = "stable_gene_key_v1",
-      gene_key_namespace = "stable_gene_key_v1",
-      gene_key_value = "stable_gene_key_v1",
-      mapping_status = "annotation_contract_v1",
-      symbol_status = "annotation_contract_v1",
-      excel_date_like = "excel_date_policy_v1",
-      annotation_source = "annotation_contract_v1",
-      annotation_conflict_detail = "source_reference_conflict_policy_v1"
-    )
-    append_rows <- list()
-    for (i in seq_len(nrow(annotation))) {
-      for (field in colnames(annotation)) {
-        value <- safe_character(annotation[[field]][i])
-        if (is.na(value)) next
-        selected <- provenance$record_type == "feature" &
-          provenance$record_id == annotation$feature_row_id[i] &
-          provenance$field_name == field &
-          provenance$resolution_status == "selected"
-        if (sum(selected) > 1L) {
-          stop(
-            "Field provenance has multiple selected records for ",
-            annotation$feature_row_id[i], " / ", field, "."
-          )
-        }
-        if (any(selected)) next
-
-        source_field <- if (field == "gene_symbol" &&
-                            identical(
-                              value,
-                              safe_character(annotation$source_gene_symbol[i])
-                            )) {
-          "source_gene_symbol"
-        } else if (field == "description" &&
-                   identical(
-                     value,
-                     safe_character(annotation$source_description[i])
-                   )) {
-          "source_description"
-        } else {
-          NA_character_
-        }
-        source_template <- if (!is.na(source_field)) {
-          provenance[
-            provenance$record_type == "feature" &
-              provenance$record_id == annotation$feature_row_id[i] &
-              provenance$field_name == source_field &
-              provenance$resolution_status == "selected",
-            , drop = FALSE
-          ]
-        } else {
-          provenance[FALSE, , drop = FALSE]
-        }
-        if (nrow(source_template) == 1L) {
-          source_kind <- source_template$source_kind
-          source_locator <- source_template$source_locator
-          source_attribute <-
-            source_template$source_column_or_attribute
-          provenance_reference_id <- source_template$reference_id
-          transformation <- "display_selection"
-        } else {
-          reference_derived <- field %in% c(
-            "official_gene_symbol", "official_symbol_authority",
-            "ensembl_gene_id", "entrez_gene_id",
-            "annotation_reference_id"
-          ) && !is.na(annotation$annotation_reference_id[i])
-          source_kind <- if (reference_derived) {
-            "reference_snapshot"
-          } else {
-            "derived_contract_field"
-          }
-          source_locator <- if (reference_derived) {
-            snapshot_result$spec$snapshot_id
-          } else {
-            "annotation_contract_v1"
-          }
-          source_attribute <- if (field %in% names(derived_attribute)) {
-            unname(derived_attribute[field])
-          } else {
-            field
-          }
-          provenance_reference_id <- if (reference_derived) {
-            reference_id
-          } else {
-            NA_character_
-          }
-          transformation <- if (field == "feature_id_namespace") {
-            "namespace_classification"
-          } else if (field == "excel_date_like") {
-            "excel_date_detection"
-          } else if (field %in% c(
-            "gene_key", "gene_key_namespace", "gene_key_value"
-          )) {
-            "stable_gene_key_v1"
-          } else {
-            "none"
-          }
-        }
-        append_rows[[length(append_rows) + 1L]] <- data.frame(
-          record_type = "feature",
-          record_id = annotation$feature_row_id[i],
-          field_name = field,
-          field_value = value,
-          source_kind = source_kind,
-          source_locator = source_locator,
-          source_column_or_attribute = source_attribute,
-          reference_id = provenance_reference_id,
-          transformation = transformation,
-          resolution_status = "selected",
-          stringsAsFactors = FALSE
-        )
-      }
-    }
-    if (length(append_rows)) {
-      provenance <- rbind(provenance, do.call(rbind, append_rows))
-    }
-    rownames(provenance) <- NULL
-    provenance[, provenance_columns, drop = FALSE]
-  }
   if (identical(snapshot_result$status, "missing")) {
     annotation_df$mapping_status <- "missing_snapshot"
     annotation_df$gene_key <- NA_character_
@@ -6493,8 +6616,8 @@ resolve_annotation_fixed_reference <- function(
     annotation_df$official_symbol_authority <- NA_character_
     annotation_df$annotation_reference_id <- NA_character_
     annotation_df$annotation_conflict_detail <- NA_character_
-    source_provenance <- complete_selected_provenance(
-      annotation_df, source_provenance
+    source_provenance <- complete_selected_annotation_provenance(
+      annotation_df, source_provenance, snapshot_result, reference_id
     )
     return(list(
       annotation = annotation_df,
@@ -6502,15 +6625,16 @@ resolve_annotation_fixed_reference <- function(
       snapshot_status = "missing"
     ))
   }
+  if (!is.list(snapshot_result$index) ||
+      !identical(
+        snapshot_result$index$schema_version,
+        "annotation_reference_index_v1"
+      )) {
+    stop("Fixed annotation snapshot lacks the required keyed index.")
+  }
 
-  reference <- snapshot_result$data
-  reference$ensembl_gene_id <- strip_ensembl_version(
-    reference$ensembl_gene_id
-  )
-  reference$entrezgene_id <- safe_character(reference$entrezgene_id)
-  reference$official_gene_symbol <- safe_character(
-    reference$official_gene_symbol
-  )
+  index <- snapshot_result$index
+  entities <- index$entities
   species <- tolower(safe_character(species))
   expected_ensembl_pattern <- if (identical(species, "human")) {
     "^ENSG[0-9]+$"
@@ -6519,59 +6643,371 @@ resolve_annotation_fixed_reference <- function(
   } else {
     stop("Fixed annotation resolution supports only human or mouse.")
   }
-  symbol_attribute <- snapshot_result$spec$official_symbol_attribute
-  reference_provenance <- list()
+  n_features <- nrow(annotation_df)
+  source_ensembl <- strip_ensembl_version(
+    annotation_df$source_ensembl_gene_id
+  )
+  source_entrez <- safe_character(annotation_df$source_entrez_gene_id)
+  source_symbol <- safe_character(annotation_df$source_gene_symbol)
+  ensembl_is_multi <- !is.na(source_ensembl) &
+    grepl("///|;|\\||,", source_ensembl)
+  entrez_is_multi <- !is.na(source_entrez) &
+    grepl("///|;|\\||,", source_entrez)
+  source_is_multi <- ensembl_is_multi | entrez_is_multi
+  has_ensembl <- !is.na(source_ensembl)
+  has_entrez <- !is.na(source_entrez) &
+    is_valid_entrez_id(source_entrez)
+  wrong_species <- has_ensembl &
+    is_ensembl_gene(source_ensembl) &
+    !grepl(expected_ensembl_pattern, source_ensembl)
+  usable <- !source_is_multi & !wrong_species
 
-  add_reference_provenance <- function(
-      i, field_name, field_value, attribute,
-      transformation = "reference_crosswalk",
-      source_kind = "reference_snapshot") {
-    if (is.na(field_value) || !nzchar(field_value)) return(invisible(NULL))
-    reference_provenance[[length(reference_provenance) + 1L]] <<- data.frame(
-      record_type = "feature",
-      record_id = annotation_df$feature_row_id[i],
-      field_name = field_name,
-      field_value = field_value,
-      source_kind = source_kind,
-      source_locator = snapshot_result$spec$snapshot_id,
-      source_column_or_attribute = attribute,
-      reference_id = if (source_kind == "reference_snapshot") {
-        reference_id
-      } else {
-        NA_character_
-      },
-      transformation = transformation,
-      resolution_status = "selected",
-      stringsAsFactors = FALSE
+  lookup <- function(values, keyed_summary) {
+    position <- match(values, keyed_summary$key)
+    list(
+      signature = keyed_summary$candidate_signature[position],
+      n_candidates = keyed_summary$n_candidates[position],
+      entity_row = keyed_summary$entity_row[position]
     )
-    invisible(NULL)
   }
-  add_candidate_provenance <- function(i, candidate_indices,
-                                       resolution_status) {
-    candidate_indices <- unique(candidate_indices)
-    if (!length(candidate_indices)) return(invisible(NULL))
+  ensembl_lookup <- lookup(source_ensembl, index$ensembl_gene_id)
+  entrez_lookup <- lookup(source_entrez, index$entrez_gene_id)
+  symbol_lookup <- lookup(source_symbol, index$official_gene_symbol)
+  pair_key <- ifelse(
+    has_ensembl & has_entrez,
+    paste(source_ensembl, source_entrez, sep = index$pair_separator),
+    NA_character_
+  )
+  pair_lookup <- lookup(pair_key, index$ensembl_entrez_pair)
+  lookup_count <- function(x) {
+    out <- x$n_candidates
+    out[is.na(out)] <- 0L
+    as.integer(out)
+  }
+  ensembl_count <- lookup_count(ensembl_lookup)
+  entrez_count <- lookup_count(entrez_lookup)
+  symbol_count <- lookup_count(symbol_lookup)
+  pair_count <- lookup_count(pair_lookup)
+
+  mapping_status <- rep("unmapped", n_features)
+  candidate_signature <- rep(NA_character_, n_features)
+  candidate_count <- integer(n_features)
+  candidate_entity_row <- rep(NA_integer_, n_features)
+  base_mapping_status <- rep("unmapped", n_features)
+
+  both <- usable & has_ensembl & has_entrez
+  concordant <- both & pair_count > 0L
+  pair_conflict <- both & pair_count == 0L &
+    (ensembl_count > 0L | entrez_count > 0L)
+  ensembl_only <- usable & has_ensembl & !has_entrez
+  entrez_only <- usable & !has_ensembl & has_entrez
+  symbol_only <- usable & !has_ensembl & !has_entrez &
+    identical(technology, "microarray") &
+    !is.na(source_symbol) & !annotation_df$excel_date_like
+
+  candidate_signature[concordant] <- pair_lookup$signature[concordant]
+  candidate_count[concordant] <- pair_count[concordant]
+  candidate_entity_row[concordant] <- pair_lookup$entity_row[concordant]
+  base_mapping_status[concordant] <- "concordant"
+  candidate_signature[ensembl_only] <-
+    ensembl_lookup$signature[ensembl_only]
+  candidate_count[ensembl_only] <- ensembl_count[ensembl_only]
+  candidate_entity_row[ensembl_only] <-
+    ensembl_lookup$entity_row[ensembl_only]
+  base_mapping_status[ensembl_only & ensembl_count > 0L] <-
+    "reference_mapped"
+  candidate_signature[entrez_only] <- entrez_lookup$signature[entrez_only]
+  candidate_count[entrez_only] <- entrez_count[entrez_only]
+  candidate_entity_row[entrez_only] <-
+    entrez_lookup$entity_row[entrez_only]
+  base_mapping_status[entrez_only & entrez_count > 0L] <-
+    "reference_mapped"
+  candidate_signature[symbol_only] <- symbol_lookup$signature[symbol_only]
+  candidate_count[symbol_only] <- symbol_count[symbol_only]
+  candidate_entity_row[symbol_only] <-
+    symbol_lookup$entity_row[symbol_only]
+  base_mapping_status[symbol_only & symbol_count > 0L] <-
+    "reference_mapped"
+
+  signature_rows <- function(signature) {
+    if (is.na(signature) || !nzchar(signature)) return(integer())
+    as.integer(strsplit(signature, ",", fixed = TRUE)[[1L]])
+  }
+  combine_signatures <- function(first, second) {
+    rows <- sort(unique(c(
+      signature_rows(first), signature_rows(second)
+    )))
+    if (length(rows)) paste(rows, collapse = ",") else NA_character_
+  }
+  if (any(pair_conflict)) {
+    unique_pairs <- unique(pair_key[pair_conflict])
+    representative <- match(unique_pairs, pair_key)
+    conflict_signatures <- mapply(
+      combine_signatures,
+      ensembl_lookup$signature[representative],
+      entrez_lookup$signature[representative],
+      USE.NAMES = FALSE
+    )
+    candidate_signature[pair_conflict] <- conflict_signatures[
+      match(pair_key[pair_conflict], unique_pairs)
+    ]
+    mapping_status[pair_conflict] <- "conflict"
+  }
+  mapping_status[source_is_multi] <- "ambiguous"
+  mapping_status[wrong_species & !source_is_multi] <- "conflict"
+
+  candidate_present <- candidate_count > 0L &
+    !pair_conflict & !source_is_multi & !wrong_species
+  multiple_candidates <- candidate_present & candidate_count > 1L
+  mapping_status[multiple_candidates] <- "ambiguous"
+  scalar_candidate <- candidate_present & candidate_count == 1L
+  scalar_rows <- candidate_entity_row[scalar_candidate]
+  scalar_has_stable_id <- !is.na(entities$ensembl_gene_id[scalar_rows]) |
+    !is.na(entities$entrezgene_id[scalar_rows])
+  no_stable_id <- rep(FALSE, n_features)
+  no_stable_id[which(scalar_candidate)] <- !scalar_has_stable_id
+  mapping_status[no_stable_id] <- "ambiguous"
+  resolved <- scalar_candidate & !no_stable_id
+  mapping_status[resolved] <- base_mapping_status[resolved]
+
+  candidate_detail <- function(prefix, signature = NA_character_,
+                               source_tokens = character()) {
+    candidate_rows <- signature_rows(signature)
+    reference_tokens <- character()
+    if (length(candidate_rows)) {
+      reference_tokens <- c(
+        paste0(
+          "ensembl_gene:",
+          safe_character(entities$ensembl_gene_id[candidate_rows])
+        ),
+        paste0(
+          "entrez_gene:",
+          safe_character(entities$entrezgene_id[candidate_rows])
+        )
+      )
+    }
+    tokens <- sort(unique(c(source_tokens, reference_tokens)))
+    tokens <- tokens[
+      !is.na(tokens) & !grepl(":NA$", tokens, perl = TRUE)
+    ]
+    paste0(
+      prefix,
+      if (length(tokens)) paste0(" [", paste(tokens, collapse = "|"), "]")
+      else ""
+    )
+  }
+  split_source_ids <- function(value, namespace) {
+    if (is.na(value)) return(character())
+    pieces <- safe_character(
+      unlist(strsplit(value, "///|;|\\||,", perl = TRUE))
+    )
+    pieces <- pieces[!is.na(pieces)]
+    paste0(namespace, ":", sort(unique(pieces)))
+  }
+  conflict_detail <- rep(NA_character_, n_features)
+  if (any(source_is_multi)) {
+    multi_key <- paste(
+      source_ensembl[source_is_multi],
+      source_entrez[source_is_multi],
+      sep = "\035"
+    )
+    unique_multi <- unique(multi_key)
+    representative <- which(source_is_multi)[match(unique_multi, multi_key)]
+    multi_detail <- vapply(
+      representative,
+      function(i) {
+        candidate_detail(
+          "source_identifier_contains_multiple_scalar_candidates",
+          source_tokens = c(
+            split_source_ids(source_ensembl[i], "ensembl_gene"),
+            split_source_ids(source_entrez[i], "entrez_gene")
+          )
+        )
+      },
+      character(1)
+    )
+    conflict_detail[source_is_multi] <- multi_detail[
+      match(multi_key, unique_multi)
+    ]
+  }
+  species_conflict <- wrong_species & !source_is_multi
+  if (any(species_conflict)) {
+    conflict_detail[species_conflict] <- paste0(
+      "source_ensembl_gene_id_wrong_species [ensembl_gene:",
+      source_ensembl[species_conflict], "]"
+    )
+  }
+  if (any(pair_conflict)) {
+    pair_prefix <- ifelse(
+      ensembl_count[pair_conflict] > 0L &
+        entrez_count[pair_conflict] > 0L,
+      "source_ensembl_and_entrez_resolve_to_different_entities",
+      "source_identifier_pair_not_concordant_in_reference"
+    )
+    detail_key <- paste(
+      pair_prefix, candidate_signature[pair_conflict],
+      source_ensembl[pair_conflict], source_entrez[pair_conflict],
+      sep = "\035"
+    )
+    unique_detail <- unique(detail_key)
+    representative <- which(pair_conflict)[match(unique_detail, detail_key)]
+    details <- vapply(
+      representative,
+      function(i) {
+        candidate_detail(
+          if (
+            ensembl_count[i] > 0L && entrez_count[i] > 0L
+          ) {
+            "source_ensembl_and_entrez_resolve_to_different_entities"
+          } else {
+            "source_identifier_pair_not_concordant_in_reference"
+          },
+          candidate_signature[i],
+          c(
+            paste0("ensembl_gene:", source_ensembl[i]),
+            paste0("entrez_gene:", source_entrez[i])
+          )
+        )
+      },
+      character(1)
+    )
+    conflict_detail[pair_conflict] <- details[
+      match(detail_key, unique_detail)
+    ]
+  }
+  ambiguous_candidate <- multiple_candidates | no_stable_id
+  if (any(ambiguous_candidate)) {
+    ambiguity_prefix <- ifelse(
+      no_stable_id[ambiguous_candidate],
+      "no_unique_scalar_stable_gene_identifier",
+      "fixed_reference_returned_multiple_gene_candidates"
+    )
+    ambiguity_key <- paste(
+      ambiguity_prefix, candidate_signature[ambiguous_candidate],
+      sep = "\035"
+    )
+    unique_ambiguity <- unique(ambiguity_key)
+    representative <- which(ambiguous_candidate)[
+      match(unique_ambiguity, ambiguity_key)
+    ]
+    details <- vapply(
+      representative,
+      function(i) {
+        candidate_detail(
+          if (no_stable_id[i]) {
+            "no_unique_scalar_stable_gene_identifier"
+          } else {
+            "fixed_reference_returned_multiple_gene_candidates"
+          },
+          candidate_signature[i]
+        )
+      },
+      character(1)
+    )
+    conflict_detail[ambiguous_candidate] <- details[
+      match(ambiguity_key, unique_ambiguity)
+    ]
+  }
+
+  if (any(resolved)) {
+    resolved_rows <- candidate_entity_row[resolved]
+    selected <- entities[resolved_rows, , drop = FALSE]
+    selected_ensembl <- safe_character(selected$ensembl_gene_id)
+    selected_entrez <- safe_character(selected$entrezgene_id)
+    selected_symbol <- safe_character(selected$official_gene_symbol)
+    selected_authority <- safe_character(
+      selected$official_symbol_authority
+    )
+    selected_description <- safe_character(selected$description)
+    key_namespace <- ifelse(
+      !is.na(selected_ensembl), "ensembl_gene", "entrez_gene"
+    )
+    key_value <- ifelse(
+      !is.na(selected_ensembl), selected_ensembl, selected_entrez
+    )
+    annotation_df$official_gene_symbol[resolved] <- selected_symbol
+    annotation_df$official_symbol_authority[resolved] <- selected_authority
+    annotation_df$gene_symbol[resolved] <- selected_symbol
+    annotation_df$ensembl_gene_id[resolved] <- selected_ensembl
+    annotation_df$entrez_gene_id[resolved] <- selected_entrez
+    source_description <- safe_character(
+      annotation_df$source_description[resolved]
+    )
+    annotation_df$description[resolved] <- ifelse(
+      !is.na(source_description), source_description, selected_description
+    )
+    annotation_df$gene_key_namespace[resolved] <- key_namespace
+    annotation_df$gene_key_value[resolved] <- key_value
+    annotation_df$gene_key[resolved] <- paste(
+      key_namespace, key_value, sep = ":"
+    )
+    annotation_df$annotation_source[resolved] <-
+      "fixed_reference_snapshot"
+    annotation_df$annotation_reference_id[resolved] <- reference_id
+    resolved_source_symbol <- source_symbol[resolved]
+    annotation_df$symbol_status[resolved] <- ifelse(
+      annotation_df$excel_date_like[resolved],
+      "suspected_excel_date",
+      ifelse(
+        is.na(resolved_source_symbol),
+        "source_missing_official_available",
+        ifelse(
+          !is.na(selected_symbol) &
+            resolved_source_symbol == selected_symbol,
+          "source_equals_official",
+          "source_differs_from_official"
+        )
+      )
+    )
+  }
+  annotation_df$mapping_status <- mapping_status
+  annotation_df$annotation_conflict_detail <- conflict_detail
+
+  candidate_provenance <- list()
+  candidate_features <- which(
+    mapping_status %in% c("ambiguous", "conflict") &
+      !is.na(candidate_signature)
+  )
+  if (length(candidate_features)) {
+    candidate_group <- paste(
+      mapping_status[candidate_features],
+      candidate_signature[candidate_features],
+      sep = "\035"
+    )
+    unique_groups <- unique(candidate_group)
     attribute_map <- c(
       ensembl_gene_id = "ensembl_gene_id",
-      official_gene_symbol = symbol_attribute,
-      official_symbol_authority = symbol_attribute,
+      official_gene_symbol =
+        snapshot_result$spec$official_symbol_attribute,
+      official_symbol_authority =
+        snapshot_result$spec$official_symbol_attribute,
       entrezgene_id = "entrezgene_id",
       description = "description"
     )
-    for (candidate in candidate_indices) {
+    for (group in unique_groups) {
+      feature_rows <- candidate_features[candidate_group == group]
+      entity_rows <- signature_rows(
+        candidate_signature[feature_rows[1L]]
+      )
+      resolution_status <- mapping_status[feature_rows[1L]]
       for (field in names(attribute_map)) {
-        value <- safe_character(reference[[field]][candidate])
-        if (is.na(value)) next
-        reference_provenance[[
-          length(reference_provenance) + 1L
-        ]] <<- data.frame(
+        values <- safe_character(entities[[field]][entity_rows])
+        keep <- which(!is.na(values))
+        if (!length(keep)) next
+        candidate_provenance[[
+          length(candidate_provenance) + 1L
+        ]] <- data.frame(
           record_type = "feature",
-          record_id = annotation_df$feature_row_id[i],
+          record_id = rep(
+            annotation_df$feature_row_id[feature_rows],
+            each = length(keep)
+          ),
           field_name = if (field == "entrezgene_id") {
             "entrez_gene_id"
           } else {
             field
           },
-          field_value = value,
+          field_value = rep(values[keep], times = length(feature_rows)),
           source_kind = "reference_snapshot",
           source_locator = snapshot_result$spec$snapshot_id,
           source_column_or_attribute = unname(attribute_map[field]),
@@ -6582,263 +7018,15 @@ resolve_annotation_fixed_reference <- function(
         )
       }
     }
-    invisible(NULL)
   }
-  candidate_detail <- function(prefix, candidate_indices = integer(),
-                               source_tokens = character()) {
-    candidate_indices <- unique(candidate_indices)
-    reference_tokens <- character()
-    if (length(candidate_indices)) {
-      candidate_rows <- reference[candidate_indices, , drop = FALSE]
-      reference_tokens <- c(
-        paste0(
-          "ensembl_gene:",
-          safe_character(candidate_rows$ensembl_gene_id)
-        ),
-        paste0(
-          "entrez_gene:",
-          safe_character(candidate_rows$entrezgene_id)
-        )
-      )
-    }
-    tokens <- sort(unique(c(source_tokens, reference_tokens)))
-    tokens <- tokens[
-      !is.na(tokens) &
-        !grepl(":NA$", tokens, fixed = FALSE)
-    ]
-    paste0(
-      prefix,
-      if (length(tokens)) paste0(" [", paste(tokens, collapse = "|"), "]")
-      else ""
-    )
-  }
-
-  for (i in seq_len(nrow(annotation_df))) {
-    source_ensembl_raw <- safe_character(
-      annotation_df$source_ensembl_gene_id[i]
-    )
-    source_ensembl <- strip_ensembl_version(source_ensembl_raw)
-    source_entrez <- safe_character(annotation_df$source_entrez_gene_id[i])
-    source_symbol <- safe_character(annotation_df$source_gene_symbol[i])
-    ensembl_is_multi <- !is.na(source_ensembl) &&
-      grepl("///|;|\\||,", source_ensembl)
-    entrez_is_multi <- !is.na(source_entrez) &&
-      grepl("///|;|\\||,", source_entrez)
-    if (ensembl_is_multi || entrez_is_multi) {
-      split_ids <- function(value, namespace) {
-        if (is.na(value)) return(character())
-        pieces <- safe_character(
-          unlist(strsplit(value, "///|;|\\||,", perl = TRUE))
-        )
-        pieces <- pieces[!is.na(pieces)]
-        paste0(namespace, ":", sort(unique(pieces)))
-      }
-      annotation_df$mapping_status[i] <- "ambiguous"
-      annotation_df$annotation_conflict_detail[i] <- candidate_detail(
-        "source_identifier_contains_multiple_scalar_candidates",
-        source_tokens = c(
-          split_ids(source_ensembl, "ensembl_gene"),
-          split_ids(source_entrez, "entrez_gene")
-        )
-      )
-      next
-    }
-    has_ensembl <- !is.na(source_ensembl)
-    has_entrez <- !is.na(source_entrez) &&
-      is_valid_entrez_id(source_entrez)
-    wrong_species <- has_ensembl &&
-      is_ensembl_gene(source_ensembl) &&
-      !grepl(expected_ensembl_pattern, source_ensembl)
-    if (wrong_species) {
-      annotation_df$mapping_status[i] <- "conflict"
-      annotation_df$annotation_conflict_detail[i] <-
-        candidate_detail(
-          "source_ensembl_gene_id_wrong_species",
-          source_tokens = paste0("ensembl_gene:", source_ensembl)
-        )
-      next
-    }
-
-    by_ensembl <- if (has_ensembl) {
-      which(reference$ensembl_gene_id == source_ensembl)
-    } else {
-      integer()
-    }
-    by_entrez <- if (has_entrez) {
-      which(reference$entrezgene_id == source_entrez)
-    } else {
-      integer()
-    }
-    used_symbol_lookup <- FALSE
-    candidates <- integer()
-    mapping_status <- "unmapped"
-
-    if (has_ensembl && has_entrez) {
-      if (length(by_ensembl) && length(by_entrez)) {
-        candidates <- intersect(by_ensembl, by_entrez)
-        if (!length(candidates)) {
-          mapping_status <- "conflict"
-          annotation_df$annotation_conflict_detail[i] <- candidate_detail(
-            "source_ensembl_and_entrez_resolve_to_different_entities",
-            union(by_ensembl, by_entrez),
-            c(
-              paste0("ensembl_gene:", source_ensembl),
-              paste0("entrez_gene:", source_entrez)
-            )
-          )
-        } else {
-          mapping_status <- "concordant"
-        }
-      } else if (length(by_ensembl) || length(by_entrez)) {
-        mapping_status <- "conflict"
-        annotation_df$annotation_conflict_detail[i] <- candidate_detail(
-          "source_identifier_pair_not_concordant_in_reference",
-          union(by_ensembl, by_entrez),
-          c(
-            paste0("ensembl_gene:", source_ensembl),
-            paste0("entrez_gene:", source_entrez)
-          )
-        )
-      }
-    } else if (has_ensembl) {
-      candidates <- by_ensembl
-      mapping_status <- if (length(candidates)) {
-        "reference_mapped"
-      } else {
-        "unmapped"
-      }
-    } else if (has_entrez) {
-      candidates <- by_entrez
-      mapping_status <- if (length(candidates)) {
-        "reference_mapped"
-      } else {
-        "unmapped"
-      }
-    } else if (identical(technology, "microarray") &&
-               !is.na(source_symbol) &&
-               !annotation_df$excel_date_like[i]) {
-      candidates <- which(reference$official_gene_symbol == source_symbol)
-      used_symbol_lookup <- TRUE
-      mapping_status <- if (length(candidates)) {
-        "reference_mapped"
-      } else {
-        "unmapped"
-      }
-    }
-
-    if (mapping_status == "conflict") {
-      annotation_df$mapping_status[i] <- mapping_status
-      add_candidate_provenance(
-        i, union(by_ensembl, by_entrez), "conflict"
-      )
-      next
-    }
-    if (!length(candidates)) {
-      annotation_df$mapping_status[i] <- "unmapped"
-      annotation_df$annotation_conflict_detail[i] <- NA_character_
-      next
-    }
-    candidates <- unique(candidates)
-    candidate_reference <- unique(reference[candidates, c(
-      "ensembl_gene_id", "official_gene_symbol",
-      "official_symbol_authority", "entrezgene_id", "description"
-    ), drop = FALSE])
-    unique_ensembl <- unique_scalar(candidate_reference$ensembl_gene_id)
-    unique_entrez <- unique_scalar(candidate_reference$entrezgene_id)
-    unique_symbol <- unique_scalar(candidate_reference$official_gene_symbol)
-    unique_authority <- unique_scalar(
-      candidate_reference$official_symbol_authority
-    )
-    unique_description <- unique_scalar(candidate_reference$description)
-    candidate_is_scalar <- nrow(candidate_reference) == 1L &&
-      (!is.na(unique_ensembl) || !is.na(unique_entrez))
-    if (!candidate_is_scalar) {
-      annotation_df$mapping_status[i] <- "ambiguous"
-      annotation_df$annotation_conflict_detail[i] <- candidate_detail(
-        "fixed_reference_returned_multiple_gene_candidates", candidates
-      )
-      add_candidate_provenance(i, candidates, "ambiguous")
-      next
-    }
-
-    if (!is.na(unique_ensembl)) {
-      key_namespace <- "ensembl_gene"
-      key_value <- unique_ensembl
-    } else if (!is.na(unique_entrez) &&
-               is_valid_entrez_id(unique_entrez)) {
-      key_namespace <- "entrez_gene"
-      key_value <- unique_entrez
-    } else {
-      annotation_df$mapping_status[i] <- "ambiguous"
-      annotation_df$annotation_conflict_detail[i] <- candidate_detail(
-        "no_unique_scalar_stable_gene_identifier", candidates
-      )
-      next
-    }
-
-    annotation_df$official_gene_symbol[i] <- unique_symbol
-    annotation_df$official_symbol_authority[i] <- unique_authority
-    annotation_df$gene_symbol[i] <- unique_symbol
-    annotation_df$ensembl_gene_id[i] <- unique_ensembl
-    annotation_df$entrez_gene_id[i] <- unique_entrez
-    annotation_df$description[i] <- if (
-      !is.na(annotation_df$source_description[i])
-    ) {
-      annotation_df$source_description[i]
-    } else {
-      unique_description
-    }
-    annotation_df$gene_key_namespace[i] <- key_namespace
-    annotation_df$gene_key_value[i] <- key_value
-    annotation_df$gene_key[i] <- paste(key_namespace, key_value, sep = ":")
-    annotation_df$mapping_status[i] <- mapping_status
-    annotation_df$annotation_source[i] <- "fixed_reference_snapshot"
-    annotation_df$annotation_reference_id[i] <- reference_id
-    annotation_df$annotation_conflict_detail[i] <- NA_character_
-    annotation_df$symbol_status[i] <- if (
-      annotation_df$excel_date_like[i]
-    ) {
-      "suspected_excel_date"
-    } else if (is.na(source_symbol)) {
-      "source_missing_official_available"
-    } else if (identical(source_symbol, unique_symbol)) {
-      "source_equals_official"
-    } else {
-      "source_differs_from_official"
-    }
-
-    add_reference_provenance(
-      i, "official_gene_symbol", unique_symbol, symbol_attribute
-    )
-    add_reference_provenance(
-      i, "official_symbol_authority", unique_authority, symbol_attribute
-    )
-    add_reference_provenance(
-      i, "gene_symbol", unique_symbol, symbol_attribute,
-      "display_selection"
-    )
-    add_reference_provenance(
-      i, "ensembl_gene_id", unique_ensembl, "ensembl_gene_id"
-    )
-    add_reference_provenance(
-      i, "entrez_gene_id", unique_entrez, "entrezgene_id"
-    )
-    if (is.na(annotation_df$source_description[i])) {
-      add_reference_provenance(
-        i, "description", unique_description, "description"
-      )
-    }
-    add_reference_provenance(
-      i, "gene_key", annotation_df$gene_key[i], "stable_gene_key_v1",
-      "stable_gene_key_v1", "derived_contract_field"
-    )
-  }
-  provenance <- if (length(reference_provenance)) {
-    rbind(source_provenance, do.call(rbind, reference_provenance))
+  provenance <- if (length(candidate_provenance)) {
+    rbind(source_provenance, do.call(rbind, candidate_provenance))
   } else {
     source_provenance
   }
-  provenance <- complete_selected_provenance(annotation_df, provenance)
+  provenance <- complete_selected_annotation_provenance(
+    annotation_df, provenance, snapshot_result, reference_id
+  )
   list(
     annotation = annotation_df[, feature_columns, drop = FALSE],
     provenance = provenance[, provenance_columns, drop = FALSE],
@@ -6915,9 +7103,43 @@ annotation_snapshot <- if (is.null(annotation_snapshot_spec)) {
     annotation_snapshot_spec
   )
 }
+annotation_resolution_started_at <- Sys.time()
+log_message(
+  "INFO", "Fixed-reference annotation resolution started: features=",
+  nrow(annotation_std), "; snapshot_status=", annotation_snapshot$status,
+  if (identical(annotation_snapshot$status, "available")) {
+    paste0(
+      "; snapshot_rows=", nrow(annotation_snapshot$data),
+      "; indexed_entities=", nrow(annotation_snapshot$index$entities)
+    )
+  } else {
+    ""
+  }
+)
 annotation_resolution <- resolve_annotation_fixed_reference(
   annotation_std, annotation_field_provenance, annotation_snapshot,
   study_class$technology, annotation_species
+)
+annotation_resolution_elapsed_seconds <- as.numeric(
+  difftime(Sys.time(), annotation_resolution_started_at, units = "secs")
+)
+log_message(
+  "INFO", "Fixed-reference annotation resolution completed: elapsed_seconds=",
+  format(round(annotation_resolution_elapsed_seconds, 3), nsmall = 3),
+  "; mapped=", sum(
+    annotation_resolution$annotation$mapping_status %in%
+      c("concordant", "reference_mapped")
+  ),
+  "; ambiguous=", sum(
+    annotation_resolution$annotation$mapping_status == "ambiguous"
+  ),
+  "; conflict=", sum(
+    annotation_resolution$annotation$mapping_status == "conflict"
+  ),
+  "; unmapped=", sum(
+    annotation_resolution$annotation$mapping_status %in%
+      c("unmapped", "missing_snapshot")
+  )
 )
 annotation_std <- annotation_resolution$annotation
 annotation_field_provenance <- annotation_resolution$provenance

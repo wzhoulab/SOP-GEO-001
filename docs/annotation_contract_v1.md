@@ -379,6 +379,7 @@ manifest must include:
 ```text
 snapshot_id
 schema_version
+archive_host
 ensembl_release
 species
 dataset
@@ -392,6 +393,7 @@ Required values:
 - `snapshot_id`: species-specific artifact identity derived from
   `ensembl-r110-gene-crosswalk-v1`;
 - `schema_version`: `annotation_reference_snapshot_v1`;
+- `archive_host`: `https://jul2023.archive.ensembl.org`;
 - `ensembl_release`: `110`;
 - `species`: `human` or `mouse`;
 - `dataset`: `hsapiens_gene_ensembl` or `mmusculus_gene_ensembl`;
