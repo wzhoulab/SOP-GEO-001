@@ -1,0 +1,10 @@
+field	value
+snapshot_id	ensembl-r110-mouse-gene-crosswalk-fixture-v1
+schema_version	annotation_reference_snapshot_v1
+archive_host	https://jul2023.archive.ensembl.org
+ensembl_release	110
+species	mouse
+dataset	mmusculus_gene_ensembl
+official_symbol_attribute	mgi_symbol
+row_count	6
+file_sha256	756ac46c578a694006c01ef3f5a49833d4e15d6450f44bbce7425abbb9615030

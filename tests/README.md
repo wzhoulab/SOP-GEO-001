@@ -21,9 +21,10 @@ bash tests/run_all_offline_tests.sh
 ```
 
 The unified runner executes the Phase 1A suite first and stops if it fails. It
-then runs the Phase 1B historical v0.5.0 CLI suite and the Phase 0C v0.5.1
-release suite. No phase performs a valid-GSE production run, accesses the
-network, installs packages, or creates `Lab_Project`.
+then runs the Phase 1B historical v0.5.0 CLI suite, the Phase 0C historical
+v0.5.1 release suite, and the current v0.6.0 annotation contract suite. No phase
+performs a valid-GSE production run, accesses the network, installs packages,
+or creates `Lab_Project`.
 
 ## Phase 1A offline regression entry point
 
@@ -108,11 +109,12 @@ repository root:
 bash tests/run_phase0c_rnaseq_coverage_tests.sh
 ```
 
-The suite sources the formal `SOP_GEO_expression_pipeline_v0.5.1.R` script into
-an isolated environment. It verifies filename, SHA-256, line count, `VERSION`,
-`PIPELINE_VERSION`, CLI identity, source safety, historical v0.4.15/v0.5.0
-identities and, after tag creation, annotated v0.5.1 tag provenance. To require
-the tag gate explicitly:
+The suite sources the formal historical
+`SOP_GEO_expression_pipeline_v0.5.1.R` script into an isolated environment. It
+verifies its filename, SHA-256, line count, `PIPELINE_VERSION`, CLI identity,
+source safety, historical v0.4.15/v0.5.0 identities and annotated v0.5.1 tag
+provenance. The repository-root `VERSION` may name a later release. To require
+the v0.5.1 tag gate explicitly:
 
 ```sh
 SOP_GEO_REQUIRE_V051_TAG=1 bash tests/run_all_offline_tests.sh
@@ -130,3 +132,27 @@ production early-provenance writer, gate, dispatcher, blocked-decision writer,
 outer error handler and failure coordinator. It verifies real staging-to-failed
 movement and retained evidence without loading Bioconductor or contacting
 GEO/NCBI.
+
+## v0.6 annotation contract suite
+
+Run the independent v0.6 annotation contract suite from the repository root:
+
+```sh
+bash tests/run_v0.6_annotation_contract_tests.sh
+```
+
+This suite is the final phase of `run_all_offline_tests.sh` and may also be run
+alone. It targets the formal `SOP_GEO_expression_pipeline_v0.6.0.R` file and
+uses only base R, Git, SHA-256 tooling, the frozen annotation contract and
+minimal synthetic reference fixtures. It does not contact GEO or Ensembl, load
+biomaRt, install packages or execute a production pipeline.
+
+The first test group verifies the Ensembl 110 human/mouse fixture schemas,
+manifests, row counts, SHA-256 values, character Entrez IDs, official-symbol
+authorities and exact contract output columns. The second group loads selected
+annotation helpers directly from the immutable v0.5.1 tag tree in memory and
+records known differences from the v0.6 contract as
+`EXPECTED_CONTRACT_FAILURE`. Expected legacy findings are calibration evidence,
+not suite errors. The wrapper exits zero only when every fixture/contract check
+passes, all expected legacy defects are detected and unexpected failures are
+zero.

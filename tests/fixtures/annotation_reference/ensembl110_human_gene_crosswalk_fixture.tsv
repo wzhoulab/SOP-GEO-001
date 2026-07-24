@@ -1,0 +1,15 @@
+fixture_case	ensembl_gene_id	official_gene_symbol	official_symbol_authority	entrezgene_id	description	test_source_symbol
+known_tp53	ENSG00000141510	TP53	HGNC	7157	tumor protein p53	TP53
+known_brca2	ENSG00000139618	BRCA2	HGNC	675	BRCA2 DNA repair associated	BRCA2
+alternative_source_symbol	ENSG00000146648	EGFR	HGNC	1956	epidermal growth factor receptor	ERBB
+unique_symbol_lookup	ENSG00000157764	BRAF	HGNC	673	B-Raf proto-oncogene serine/threonine-protein kinase	BRAF
+ambiguous_symbol_a	ENSG90000000001	SYNAMB	HGNC	900001	synthetic ambiguous symbol entity A	SYNAMB
+ambiguous_symbol_b	ENSG90000000002	SYNAMB	HGNC	900002	synthetic ambiguous symbol entity B	SYNAMB
+ensembl_multi_entrez_a	ENSG90000000003	SYNMULTI	HGNC	900003	synthetic one-Ensembl multiple-Entrez entity	SYNMULTI
+ensembl_multi_entrez_b	ENSG90000000003	SYNMULTI	HGNC	900004	synthetic one-Ensembl multiple-Entrez entity	SYNMULTI
+conflict_entity_a	ENSG90000000004	SYNCONFA	HGNC	900005	synthetic conflict entity A	SYNCONFA
+conflict_entity_b	ENSG90000000005	SYNCONFB	HGNC	900006	synthetic conflict entity B	SYNCONFB
+date_like_1_mar_a	ENSG90000000006	SYNDATEMAR1	HGNC	900007	synthetic March date-like entity A	1-Mar
+date_like_1_mar_b	ENSG90000000007	SYNDATEMAR2	HGNC	900008	synthetic March date-like entity B	1-Mar
+date_like_2_mar_a	ENSG90000000008	SYNDATEMAR3	HGNC	900009	synthetic March date-like entity C	2-Mar
+date_like_2_mar_b	ENSG90000000009	SYNDATEMAR4	HGNC	900010	synthetic March date-like entity D	2-Mar

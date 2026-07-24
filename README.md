@@ -5,17 +5,19 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-This repository tree contains the SOP-GEO-001 v0.5.1 release content. It is an
-Internal Stable Production Release only when obtained from the PI-approved
-annotated `v0.5.1` tag; a branch, working tree or untagged commit does not carry
-that release identity.
+This working tree contains SOP-GEO-001 v0.6.0 release-preparation content. It
+does not itself carry Stable Production Release identity. That identity requires
+a future PI-approved annotated `v0.6.0` tag; a branch, working tree or untagged
+commit is not a release.
 
-- The current version is `0.5.1`, recorded in `VERSION`.
+- The current version is `0.6.0`, recorded in `VERSION`.
 - The CLI entry point is
-  `Rscript SOP_GEO_expression_pipeline_v0.5.1.R <GSE_ACCESSION>`; `--help` and
+  `Rscript SOP_GEO_expression_pipeline_v0.6.0.R <GSE_ACCESSION>`; `--help` and
   `--version` are non-network informational actions.
-- `SOP_GEO_expression_pipeline_v0.5.0.R` and its annotated tag remain unmodified
-  historical release identities.
+- `SOP_GEO_expression_pipeline_v0.5.1.R` and its annotated tag remain an
+  unmodified historical release identity.
+- `SOP_GEO_expression_pipeline_v0.5.0.R` and its annotated tag also remain
+  unmodified historical release identities.
 - `SOP_GEO_expression_pipeline_v0.4.15.R` remains the immutable Frozen Internal
   Development Baseline from which v0.5.0 was derived.
 - v0.4.15 remains an internal development baseline, not a Stable Production
@@ -29,7 +31,26 @@ that release identity.
 The frozen baseline retains its approved `GSE325374` user input. Its approved
 checksum is recorded in `validation/v0.4.15.sha256`.
 
-## v0.5.1 bulk RNA-seq source contract
+## v0.6 annotation reference and gene identity
+
+Annotation follows [annotation_contract_v1](docs/annotation_contract_v1.md).
+Human and mouse resolution uses immutable Ensembl release 110 snapshots with
+HGNC and MGI as the respective official-symbol authorities. Production does not
+perform live biomaRt fallback.
+
+Gene-level machine identity follows `stable_gene_key_v1`: unique Ensembl gene
+IDs take priority, with approved unique non-conflicting Entrez fallback.
+Symbols are display fields and never machine keys. Ambiguous, conflicting and
+unmapped features remain available at source level but do not enter gene-level
+matrices. Source expression values, feature order and sample columns are
+preserved.
+
+Complete snapshots are external deployment artifacts and must not be committed.
+Their canonical filenames, standard deployment location, manifests and
+verification procedure are defined in
+[the snapshot deployment guide](docs/annotation_reference_deployment_v1.md).
+
+## Retained source and sample contract
 
 The priority is NCBI uniformly computed counts, then one uniquely validated
 author supplementary matrix, then a usable RNA-seq Series Matrix. Route 1 is
@@ -47,20 +68,23 @@ scale and bijection contracts.
 
 ## Real-GEO validation scope
 
-- GSE164073 exercised the complete NCBI standardized raw-count route 1:
-  39,376 features x 18 samples with authoritative coverage 18/18.
-- GSE186775 exercised the narrow fallback: the NCBI header was rejected at
-  31/34; one 33,394-feature x 34-sample author matrix passed independently at
-  34/34.
-- GSE325374 is the earlier v0.5.0 microarray technical-equivalence validation.
-  It was not rerun for v0.5.1.
+- GSE164073 passed 32/32 annotation acceptance checks: source expression
+  39,376 x 18; gene-level expression 25,736 x 18.
+- GSE186775 passed 25/25: source expression 33,394 x 34; gene-level expression
+  32,122 x 34. All 23 Excel-date-like rows were flagged, and all 930 MSTRG
+  rows remained feature-level.
+- GSE325374 passed 26/26: source expression 70,523 x 20; gene-level expression
+  19,669 x 20. All 206 multi-probe stable-key groups used the audited max-mean
+  representative, and the already log-like input correctly omitted a redundant
+  visualization transform.
+- For all three datasets, source selection, source matrix dimensions, feature
+  order, sample columns, numeric values and sample mapping were invariant to
+  the approved v0.5.1 baselines.
 
 This evidence does not validate every GEO structure or establish that all
 RNA-seq supplementary matrices are supported. Broader route/accession coverage
-is deferred to a later version. Non-blocking scientific risks remain: some
-author gene symbols resemble Excel date conversions; MSTRG and features without
-a symbol remain only in source-level output; and the biological correctness of
-C/N labels depends on the author's GEO submission.
+remains outside this release evidence. The sanitized v0.6.0 validation summary
+is under `validation/`; complete run outputs remain outside the repository.
 
 ## Repository boundaries
 

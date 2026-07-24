@@ -20,9 +20,10 @@ RELEASE_SHA <- "a8f05b92e7c947b687821253d5241133901c805e03d971b0e4a95829cff96de7
 DEVELOPMENT_CANDIDATE_SHA <-
   "07382a6978e7a5722593198d92bbb7ecbf4614136f0bc95b68bb00b6053bfd2b"
 RELEASE_TAG <- "v0.5.1"
+RELEASE_TAG_OBJECT <- "8777ed42e5403aa69fdea8b6182f1b3e0737fddd"
+RELEASE_PEELED_COMMIT <- "598e2ce854e500c28741dc86d9eb1cf0a38af131"
 RELEASE_TAG_MESSAGE <-
   "SOP-GEO-001 v0.5.1 Internal Stable Production Release"
-REQUIRE_RELEASE_TAG <- identical(Sys.getenv("SOP_GEO_REQUIRE_V051_TAG"), "1")
 FORMAL_SHA <- "1b5355f5b47afc1606bc050a448ab01db91e51cf2151e91dde563b9c652bb05b"
 FROZEN_SHA <- "4471ff14c0621ad9e26f5c2f5e2ae50f10b812d06838d664f6acba1a6cd2fd0d"
 
@@ -254,7 +255,7 @@ run_test("release sources without output, messages, files or package loading", f
   expect_true(!("package:Biobase" %in% search()), "Biobase was loaded.")
 })
 
-run_test("v0.5.1 release filename, version fields and source-safe CLI agree", function() {
+run_test("historical v0.5.1 filename, version fields and source-safe CLI agree", function() {
   expect_true(file.exists(RELEASE), "The v0.5.1 release script is missing.")
   expect_true(!file.exists("SOP_GEO_expression_pipeline_v0.5.1-dev.R"),
               "The development candidate remains as a second entry point.")
@@ -265,12 +266,8 @@ run_test("v0.5.1 release filename, version fields and source-safe CLI agree", fu
                    "The v0.5.1 release SHA-256 changed.")
   expect_true(nzchar(DEVELOPMENT_CANDIDATE_SHA),
               "The development candidate SHA-256 record is missing.")
-  expect_identical(
-    paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
-    RELEASE_VERSION, "VERSION does not match the v0.5.1 release."
-  )
   expect_identical(api$PIPELINE_VERSION, RELEASE_VERSION,
-                   "PIPELINE_VERSION does not match VERSION.")
+                   "Historical v0.5.1 PIPELINE_VERSION changed.")
   expect_identical(
     paste0(api$PIPELINE_NAME, "_v", api$PIPELINE_VERSION, ".R"),
     "SOP-GEO-001_v0.5.1.R", "Self-archive filename identity changed."
@@ -374,19 +371,23 @@ run_test("v0.5.1 release governance documents are version-consistent", function(
   )), "A CLI governance document names the wrong release file.")
 })
 
-run_test("annotated v0.5.1 tag provenance binds the release tree when required", function() {
-  tag_type <- git_command(c("cat-file", "-t", paste0("refs/tags/", RELEASE_TAG)),
-                          allow_failure = TRUE)
-  if (tag_type$status != 0L) {
-    if (REQUIRE_RELEASE_TAG) fail("Required annotated v0.5.1 tag is absent.")
-    cat("  INFO: v0.5.1 tag not yet created; pre-tag release tree validated.\n")
-    return(invisible(TRUE))
-  }
-  expect_identical(tag_type$output, "tag", "v0.5.1 is not an annotated tag.")
-  tag_commit <- git_command(c("rev-parse", paste0(RELEASE_TAG, "^{commit}")))$output
-  head_commit <- git_command(c("rev-parse", "HEAD"))$output
-  expect_identical(tag_commit, head_commit,
-                   "v0.5.1 does not point to the tested HEAD commit.")
+run_test("annotated v0.5.1 tag object, commit and script identity remain pinned", function() {
+  tag_object <- git_command(c(
+    "rev-parse", paste0("refs/tags/", RELEASE_TAG)
+  ))$output
+  expect_identical(
+    tag_object, RELEASE_TAG_OBJECT,
+    "The annotated v0.5.1 tag object changed."
+  )
+  tag_type <- git_command(c("cat-file", "-t", RELEASE_TAG_OBJECT))$output
+  expect_identical(tag_type, "tag", "v0.5.1 is not an annotated tag.")
+  tag_commit <- git_command(c(
+    "rev-parse", paste0(RELEASE_TAG, "^{}")
+  ))$output
+  expect_identical(
+    tag_commit, RELEASE_PEELED_COMMIT,
+    "The v0.5.1 peeled commit changed."
+  )
   payload <- git_command(c("cat-file", "-p", paste0("refs/tags/", RELEASE_TAG)))$output
   separator <- match("", payload)
   expect_true(!is.na(separator), "Annotated tag payload has no message separator.")
@@ -397,6 +398,26 @@ run_test("annotated v0.5.1 tag provenance binds the release tree when required",
   worktree_blob <- git_command(c("hash-object", RELEASE))$output
   expect_identical(tag_blob, worktree_blob,
                    "Tagged release script differs from the tested worktree.")
+  tagged_script_path <- tempfile(
+    "sop_geo_v051_tag_tree_", fileext = ".R"
+  )
+  on.exit(unlink(tagged_script_path, force = TRUE), add = TRUE)
+  show_status <- suppressWarnings(system2(
+    "git", c("show", shQuote(paste0(RELEASE_TAG, ":", RELEASE))),
+    stdout = tagged_script_path
+  ))
+  expect_identical(
+    as.integer(show_status), 0L,
+    "Could not read the v0.5.1 tag-tree script."
+  )
+  expect_identical(
+    length(readLines(tagged_script_path, warn = FALSE)), RELEASE_LINES,
+    "The v0.5.1 tag-tree script line count changed."
+  )
+  expect_identical(
+    sha256_file(tagged_script_path), RELEASE_SHA,
+    "The v0.5.1 tag-tree script SHA-256 changed."
+  )
   tagged_version <- git_command(c("show", paste0(RELEASE_TAG, ":VERSION")))$output
   expect_identical(tagged_version, RELEASE_VERSION,
                    "Tagged VERSION does not match v0.5.1.")

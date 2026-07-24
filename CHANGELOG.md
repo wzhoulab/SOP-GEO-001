@@ -2,6 +2,32 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 0.6.0 - 2026-07-24
+
+- Prepared `SOP_GEO_expression_pipeline_v0.6.0.R` as the formal v0.6.0
+  release file. Stable Production Release identity remains conditional on a
+  future PI-approved annotated `v0.6.0` tag.
+- Added `annotation_contract_v1` with source annotation preservation,
+  field-level provenance, fixed Ensembl release 110 human/mouse references,
+  `stable_gene_key_v1`, explicit ambiguity/conflict handling, Excel-date flags,
+  and stable-key gene-level output schemas.
+- Added immutable snapshot loading with exact manifest, row-count and SHA-256
+  validation. Production has no live biomaRt fallback.
+- Indexed Ensembl, Entrez and official-symbol reference summaries and
+  vectorized contributor/provenance construction to keep resolution and
+  gene-collapse provenance practical at real-GEO scale.
+- Added synthetic human/mouse fixtures and independent annotation contract
+  tests, including official HGNC/MGI authority behavior and provenance.
+- Recorded controlled real-GEO validation: GSE164073 passed 32/32 with
+  39,376 x 18 source and 25,736 x 18 gene-level matrices; GSE186775 passed
+  25/25 with 33,394 x 34 source and 32,122 x 34 gene-level matrices; and
+  GSE325374 passed 26/26 with 70,523 x 20 source and 19,669 x 20 gene-level
+  matrices. Source selection, feature order, sample columns, numeric values and
+  sample mapping remained invariant to their v0.5.1 baselines.
+- Documented the standard external snapshot deployment layout and added a
+  repository checksum manifest containing only approved artifact identities,
+  not complete snapshots or GEO data.
+
 ## 0.5.1 - 2026-07-22
 
 - Promoted `SOP_GEO_expression_pipeline_v0.5.1.R` as the PI-approved Internal
