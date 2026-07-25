@@ -21,10 +21,18 @@ EXPECTED_SCRIPT <- "SOP_GEO_expression_pipeline_v0.5.1.R"
 EXPECTED_SCRIPT_LINES <- 7204L
 EXPECTED_SCRIPT_SHA256 <-
   "a8f05b92e7c947b687821253d5241133901c805e03d971b0e4a95829cff96de7"
-CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.0.R"
-EXPECTED_V060_SCRIPT_LINES <- 9030L
-EXPECTED_V060_SCRIPT_SHA256 <-
-  "046c80f9ba4adf52696d27a9f64dfe742e193946c9a1b207662d9a64cf4c4976"
+EXPECTED_V060_TAG_OBJECT <- "dd391a6dfb0c454bc1d6a4087ea5bd54dcb32a7e"
+EXPECTED_V060_PEELED_COMMIT <- "7a6c54494f1ac52ec597de7c9e79e1018a476b88"
+EXPECTED_V060_TREE <- "0e8b09e5e12ae1af6bfdf83b83d1e36986c19a44"
+EXPECTED_V060_HISTORICAL_SCRIPT <-
+  "SOP_GEO_expression_pipeline_v0.6.0.R"
+EXPECTED_V060_HISTORICAL_LINES <- 9030L
+EXPECTED_V060_HISTORICAL_SHA256 <-
+  "e9d9884e31a872a25bb878d063c6032ddfe1c9393dd32f78d474dc6a8d4bbea6"
+CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.1-dev.R"
+EXPECTED_CANDIDATE_SCRIPT_LINES <- 9243L
+EXPECTED_CANDIDATE_SCRIPT_SHA256 <-
+  "bb95b31214f3c2235f34cc1445ada5566e654ec40939d176239728c22f44994f"
 SNAPSHOT_CHECKSUM_MANIFEST <-
   "validation/ensembl110_annotation_snapshot_artifacts.sha256"
 EXPECTED_SNAPSHOT_CHECKSUMS <- c(
@@ -305,41 +313,88 @@ run_fixture_contract_test("v0.5.1 release identity gate", function() {
   )
 })
 
-run_fixture_contract_test("v0.6.0 release-preparation identity is exact", function() {
-  expect_true(file.exists(CANDIDATE_SCRIPT), "Formal v0.6.0 script is missing.")
+run_fixture_contract_test("historical v0.6.0 tag identity is exact", function() {
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.6.0^{tag}"))[[1L]],
+    EXPECTED_V060_TAG_OBJECT,
+    "Historical v0.6.0 annotated tag object changed."
+  )
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.6.0^{}"))[[1L]],
+    EXPECTED_V060_PEELED_COMMIT,
+    "Historical v0.6.0 peeled commit changed."
+  )
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.6.0^{tree}"))[[1L]],
+    EXPECTED_V060_TREE,
+    "Historical v0.6.0 tree changed."
+  )
+  historical_lines <- git_output(c(
+    "show",
+    paste0(
+      "refs/tags/v0.6.0:", EXPECTED_V060_HISTORICAL_SCRIPT
+    )
+  ))
+  historical_sha_output <- suppressWarnings(system(
+    paste0(
+      "git show refs/tags/v0.6.0:", EXPECTED_V060_HISTORICAL_SCRIPT,
+      " | sha256sum"
+    ),
+    intern = TRUE
+  ))
+  historical_sha <- strsplit(
+    historical_sha_output[[1L]], "[[:space:]]+"
+  )[[1L]][[1L]]
+  expect_identical(
+    length(historical_lines), EXPECTED_V060_HISTORICAL_LINES,
+    "Historical v0.6.0 script line count changed."
+  )
+  expect_identical(
+    historical_sha, EXPECTED_V060_HISTORICAL_SHA256,
+    "Historical v0.6.0 script SHA-256 changed."
+  )
+})
+
+run_fixture_contract_test("v0.6.1-dev candidate identity is exact", function() {
+  expect_true(file.exists(CANDIDATE_SCRIPT), "v0.6.1-dev script is missing.")
+  expect_identical(
+    Sys.glob("SOP_GEO_001_v*.R"),
+    CANDIDATE_SCRIPT,
+    "The unified SOP script candidate is not unique."
+  )
   expect_true(
     !file.exists("SOP_GEO_expression_pipeline_v0.6.0.R"),
     "The superseded v0.6.0 production filename remains in the working tree."
   )
   expect_true(
-    !file.exists("SOP_GEO_expression_pipeline_v0.6.0-dev.R"),
-    "v0.6.0-dev remains as a second production entry point."
+    !file.exists("SOP_GEO_001_v0.6.0.R"),
+    "The renamed v0.6.0 script remains as a second entry point."
   )
   lines <- readLines(CANDIDATE_SCRIPT, warn = FALSE)
   expect_identical(
-    length(lines), EXPECTED_V060_SCRIPT_LINES,
-    "Formal v0.6.0 script line count changed."
+    length(lines), EXPECTED_CANDIDATE_SCRIPT_LINES,
+    "v0.6.1-dev script line count changed."
   )
   expect_identical(
-    sha256_file(CANDIDATE_SCRIPT), EXPECTED_V060_SCRIPT_SHA256,
-    "Formal v0.6.0 script SHA-256 changed."
+    sha256_file(CANDIDATE_SCRIPT), EXPECTED_CANDIDATE_SCRIPT_SHA256,
+    "v0.6.1-dev script SHA-256 changed."
   )
   expect_identical(
-    sum(lines == "# Version: 0.6.0"), 1L,
-    "Formal v0.6.0 header identity is missing or duplicated."
+    sum(lines == "# Version: 0.6.1-dev"), 1L,
+    "v0.6.1-dev header identity is missing or duplicated."
   )
   expect_identical(
     sum(lines == paste0(
-      "# Status: Internal Stable Production Release only when obtained from ",
-      "the PI-approved annotated v0.6.0 tag"
+      "# Status: Internal Development Candidate; ",
+      "not a stable production release"
     )),
     1L,
-    "Formal v0.6.0 conditional release status changed."
+    "v0.6.1-dev status is missing or duplicated."
   )
   expect_identical(
     paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
-    "0.6.0",
-    "Repository VERSION is not v0.6.0."
+    "0.6.1-dev",
+    "Repository VERSION is not v0.6.1-dev."
   )
   expect_identical(
     readLines(SNAPSHOT_CHECKSUM_MANIFEST, warn = FALSE),
@@ -935,6 +990,7 @@ candidate_ready <- tryCatch(
       "standardize_annotation", "complete_selected_annotation_provenance",
       "resolve_annotation_fixed_reference",
       "choose_gene_key", "collapse_expression",
+      "build_methods_draft",
       "validate_expression_output", "write_feature_expression",
       "write_gene_expression"
     )) {
@@ -1068,16 +1124,17 @@ run_v060_behavior_test(
   function() {
     require_candidate()
     expect_true(
-      grepl("# Version: 0.6.0", candidate_text, fixed = TRUE) &&
+      grepl("# Version: 0.6.1-dev", candidate_text, fixed = TRUE) &&
         grepl(
-          'PIPELINE_VERSION <- "0.6.0"',
+          'PIPELINE_VERSION <- "0.6.1-dev"',
           candidate_text, fixed = TRUE
         ) &&
         identical(
           paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
-          "0.6.0"
+          "0.6.1-dev"
         ) &&
-        !file.exists("SOP_GEO_expression_pipeline_v0.6.0-dev.R"),
+        !file.exists("SOP_GEO_001_v0.6.0.R") &&
+        !file.exists("SOP_GEO_expression_pipeline_v0.6.0.R"),
       "Candidate filename target, header and PIPELINE_VERSION do not agree."
     )
     forbidden_live_calls <- c(
@@ -1111,6 +1168,8 @@ run_v060_behavior_test(
       "gene_key_namespace_counts", "gene_level_features_eligible",
       "gene_level_features_excluded", "gene_level_exclusion_reasons",
       "gene_level_duplicate_groups", "gene_level_identifier",
+      "methods_draft_status", "methods_draft_sentence_count",
+      "methods_draft_basis", "methods_draft_readme_section",
       "annotation_field_provenance_file",
       "visualization_output_status", "visualization_input_level",
       "visualization_identifier_column", "visualization_output_file"
@@ -1129,6 +1188,288 @@ run_v060_behavior_test(
         candidate_text, fixed = TRUE
       ),
       "Candidate does not pin Ensembl release 110."
+    )
+    expect_true(
+      grepl(
+        "file.path(dirs$scripts, basename(script_path))",
+        candidate_text, fixed = TRUE
+      ),
+      "Successful provenance does not retain the actual script filename."
+    )
+  }
+)
+
+expect_methods_context <- function(
+    context, expected_source_wording, expected_technology_wording,
+    expected_collapse_wording, expect_ensembl, expect_gene_level) {
+  require_candidate()
+  first <- do.call(candidate_env$build_methods_draft, context)
+  second <- do.call(candidate_env$build_methods_draft, context)
+  expect_identical(
+    first, second, "Methods draft is not deterministic for identical inputs."
+  )
+  expect_true(
+    first$sentence_count >= 1L && first$sentence_count <= 3L,
+    "Methods draft sentence count is outside 1-3."
+  )
+  expect_identical(
+    first$sentence_count, length(first$sentences),
+    "Methods draft sentence count does not match its sentence vector."
+  )
+  methods_text <- paste(first$readme_lines, collapse = "\n")
+  expect_true(
+    grepl(context$gse_id, methods_text, fixed = TRUE),
+    "Methods draft accession does not match its provenance."
+  )
+  expect_true(
+    grepl(expected_source_wording, methods_text, fixed = TRUE),
+    "Methods draft source does not match its provenance."
+  )
+  expect_true(
+    grepl(context$selected_source_name, methods_text, fixed = TRUE),
+    "Methods draft selected source name does not match its provenance."
+  )
+  expect_true(
+    grepl(context$expression_scale, methods_text, fixed = TRUE),
+    "Methods draft scale does not match its provenance."
+  )
+  expect_true(
+    grepl(expected_technology_wording, methods_text, fixed = TRUE),
+    "Methods draft technology does not match its provenance."
+  )
+  expect_true(
+    grepl(
+      paste0("GEOquery version ", context$geoquery_version),
+      methods_text, fixed = TRUE
+    ),
+    "Methods draft GEOquery version does not match its provenance."
+  )
+  expect_true(
+    grepl(
+      "map one-to-one to GEO sample metadata",
+      methods_text, fixed = TRUE
+    ),
+    "Methods draft does not record the confirmed sample mapping."
+  )
+  raw_processing_claims <- c(
+    "read alignment", "featureCounts", "normalization",
+    "raw-read preprocessing", "raw read preprocessing"
+  )
+  expect_true(
+    !any(vapply(
+      raw_processing_claims,
+      function(value) grepl(value, methods_text, fixed = TRUE),
+      logical(1)
+    )),
+    "Methods draft invents raw-read processing or normalization."
+  )
+  if (isTRUE(expect_gene_level)) {
+    expect_true(
+      grepl("a gene-level matrix was generated", methods_text, fixed = TRUE) &&
+        grepl(expected_collapse_wording, methods_text, fixed = TRUE),
+      "Methods draft gene-level or collapse wording is inaccurate."
+    )
+    expect_true(
+      !grepl(
+        "retained without gene-level aggregation",
+        methods_text, fixed = TRUE
+      ),
+      "Gene-level Methods draft claims feature-level-only output."
+    )
+  } else {
+    expect_true(
+      grepl(
+        "feature-level matrix was retained without gene-level aggregation",
+        methods_text, fixed = TRUE
+      ),
+      "Feature-level-only Methods draft claims gene-level output."
+    )
+    expect_true(
+      !grepl("a gene-level matrix was generated", methods_text, fixed = TRUE) &&
+        !grepl("summed within stable gene identifiers", methods_text, fixed = TRUE) &&
+        !grepl("averaged within stable gene identifiers", methods_text, fixed = TRUE) &&
+        !grepl("representative probe", methods_text, fixed = TRUE),
+      "Feature-level-only Methods draft invents aggregation."
+    )
+  }
+  expect_identical(
+    grepl("Ensembl release 110", methods_text, fixed = TRUE),
+    isTRUE(expect_ensembl),
+    "Methods draft Ensembl release wording does not match actual reference use."
+  )
+  forbidden <- c(
+    "SOP-GEO-001", "SOP_GEO_001_v", "internal laboratory pipeline",
+    "private repository", "Git commit", "Git tag", "Git tree", "run ID",
+    "staging", "lock", "archive", "checksum", "internal QC gate",
+    "contract-test", "package-maintenance", "route 1", "route 2", "route 3"
+  )
+  methods_text_lower <- tolower(methods_text)
+  expect_true(
+    !any(vapply(
+      forbidden,
+      function(value) grepl(tolower(value), methods_text_lower, fixed = TRUE),
+      logical(1)
+    )),
+    "Methods draft exposes forbidden internal content."
+  )
+  expect_true(
+    !grepl("(/home/|/tmp/|[A-Za-z]:[/\\\\])", methods_text),
+    "Methods draft exposes an absolute path."
+  )
+  expect_true(
+    grepl(
+      "Researcher-editable suggested wording",
+      methods_text, fixed = TRUE
+    ) &&
+      grepl(
+        "not an automatically publishable statement",
+        methods_text, fixed = TRUE
+      ),
+    "Methods draft does not identify itself as researcher-editable wording."
+  )
+
+  manifest <- data.frame(
+    field = c(
+      "methods_draft_status", "methods_draft_sentence_count",
+      "methods_draft_basis", "methods_draft_readme_section"
+    ),
+    value = c(
+      first$status, as.character(first$sentence_count),
+      first$basis, first$readme_section
+    ),
+    stringsAsFactors = FALSE
+  )
+  expect_identical(
+    manifest_value(manifest, "methods_draft_status"),
+    "generated",
+    "Methods manifest status is inconsistent with the README section."
+  )
+  expect_identical(
+    manifest_value(manifest, "methods_draft_sentence_count"),
+    as.character(length(first$sentences)),
+    "Methods manifest sentence count is inconsistent with the README section."
+  )
+  expect_true(
+    grepl(
+      paste0(
+        "## ",
+        manifest_value(manifest, "methods_draft_readme_section")
+      ),
+      methods_text, fixed = TRUE
+    ),
+    "Methods manifest README section does not identify the generated section."
+  )
+  expected_basis <- c(
+    "selected_source", "technology", "scale", "sample_mapping"
+  )
+  if (isTRUE(expect_gene_level)) {
+    expected_basis <- c(expected_basis, "annotation", "collapse")
+  }
+  expect_identical(
+    manifest_value(manifest, "methods_draft_basis"),
+    paste(expected_basis, collapse = "|"),
+    "Methods manifest basis does not match the generated wording."
+  )
+  invisible(TRUE)
+}
+
+run_v060_behavior_test(
+  "Methods draft: NCBI raw counts with gene-level sum",
+  function() {
+    expect_methods_context(
+      list(
+        gse_id = "GSE900101", technology = "rnaseq",
+        selected_source = "ncbi_uniform_counts",
+        selected_source_name = "GEOquery::getRNASeqData",
+        expression_scale = "rnaseq_raw_counts",
+        geoquery_version = "2.72.0", sample_mapping_complete = TRUE,
+        annotation_reference_status = "available",
+        annotation_reference_release = "110",
+        gene_level_generated = TRUE,
+        collapse_methods = c(
+          "single_feature", "rnaseq_duplicate_gene_sum"
+        )
+      ),
+      "the NCBI uniformly computed RNA-seq count matrix",
+      "RNA-seq",
+      "raw counts were summed within stable gene identifiers",
+      expect_ensembl = TRUE, expect_gene_level = TRUE
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "Methods draft: author-supplied raw counts with gene-level sum",
+  function() {
+    expect_methods_context(
+      list(
+        gse_id = "GSE900102", technology = "rnaseq",
+        selected_source = "validated_supplementary_table",
+        selected_source_name = "GSE900102_author_counts.tsv.gz",
+        expression_scale = "rnaseq_raw_counts",
+        geoquery_version = "2.72.0", sample_mapping_complete = TRUE,
+        annotation_reference_status = "available",
+        annotation_reference_release = "110",
+        gene_level_generated = TRUE,
+        collapse_methods = c(
+          "single_feature", "rnaseq_duplicate_gene_sum"
+        )
+      ),
+      "the uniquely validated author-supplied expression/count matrix",
+      "RNA-seq",
+      "raw counts were summed within stable gene identifiers",
+      expect_ensembl = TRUE, expect_gene_level = TRUE
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "Methods draft: microarray Series Matrix with max-mean collapse",
+  function() {
+    expect_methods_context(
+      list(
+        gse_id = "GSE900103", technology = "microarray",
+        selected_source = "series_matrix",
+        selected_source_name = "GPL900103",
+        expression_scale = "microarray_processed_log_like",
+        geoquery_version = "2.72.0", sample_mapping_complete = TRUE,
+        annotation_reference_status = "available",
+        annotation_reference_release = "110",
+        gene_level_generated = TRUE,
+        collapse_methods = c(
+          "single_feature", "microarray_max_mean_probe"
+        )
+      ),
+      "the processed GEO Series Matrix",
+      "microarray",
+      paste0(
+        "a representative probe was selected for each stable gene identifier ",
+        "by highest mean expression"
+      ),
+      expect_ensembl = TRUE, expect_gene_level = TRUE
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "Methods draft: feature-level-only output",
+  function() {
+    expect_methods_context(
+      list(
+        gse_id = "GSE900104", technology = "rnaseq",
+        selected_source = "series_matrix",
+        selected_source_name = "GPL900104",
+        expression_scale = "processed_log_like",
+        geoquery_version = "2.72.0", sample_mapping_complete = TRUE,
+        annotation_reference_status = "missing",
+        annotation_reference_release = "110",
+        gene_level_generated = FALSE,
+        collapse_methods = character()
+      ),
+      "the processed GEO Series Matrix",
+      "RNA-seq",
+      "",
+      expect_ensembl = FALSE, expect_gene_level = FALSE
     )
   }
 )
@@ -1954,7 +2295,7 @@ success <-
   expected_v051_failures_detected == expected_failure_tests_run &&
   expected_failure_tests_run == 12L &&
   v060_behavior_passes == v060_behavior_tests_run &&
-  v060_behavior_tests_run == 18L &&
+  v060_behavior_tests_run == 22L &&
   unexpected_test_failures == 0L
 
 if (!success) {
