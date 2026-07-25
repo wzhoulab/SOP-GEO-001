@@ -12,7 +12,7 @@ commit is not a release.
 
 - The current version is `0.6.0`, recorded in `VERSION`.
 - The CLI entry point is
-  `Rscript SOP_GEO_expression_pipeline_v0.6.0.R <GSE_ACCESSION>`; `--help` and
+  `Rscript SOP_GEO_001_v0.6.0.R <GSE_ACCESSION>`; `--help` and
   `--version` are non-network informational actions.
 - `SOP_GEO_expression_pipeline_v0.5.1.R` and its annotated tag remain an
   unmodified historical release identity.

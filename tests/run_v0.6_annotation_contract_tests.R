@@ -21,10 +21,10 @@ EXPECTED_SCRIPT <- "SOP_GEO_expression_pipeline_v0.5.1.R"
 EXPECTED_SCRIPT_LINES <- 7204L
 EXPECTED_SCRIPT_SHA256 <-
   "a8f05b92e7c947b687821253d5241133901c805e03d971b0e4a95829cff96de7"
-CANDIDATE_SCRIPT <- "SOP_GEO_expression_pipeline_v0.6.0.R"
+CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.0.R"
 EXPECTED_V060_SCRIPT_LINES <- 9030L
 EXPECTED_V060_SCRIPT_SHA256 <-
-  "e9d9884e31a872a25bb878d063c6032ddfe1c9393dd32f78d474dc6a8d4bbea6"
+  "046c80f9ba4adf52696d27a9f64dfe742e193946c9a1b207662d9a64cf4c4976"
 SNAPSHOT_CHECKSUM_MANIFEST <-
   "validation/ensembl110_annotation_snapshot_artifacts.sha256"
 EXPECTED_SNAPSHOT_CHECKSUMS <- c(
@@ -307,6 +307,10 @@ run_fixture_contract_test("v0.5.1 release identity gate", function() {
 
 run_fixture_contract_test("v0.6.0 release-preparation identity is exact", function() {
   expect_true(file.exists(CANDIDATE_SCRIPT), "Formal v0.6.0 script is missing.")
+  expect_true(
+    !file.exists("SOP_GEO_expression_pipeline_v0.6.0.R"),
+    "The superseded v0.6.0 production filename remains in the working tree."
+  )
   expect_true(
     !file.exists("SOP_GEO_expression_pipeline_v0.6.0-dev.R"),
     "v0.6.0-dev remains as a second production entry point."

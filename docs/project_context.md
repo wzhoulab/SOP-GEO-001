@@ -11,7 +11,7 @@ source evidence, sample identity, scientific uncertainty, and run provenance.
 This tree contains v0.6.0 release-preparation content. It will carry Internal
 Stable Production Release identity only through a future PI-approved annotated
 `v0.6.0` tag. The version is `0.6.0`; the CLI is
-`Rscript SOP_GEO_expression_pipeline_v0.6.0.R <GSE_ACCESSION>`, with `--help`
+`Rscript SOP_GEO_001_v0.6.0.R <GSE_ACCESSION>`, with `--help`
 and `--version` as non-network informational actions. A branch, working tree or
 untagged commit does not independently carry release identity.
 

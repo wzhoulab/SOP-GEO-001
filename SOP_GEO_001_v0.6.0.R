@@ -175,7 +175,7 @@
 # 7. ROUTINE USE AND OUTPUTS
 # =============================================================================
 #
-#   1. Run: Rscript SOP_GEO_expression_pipeline_v0.6.0.R GSE31056
+#   1. Run: Rscript SOP_GEO_001_v0.6.0.R GSE31056
 #   2. Do not edit workflow logic or maintainer settings.
 #   3. Open: Lab_Project/Public_GEO/<GSE_ID>/
 #   4. Confirm SUCCESS and read README.md.
@@ -259,9 +259,9 @@ MAINTENANCE_TEST_GSE <- "GSE31056"
 # COMMAND-LINE PARSING -- NON-SCIENTIFIC ENTRY LAYER
 # ============================================================================
 CLI_USAGE <- c(
-  "Usage: Rscript SOP_GEO_expression_pipeline_v0.6.0.R <GSE_ACCESSION>",
-  "       Rscript SOP_GEO_expression_pipeline_v0.6.0.R --help",
-  "       Rscript SOP_GEO_expression_pipeline_v0.6.0.R --version",
+  "Usage: Rscript SOP_GEO_001_v0.6.0.R <GSE_ACCESSION>",
+  "       Rscript SOP_GEO_001_v0.6.0.R --help",
+  "       Rscript SOP_GEO_001_v0.6.0.R --version",
   "",
   "Arguments:",
   "  GSE_ACCESSION  One GEO Series accession matching GSE followed by digits.",
