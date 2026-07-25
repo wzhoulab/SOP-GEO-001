@@ -1,8 +1,8 @@
 ###############################################################################
 # SOP-GEO-001: GEO Expression Acquisition and Harmonization Workflow
 #
-# Version: 0.6.1-dev
-# Status: Internal Development Candidate; not a stable production release
+# Version: 0.6.1
+# Status: Internal Stable Production Release only when obtained from the PI-approved annotated v0.6.1 tag
 # Intended use: Internal laboratory research
 #
 # =============================================================================
@@ -175,7 +175,7 @@
 # 7. ROUTINE USE AND OUTPUTS
 # =============================================================================
 #
-#   1. Run: Rscript SOP_GEO_001_v0.6.1-dev.R GSE31056
+#   1. Run: Rscript SOP_GEO_001_v0.6.1.R GSE31056
 #   2. Do not edit workflow logic or maintainer settings.
 #   3. Open: Lab_Project/Public_GEO/<GSE_ID>/
 #   4. Confirm SUCCESS and read README.md.
@@ -214,7 +214,7 @@
 ###############################################################################
 
 # ============================================================================
-# COMMAND-LINE ENTRY -- v0.6.1-dev
+# COMMAND-LINE ENTRY -- v0.6.1
 # ============================================================================
 # Supply exactly one GSE accession to Rscript. Help, version and invalid
 # invocations stop before main(), package handling, network access or directory
@@ -224,7 +224,7 @@
 # LABORATORY SETTINGS -- SOP MAINTAINERS ONLY
 # ============================================================================
 PIPELINE_NAME <- "SOP-GEO-001"
-PIPELINE_VERSION <- "0.6.1-dev"
+PIPELINE_VERSION <- "0.6.1"
 LAB_PROJECT_ROOT <- file.path(getwd(), "Lab_Project")
 DATA_CATEGORY <- "Public_GEO"
 STOP_WHEN_UNCERTAIN <- TRUE
@@ -259,9 +259,9 @@ MAINTENANCE_TEST_GSE <- "GSE31056"
 # COMMAND-LINE PARSING -- NON-SCIENTIFIC ENTRY LAYER
 # ============================================================================
 CLI_USAGE <- c(
-  "Usage: Rscript SOP_GEO_001_v0.6.1-dev.R <GSE_ACCESSION>",
-  "       Rscript SOP_GEO_001_v0.6.1-dev.R --help",
-  "       Rscript SOP_GEO_001_v0.6.1-dev.R --version",
+  "Usage: Rscript SOP_GEO_001_v0.6.1.R <GSE_ACCESSION>",
+  "       Rscript SOP_GEO_001_v0.6.1.R --help",
+  "       Rscript SOP_GEO_001_v0.6.1.R --version",
   "",
   "Arguments:",
   "  GSE_ACCESSION  One GEO Series accession matching GSE followed by digits.",

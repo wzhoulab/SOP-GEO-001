@@ -6,19 +6,23 @@ SOP-GEO-001 is internal laboratory research software for retrieving and
 harmonizing processed bulk gene-expression data from NCBI GEO while preserving
 source evidence, sample identity, scientific uncertainty, and run provenance.
 
-## Current development content
+## Current release-preparation content
 
-This tree contains v0.6.1-dev development content and does not carry Internal
-Stable Production Release identity. The formal v0.6.0 identity remains attached
-only to the PI-approved annotated `v0.6.0` tag. The current version is
-`0.6.1-dev`; the CLI is
-`Rscript SOP_GEO_001_v0.6.1-dev.R <GSE_ACCESSION>`, with `--help` and
+This tree contains v0.6.1 release-preparation content and does not independently
+carry Internal Stable Production Release identity. That identity requires a
+future PI-approved annotated `v0.6.1` tag. The formal v0.6.0 identity remains
+attached only to its existing annotated tag. The current version is `0.6.1`;
+the CLI is `Rscript SOP_GEO_001_v0.6.1.R <GSE_ACCESSION>`, with `--help` and
 `--version` as non-network informational actions.
 
 The `SOP_GEO_expression_pipeline_v0.5.1.R` and v0.5.0 scripts and annotated tags
 remain unmodified historical release identities. The v0.6.0 executable was
 promoted from the validated v0.6.0-dev candidate by changing only version
 identity and filename references.
+
+The v0.6.1 executable was promoted from functional baseline
+`0cdfcfd8d352d884d4deb3038ef50f612bd3321a` by changing only release identity
+and current executable filename references.
 
 ## Retained RNA-seq source decision
 

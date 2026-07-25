@@ -22,7 +22,7 @@ bash tests/run_all_offline_tests.sh
 
 The unified runner executes the Phase 1A suite first and stops if it fails. It
 then runs the Phase 1B historical v0.5.0 CLI suite, the Phase 0C historical
-v0.5.1 release suite, and the current v0.6.1-dev annotation contract suite. No phase
+v0.5.1 release suite, and the current v0.6.1 annotation contract suite. No phase
 performs a valid-GSE production run, accesses the network, installs packages,
 or creates `Lab_Project`.
 
@@ -142,7 +142,7 @@ bash tests/run_v0.6_annotation_contract_tests.sh
 ```
 
 This suite is the final phase of `run_all_offline_tests.sh` and may also be run
-alone. It targets the current `SOP_GEO_001_v0.6.1-dev.R` entry point and
+alone. It targets the current `SOP_GEO_001_v0.6.1.R` entry point and
 uses only base R, Git, SHA-256 tooling, the frozen annotation contract and
 minimal synthetic reference fixtures. It does not contact GEO or Ensembl, load
 biomaRt, install packages or execute a production pipeline.

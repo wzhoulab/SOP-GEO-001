@@ -29,10 +29,13 @@ EXPECTED_V060_HISTORICAL_SCRIPT <-
 EXPECTED_V060_HISTORICAL_LINES <- 9030L
 EXPECTED_V060_HISTORICAL_SHA256 <-
   "e9d9884e31a872a25bb878d063c6032ddfe1c9393dd32f78d474dc6a8d4bbea6"
-CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.1-dev.R"
+V061_FUNCTIONAL_BASELINE <-
+  "0cdfcfd8d352d884d4deb3038ef50f612bd3321a"
+V061_DEVELOPMENT_SCRIPT <- "SOP_GEO_001_v0.6.1-dev.R"
+CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.1.R"
 EXPECTED_CANDIDATE_SCRIPT_LINES <- 9257L
 EXPECTED_CANDIDATE_SCRIPT_SHA256 <-
-  "0f64b7c4f751a1fe9d32f68e20ba5c5fc266d28ed5d153b3fd9dd5e7239460c3"
+  "20f038d4964300e5a9d858f974bbf7fc8e60a855f943f54e45af940f173a482a"
 SNAPSHOT_CHECKSUM_MANIFEST <-
   "validation/ensembl110_annotation_snapshot_artifacts.sha256"
 EXPECTED_SNAPSHOT_CHECKSUMS <- c(
@@ -355,12 +358,16 @@ run_fixture_contract_test("historical v0.6.0 tag identity is exact", function() 
   )
 })
 
-run_fixture_contract_test("v0.6.1-dev candidate identity is exact", function() {
-  expect_true(file.exists(CANDIDATE_SCRIPT), "v0.6.1-dev script is missing.")
+run_fixture_contract_test("v0.6.1 release-preparation identity is exact", function() {
+  expect_true(file.exists(CANDIDATE_SCRIPT), "Formal v0.6.1 script is missing.")
   expect_identical(
     Sys.glob("SOP_GEO_001_v*.R"),
     CANDIDATE_SCRIPT,
     "The unified SOP script candidate is not unique."
+  )
+  expect_true(
+    !file.exists("SOP_GEO_001_v0.6.1-dev.R"),
+    "The v0.6.1 development script remains as a second entry point."
   )
   expect_true(
     !file.exists("SOP_GEO_expression_pipeline_v0.6.0.R"),
@@ -373,28 +380,28 @@ run_fixture_contract_test("v0.6.1-dev candidate identity is exact", function() {
   lines <- readLines(CANDIDATE_SCRIPT, warn = FALSE)
   expect_identical(
     length(lines), EXPECTED_CANDIDATE_SCRIPT_LINES,
-    "v0.6.1-dev script line count changed."
+    "Formal v0.6.1 script line count changed."
   )
   expect_identical(
     sha256_file(CANDIDATE_SCRIPT), EXPECTED_CANDIDATE_SCRIPT_SHA256,
-    "v0.6.1-dev script SHA-256 changed."
+    "Formal v0.6.1 script SHA-256 changed."
   )
   expect_identical(
-    sum(lines == "# Version: 0.6.1-dev"), 1L,
-    "v0.6.1-dev header identity is missing or duplicated."
+    sum(lines == "# Version: 0.6.1"), 1L,
+    "Formal v0.6.1 header identity is missing or duplicated."
   )
   expect_identical(
     sum(lines == paste0(
-      "# Status: Internal Development Candidate; ",
-      "not a stable production release"
+      "# Status: Internal Stable Production Release only when obtained from ",
+      "the PI-approved annotated v0.6.1 tag"
     )),
     1L,
-    "v0.6.1-dev status is missing or duplicated."
+    "Formal v0.6.1 conditional release status is missing or duplicated."
   )
   expect_identical(
     paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
-    "0.6.1-dev",
-    "Repository VERSION is not v0.6.1-dev."
+    "0.6.1",
+    "Repository VERSION is not v0.6.1."
   )
   expect_identical(
     readLines(SNAPSHOT_CHECKSUM_MANIFEST, warn = FALSE),
@@ -402,6 +409,56 @@ run_fixture_contract_test("v0.6.1-dev candidate identity is exact", function() {
     "Ensembl 110 deployment artifact checksums changed."
   )
 })
+
+run_fixture_contract_test(
+  "v0.6.1 promotion changes only approved release identity lines",
+  function() {
+    development_lines <- git_output(c(
+      "show",
+      paste0(V061_FUNCTIONAL_BASELINE, ":", V061_DEVELOPMENT_SCRIPT)
+    ))
+    approved_from <- c(
+      "# Version: 0.6.1-dev",
+      paste0(
+        "# Status: Internal Development Candidate; ",
+        "not a stable production release"
+      ),
+      "#   1. Run: Rscript SOP_GEO_001_v0.6.1-dev.R GSE31056",
+      "# COMMAND-LINE ENTRY -- v0.6.1-dev",
+      'PIPELINE_VERSION <- "0.6.1-dev"',
+      '  "Usage: Rscript SOP_GEO_001_v0.6.1-dev.R <GSE_ACCESSION>",',
+      '  "       Rscript SOP_GEO_001_v0.6.1-dev.R --help",',
+      '  "       Rscript SOP_GEO_001_v0.6.1-dev.R --version",'
+    )
+    approved_to <- c(
+      "# Version: 0.6.1",
+      paste0(
+        "# Status: Internal Stable Production Release only when obtained from ",
+        "the PI-approved annotated v0.6.1 tag"
+      ),
+      "#   1. Run: Rscript SOP_GEO_001_v0.6.1.R GSE31056",
+      "# COMMAND-LINE ENTRY -- v0.6.1",
+      'PIPELINE_VERSION <- "0.6.1"',
+      '  "Usage: Rscript SOP_GEO_001_v0.6.1.R <GSE_ACCESSION>",',
+      '  "       Rscript SOP_GEO_001_v0.6.1.R --help",',
+      '  "       Rscript SOP_GEO_001_v0.6.1.R --version",'
+    )
+    expected_formal_lines <- development_lines
+    for (i in seq_along(approved_from)) {
+      positions <- which(expected_formal_lines == approved_from[[i]])
+      expect_identical(
+        length(positions), 1L,
+        paste0("Approved development identity line count changed: ", i)
+      )
+      expected_formal_lines[[positions]] <- approved_to[[i]]
+    }
+    expect_identical(
+      readLines(CANDIDATE_SCRIPT, warn = FALSE),
+      expected_formal_lines,
+      "Formal v0.6.1 executable differs beyond approved identity replacements."
+    )
+  }
+)
 
 run_fixture_contract_test("human fixture schema is exact", function() {
   expect_identical(
@@ -1124,15 +1181,16 @@ run_v060_behavior_test(
   function() {
     require_candidate()
     expect_true(
-      grepl("# Version: 0.6.1-dev", candidate_text, fixed = TRUE) &&
+      grepl("# Version: 0.6.1", candidate_text, fixed = TRUE) &&
         grepl(
-          'PIPELINE_VERSION <- "0.6.1-dev"',
+          'PIPELINE_VERSION <- "0.6.1"',
           candidate_text, fixed = TRUE
         ) &&
         identical(
           paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
-          "0.6.1-dev"
+          "0.6.1"
         ) &&
+        !file.exists("SOP_GEO_001_v0.6.1-dev.R") &&
         !file.exists("SOP_GEO_001_v0.6.0.R") &&
         !file.exists("SOP_GEO_expression_pipeline_v0.6.0.R"),
       "Candidate filename target, header and PIPELINE_VERSION do not agree."
