@@ -7964,10 +7964,24 @@ build_methods_draft <- function(
     selected_source,
     ncbi_uniform_counts =
       "the NCBI uniformly computed RNA-seq count matrix",
-    validated_supplementary_table =
-      "the uniquely validated author-supplied expression/count matrix",
+    validated_supplementary_table = if (
+      identical(expression_scale, "rnaseq_raw_counts")
+    ) {
+      "the author-supplied raw gene-count matrix"
+    } else {
+      "the author-supplied expression matrix"
+    },
     series_matrix = "the processed GEO Series Matrix",
     stop("Methods draft selected source is unsupported: ", selected_source)
+  )
+  scale_wording <- switch(
+    expression_scale,
+    rnaseq_raw_counts = "values were retained as raw counts",
+    processed_log_like =
+      "the deposited values were used on their processed log-like scale",
+    microarray_processed_log_like =
+      "the deposited values were used on their processed log-like scale",
+    "values were retained on the deposited expression scale"
   )
   source_name <- basename(gsub("\\\\", "/", selected_source_name))
   source_name_forbidden <- paste(
@@ -7993,7 +8007,7 @@ build_methods_draft <- function(
     if (identical(technology, "rnaseq")) "RNA-seq" else "microarray",
     " expression data were obtained with GEOquery version ",
     geoquery_version, " from ", source_wording, source_detail,
-    ", and the recorded expression scale was ", expression_scale, "."
+    ", and ", scale_wording, "."
   )
 
   basis <- c(

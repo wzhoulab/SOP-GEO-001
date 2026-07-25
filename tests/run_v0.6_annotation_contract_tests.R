@@ -30,9 +30,9 @@ EXPECTED_V060_HISTORICAL_LINES <- 9030L
 EXPECTED_V060_HISTORICAL_SHA256 <-
   "e9d9884e31a872a25bb878d063c6032ddfe1c9393dd32f78d474dc6a8d4bbea6"
 CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.1-dev.R"
-EXPECTED_CANDIDATE_SCRIPT_LINES <- 9243L
+EXPECTED_CANDIDATE_SCRIPT_LINES <- 9257L
 EXPECTED_CANDIDATE_SCRIPT_SHA256 <-
-  "bb95b31214f3c2235f34cc1445ada5566e654ec40939d176239728c22f44994f"
+  "0f64b7c4f751a1fe9d32f68e20ba5c5fc266d28ed5d153b3fd9dd5e7239460c3"
 SNAPSHOT_CHECKSUM_MANIFEST <-
   "validation/ensembl110_annotation_snapshot_artifacts.sha256"
 EXPECTED_SNAPSHOT_CHECKSUMS <- c(
@@ -1201,7 +1201,8 @@ run_v060_behavior_test(
 
 expect_methods_context <- function(
     context, expected_source_wording, expected_technology_wording,
-    expected_collapse_wording, expect_ensembl, expect_gene_level) {
+    expected_scale_wording, expected_collapse_wording,
+    expect_ensembl, expect_gene_level) {
   require_candidate()
   first <- do.call(candidate_env$build_methods_draft, context)
   second <- do.call(candidate_env$build_methods_draft, context)
@@ -1230,8 +1231,12 @@ expect_methods_context <- function(
     "Methods draft selected source name does not match its provenance."
   )
   expect_true(
-    grepl(context$expression_scale, methods_text, fixed = TRUE),
-    "Methods draft scale does not match its provenance."
+    grepl(expected_scale_wording, methods_text, fixed = TRUE),
+    "Methods draft natural-language scale wording is inaccurate."
+  )
+  expect_true(
+    !grepl(context$expression_scale, methods_text, fixed = TRUE),
+    "Methods draft exposes an internal expression-scale enum."
   )
   expect_true(
     grepl(expected_technology_wording, methods_text, fixed = TRUE),
@@ -1313,7 +1318,15 @@ expect_methods_context <- function(
     "Methods draft exposes forbidden internal content."
   )
   expect_true(
-    !grepl("(/home/|/tmp/|[A-Za-z]:[/\\\\])", methods_text),
+    !any(vapply(
+      c(
+        paste0("/", "home", "/"),
+        paste0("/", "tmp", "/"),
+        "[A-Za-z]:[/\\\\]"
+      ),
+      function(value) grepl(value, methods_text),
+      logical(1)
+    )),
     "Methods draft exposes an absolute path."
   )
   expect_true(
@@ -1392,6 +1405,7 @@ run_v060_behavior_test(
       ),
       "the NCBI uniformly computed RNA-seq count matrix",
       "RNA-seq",
+      "values were retained as raw counts",
       "raw counts were summed within stable gene identifiers",
       expect_ensembl = TRUE, expect_gene_level = TRUE
     )
@@ -1399,7 +1413,7 @@ run_v060_behavior_test(
 )
 
 run_v060_behavior_test(
-  "Methods draft: author-supplied raw counts with gene-level sum",
+  "Methods draft: author raw counts without duplicate aggregation",
   function() {
     expect_methods_context(
       list(
@@ -1411,13 +1425,12 @@ run_v060_behavior_test(
         annotation_reference_status = "available",
         annotation_reference_release = "110",
         gene_level_generated = TRUE,
-        collapse_methods = c(
-          "single_feature", "rnaseq_duplicate_gene_sum"
-        )
+        collapse_methods = "single_feature"
       ),
-      "the uniquely validated author-supplied expression/count matrix",
+      "the author-supplied raw gene-count matrix",
       "RNA-seq",
-      "raw counts were summed within stable gene identifiers",
+      "values were retained as raw counts",
+      "no duplicate-feature aggregation was required",
       expect_ensembl = TRUE, expect_gene_level = TRUE
     )
   }
@@ -1442,6 +1455,7 @@ run_v060_behavior_test(
       ),
       "the processed GEO Series Matrix",
       "microarray",
+      "the deposited values were used on their processed log-like scale",
       paste0(
         "a representative probe was selected for each stable gene identifier ",
         "by highest mean expression"
@@ -1468,6 +1482,7 @@ run_v060_behavior_test(
       ),
       "the processed GEO Series Matrix",
       "RNA-seq",
+      "the deposited values were used on their processed log-like scale",
       "",
       expect_ensembl = FALSE, expect_gene_level = FALSE
     )
