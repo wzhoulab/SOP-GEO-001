@@ -142,7 +142,7 @@ bash tests/run_v0.6_annotation_contract_tests.sh
 ```
 
 This suite is the final phase of `run_all_offline_tests.sh` and may also be run
-alone. It targets the current `SOP_GEO_001_v0.6.2-dev.R` entry point and
+alone. It targets the current `SOP_GEO_001_v0.6.2.R` entry point and
 uses only base R, Git, SHA-256 tooling, the frozen annotation contract and
 minimal synthetic reference fixtures. It does not contact GEO or Ensembl, load
 biomaRt, install packages or execute a production pipeline.
@@ -165,4 +165,6 @@ human-readable Run Summary values, applicable Review Notes, conditional primary
 outputs, real Detailed Records paths, the project scope-and-limitations report,
 exact preservation of the v0.6.1 Methods and manifest contracts, and the
 distinction between an unavailable approved annotation reference and a
-legitimate feature-level-only context.
+legitimate feature-level-only context. The identity gates reconstruct the
+formal v0.6.2 executable from the approved development commit using only the
+eight authorized release-identity replacements.
