@@ -1,8 +1,8 @@
 ###############################################################################
 # SOP-GEO-001: GEO Expression Acquisition and Harmonization Workflow
 #
-# Version: 0.6.0
-# Status: Internal Stable Production Release only when obtained from the PI-approved annotated v0.6.0 tag
+# Version: 0.6.1
+# Status: Internal Stable Production Release only when obtained from the PI-approved annotated v0.6.1 tag
 # Intended use: Internal laboratory research
 #
 # =============================================================================
@@ -175,7 +175,7 @@
 # 7. ROUTINE USE AND OUTPUTS
 # =============================================================================
 #
-#   1. Run: Rscript SOP_GEO_expression_pipeline_v0.6.0.R GSE31056
+#   1. Run: Rscript SOP_GEO_001_v0.6.1.R GSE31056
 #   2. Do not edit workflow logic or maintainer settings.
 #   3. Open: Lab_Project/Public_GEO/<GSE_ID>/
 #   4. Confirm SUCCESS and read README.md.
@@ -214,7 +214,7 @@
 ###############################################################################
 
 # ============================================================================
-# COMMAND-LINE ENTRY -- v0.6.0
+# COMMAND-LINE ENTRY -- v0.6.1
 # ============================================================================
 # Supply exactly one GSE accession to Rscript. Help, version and invalid
 # invocations stop before main(), package handling, network access or directory
@@ -224,7 +224,7 @@
 # LABORATORY SETTINGS -- SOP MAINTAINERS ONLY
 # ============================================================================
 PIPELINE_NAME <- "SOP-GEO-001"
-PIPELINE_VERSION <- "0.6.0"
+PIPELINE_VERSION <- "0.6.1"
 LAB_PROJECT_ROOT <- file.path(getwd(), "Lab_Project")
 DATA_CATEGORY <- "Public_GEO"
 STOP_WHEN_UNCERTAIN <- TRUE
@@ -259,9 +259,9 @@ MAINTENANCE_TEST_GSE <- "GSE31056"
 # COMMAND-LINE PARSING -- NON-SCIENTIFIC ENTRY LAYER
 # ============================================================================
 CLI_USAGE <- c(
-  "Usage: Rscript SOP_GEO_expression_pipeline_v0.6.0.R <GSE_ACCESSION>",
-  "       Rscript SOP_GEO_expression_pipeline_v0.6.0.R --help",
-  "       Rscript SOP_GEO_expression_pipeline_v0.6.0.R --version",
+  "Usage: Rscript SOP_GEO_001_v0.6.1.R <GSE_ACCESSION>",
+  "       Rscript SOP_GEO_001_v0.6.1.R --help",
+  "       Rscript SOP_GEO_001_v0.6.1.R --version",
   "",
   "Arguments:",
   "  GSE_ACCESSION  One GEO Series accession matching GSE followed by digits.",
@@ -2030,6 +2030,7 @@ if (isTRUE(UPDATE_PIPELINE_PACKAGES)) {
     sep = "\t", quote = FALSE, row.names = FALSE, col.names = TRUE, na = ""
   )
 }
+geoquery_version <- as.character(utils::packageVersion("GEOquery"))
 geoquery_api_report <- data.frame(
   api = c(geoquery_api_names, "getGEO_returnType_argument"),
   requirement_scope = c(
@@ -2049,7 +2050,7 @@ geoquery_api_report <- data.frame(
     unname(geoquery_api_available),
     "returnType" %in% names(formals(GEOquery::getGEO))
   ),
-  GEOquery_version = as.character(utils::packageVersion("GEOquery")),
+  GEOquery_version = geoquery_version,
   stringsAsFactors = FALSE
 )
 bioconductor_version <- if (requireNamespace("BiocManager", quietly = TRUE)) {
@@ -7915,6 +7916,196 @@ if (!is.null(collapsed$expr)) {
 #   SUCCESS confirms workflow completion, not the scientific quality of the
 #   original GEO study or downstream interpretation.
 # ----------------------------------------------------------------------------
+build_methods_draft <- function(
+    gse_id, technology, selected_source, selected_source_name,
+    expression_scale, geoquery_version, sample_mapping_complete,
+    annotation_reference_status, annotation_reference_release,
+    gene_level_generated, collapse_methods = character()) {
+  scalar_text <- function(value, field) {
+    value <- as.character(value)
+    if (length(value) != 1L || is.na(value) || !nzchar(trimws(value))) {
+      stop("Methods draft requires one non-empty ", field, " value.")
+    }
+    trimws(value)
+  }
+
+  gse_id <- toupper(scalar_text(gse_id, "GSE accession"))
+  if (!grepl("^GSE[0-9]+$", gse_id)) {
+    stop("Methods draft GSE accession is invalid.")
+  }
+  technology <- tolower(scalar_text(technology, "technology"))
+  selected_source <- scalar_text(selected_source, "selected source")
+  selected_source_name <- scalar_text(
+    selected_source_name, "selected source name"
+  )
+  expression_scale <- scalar_text(expression_scale, "expression scale")
+  geoquery_version <- scalar_text(geoquery_version, "GEOquery version")
+  annotation_reference_status <- scalar_text(
+    annotation_reference_status, "annotation reference status"
+  )
+  annotation_reference_release <- scalar_text(
+    annotation_reference_release, "annotation reference release"
+  )
+  if (!is.logical(sample_mapping_complete) ||
+      length(sample_mapping_complete) != 1L ||
+      !isTRUE(sample_mapping_complete)) {
+    stop("Methods draft requires a confirmed sample-metadata bijection.")
+  }
+  if (!is.logical(gene_level_generated) ||
+      length(gene_level_generated) != 1L ||
+      is.na(gene_level_generated)) {
+    stop("Methods draft gene-level status must be one logical value.")
+  }
+  if (!technology %in% c("rnaseq", "microarray")) {
+    stop("Methods draft technology is unsupported: ", technology)
+  }
+
+  source_wording <- switch(
+    selected_source,
+    ncbi_uniform_counts =
+      "the NCBI uniformly computed RNA-seq count matrix",
+    validated_supplementary_table = if (
+      identical(expression_scale, "rnaseq_raw_counts")
+    ) {
+      "the author-supplied raw gene-count matrix"
+    } else {
+      "the author-supplied expression matrix"
+    },
+    series_matrix = "the processed GEO Series Matrix",
+    stop("Methods draft selected source is unsupported: ", selected_source)
+  )
+  scale_wording <- switch(
+    expression_scale,
+    rnaseq_raw_counts = "values were retained as raw counts",
+    processed_log_like =
+      "the deposited values were used on their processed log-like scale",
+    microarray_processed_log_like =
+      "the deposited values were used on their processed log-like scale",
+    "values were retained on the deposited expression scale"
+  )
+  source_name <- basename(gsub("\\\\", "/", selected_source_name))
+  source_name_forbidden <- paste(
+    c(
+      "sop-geo-001", "sop_geo_001_v", "internal laboratory pipeline",
+      "private repository", "git commit", "git tag", "git tree", "run id",
+      "staging", "lock", "archive", "checksum", "internal qc gate",
+      "contract-test", "package-maintenance", "route 1", "route 2", "route 3"
+    ),
+    collapse = "|"
+  )
+  source_detail <- if (
+    nzchar(source_name) &&
+    !grepl(source_name_forbidden, source_name, ignore.case = TRUE)
+  ) {
+    paste0(" (", source_name, ")")
+  } else {
+    ""
+  }
+
+  sentence_one <- paste0(
+    "For ", gse_id, ", ",
+    if (identical(technology, "rnaseq")) "RNA-seq" else "microarray",
+    " expression data were obtained with GEOquery version ",
+    geoquery_version, " from ", source_wording, source_detail,
+    ", and ", scale_wording, "."
+  )
+
+  basis <- c(
+    "selected_source", "technology", "scale", "sample_mapping"
+  )
+  mapping_clause <- paste0(
+    "Expression columns were verified to map one-to-one to GEO sample ",
+    "metadata"
+  )
+  if (isTRUE(gene_level_generated)) {
+    collapse_methods <- sort(unique(as.character(collapse_methods)))
+    collapse_methods <- collapse_methods[
+      !is.na(collapse_methods) & nzchar(collapse_methods)
+    ]
+    supported_methods <- c(
+      "single_feature", "rnaseq_duplicate_gene_sum",
+      "duplicate_abundance_mean", "microarray_max_mean_probe",
+      "microarray_probe_mean"
+    )
+    if (!length(collapse_methods) ||
+        any(!collapse_methods %in% supported_methods)) {
+      stop("Methods draft requires supported actual collapse methods.")
+    }
+    reference_clause <- if (
+      identical(annotation_reference_status, "available") &&
+      identical(annotation_reference_release, "110")
+    ) {
+      "stable gene identifiers from Ensembl release 110"
+    } else {
+      "stable gene identifiers"
+    }
+    collapse_clause <- if (
+      "rnaseq_duplicate_gene_sum" %in% collapse_methods
+    ) {
+      "raw counts were summed within stable gene identifiers"
+    } else if ("duplicate_abundance_mean" %in% collapse_methods) {
+      "abundance values were averaged within stable gene identifiers"
+    } else if ("microarray_max_mean_probe" %in% collapse_methods) {
+      paste0(
+        "a representative probe was selected for each stable gene identifier ",
+        "by highest mean expression"
+      )
+    } else if ("microarray_probe_mean" %in% collapse_methods) {
+      "probe values were averaged within stable gene identifiers"
+    } else {
+      "no duplicate-feature aggregation was required"
+    }
+    sentence_two <- paste0(
+      mapping_clause, ", and a gene-level matrix was generated using ",
+      reference_clause, "; ", collapse_clause, "."
+    )
+    basis <- c(basis, "annotation", "collapse")
+  } else {
+    if (length(collapse_methods)) {
+      stop("Feature-level Methods draft cannot record a collapse method.")
+    }
+    sentence_two <- paste0(
+      mapping_clause,
+      "; the feature-level matrix was retained without gene-level aggregation."
+    )
+  }
+
+  sentences <- c(sentence_one, sentence_two)
+  readme_section <- "Suggested Methods wording"
+  readme_lines <- c(
+    paste0("## ", readme_section),
+    "_Researcher-editable suggested wording; not an automatically publishable statement._",
+    "",
+    paste(sentences, collapse = " ")
+  )
+  forbidden_output <- c(
+    "SOP-GEO-001", "SOP_GEO_001_v", "internal laboratory pipeline",
+    "private repository", "Git commit", "Git tag", "Git tree", "run ID",
+    "staging", "lock", "archive", "checksum", "internal QC gate",
+    "contract-test", "package-maintenance", "route 1", "route 2", "route 3"
+  )
+  methods_text <- paste(readme_lines, collapse = "\n")
+  methods_text_lower <- tolower(methods_text)
+  if (any(vapply(
+    forbidden_output,
+    function(value) grepl(
+      tolower(value), methods_text_lower, fixed = TRUE
+    ),
+    logical(1)
+  ))) {
+    stop("Methods draft contains forbidden internal content.")
+  }
+
+  list(
+    status = "generated",
+    sentence_count = length(sentences),
+    basis = paste(basis, collapse = "|"),
+    readme_section = readme_section,
+    sentences = sentences,
+    readme_lines = readme_lines
+  )
+}
+
 validate_expression_output <- function(expr_matrix, output_sample_names) {
   expr_matrix <- as.matrix(expr_matrix)
   if (length(output_sample_names) != ncol(expr_matrix)) {
@@ -8284,13 +8475,39 @@ type_report <- cbind(type_report, profile_df)
 write_tsv(type_report,
           file.path(dirs$reports, paste0(gse_id, "_data_type_report.tsv")))
 
+actual_collapse_methods <- if (
+  !is.null(collapsed$expr) &&
+  !is.null(collapsed$report) &&
+  "collapse_method" %in% colnames(collapsed$report)
+) {
+  sort(unique(safe_character(collapsed$report$collapse_method[
+    !is.na(collapsed$report$collapse_method) &
+      nzchar(collapsed$report$collapse_method)
+  ])))
+} else {
+  character()
+}
+methods_draft <- build_methods_draft(
+  gse_id = gse_id,
+  technology = study_class$technology,
+  selected_source = selected_source,
+  selected_source_name = selected_source_name,
+  expression_scale = scale_class$type,
+  geoquery_version = geoquery_version,
+  sample_mapping_complete = sample_bijection$valid,
+  annotation_reference_status = annotation_snapshot_status,
+  annotation_reference_release = ANNOTATION_REFERENCE_RELEASE,
+  gene_level_generated = !is.null(collapsed$expr),
+  collapse_methods = actual_collapse_methods
+)
+
 # Save the exact script used.
 script_arg <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
 if (length(script_arg)) {
   script_path <- sub("^--file=", "", script_arg[1])
   if (file.exists(script_path)) {
     file.copy(script_path,
-              file.path(dirs$scripts, paste0(PIPELINE_NAME, "_v", PIPELINE_VERSION, ".R")),
+              file.path(dirs$scripts, basename(script_path)),
               overwrite = TRUE)
   }
 }
@@ -8484,6 +8701,8 @@ readme <- c(
   paste0("- Expression output column naming: ", expression_column_naming_mode),
   paste0("- Platform: ", platform_id),
   "",
+  methods_draft$readme_lines,
+  "",
   annotation_readme_lines,
   package_version_lines,
   "",
@@ -8620,7 +8839,10 @@ manifest <- data.frame(
     "geoquery_rnaseq_advisory_error",
     "ncbi_rnaseq_raw_count_url_count",
     "ncbi_rnaseq_annotation_url_count", "ncbi_rnaseq_link_audit_file",
-    "sample_bijection_complete", "metadata_field_mapping_status",
+    "sample_bijection_complete",
+    "methods_draft_status", "methods_draft_sentence_count",
+    "methods_draft_basis", "methods_draft_readme_section",
+    "metadata_field_mapping_status",
     "metadata_field_mapping_used", "metadata_field_mapping_audit_file",
     "supplementary_metadata_field_audit_file",
     "supplementary_ranking_file",
@@ -8693,7 +8915,12 @@ manifest <- data.frame(
     as.character(ncbi_counts_raw_url_count),
     as.character(ncbi_counts_annotation_url_count),
     file.path("07_reports", basename(ncbi_link_audit_path)),
-    as.character(sample_bijection$valid), metadata_field_mapping_status,
+    as.character(sample_bijection$valid),
+    methods_draft$status,
+    as.character(methods_draft$sentence_count),
+    methods_draft$basis,
+    methods_draft$readme_section,
+    metadata_field_mapping_status,
     metadata_field_mapping_used,
     if (!is.na(metadata_field_mapping_audit_path)) {
       file.path("07_reports", basename(metadata_field_mapping_audit_path))

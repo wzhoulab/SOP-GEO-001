@@ -2,6 +2,22 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 0.6.1 - 2026-07-25
+
+- Adopted the unified executable filename `SOP_GEO_001_v0.6.1.R` and prepared
+  the formal candidate from functional baseline
+  `0cdfcfd8d352d884d4deb3038ef50f612bd3321a` using release-identity
+  replacements only.
+- Added deterministic, researcher-editable Suggested Methods wording to each
+  successful project README using actual source, scale, GEOquery, sample
+  mapping, annotation and collapse provenance.
+- Added the four minimal Methods audit fields to the success manifest without
+  storing the complete draft text.
+- Refined paper-facing source and scale wording to avoid exposing internal
+  expression-scale enums while preserving their original manifest values.
+- Retained the approved v0.6.0 source selection, scale classification, sample
+  mapping, annotation and gene-collapse behavior.
+
 ## 0.6.0 - 2026-07-24
 
 - Prepared `SOP_GEO_expression_pipeline_v0.6.0.R` as the formal v0.6.0
