@@ -1105,11 +1105,27 @@ candidate_ready <- tryCatch(
       "resolve_annotation_fixed_reference",
       "choose_gene_key", "collapse_expression",
       "build_methods_draft",
+      "reporting_scalar_text", "reporting_nonnegative_count",
+      "format_reporting_count", "human_readable_technology",
+      "human_readable_expression_scale", "human_readable_selected_source",
+      "build_review_notes", "build_run_summary",
+      "build_primary_output_list", "build_detailed_records",
+      "scope_and_limitations_report_lines",
+      "write_scope_and_limitations_report",
+      "build_applicable_limitations",
       "validate_expression_output", "write_feature_expression",
       "write_gene_expression"
     )) {
       extract_candidate_local(name)
     }
+    eval(
+      top_assignment(candidate_expressions, "build_failure_readme"),
+      envir = candidate_env
+    )
+    eval(
+      top_assignment(candidate_expressions, "finalize_failed_run"),
+      envir = candidate_env
+    )
     candidate_env$MICROARRAY_GENE_COLLAPSE <- "max_mean"
     candidate_env$ANNOTATION_REFERENCE_ID <-
       "ensembl-r110-gene-crosswalk-v1"
@@ -1124,6 +1140,79 @@ candidate_ready <- tryCatch(
 require_candidate <- function() {
   if (!isTRUE(candidate_ready)) {
     fail("v0.6 candidate API setup failed: ", candidate_setup_error)
+  }
+}
+
+v061_reporting_contract_error <- NULL
+v061_reporting_contract <- tryCatch(
+  {
+    formal_lines <- git_output(c(
+      "show", paste0("refs/tags/v0.6.1:", V061_FORMAL_SCRIPT)
+    ))
+    formal_expressions <- parse(
+      text = paste(formal_lines, collapse = "\n"),
+      keep.source = FALSE
+    )
+    formal_container <- new.env(parent = baseenv())
+    eval(
+      top_assignment(formal_expressions, "main"),
+      envir = formal_container
+    )
+    formal_main_expressions <-
+      as.list(body(formal_container$main))[-1L]
+    formal_local_env <- new.env(parent = environment(formal_container$main))
+    methods_hits <- Filter(
+      function(x) {
+        is.call(x) && identical(x[[1L]], as.name("<-")) &&
+          identical(as.character(x[[2L]]), "build_methods_draft")
+      },
+      formal_main_expressions
+    )
+    if (length(methods_hits) != 1L) {
+      stop("Expected one formal v0.6.1 Methods helper.")
+    }
+    eval(methods_hits[[1L]], envir = formal_local_env)
+    literal_manifest_fields <- function(name) {
+      hits <- Filter(
+        function(x) {
+          is.call(x) && identical(x[[1L]], as.name("<-")) &&
+            identical(as.character(x[[2L]]), name) &&
+            is.call(x[[3L]]) &&
+            identical(x[[3L]][[1L]], as.name("data.frame"))
+        },
+        formal_main_expressions
+      )
+      if (length(hits) != 1L) {
+        stop("Expected one formal literal manifest assignment: ", name)
+      }
+      arguments <- as.list(hits[[1L]][[3L]])[-1L]
+      argument_names <- names(hits[[1L]][[3L]])[-1L]
+      field_index <- which(argument_names == "field")
+      if (length(field_index) != 1L) {
+        stop("Expected one formal manifest field vector: ", name)
+      }
+      eval(arguments[[field_index]], envir = baseenv())
+    }
+    list(
+      methods = formal_local_env$build_methods_draft,
+      manifest_fields = c(
+        literal_manifest_fields("manifest"),
+        literal_manifest_fields("annotation_manifest")
+      )
+    )
+  },
+  error = function(e) {
+    v061_reporting_contract_error <<- conditionMessage(e)
+    NULL
+  }
+)
+
+require_v061_reporting_contract <- function() {
+  if (is.null(v061_reporting_contract)) {
+    fail(
+      "Could not load formal v0.6.1 reporting contract: ",
+      v061_reporting_contract_error
+    )
   }
 }
 
@@ -1320,10 +1409,16 @@ expect_methods_context <- function(
     expected_scale_wording, expected_collapse_wording,
     expect_ensembl, expect_gene_level) {
   require_candidate()
+  require_v061_reporting_contract()
   first <- do.call(candidate_env$build_methods_draft, context)
   second <- do.call(candidate_env$build_methods_draft, context)
+  formal <- do.call(v061_reporting_contract$methods, context)
   expect_identical(
     first, second, "Methods draft is not deterministic for identical inputs."
+  )
+  expect_identical(
+    first, formal,
+    "v0.6.2 changed the approved v0.6.1 Methods wording contract."
   )
   expect_true(
     first$sentence_count >= 1L && first$sentence_count <= 3L,
@@ -1601,6 +1696,605 @@ run_v060_behavior_test(
       "the deposited values were used on their processed log-like scale",
       "",
       expect_ensembl = FALSE, expect_gene_level = FALSE
+    )
+  }
+)
+
+make_reporting_project <- function(gse_id, gene_level, visualization) {
+  root <- tempfile("v062_reporting_")
+  for (directory in c(
+    "01_metadata", "02_annotation", "03_expression",
+    "07_reports", "08_logs", "09_manifest"
+  )) {
+    dir.create(file.path(root, directory), recursive = TRUE)
+  }
+  required <- c(
+    file.path("01_metadata", paste0(gse_id, "_sample_metadata.tsv")),
+    file.path("01_metadata", paste0(gse_id, "_sample_mapping.tsv")),
+    file.path("02_annotation", paste0(gse_id, "_feature_annotation.tsv")),
+    file.path(
+      "03_expression", paste0(gse_id, "_expression_as_downloaded.tsv")
+    )
+  )
+  if (isTRUE(gene_level)) {
+    required <- c(
+      required,
+      file.path(
+        "03_expression", paste0(gse_id, "_expression_gene_level.tsv")
+      ),
+      file.path("02_annotation", paste0(gse_id, "_gene_annotation.tsv"))
+    )
+  }
+  visualization_path <- file.path(
+    "03_expression", paste0(gse_id, "_visualization.tsv")
+  )
+  if (isTRUE(visualization)) {
+    required <- c(required, visualization_path)
+  }
+  for (path in required) {
+    writeLines("synthetic reporting fixture", file.path(root, path))
+  }
+  writeLines(
+    c(
+      "field\tvalue",
+      "expression_scale\trnaseq_raw_counts",
+      "annotation_unmapped_count\t7"
+    ),
+    file.path(root, "07_reports", paste0(gse_id, "_data_type_report.tsv"))
+  )
+  writeLines(
+    c("field\tvalue", "run_status\tSUCCESS"),
+    file.path(root, "09_manifest", paste0(gse_id, "_run_manifest.tsv"))
+  )
+  list(
+    root = root,
+    visualization_path = visualization_path
+  )
+}
+
+render_reporting_fixture <- function(
+    project, gse_id, technology, selected_source, selected_source_name,
+    expression_scale, gene_level, collapse_methods,
+    excluded = 0L, conflict = 0L, ambiguous = 0L, unmapped = 0L,
+    duplicate_groups = 0L, source_fallback = FALSE,
+    visualization = FALSE, annotation_status = "available",
+    approved_annotation_reference_missing = FALSE) {
+  require_candidate()
+  review <- candidate_env$build_review_notes(
+    technology = technology,
+    gene_level_generated = gene_level,
+    gene_level_features_excluded = excluded,
+    annotation_conflict_count = conflict,
+    annotation_ambiguous_count = ambiguous,
+    annotation_unmapped_count = unmapped,
+    gene_level_duplicate_groups = duplicate_groups,
+    collapse_methods = collapse_methods,
+    source_fallback_from_incomplete_ncbi = source_fallback,
+    approved_annotation_reference_missing =
+      approved_annotation_reference_missing
+  )
+  summary <- candidate_env$build_run_summary(
+    pipeline_version = "0.6.2-dev",
+    run_id = "synthetic_run",
+    technology = technology,
+    selected_source = selected_source,
+    selected_source_name = selected_source_name,
+    expression_scale = expression_scale,
+    sample_mapping_complete = TRUE,
+    feature_dimensions = c(20L, 3L),
+    gene_dimensions = if (isTRUE(gene_level)) c(10L, 3L) else NULL,
+    annotation_reference_status = annotation_status,
+    annotation_reference_release = "110",
+    action_required = review$action_required
+  )
+  methods_context <- list(
+    gse_id = gse_id,
+    technology = technology,
+    selected_source = selected_source,
+    selected_source_name = selected_source_name,
+    expression_scale = expression_scale,
+    geoquery_version = "2.74.0",
+    sample_mapping_complete = TRUE,
+    annotation_reference_status = annotation_status,
+    annotation_reference_release = "110",
+    gene_level_generated = gene_level,
+    collapse_methods = collapse_methods
+  )
+  methods <- do.call(candidate_env$build_methods_draft, methods_context)
+  scope_relative <- file.path(
+    "07_reports", "SOP_GEO_001_scope_and_limitations.md"
+  )
+  candidate_env$write_scope_and_limitations_report(
+    "0.6.2-dev", file.path(project$root, scope_relative)
+  )
+  primary <- candidate_env$build_primary_output_list(
+    project_dir = project$root,
+    gse_id = gse_id,
+    gene_level_generated = gene_level,
+    visualization_output_status = if (isTRUE(visualization)) {
+      "generated"
+    } else {
+      "not_generated"
+    },
+    visualization_output_file = project$visualization_path
+  )
+  details <- candidate_env$build_detailed_records(project$root)
+  limitations <- candidate_env$build_applicable_limitations(
+    technology = technology,
+    selected_source = selected_source,
+    expression_scale = expression_scale,
+    gene_level_generated = gene_level,
+    gene_level_features_excluded = excluded,
+    scope_report_relative_path = scope_relative
+  )
+  readme <- c(
+    paste0("# ", gse_id), "",
+    summary$readme_lines, "",
+    review$readme_lines, "",
+    methods$readme_lines, "",
+    primary$readme_lines, "",
+    details$readme_lines, "",
+    limitations$readme_lines
+  )
+  list(
+    readme = readme,
+    text = paste(readme, collapse = "\n"),
+    summary = summary,
+    review = review,
+    methods = methods,
+    methods_context = methods_context,
+    primary = primary,
+    details = details,
+    limitations = limitations,
+    scope_path = file.path(project$root, scope_relative)
+  )
+}
+
+expect_success_reporting_structure <- function(result, project_root) {
+  expected_headings <- c(
+    "## Run Summary", "## Review Notes",
+    "## Suggested Methods wording", "## Primary Outputs",
+    "## Detailed Records", "## Applicable Limitations"
+  )
+  expect_identical(
+    result$readme[grepl("^## ", result$readme)],
+    expected_headings,
+    "Success README headings or order changed."
+  )
+  expect_true(
+    result$summary$row_count <= 12L,
+    "Run Summary exceeds 12 rows."
+  )
+  expect_true(
+    !any(vapply(
+      c(
+        "rnaseq_raw_counts", "microarray_processed_log_like",
+        "not_requested", "not_evaluated", "Ready for downstream analysis"
+      ),
+      function(value) grepl(value, result$text, fixed = TRUE),
+      logical(1)
+    )),
+    "Success README exposes an internal enum or unsupported readiness claim."
+  )
+  expect_true(
+    !grepl("Affymetrix", result$text, fixed = TRUE) &&
+      !grepl("Quantile-linear", result$text, fixed = TRUE) &&
+      !grepl("RNA-seq link", result$text, fixed = TRUE),
+    "Success README exposes irrelevant technology-specific audit fields."
+  )
+  expect_true(
+    all(vapply(
+      result$primary$paths,
+      function(path) file.exists(file.path(project_root, path)),
+      logical(1)
+    )),
+    "Primary Outputs contains a nonexistent path."
+  )
+  expect_identical(
+    result$details$locations,
+    c("07_reports/", "08_logs/", "09_manifest/"),
+    "Detailed Records does not navigate the actual standard directories."
+  )
+  expect_true(
+    file.exists(result$scope_path),
+    "The complete scope-and-limitations report was not generated."
+  )
+  scope_text <- paste(readLines(result$scope_path, warn = FALSE), collapse = "\n")
+  expect_true(
+    grepl(
+      "Generated by pipeline version: 0.6.2-dev",
+      scope_text, fixed = TRUE
+    ),
+    "Scope-and-limitations report omits its pipeline version."
+  )
+  gse_id <- sub("^# ", "", result$readme[[1L]])
+  authoritative <- paste(
+    readLines(
+      file.path(
+        project_root, "07_reports",
+        paste0(gse_id, "_data_type_report.tsv")
+      ),
+      warn = FALSE
+    ),
+    collapse = "\n"
+  )
+  expect_true(
+    grepl("rnaseq_raw_counts", authoritative, fixed = TRUE) &&
+      !grepl("rnaseq_raw_counts", result$text, fixed = TRUE),
+    "A detail removed from README is not retained in an authority record."
+  )
+  invisible(TRUE)
+}
+
+run_v060_behavior_test(
+  "reporting: NCBI raw counts with duplicate sum",
+  function() {
+    project <- make_reporting_project("GSE900201", TRUE, TRUE)
+    on.exit(unlink(project$root, recursive = TRUE), add = TRUE)
+    result <- render_reporting_fixture(
+      project, "GSE900201", "rnaseq", "ncbi_uniform_counts",
+      "GEOquery::getRNASeqData", "rnaseq_raw_counts", TRUE,
+      c("single_feature", "rnaseq_duplicate_gene_sum"),
+      excluded = 7L, ambiguous = 2L, unmapped = 5L,
+      duplicate_groups = 3L, visualization = TRUE
+    )
+    expect_success_reporting_structure(result, project$root)
+    expect_true(
+      grepl(
+        "NCBI uniformly computed RNA-seq count matrix",
+        result$text, fixed = TRUE
+      ) &&
+        grepl("Raw counts", result$text, fixed = TRUE),
+      "NCBI Run Summary wording is inaccurate."
+    )
+    expect_true(
+      grepl(
+        "3 duplicate stable-gene groups were summed",
+        result$text, fixed = TRUE
+      ),
+      "NCBI duplicate-sum Review Note is inaccurate."
+    )
+    require_v061_reporting_contract()
+    expect_identical(
+      result$methods,
+      do.call(v061_reporting_contract$methods, result$methods_context),
+      "NCBI Methods wording changed from v0.6.1."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "reporting: author raw counts without duplicate aggregation",
+  function() {
+    project <- make_reporting_project("GSE900202", TRUE, FALSE)
+    on.exit(unlink(project$root, recursive = TRUE), add = TRUE)
+    result <- render_reporting_fixture(
+      project, "GSE900202", "rnaseq",
+      "validated_supplementary_table", "author_counts.tsv.gz",
+      "rnaseq_raw_counts", TRUE, "single_feature",
+      excluded = 4L, unmapped = 4L, source_fallback = TRUE
+    )
+    expect_success_reporting_structure(result, project$root)
+    expect_true(
+      grepl(
+        "Author-supplied raw gene-count matrix (author_counts.tsv.gz)",
+        result$text, fixed = TRUE
+      ),
+      "Author-source Run Summary wording is inaccurate."
+    )
+    expect_true(
+      grepl(
+        "did not cover the complete authoritative GEO sample roster",
+        result$text, fixed = TRUE
+      ),
+      "Actual source fallback is missing from Review Notes."
+    )
+    expect_true(
+      !grepl("duplicate stable-gene groups", result$text, fixed = TRUE) &&
+        grepl(
+          "no duplicate-feature aggregation was required",
+          paste(result$methods$sentences, collapse = " "),
+          fixed = TRUE
+        ),
+      "Author no-duplicate wording is inaccurate."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "reporting: microarray Series Matrix with max-mean",
+  function() {
+    project <- make_reporting_project("GSE900203", TRUE, FALSE)
+    on.exit(unlink(project$root, recursive = TRUE), add = TRUE)
+    result <- render_reporting_fixture(
+      project, "GSE900203", "microarray", "series_matrix",
+      "GPL900203", "microarray_processed_log_like", TRUE,
+      c("single_feature", "microarray_max_mean_probe"),
+      excluded = 9L, ambiguous = 2L, unmapped = 7L,
+      duplicate_groups = 5L
+    )
+    expect_success_reporting_structure(result, project$root)
+    expect_true(
+      grepl(
+        "Processed microarray values on a log-like scale",
+        result$text, fixed = TRUE
+      ) &&
+        grepl(
+          "probe with the highest mean expression was selected",
+          result$text, fixed = TRUE
+        ),
+      "Microarray summary or max-mean Review Note is inaccurate."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "reporting: legitimate feature-level-only success has no missing-reference action",
+  function() {
+    project <- make_reporting_project("GSE900204", FALSE, FALSE)
+    on.exit(unlink(project$root, recursive = TRUE), add = TRUE)
+    result <- render_reporting_fixture(
+      project, "GSE900204", "rnaseq", "series_matrix",
+      "GPL900204", "processed_log_like", FALSE, character(),
+      annotation_status = "missing",
+      approved_annotation_reference_missing = FALSE
+    )
+    expect_success_reporting_structure(result, project$root)
+    expect_true(
+      grepl("Gene-level matrix | Not generated", result$text, fixed = TRUE) &&
+        grepl(
+          "No review notes were generated for this run.",
+          result$text, fixed = TRUE
+        ) &&
+        grepl("| Action required | None |", result$text, fixed = TRUE) &&
+        !grepl(
+          "Provide the approved annotation reference",
+          result$text, fixed = TRUE
+        ),
+      "Feature-level-only summary or empty Review Notes wording is wrong."
+    )
+    expect_true(
+      !any(grepl("gene_level", result$primary$paths, fixed = TRUE)) &&
+        grepl(
+          "retained without gene-level aggregation",
+          paste(result$methods$sentences, collapse = " "),
+          fixed = TRUE
+        ),
+      "Feature-level-only README claims a gene-level output."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "reporting: missing approved reference explains feature-level-only output",
+  function() {
+    project <- make_reporting_project("GSE900205", FALSE, TRUE)
+    on.exit(unlink(project$root, recursive = TRUE), add = TRUE)
+    result <- render_reporting_fixture(
+      project, "GSE900205", "rnaseq", "ncbi_uniform_counts",
+      "GEOquery::getRNASeqData", "rnaseq_raw_counts", FALSE, character(),
+      excluded = 20L, unmapped = 20L, visualization = TRUE,
+      annotation_status = "missing",
+      approved_annotation_reference_missing = TRUE
+    )
+    expect_success_reporting_structure(result, project$root)
+    expect_identical(
+      result$review$note_count, 2L,
+      "Missing approved reference did not produce exactly two Review Notes."
+    )
+    expect_identical(
+      result$review$action_required,
+      paste0(
+        "Provide the approved annotation reference and rerun if a ",
+        "standardized gene-level matrix is required."
+      ),
+      "Missing approved reference action is inaccurate."
+    )
+    expect_true(
+      grepl(
+        "The approved fixed annotation reference was not available for this run.",
+        result$text, fixed = TRUE
+      ) &&
+        grepl(
+          paste0(
+            "A gene-level matrix was therefore not generated; feature-level ",
+            "outputs were retained."
+          ),
+          result$text, fixed = TRUE
+        ),
+      "Missing approved reference Review Notes are inaccurate."
+    )
+    expect_true(
+      !grepl(
+        "annotation conflict|scientific failure|data quality",
+        result$text, ignore.case = TRUE
+      ),
+      "Missing approved reference wording invents a prohibited classification."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "reporting: available reference and generated gene matrix require no action",
+  function() {
+    project <- make_reporting_project("GSE900206", TRUE, FALSE)
+    on.exit(unlink(project$root, recursive = TRUE), add = TRUE)
+    result <- render_reporting_fixture(
+      project, "GSE900206", "rnaseq", "ncbi_uniform_counts",
+      "GEOquery::getRNASeqData", "rnaseq_raw_counts", TRUE,
+      "single_feature", annotation_status = "available",
+      approved_annotation_reference_missing = FALSE
+    )
+    expect_success_reporting_structure(result, project$root)
+    expect_identical(
+      result$review$action_required, "None",
+      "Available reference with generated gene output requires action."
+    )
+    expect_identical(
+      result$review$note_count, 0L,
+      "Available reference with generated gene output invented Review Notes."
+    )
+    expect_true(
+      grepl("| Action required | None |", result$text, fixed = TRUE) &&
+        grepl(
+          "No review notes were generated for this run.",
+          result$text, fixed = TRUE
+        ),
+      "Available-reference no-action reporting is inaccurate."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "reporting: success with applicable review notes is deterministic",
+  function() {
+    args <- list(
+      technology = "rnaseq", gene_level_generated = TRUE,
+      gene_level_features_excluded = 2L,
+      annotation_conflict_count = 0L,
+      annotation_ambiguous_count = 1L,
+      annotation_unmapped_count = 1L,
+      gene_level_duplicate_groups = 0L,
+      collapse_methods = "single_feature",
+      source_fallback_from_incomplete_ncbi = FALSE
+    )
+    first <- do.call(candidate_env$build_review_notes, args)
+    second <- do.call(candidate_env$build_review_notes, args)
+    expect_identical(first, second, "Review Notes are not deterministic.")
+    expect_identical(
+      first$action_required, "Review notes below",
+      "Applicable Review Notes did not set the expected action."
+    )
+    expect_identical(
+      first$note_count, 1L,
+      "Review Notes included zero or non-applicable facts."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "reporting: retained failure README is human-readable",
+  function() {
+    root <- tempfile("v062_failure_readme_")
+    retained <- paste0(root, "_retained")
+    on.exit(unlink(c(root, retained), recursive = TRUE), add = TRUE)
+    for (directory in c("07_reports", "08_logs", "09_manifest")) {
+      dir.create(file.path(root, directory), recursive = TRUE)
+    }
+    writeLines(
+      "synthetic log",
+      file.path(root, "08_logs", "GSE900205_run.log")
+    )
+    writeLines(
+      "field\tvalue",
+      file.path(root, "09_manifest", "GSE900205_failure_manifest.tsv")
+    )
+    writeLines("status: FAILED", file.path(root, "FAILED"))
+    first <- candidate_env$build_failure_readme(
+      "GSE900205", "0.6.2-dev", "synthetic_failure",
+      "Manual source review is required.", root
+    )
+    second <- candidate_env$build_failure_readme(
+      "GSE900205", "0.6.2-dev", "synthetic_failure",
+      "Manual source review is required.", root
+    )
+    expect_identical(first, second, "Failure README is not deterministic.")
+    expect_identical(
+      first[grepl("^## ", first)],
+      c(
+        "## Run Summary", "## What Happened",
+        "## Recommended Next Step", "## Detailed Records"
+      ),
+      "Failure README headings or order changed."
+    )
+    text <- paste(first, collapse = "\n")
+    expect_true(
+      grepl("Run status | FAILED", text, fixed = TRUE) &&
+        grepl("Manual source review is required.", text, fixed = TRUE) &&
+        grepl(
+          "09_manifest/GSE900205_failure_manifest.tsv",
+          text, fixed = TRUE
+        ),
+      "Failure README omits status, reason or retained evidence."
+    )
+    writeLines("status: RUNNING", file.path(root, "RUNNING"))
+    writeLines(
+      c(
+        "field\tvalue",
+        "run_status\tRUNNING",
+        "run_completed_at\tNot completed"
+      ),
+      file.path(root, "09_manifest", "GSE900205_run_manifest.tsv")
+    )
+    paths <- list(
+      running = file.path(root, "RUNNING"),
+      success = file.path(root, "SUCCESS"),
+      failed = file.path(root, "FAILED"),
+      file_checksums = file.path(
+        root, "09_manifest", "GSE900205_file_checksums.tsv"
+      ),
+      failure_manifest = file.path(
+        root, "09_manifest", "GSE900205_failure_manifest.tsv"
+      ),
+      run_manifest = file.path(
+        root, "09_manifest", "GSE900205_run_manifest.tsv"
+      )
+    )
+    context <- new.env(parent = emptyenv())
+    context$pipeline_name <- "SOP-GEO-001"
+    context$pipeline_version <- "0.6.2-dev"
+    context$gse_id <- "GSE900205"
+    context$run_id <- "synthetic_failure"
+    context$run_started_at <- as.POSIXct(
+      "2026-07-25 00:00:00", tz = "UTC"
+    )
+    context$project_dir <- root
+    context$final_project_dir <- paste0(root, "_final")
+    context$failed_dir <- retained
+    context$preserve_failed_runs <- TRUE
+    context$run_context <- new.env(parent = emptyenv())
+    context$evidence_paths <- paths
+    context$run_success <- FALSE
+    context$failure_finalized <- FALSE
+    context$failure_log_fn <- function() invisible(NULL)
+    result <- candidate_env$finalize_failed_run(
+      context, function() invisible(NULL),
+      now_fn = function() as.POSIXct(
+        "2026-07-25 01:00:00", tz = "UTC"
+      )
+    )
+    expect_identical(
+      result, retained,
+      "Failure coordinator did not retain the expected directory."
+    )
+    retained_readme <- file.path(retained, "README.md")
+    expect_true(
+      file.exists(retained_readme) &&
+        grepl(
+          "## Recommended Next Step",
+          paste(readLines(retained_readme, warn = FALSE), collapse = "\n"),
+          fixed = TRUE
+        ),
+      "Failure coordinator did not generate the retained README."
+    )
+  }
+)
+
+run_v060_behavior_test(
+  "reporting preserves the v0.6.1 manifest schema",
+  function() {
+    require_candidate()
+    require_v061_reporting_contract()
+    expect_identical(
+      candidate_manifest_fields,
+      v061_reporting_contract$manifest_fields,
+      "v0.6.2 reporting changed the v0.6.1 manifest schema."
+    )
+    expect_true(
+      !grepl("qc_summary.tsv", candidate_text, fixed = TRUE) &&
+        !grepl("manifest_schema_version", candidate_text, fixed = TRUE) &&
+        !grepl("--doctor", candidate_text, fixed = TRUE),
+      "v0.6.2 contains a deferred reporting or preflight schema."
     )
   }
 )
@@ -2426,7 +3120,7 @@ success <-
   expected_v051_failures_detected == expected_failure_tests_run &&
   expected_failure_tests_run == 12L &&
   v060_behavior_passes == v060_behavior_tests_run &&
-  v060_behavior_tests_run == 22L &&
+  v060_behavior_tests_run == 31L &&
   unexpected_test_failures == 0L
 
 if (!success) {

@@ -22,9 +22,9 @@ bash tests/run_all_offline_tests.sh
 
 The unified runner executes the Phase 1A suite first and stops if it fails. It
 then runs the Phase 1B historical v0.5.0 CLI suite, the Phase 0C historical
-v0.5.1 release suite, and the current v0.6.1 annotation contract suite. No phase
-performs a valid-GSE production run, accesses the network, installs packages,
-or creates `Lab_Project`.
+v0.5.1 release suite, and the current v0.6.2 annotation/reporting contract
+suite. No phase performs a valid-GSE production run, accesses the network,
+installs packages, or creates `Lab_Project`.
 
 ## Phase 1A offline regression entry point
 
@@ -160,3 +160,9 @@ zero.
 The current-candidate checks also exercise deterministic Suggested Methods
 wording for NCBI raw counts, an author-supplied raw-count matrix, a microarray
 Series Matrix with max-mean probe selection, and feature-level-only output.
+The v0.6.2 reporting checks cover stable success/failure README headings,
+human-readable Run Summary values, applicable Review Notes, conditional primary
+outputs, real Detailed Records paths, the project scope-and-limitations report,
+exact preservation of the v0.6.1 Methods and manifest contracts, and the
+distinction between an unavailable approved annotation reference and a
+legitimate feature-level-only context.
