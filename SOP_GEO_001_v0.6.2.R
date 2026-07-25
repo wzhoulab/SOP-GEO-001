@@ -1,8 +1,8 @@
 ###############################################################################
 # SOP-GEO-001: GEO Expression Acquisition and Harmonization Workflow
 #
-# Version: 0.6.1
-# Status: Internal Stable Production Release only when obtained from the PI-approved annotated v0.6.1 tag
+# Version: 0.6.2
+# Status: Internal Stable Production Release only when obtained from the PI-approved annotated v0.6.2 tag
 # Intended use: Internal laboratory research
 #
 # =============================================================================
@@ -175,7 +175,7 @@
 # 7. ROUTINE USE AND OUTPUTS
 # =============================================================================
 #
-#   1. Run: Rscript SOP_GEO_001_v0.6.1.R GSE31056
+#   1. Run: Rscript SOP_GEO_001_v0.6.2.R GSE31056
 #   2. Do not edit workflow logic or maintainer settings.
 #   3. Open: Lab_Project/Public_GEO/<GSE_ID>/
 #   4. Confirm SUCCESS and read README.md.
@@ -214,7 +214,7 @@
 ###############################################################################
 
 # ============================================================================
-# COMMAND-LINE ENTRY -- v0.6.1
+# COMMAND-LINE ENTRY -- v0.6.2
 # ============================================================================
 # Supply exactly one GSE accession to Rscript. Help, version and invalid
 # invocations stop before main(), package handling, network access or directory
@@ -224,7 +224,7 @@
 # LABORATORY SETTINGS -- SOP MAINTAINERS ONLY
 # ============================================================================
 PIPELINE_NAME <- "SOP-GEO-001"
-PIPELINE_VERSION <- "0.6.1"
+PIPELINE_VERSION <- "0.6.2"
 LAB_PROJECT_ROOT <- file.path(getwd(), "Lab_Project")
 DATA_CATEGORY <- "Public_GEO"
 STOP_WHEN_UNCERTAIN <- TRUE
@@ -259,9 +259,9 @@ MAINTENANCE_TEST_GSE <- "GSE31056"
 # COMMAND-LINE PARSING -- NON-SCIENTIFIC ENTRY LAYER
 # ============================================================================
 CLI_USAGE <- c(
-  "Usage: Rscript SOP_GEO_001_v0.6.1.R <GSE_ACCESSION>",
-  "       Rscript SOP_GEO_001_v0.6.1.R --help",
-  "       Rscript SOP_GEO_001_v0.6.1.R --version",
+  "Usage: Rscript SOP_GEO_001_v0.6.2.R <GSE_ACCESSION>",
+  "       Rscript SOP_GEO_001_v0.6.2.R --help",
+  "       Rscript SOP_GEO_001_v0.6.2.R --version",
   "",
   "Arguments:",
   "  GSE_ACCESSION  One GEO Series accession matching GSE followed by digits.",
@@ -1343,6 +1343,89 @@ write_initial_run_manifest <- function(pipeline_name, pipeline_version, gse_id,
   invisible(manifest)
 }
 
+build_failure_readme <- function(
+    gse_id, pipeline_version, run_id, reason, project_dir,
+    failed_stage = "Pipeline execution", run_status = "FAILED") {
+  scalar_text <- function(value, field) {
+    value <- as.character(value)
+    if (length(value) != 1L || is.na(value) || !nzchar(trimws(value))) {
+      stop("Failure README requires one non-empty ", field, " value.")
+    }
+    trimws(value)
+  }
+  gse_id <- toupper(scalar_text(gse_id, "GSE accession"))
+  if (!grepl("^GSE[0-9]+$", gse_id)) {
+    stop("Failure README received an invalid GSE accession.")
+  }
+  pipeline_version <- scalar_text(pipeline_version, "pipeline version")
+  run_id <- scalar_text(run_id, "run ID")
+  reason <- gsub(
+    "[\t\r\n]+", " ", scalar_text(reason, "failure reason")
+  )
+  reason <- gsub("\\|", "/", reason)
+  failed_stage <- gsub(
+    "\\|", "/", scalar_text(failed_stage, "failed stage")
+  )
+  run_status <- scalar_text(run_status, "run status")
+  project_dir <- scalar_text(project_dir, "failed project directory")
+  action_required <- if (grepl("review", reason, ignore.case = TRUE)) {
+    "Review the retained evidence and obtain the requested scientific review before rerunning."
+  } else {
+    "Review the retained evidence, correct the reported cause and rerun only when appropriate."
+  }
+  candidates <- c(
+    "Source-decision report" = file.path(
+      "07_reports", paste0(gse_id, "_source_decision.tsv")
+    ),
+    "Data-type report" = file.path(
+      "07_reports", paste0(gse_id, "_data_type_report.tsv")
+    ),
+    "Run log" = file.path("08_logs", paste0(gse_id, "_run.log")),
+    "Failure record" = "FAILED",
+    "Failure manifest" = file.path(
+      "09_manifest", paste0(gse_id, "_failure_manifest.tsv")
+    ),
+    "Run manifest" = file.path(
+      "09_manifest", paste0(gse_id, "_run_manifest.tsv")
+    )
+  )
+  candidates <- candidates[vapply(
+    candidates,
+    function(path) file.exists(file.path(project_dir, path)),
+    logical(1)
+  )]
+  c(
+    paste0("# ", gse_id),
+    "",
+    "## Run Summary",
+    "",
+    "| Item | Result |",
+    "|---|---|",
+    paste0("| Pipeline version | ", pipeline_version, " |"),
+    paste0("| Run ID | ", gsub("\\|", "/", run_id), " |"),
+    paste0("| Run status | ", gsub("\\|", "/", run_status), " |"),
+    paste0("| Failed/stopped stage | ", failed_stage, " |"),
+    paste0("| Reason | ", reason, " |"),
+    paste0("| Action required | ", action_required, " |"),
+    "",
+    "## What Happened",
+    "",
+    reason,
+    "",
+    "## Recommended Next Step",
+    "",
+    action_required,
+    "",
+    "## Detailed Records",
+    "",
+    if (length(candidates)) {
+      paste0("- ", names(candidates), ": `", candidates, "`")
+    } else {
+      "No additional retained record files were available."
+    }
+  )
+}
+
 finalize_failed_run <- function(failure_context, close_logging_fn,
                                 now_fn = Sys.time,
                                 file_rename_fn = file.rename) {
@@ -1431,6 +1514,23 @@ finalize_failed_run <- function(failure_context, close_logging_fn,
       row.names = FALSE, col.names = TRUE, na = ""
     )
   }
+
+  try(
+    writeLines(
+      build_failure_readme(
+        gse_id = failure_context$gse_id,
+        pipeline_version = failure_context$pipeline_version,
+        run_id = failure_context$run_id,
+        reason = paste0(
+          "The run stopped before successful publication. Review the retained ",
+          "failure record and run log for the final recorded reason."
+        ),
+        project_dir = project_dir
+      ),
+      file.path(project_dir, "README.md")
+    ),
+    silent = TRUE
+  )
 
   close_logging_once()
   retained_dir <- NULL
@@ -8106,6 +8206,566 @@ build_methods_draft <- function(
   )
 }
 
+reporting_scalar_text <- function(value, field) {
+  value <- as.character(value)
+  if (length(value) != 1L || is.na(value) || !nzchar(trimws(value))) {
+    stop("Project reporting requires one non-empty ", field, " value.")
+  }
+  trimws(value)
+}
+
+reporting_nonnegative_count <- function(value, field) {
+  value <- suppressWarnings(as.integer(value))
+  if (length(value) != 1L || is.na(value) || value < 0L) {
+    stop("Project reporting requires one non-negative ", field, " count.")
+  }
+  value
+}
+
+format_reporting_count <- function(value) {
+  format(
+    reporting_nonnegative_count(value, "display"),
+    big.mark = ",", scientific = FALSE, trim = TRUE
+  )
+}
+
+human_readable_technology <- function(technology) {
+  technology <- tolower(reporting_scalar_text(technology, "technology"))
+  switch(
+    technology,
+    rnaseq = "RNA-seq",
+    microarray = "Microarray",
+    stop("Project reporting received an unsupported technology: ", technology)
+  )
+}
+
+human_readable_expression_scale <- function(expression_scale) {
+  expression_scale <- reporting_scalar_text(
+    expression_scale, "expression scale"
+  )
+  switch(
+    expression_scale,
+    rnaseq_raw_counts = "Raw counts",
+    microarray_processed_log_like =
+      "Processed microarray values on a log-like scale",
+    processed_log_like = "Processed values on a log-like scale",
+    rnaseq_tpm = "TPM abundance values",
+    rnaseq_fpkm = "FPKM abundance values",
+    rnaseq_rpkm = "RPKM abundance values",
+    rnaseq_cpm = "CPM abundance values",
+    rnaseq_vst = "Variance-stabilized abundance values",
+    rnaseq_rlog = "Regularized-log abundance values",
+    "Deposited processed expression values"
+  )
+}
+
+human_readable_selected_source <- function(
+    selected_source, selected_source_name, expression_scale) {
+  selected_source <- reporting_scalar_text(
+    selected_source, "selected source"
+  )
+  selected_source_name <- basename(gsub(
+    "\\\\", "/",
+    reporting_scalar_text(selected_source_name, "selected source name")
+  ))
+  source_name <- gsub("\\|", "/", selected_source_name)
+  switch(
+    selected_source,
+    ncbi_uniform_counts =
+      "NCBI uniformly computed RNA-seq count matrix",
+    validated_supplementary_table = paste0(
+      if (identical(expression_scale, "rnaseq_raw_counts")) {
+        "Author-supplied raw gene-count matrix"
+      } else {
+        "Author-supplied expression matrix"
+      },
+      " (", source_name, ")"
+    ),
+    series_matrix = paste0(
+      "Processed GEO Series Matrix (", source_name, ")"
+    ),
+    stop(
+      "Project reporting received an unsupported selected source: ",
+      selected_source
+    )
+  )
+}
+
+build_review_notes <- function(
+    technology, gene_level_generated, gene_level_features_excluded,
+    annotation_conflict_count, annotation_ambiguous_count,
+    annotation_unmapped_count, gene_level_duplicate_groups,
+    collapse_methods = character(),
+    source_fallback_from_incomplete_ncbi = FALSE,
+    approved_annotation_reference_missing = FALSE) {
+  technology <- tolower(reporting_scalar_text(technology, "technology"))
+  if (!technology %in% c("rnaseq", "microarray")) {
+    stop("Review Notes received an unsupported technology.")
+  }
+  if (!is.logical(gene_level_generated) ||
+      length(gene_level_generated) != 1L ||
+      is.na(gene_level_generated)) {
+    stop("Review Notes gene-level status must be one logical value.")
+  }
+  if (!is.logical(source_fallback_from_incomplete_ncbi) ||
+      length(source_fallback_from_incomplete_ncbi) != 1L ||
+      is.na(source_fallback_from_incomplete_ncbi)) {
+    stop("Review Notes fallback status must be one logical value.")
+  }
+  if (!is.logical(approved_annotation_reference_missing) ||
+      length(approved_annotation_reference_missing) != 1L ||
+      is.na(approved_annotation_reference_missing)) {
+    stop("Review Notes annotation-reference status must be one logical value.")
+  }
+  excluded <- reporting_nonnegative_count(
+    gene_level_features_excluded, "excluded feature"
+  )
+  conflict <- reporting_nonnegative_count(
+    annotation_conflict_count, "conflicting feature"
+  )
+  ambiguous <- reporting_nonnegative_count(
+    annotation_ambiguous_count, "ambiguous feature"
+  )
+  unmapped <- reporting_nonnegative_count(
+    annotation_unmapped_count, "unmapped feature"
+  )
+  duplicate_groups <- reporting_nonnegative_count(
+    gene_level_duplicate_groups, "duplicate stable-key group"
+  )
+  collapse_methods <- sort(unique(as.character(collapse_methods)))
+  collapse_methods <- collapse_methods[
+    !is.na(collapse_methods) & nzchar(collapse_methods)
+  ]
+
+  notes <- character()
+  missing_reference_prevented_gene_level <-
+    isTRUE(approved_annotation_reference_missing) &&
+    !isTRUE(gene_level_generated)
+  if (isTRUE(source_fallback_from_incomplete_ncbi)) {
+    notes <- c(
+      notes,
+      paste0(
+        "The NCBI uniformly computed count matrix did not cover the complete ",
+        "authoritative GEO sample roster, so the uniquely validated ",
+        "author-supplied matrix was used."
+      )
+    )
+  }
+  if (missing_reference_prevented_gene_level) {
+    notes <- c(
+      notes,
+      "The approved fixed annotation reference was not available for this run.",
+      paste0(
+        "A gene-level matrix was therefore not generated; feature-level ",
+        "outputs were retained."
+      )
+    )
+  }
+  if (isTRUE(gene_level_generated) && excluded > 0L) {
+    reason_parts <- c(
+      if (unmapped > 0L) {
+        paste0(format_reporting_count(unmapped), " unmapped")
+      } else NULL,
+      if (ambiguous > 0L) {
+        paste0(format_reporting_count(ambiguous), " ambiguous")
+      } else NULL,
+      if (conflict > 0L) {
+        paste0(format_reporting_count(conflict), " conflicting")
+      } else NULL
+    )
+    reason_text <- if (length(reason_parts)) {
+      paste0(" (", paste(reason_parts, collapse = ", "), ")")
+    } else {
+      ""
+    }
+    notes <- c(
+      notes,
+      paste0(
+        format_reporting_count(excluded),
+        " source features were not included in the gene-level matrix",
+        reason_text,
+        "; they remain available in the feature-level expression and ",
+        "feature-annotation outputs."
+      )
+    )
+  }
+  if (isTRUE(gene_level_generated) && duplicate_groups > 0L) {
+    collapse_note <- if (
+      "rnaseq_duplicate_gene_sum" %in% collapse_methods
+    ) {
+      paste0(
+        format_reporting_count(duplicate_groups),
+        " duplicate stable-gene groups were summed to produce gene-level ",
+        "raw counts."
+      )
+    } else if ("duplicate_abundance_mean" %in% collapse_methods) {
+      paste0(
+        format_reporting_count(duplicate_groups),
+        " duplicate stable-gene groups were averaged to produce the ",
+        "gene-level abundance matrix."
+      )
+    } else if ("microarray_max_mean_probe" %in% collapse_methods) {
+      paste0(
+        format_reporting_count(duplicate_groups),
+        " stable-gene groups had multiple probes; the probe with the highest ",
+        "mean expression was selected as the representative."
+      )
+    } else if ("microarray_probe_mean" %in% collapse_methods) {
+      paste0(
+        format_reporting_count(duplicate_groups),
+        " stable-gene groups had multiple probes whose values were averaged."
+      )
+    } else {
+      stop(
+        "Review Notes cannot describe duplicate groups without the actual ",
+        "aggregation method."
+      )
+    }
+    notes <- c(notes, collapse_note)
+  }
+
+  list(
+    notes = notes,
+    note_count = length(notes),
+    action_required = if (missing_reference_prevented_gene_level) {
+      paste0(
+        "Provide the approved annotation reference and rerun if a ",
+        "standardized gene-level matrix is required."
+      )
+    } else if (length(notes)) {
+      "Review notes below"
+    } else {
+      "None"
+    },
+    readme_lines = c(
+      "## Review Notes",
+      "",
+      if (length(notes)) {
+        paste0("- ", notes)
+      } else {
+        "No review notes were generated for this run."
+      }
+    )
+  )
+}
+
+build_run_summary <- function(
+    pipeline_version, run_id, technology, selected_source,
+    selected_source_name, expression_scale, sample_mapping_complete,
+    feature_dimensions, gene_dimensions = NULL,
+    annotation_reference_status, annotation_reference_release,
+    action_required) {
+  if (!is.logical(sample_mapping_complete) ||
+      length(sample_mapping_complete) != 1L ||
+      !isTRUE(sample_mapping_complete)) {
+    stop("Successful Run Summary requires complete sample mapping.")
+  }
+  dimensions_text <- function(value, level) {
+    value <- suppressWarnings(as.integer(value))
+    if (length(value) != 2L || anyNA(value) || any(value < 0L)) {
+      stop(level, " dimensions must contain non-negative rows and columns.")
+    }
+    paste0(
+      "Generated (", format_reporting_count(value[[1L]]),
+      " features × ", format_reporting_count(value[[2L]]), " samples)"
+    )
+  }
+  feature_text <- dimensions_text(feature_dimensions, "Feature-level")
+  gene_text <- if (is.null(gene_dimensions)) {
+    "Not generated"
+  } else {
+    dimensions_text(gene_dimensions, "Gene-level")
+  }
+  annotation_text <- if (
+    identical(annotation_reference_status, "available") &&
+    identical(as.character(annotation_reference_release), "110")
+  ) {
+    "Ensembl release 110 fixed reference"
+  } else if (identical(annotation_reference_status, "available")) {
+    "Fixed annotation reference"
+  } else {
+    "No fixed annotation reference used"
+  }
+  values <- c(
+    reporting_scalar_text(pipeline_version, "pipeline version"),
+    reporting_scalar_text(run_id, "run ID"),
+    "SUCCESS",
+    human_readable_technology(technology),
+    human_readable_selected_source(
+      selected_source, selected_source_name, expression_scale
+    ),
+    human_readable_expression_scale(expression_scale),
+    "Complete one-to-one match to GEO metadata",
+    feature_text,
+    gene_text,
+    annotation_text,
+    reporting_scalar_text(action_required, "action required")
+  )
+  values <- gsub("\\|", "/", values)
+  fields <- c(
+    "Pipeline version", "Run ID", "Run status", "Technology",
+    "Selected source", "Expression scale", "Sample mapping",
+    "Feature-level matrix", "Gene-level matrix", "Annotation reference",
+    "Action required"
+  )
+  list(
+    row_count = length(fields),
+    readme_lines = c(
+      "## Run Summary",
+      "",
+      "| Item | Result |",
+      "|---|---|",
+      paste0("| ", fields, " | ", values, " |")
+    )
+  )
+}
+
+build_primary_output_list <- function(
+    project_dir, gse_id, gene_level_generated,
+    visualization_output_status, visualization_output_file) {
+  project_dir <- reporting_scalar_text(project_dir, "project directory")
+  gse_id <- toupper(reporting_scalar_text(gse_id, "GSE accession"))
+  if (!grepl("^GSE[0-9]+$", gse_id)) {
+    stop("Primary Outputs received an invalid GSE accession.")
+  }
+  if (!is.logical(gene_level_generated) ||
+      length(gene_level_generated) != 1L ||
+      is.na(gene_level_generated)) {
+    stop("Primary Outputs gene-level status must be one logical value.")
+  }
+  candidates <- c(
+    "Sample metadata" =
+      file.path("01_metadata", paste0(gse_id, "_sample_metadata.tsv")),
+    "Sample mapping" =
+      file.path("01_metadata", paste0(gse_id, "_sample_mapping.tsv")),
+    "Expression as downloaded" =
+      file.path("03_expression", paste0(
+        gse_id, "_expression_as_downloaded.tsv"
+      )),
+    "Feature annotation" =
+      file.path("02_annotation", paste0(gse_id, "_feature_annotation.tsv"))
+  )
+  if (isTRUE(gene_level_generated)) {
+    candidates <- c(
+      candidates,
+      "Gene-level expression" =
+        file.path("03_expression", paste0(
+          gse_id, "_expression_gene_level.tsv"
+        )),
+      "Gene annotation" =
+        file.path("02_annotation", paste0(
+          gse_id, "_gene_annotation.tsv"
+        ))
+    )
+  }
+  if (identical(visualization_output_status, "generated")) {
+    visualization_output_file <- reporting_scalar_text(
+      visualization_output_file, "visualization output file"
+    )
+    candidates <- c(
+      candidates, "Visualization matrix" = visualization_output_file
+    )
+  }
+  exists <- vapply(
+    candidates,
+    function(path) file.exists(file.path(project_dir, path)),
+    logical(1)
+  )
+  if (!all(exists)) {
+    stop(
+      "Primary Outputs cannot point to missing files: ",
+      paste(candidates[!exists], collapse = ", ")
+    )
+  }
+  if (length(candidates) > 7L) {
+    stop("Primary Outputs exceeded the seven-file reporting limit.")
+  }
+  list(
+    paths = unname(candidates),
+    readme_lines = c(
+      "## Primary Outputs",
+      "",
+      paste0("- ", names(candidates), ": `", candidates, "`")
+    )
+  )
+}
+
+build_detailed_records <- function(project_dir) {
+  project_dir <- reporting_scalar_text(project_dir, "project directory")
+  records <- data.frame(
+    location = c("07_reports/", "08_logs/", "09_manifest/"),
+    contents = c(
+      "Detailed scientific decision evidence",
+      "Execution history and technical messages",
+      "Final run identity, provenance and file records"
+    ),
+    use = c(
+      "Review source, scale, mapping and annotation decisions",
+      "Troubleshoot the run",
+      "Audit or reproduce the run"
+    ),
+    stringsAsFactors = FALSE
+  )
+  exists <- vapply(
+    sub("/$", "", records$location),
+    function(path) dir.exists(file.path(project_dir, path)),
+    logical(1)
+  )
+  records <- records[exists, , drop = FALSE]
+  if (!nrow(records)) {
+    stop("Detailed Records found no existing record directories.")
+  }
+  list(
+    locations = records$location,
+    readme_lines = c(
+      "## Detailed Records",
+      "",
+      "| Location | Contents | Use |",
+      "|---|---|---|",
+      paste0(
+        "| `", records$location, "` | ", records$contents,
+        " | ", records$use, " |"
+      ),
+      "",
+      paste0(
+        "Complete package versions and session information are retained in ",
+        "`09_manifest/`."
+      )
+    )
+  )
+}
+
+scope_and_limitations_report_lines <- function(pipeline_version) {
+  pipeline_version <- reporting_scalar_text(
+    pipeline_version, "pipeline version"
+  )
+  c(
+    "# SOP-GEO-001 scope and limitations",
+    "",
+    paste0("- Generated by pipeline version: ", pipeline_version),
+    "",
+    "This file records the complete general scope and limitations text retained with the project.",
+    "",
+    "## General scope and limitations",
+    "",
+    "- Technology classification treats structured sample and Series assay fields as direct evidence, platform and matrix properties as independent corroboration, and Series title, abstract and design wording as narrative evidence only. Narrative mentions cannot create a direct conflict or override the opposing technology's direct assay evidence.",
+    "- For RNA-seq, the workflow prioritizes NCBI uniformly computed raw counts, followed by validated supplementary tables and then Series Matrix data.",
+    "- GEOquery RNA-seq availability information is advisory; standardized counts are available only when direct link inspection establishes one raw-count file and one annotation file.",
+    "- NCBI standardized-count sample coverage must match the authoritative full-Series sample roster before and after matrix retrieval. Only the existing narrowly defined incomplete-coverage result may continue to independent author-table validation; other validation failures remain blocking.",
+    "- Supplementary-file ranking distinguishes plausible expression tables from assay-level raw files using the existing filename and descriptor rules. Ranking does not itself validate a matrix.",
+    "- Every selected expression matrix must form a complete one-to-one mapping with GEO sample metadata.",
+    "- A non-canonical metadata identity field is used only when that one field has complete, non-missing, unique values and exact case-sensitive matches for every sample.",
+    "- Expression columns use matched metadata titles as readable labels. Titles are not inferred experimental-group assignments; missing or duplicate titles retain stable identifiers.",
+    "- Gene-level expression contains only rows eligible under the stable-gene-key contract. The as-downloaded table retains source feature order and numeric values.",
+    "- Human and mouse official symbols and stable identifiers are resolved only from the verified Ensembl release 110 snapshot; no live annotation fallback is used.",
+    "- Affymetrix gene-assignment text is used only under the existing strict unique-symbol parsing rule; multi-symbol and malformed assignments remain excluded and audited.",
+    "- MAS 5.0 Series Matrix values are accepted as processed linear microarray intensity only when the existing metadata and value-profile evidence agree.",
+    "- Quantile normalization is a normalization method and is not, by itself, evidence of log transformation.",
+    "- Quantile-normalized linear microarray values require the existing concordant processing metadata, complete sample-value description and value-profile evidence.",
+    "- When primary metadata leave a microarray Series Matrix at low scale confidence, sample VALUE descriptions are used only under the existing complete study-wide consensus contract.",
+    "- FASTQ, CEL, IDAT and other assay-level raw files require a separate technology-specific SOP."
+  )
+}
+
+write_scope_and_limitations_report <- function(
+    pipeline_version, path, write_lines_fn = writeLines) {
+  if (!is.function(write_lines_fn)) {
+    stop("Scope-and-limitations writer dependency must be a function.")
+  }
+  path <- reporting_scalar_text(path, "scope-and-limitations path")
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  write_lines_fn(scope_and_limitations_report_lines(pipeline_version), path)
+  if (!file.exists(path)) {
+    stop("Scope-and-limitations report was not written.")
+  }
+  invisible(path)
+}
+
+build_applicable_limitations <- function(
+    technology, selected_source, expression_scale, gene_level_generated,
+    gene_level_features_excluded, scope_report_relative_path) {
+  technology <- tolower(reporting_scalar_text(technology, "technology"))
+  selected_source <- reporting_scalar_text(
+    selected_source, "selected source"
+  )
+  expression_scale <- reporting_scalar_text(
+    expression_scale, "expression scale"
+  )
+  if (!is.logical(gene_level_generated) ||
+      length(gene_level_generated) != 1L ||
+      is.na(gene_level_generated)) {
+    stop("Applicable Limitations gene-level status must be logical.")
+  }
+  excluded <- reporting_nonnegative_count(
+    gene_level_features_excluded, "excluded feature"
+  )
+  limitations <- character()
+  if (identical(expression_scale, "rnaseq_raw_counts")) {
+    limitations <- c(
+      limitations,
+      paste0(
+        "Deposited count values were used; raw-read alignment and raw-read ",
+        "preprocessing were not performed."
+      )
+    )
+  } else if (identical(technology, "microarray") &&
+             identical(selected_source, "series_matrix")) {
+    limitations <- c(
+      limitations,
+      paste0(
+        "Deposited processed microarray values were used; raw assay files ",
+        "require a separate technology-specific SOP."
+      )
+    )
+  } else {
+    limitations <- c(
+      limitations,
+      "Deposited processed expression values were used without raw-assay preprocessing."
+    )
+  }
+  limitations <- c(
+    limitations,
+    paste0(
+      "GEO sample titles were retained as readable labels and were not ",
+      "interpreted as biological groups."
+    )
+  )
+  if (isTRUE(gene_level_generated) && excluded > 0L) {
+    limitations <- c(
+      limitations,
+      paste0(
+        "Features not eligible for the gene-level matrix remain only in the ",
+        "feature-level expression and annotation outputs."
+      )
+    )
+  }
+  if (!isTRUE(gene_level_generated)) {
+    limitations <- c(
+      limitations,
+      "No gene-level matrix was generated for this run."
+    )
+  }
+  if (length(limitations) < 2L || length(limitations) > 5L) {
+    stop("Applicable Limitations must contain two to five run-specific items.")
+  }
+  scope_report_relative_path <- reporting_scalar_text(
+    scope_report_relative_path, "scope report path"
+  )
+  list(
+    limitations = limitations,
+    readme_lines = c(
+      "## Applicable Limitations",
+      "",
+      paste0("- ", limitations),
+      "",
+      paste0(
+        "Complete scope and limitations: `",
+        scope_report_relative_path, "`."
+      )
+    )
+  )
+}
+
 validate_expression_output <- function(expr_matrix, output_sample_names) {
   expr_matrix <- as.matrix(expr_matrix)
   if (length(output_sample_names) != ncol(expr_matrix)) {
@@ -8517,282 +9177,90 @@ if (length(script_arg)) {
 # success/failure evidence, so the successful path reuses those canonical files.
 
 # README
-package_version_lines <- c(
-  "## Software environment",
-  paste0("- Analysis time: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z")),
-  paste0("- R version: ", R.version.string),
-  paste0("- Bioconductor version: ", bioconductor_version),
-  paste0("- Package update mode during this run: ", UPDATE_PIPELINE_PACKAGES),
-  paste0(
-    "- Package-environment interpretation: this flag records updates initiated by ",
-    "the pipeline during the current run; changes made before launch cannot be inferred."
-  ),
-  if (isTRUE(UPDATE_PIPELINE_PACKAGES)) {
-    paste0("- Designated maintenance test GSE: ", MAINTENANCE_TEST_GSE)
-  } else {
-    "- Existing installed packages were not intentionally upgraded."
-  },
-  if (isTRUE(UPDATE_PIPELINE_PACKAGES)) {
-    paste0("- Versions before update: 09_manifest/", basename(before_update_path))
-  } else NULL,
-  if (isTRUE(UPDATE_PIPELINE_PACKAGES)) {
-    paste0("- Versions after update: 09_manifest/", basename(after_update_path))
-  } else NULL,
-  "",
-  "| Package | Version |",
-  "|---|---|",
-  paste0("| ", package_versions$package, " | ", package_versions$version, " |")
+source_fallback_from_incomplete_ncbi <- isTRUE(
+  identical(study_class$technology, "rnaseq") &&
+    exists("ncbi_result", inherits = FALSE) &&
+    identical(ncbi_result$outcome, "rejected") &&
+    identical(
+      ncbi_result$status,
+      "rejected_incomplete_authoritative_coverage"
+    ) &&
+    identical(selected_source, "validated_supplementary_table")
 )
-
-annotation_readme_lines <- c(
-  "## Annotation contract",
-  "- Annotation schema: annotation_contract_v1",
-  "- Annotation reference mode: fixed_snapshot_only (no live fallback)",
-  paste0("- Annotation reference: ", ANNOTATION_REFERENCE_ID),
-  paste0("- Ensembl release: ", ANNOTATION_REFERENCE_RELEASE),
-  paste0(
-    "- Species / dataset: ", annotation_species %||% "Not resolved",
-    " / ", annotation_reference_dataset
-  ),
-  paste0("- Ensembl archive identity: ", ANNOTATION_REFERENCE_HOST),
-  paste0("- Reference attributes: ", annotation_reference_attributes),
-  paste0(
-    "- Snapshot status / file: ", annotation_snapshot_status,
-    " / ", annotation_reference_snapshot_file
-  ),
-  paste0(
-    "- Snapshot rows / SHA-256: ", annotation_reference_snapshot_rows,
-    " / ", annotation_reference_snapshot_sha256
-  ),
-  paste0(
-    "- Source / official symbols present: ",
-    annotation_source_symbol_nonempty, " / ",
-    annotation_official_symbol_nonempty
-  ),
-  paste0(
-    "- Resolved Ensembl / Entrez / all-three fields: ",
-    annotation_ensembl_nonempty, " / ", annotation_entrez_nonempty,
-    " / ", annotation_all_three_nonempty
-  ),
-  paste0(
-    "- Excel-date-like source symbols (total / resolved / unresolved): ",
-    annotation_excel_date_like_count, " / ",
-    annotation_excel_date_resolved_count, " / ",
-    annotation_excel_date_unresolved_count
-  ),
-  paste0(
-    "- Conflicting / ambiguous / unmapped features: ",
-    annotation_conflict_count, " / ", annotation_ambiguous_count,
-    " / ", annotation_unmapped_count
-  ),
-  "- Gene-key contract: stable_gene_key_v1",
-  paste0("- Gene-key namespace counts: ", gene_key_namespace_counts),
-  paste0(
-    "- Gene-level eligible / excluded features: ",
-    gene_level_features_eligible, " / ", gene_level_features_excluded
-  ),
-  paste0("- Gene-level exclusion reasons: ", gene_level_exclusion_reasons),
-  paste0("- Duplicate stable-key groups: ", gene_level_duplicate_groups),
-  paste0("- Microarray collapse policy: ", MICROARRAY_GENE_COLLAPSE),
-  paste0("- Gene-level identifier: ", gene_level_identifier),
-  paste0(
-    "- Visualization output: ", visualization_output_status,
-    " (", visualization_input_level, "; ",
-    visualization_identifier_column, "; ", visualization_output_file, ")"
-  ),
-  ""
+review_notes <- build_review_notes(
+  technology = study_class$technology,
+  gene_level_generated = !is.null(collapsed$expr),
+  gene_level_features_excluded = gene_level_features_excluded,
+  annotation_conflict_count = annotation_conflict_count,
+  annotation_ambiguous_count = annotation_ambiguous_count,
+  annotation_unmapped_count = annotation_unmapped_count,
+  gene_level_duplicate_groups = gene_level_duplicate_groups,
+  collapse_methods = actual_collapse_methods,
+  source_fallback_from_incomplete_ncbi =
+    source_fallback_from_incomplete_ncbi,
+  approved_annotation_reference_missing =
+    !is.null(annotation_snapshot_spec) &&
+    identical(annotation_snapshot_status, "missing")
+)
+run_summary <- build_run_summary(
+  pipeline_version = PIPELINE_VERSION,
+  run_id = run_id,
+  technology = study_class$technology,
+  selected_source = selected_source,
+  selected_source_name = selected_source_name,
+  expression_scale = scale_class$type,
+  sample_mapping_complete = sample_bijection$valid,
+  feature_dimensions = c(nrow(expr), ncol(expr)),
+  gene_dimensions = if (!is.null(collapsed$expr)) {
+    c(nrow(collapsed$expr), ncol(collapsed$expr))
+  } else {
+    NULL
+  },
+  annotation_reference_status = annotation_snapshot_status,
+  annotation_reference_release = ANNOTATION_REFERENCE_RELEASE,
+  action_required = review_notes$action_required
+)
+scope_report_relative_path <- file.path(
+  "07_reports", "SOP_GEO_001_scope_and_limitations.md"
+)
+scope_report_path <- file.path(project_dir, scope_report_relative_path)
+write_scope_and_limitations_report(
+  PIPELINE_VERSION, scope_report_path
+)
+if (!file.exists(scope_report_path)) {
+  stop("The complete scope-and-limitations report is missing.")
+}
+primary_outputs <- build_primary_output_list(
+  project_dir = project_dir,
+  gse_id = gse_id,
+  gene_level_generated = !is.null(collapsed$expr),
+  visualization_output_status = visualization_output_status,
+  visualization_output_file = visualization_output_file
+)
+detailed_records <- build_detailed_records(project_dir)
+applicable_limitations <- build_applicable_limitations(
+  technology = study_class$technology,
+  selected_source = selected_source,
+  expression_scale = scale_class$type,
+  gene_level_generated = !is.null(collapsed$expr),
+  gene_level_features_excluded = gene_level_features_excluded,
+  scope_report_relative_path = scope_report_relative_path
 )
 
 readme <- c(
   paste0("# ", gse_id),
   "",
-  paste0("- Pipeline: ", PIPELINE_NAME, " v", PIPELINE_VERSION),
-  paste0("- Run ID: ", run_id),
-  paste0("- Run started: ", format(run_started_at, "%Y-%m-%d %H:%M:%S %Z")),
-  paste0("- Run date: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
-  paste0("- Technology: ", study_class$technology, " (", study_class$confidence, ")"),
-  paste0(
-    "- Direct assay evidence (microarray / RNA-seq): ",
-    study_class$microarray_direct_assay, " / ",
-    study_class$rnaseq_direct_assay
-  ),
-  paste0(
-    "- Series narrative mentions (microarray / RNA-seq): ",
-    study_class$microarray_narrative_mention, " / ",
-    study_class$rnaseq_narrative_mention
-  ),
-  paste0(
-    "- Series narrative used (microarray / RNA-seq): ",
-    study_class$microarray_narrative_used, " / ",
-    study_class$rnaseq_narrative_used
-  ),
-  paste0(
-    "- Direct assay metadata conflict: ",
-    study_class$direct_assay_metadata_conflict
-  ),
-  paste0("- Expression scale: ", scale_class$type, " (", scale_class$confidence, ")"),
-  paste0("- GSM VALUE-description fallback: ", gsm_value_description_status),
-  paste0(
-    "- GSM VALUE descriptions confirmed: ",
-    gsm_value_description_n_confirmed, "/", gsm_value_description_n_expected
-  ),
-  paste0(
-    "- GSM VALUE-description consensus: ",
-    gsm_value_description_consensus %||% "Not available"
-  ),
-  paste0(
-    "- GSM VALUE consensus identifies quantile normalization: ",
-    gsm_value_description_consensus_quantile
-  ),
-  paste0(
-    "- Primary metadata identifies quantile normalization: ",
-    primary_quantile_metadata
-  ),
-  paste0(
-    "- Quantile-linear assessment: ",
-    quantile_linear_assessment_status
-  ),
-  paste0("- Affymetrix gene_assignment status: ", gene_assignment_status),
-  paste0(
-    "- Affymetrix gene_assignment features available: ",
-    gene_assignment_n_available
-  ),
-  paste0(
-    "- Affymetrix gene_assignment unique-symbol features: ",
-    gene_assignment_n_unique
-  ),
-  paste0(
-    "- Affymetrix gene_assignment symbols used: ",
-    gene_assignment_n_used
-  ),
-  paste0(
-    "- Affymetrix multi-symbol features excluded: ",
-    gene_assignment_n_multiple_excluded
-  ),
-  paste0(
-    "- Affymetrix malformed assignments excluded: ",
-    gene_assignment_n_malformed
-  ),
-  paste0(
-    "- Affymetrix assignments without a valid symbol: ",
-    gene_assignment_n_no_valid_symbol
-  ),
-  paste0("- Feature type: ", feature_type),
-  paste0("- Gene-level expression identifier: ", gene_level_identifier),
-  paste0("- Source selected: ", selected_source, " / ", selected_source_name),
-  paste0("- Source object/assay: ", selected_object_type, " / ", selected_assay_name),
-  paste0("- GEO GPL annotation mode: ", geo_gpl_annotation_mode),
-  paste0("- NCBI uniformly computed counts available: ", ncbi_counts_available),
-  paste0("- NCBI validated-link status: ", ncbi_counts_probe_status),
-  paste0(
-    "- NCBI link-pair validation result: ", ncbi_link_validation$status
-  ),
-  paste0(
-    "- GEOquery RNA-seq availability advisory: ",
-    ncbi_counts_geoquery_advisory
-  ),
-  paste0(
-    "- Qualified NCBI RNA-seq links (raw counts / annotation): ",
-    ncbi_counts_raw_url_count, " / ", ncbi_counts_annotation_url_count
-  ),
-  "- Sample mapping: complete one-to-one bijection confirmed",
-  paste0("- Metadata-field mapping status: ", metadata_field_mapping_status),
-  paste0("- Metadata-field used: ", metadata_field_mapping_used),
-  paste0("- Expression output column naming: ", expression_column_naming_mode),
-  paste0("- Platform: ", platform_id),
+  run_summary$readme_lines,
+  "",
+  review_notes$readme_lines,
   "",
   methods_draft$readme_lines,
   "",
-  annotation_readme_lines,
-  package_version_lines,
+  primary_outputs$readme_lines,
   "",
-  "## Important limitation",
-  "Technology classification treats structured sample/Series assay fields as direct evidence, platform and matrix properties as independent corroboration, and Series title/abstract/design wording as narrative evidence only. Narrative mentions cannot create a direct conflict or override the opposing technology's direct assay evidence.",
-  "For RNA-seq, this workflow prioritizes NCBI uniformly computed raw counts, followed by validated supplementary tables and then Series Matrix data.",
-  "GEOquery's hasRNASeqQuantifications result is advisory only: the standardized route is available only when direct inspection finds exactly one genuine NCBI type=rnaseq_counts raw-count URL and exactly one annotation URL.",
-  "NCBI standardized-count sample coverage must match the authoritative !Series_sample_id membership from the full Series SOFT header both before and after getRNASeqData retrieval. A strict Gate 1 header whose only defect is missing authoritative samples is rejected with full evidence and may continue to an independently validated author table using complete Series SOFT metadata; all other NCBI validation failures remain blocking.",
-  "Supplementary-file ranking identifies assay-level FASTQ/FQ, BAM/SAM/CRAM, SRA, CEL and IDAT files by terminal extensions, or by delimiter-bounded format tokens paired with explicit raw-file descriptors such as summary, manifest, QC, reads or alignment; Samples, sampling, SAM_counts and CEL-seq count-table wording do not trigger the raw-assay penalty.",
-  "Every selected matrix must form a complete one-to-one mapping with GEO sample metadata.",
-  "A non-canonical metadata identity field such as batch:ch1 is used only when that one field alone has complete, non-missing, unique values and exact case-sensitive matches for every sample; partial, mixed-field and conflicting-field mappings are rejected.",
-  "Expression-matrix columns use matched metadata titles as readable sample labels; titles are not inferred experimental-group assignments.",
-  "Missing titles fall back to GSM/source identifiers, and duplicate titles receive a bracketed stable identifier.",
-  "Gene-level expression contains only rows eligible under stable_gene_key_v1; source symbols are never machine keys, and the as-downloaded table retains feature_row_id order and source numeric values.",
-  "Human and mouse official symbols and stable identifiers are resolved only from the verified Ensembl release 110 snapshot; no live annotation fallback is permitted.",
-  "Affymetrix gene_assignment is used only when a direct gene-symbol value is missing, every composite record is structurally valid, and all records resolve to one unique gene symbol; multi-symbol and malformed assignments remain excluded and audited.",
-  "MAS 5.0 Series Matrix values are accepted as processed linear microarray intensity only when authoritative processing metadata and a non-negative high dynamic range corroborate each other.",
-  "Quantile normalization is a normalization method, not evidence of log transformation by itself.",
-  "A quantile-normalized Series Matrix is accepted as processed linear microarray intensity only when primary processing metadata, a complete study-wide GSM VALUE consensus, a non-negative high-dynamic-range profile and absence of explicit log/RMA evidence all agree.",
-  "When primary metadata leave a microarray Series Matrix at low scale confidence, GSM VALUE descriptions are used only after complete retrieval, exactly one VALUE definition per mapped GSM, and a study-wide consensus.",
-  "FASTQ, CEL, IDAT and similar assay-level raw files require a separate technology-specific SOP.",
+  detailed_records$readme_lines,
   "",
-  "## Main outputs",
-  paste0("- 01_metadata/", gse_id, "_sample_metadata.tsv"),
-  paste0("- 01_metadata/", gse_id, "_sample_mapping.tsv"),
-  paste0("- 02_annotation/", gse_id, "_feature_annotation.tsv"),
-  paste0(
-    "- 02_annotation/", gse_id,
-    "_annotation_field_provenance.tsv"
-  ),
-  if (!is.na(gene_assignment_audit_path)) {
-    paste0("- 02_annotation/", basename(gene_assignment_audit_path))
-  } else NULL,
-  if (!is.null(collapsed$annotation)) {
-    paste0("- 02_annotation/", gse_id, "_gene_annotation.tsv")
-  } else NULL,
-  if (!is.null(collapsed$report) && nrow(collapsed$report)) {
-    paste0("- 02_annotation/", gse_id, "_gene_collapse_report.tsv")
-  } else NULL,
-  paste0("- 03_expression/", gse_id, "_expression_as_downloaded.tsv"),
-  if (!is.null(collapsed$expr)) paste0("- 03_expression/", gse_id, "_expression_gene_level.tsv") else NULL,
-  if (identical(visualization_output_status, "generated")) {
-    paste0("- ", visualization_output_file)
-  } else NULL,
-  paste0("- 07_reports/", gse_id, "_data_type_report.tsv"),
-  paste0("- 07_reports/", gse_id, "_source_decision.tsv"),
-  paste0("- 07_reports/", gse_id, "_sample_bijection_report.tsv"),
-  paste0("- 07_reports/", basename(ncbi_link_audit_path)),
-  if (file.exists(evidence_paths$ncbi_expected_sample_coverage)) {
-    paste0(
-      "- 07_reports/", basename(evidence_paths$ncbi_expected_sample_coverage)
-    )
-  } else NULL,
-  if (file.exists(evidence_paths$series_soft_metadata_coverage)) {
-    paste0(
-      "- 07_reports/",
-      basename(evidence_paths$series_soft_metadata_coverage)
-    )
-  } else NULL,
-  if (file.exists(evidence_paths$supplementary_expected_sample_coverage)) {
-    paste0(
-      "- 07_reports/",
-      basename(evidence_paths$supplementary_expected_sample_coverage)
-    )
-  } else NULL,
-  if (file.exists(evidence_paths$supplementary_validation)) {
-    paste0(
-      "- 07_reports/", basename(evidence_paths$supplementary_validation)
-    )
-  } else NULL,
-  if (file.exists(evidence_paths$gsematrix_roster_crosscheck)) {
-    paste0(
-      "- 07_reports/", basename(evidence_paths$gsematrix_roster_crosscheck)
-    )
-  } else NULL,
-  if (!is.na(metadata_field_mapping_audit_path)) {
-    paste0("- 07_reports/", basename(metadata_field_mapping_audit_path))
-  } else NULL,
-  if (!is.na(supplementary_metadata_field_audit_path)) {
-    paste0(
-      "- 07_reports/", basename(supplementary_metadata_field_audit_path)
-    )
-  } else NULL,
-  if (!is.na(supplementary_ranking_path)) {
-    paste0("- 09_manifest/", basename(supplementary_ranking_path))
-  } else NULL,
-  if (!is.na(gsm_value_description_audit_path)) {
-    paste0("- 07_reports/", basename(gsm_value_description_audit_path))
-  } else NULL,
-  paste0("- 08_logs/", gse_id, "_run.log")
+  applicable_limitations$readme_lines
 )
 writeLines(readme, file.path(project_dir, "README.md"))
 
@@ -9196,6 +9664,29 @@ execute_pipeline <- function(gse_id) {
                 file = failed_status, append = TRUE), silent = TRUE)
         try(cat(paste0("error_message\t", error_text, "\n"),
                 file = failure_manifest, append = TRUE), silent = TRUE)
+        retained_run_id <- if (
+          !is.null(run_context$run_id) &&
+          length(run_context$run_id) == 1L &&
+          !is.na(run_context$run_id) &&
+          nzchar(as.character(run_context$run_id))
+        ) {
+          as.character(run_context$run_id)
+        } else {
+          "Not available"
+        }
+        try(
+          writeLines(
+            build_failure_readme(
+              gse_id = gse_id,
+              pipeline_version = PIPELINE_VERSION,
+              run_id = retained_run_id,
+              reason = error_text,
+              project_dir = failed_dir
+            ),
+            file.path(failed_dir, "README.md")
+          ),
+          silent = TRUE
+        )
         message("[FATAL] Failed run retained at: ", failed_dir)
         failed_run_retained <- TRUE
       }

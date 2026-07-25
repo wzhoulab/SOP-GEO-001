@@ -2,6 +2,24 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 0.6.2 - 2026-07-25
+
+- Promoted `SOP_GEO_001_v0.6.2.R` from approved feature commit
+  `7b4f666941032220aba6b21f1106128e61bcc4ec` using release-identity
+  replacements only.
+- Reorganized successful project READMEs into concise Run Summary, Review
+  Notes, Suggested Methods wording, Primary Outputs, Detailed Records and
+  Applicable Limitations sections while retaining detailed facts in existing
+  reports, logs and manifests.
+- Added an external scope-and-limitations report and a concise retained-failure
+  README without changing run status, exit behavior or manifest schema.
+- Clarified that a missing approved annotation reference requires action only
+  when its absence prevents an otherwise applicable standardized gene-level
+  matrix; legitimate feature-level-only contexts remain unchanged.
+- Retained the approved v0.6.1 Methods meaning and all source selection, scale,
+  sample mapping, annotation, collapse and contract-relevant scientific
+  outputs for GSE164073, GSE186775 and GSE325374.
+
 ## 0.6.1 - 2026-07-25
 
 - Adopted the unified executable filename `SOP_GEO_001_v0.6.1.R` and prepared
