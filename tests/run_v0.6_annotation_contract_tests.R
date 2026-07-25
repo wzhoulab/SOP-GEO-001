@@ -32,10 +32,17 @@ EXPECTED_V060_HISTORICAL_SHA256 <-
 V061_FUNCTIONAL_BASELINE <-
   "0cdfcfd8d352d884d4deb3038ef50f612bd3321a"
 V061_DEVELOPMENT_SCRIPT <- "SOP_GEO_001_v0.6.1-dev.R"
-CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.1.R"
-EXPECTED_CANDIDATE_SCRIPT_LINES <- 9257L
-EXPECTED_CANDIDATE_SCRIPT_SHA256 <-
+EXPECTED_V061_TAG_OBJECT <-
+  "5af8a0fb273afe0dc918a1959cad4bf492d19a93"
+EXPECTED_V061_PEELED_COMMIT <-
+  "a88e0cd257ff00e3285adea01d37364a5f3a5899"
+EXPECTED_V061_TREE <-
+  "3b2fe62ca23d5b8bc06e84eb0c23795349676640"
+V061_FORMAL_SCRIPT <- "SOP_GEO_001_v0.6.1.R"
+EXPECTED_V061_SCRIPT_LINES <- 9257L
+EXPECTED_V061_SCRIPT_SHA256 <-
   "20f038d4964300e5a9d858f974bbf7fc8e60a855f943f54e45af940f173a482a"
+CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.2-dev.R"
 SNAPSHOT_CHECKSUM_MANIFEST <-
   "validation/ensembl110_annotation_snapshot_artifacts.sha256"
 EXPECTED_SNAPSHOT_CHECKSUMS <- c(
@@ -358,16 +365,60 @@ run_fixture_contract_test("historical v0.6.0 tag identity is exact", function() 
   )
 })
 
-run_fixture_contract_test("v0.6.1 release-preparation identity is exact", function() {
-  expect_true(file.exists(CANDIDATE_SCRIPT), "Formal v0.6.1 script is missing.")
+run_fixture_contract_test("historical v0.6.1 tag identity is exact", function() {
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.6.1"))[[1L]],
+    EXPECTED_V061_TAG_OBJECT,
+    "Historical v0.6.1 annotated tag object changed."
+  )
+  expect_identical(
+    git_output(c("cat-file", "-t", "refs/tags/v0.6.1"))[[1L]],
+    "tag",
+    "Historical v0.6.1 tag is not annotated."
+  )
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.6.1^{}"))[[1L]],
+    EXPECTED_V061_PEELED_COMMIT,
+    "Historical v0.6.1 peeled commit changed."
+  )
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.6.1^{}^{tree}"))[[1L]],
+    EXPECTED_V061_TREE,
+    "Historical v0.6.1 tree changed."
+  )
+  historical_lines <- git_output(c(
+    "show", paste0("refs/tags/v0.6.1:", V061_FORMAL_SCRIPT)
+  ))
+  historical_sha_output <- suppressWarnings(system(
+    paste0(
+      "git show refs/tags/v0.6.1:", V061_FORMAL_SCRIPT,
+      " | sha256sum"
+    ),
+    intern = TRUE
+  ))
+  historical_sha <- strsplit(
+    historical_sha_output[[1L]], "[[:space:]]+"
+  )[[1L]][[1L]]
+  expect_identical(
+    length(historical_lines), EXPECTED_V061_SCRIPT_LINES,
+    "Historical v0.6.1 script line count changed."
+  )
+  expect_identical(
+    historical_sha, EXPECTED_V061_SCRIPT_SHA256,
+    "Historical v0.6.1 script SHA-256 changed."
+  )
+})
+
+run_fixture_contract_test("v0.6.2 development identity is exact", function() {
+  expect_true(file.exists(CANDIDATE_SCRIPT), "v0.6.2 development script is missing.")
   expect_identical(
     Sys.glob("SOP_GEO_001_v*.R"),
     CANDIDATE_SCRIPT,
     "The unified SOP script candidate is not unique."
   )
   expect_true(
-    !file.exists("SOP_GEO_001_v0.6.1-dev.R"),
-    "The v0.6.1 development script remains as a second entry point."
+    !file.exists("SOP_GEO_001_v0.6.1.R"),
+    "The v0.6.1 formal script remains as a second current entry point."
   )
   expect_true(
     !file.exists("SOP_GEO_expression_pipeline_v0.6.0.R"),
@@ -379,29 +430,33 @@ run_fixture_contract_test("v0.6.1 release-preparation identity is exact", functi
   )
   lines <- readLines(CANDIDATE_SCRIPT, warn = FALSE)
   expect_identical(
-    length(lines), EXPECTED_CANDIDATE_SCRIPT_LINES,
-    "Formal v0.6.1 script line count changed."
-  )
-  expect_identical(
-    sha256_file(CANDIDATE_SCRIPT), EXPECTED_CANDIDATE_SCRIPT_SHA256,
-    "Formal v0.6.1 script SHA-256 changed."
-  )
-  expect_identical(
-    sum(lines == "# Version: 0.6.1"), 1L,
-    "Formal v0.6.1 header identity is missing or duplicated."
+    sum(lines == "# Version: 0.6.2-dev"), 1L,
+    "v0.6.2 development header identity is missing or duplicated."
   )
   expect_identical(
     sum(lines == paste0(
-      "# Status: Internal Stable Production Release only when obtained from ",
-      "the PI-approved annotated v0.6.1 tag"
+      "# Status: Internal Development Candidate; ",
+      "not a stable production release"
     )),
     1L,
-    "Formal v0.6.1 conditional release status is missing or duplicated."
+    "v0.6.2 development status is missing or duplicated."
+  )
+  expect_identical(
+    sum(lines == 'PIPELINE_VERSION <- "0.6.2-dev"'), 1L,
+    "v0.6.2 PIPELINE_VERSION is missing or duplicated."
+  )
+  expect_identical(
+    sum(lines == paste0(
+      '  "Usage: Rscript SOP_GEO_001_v0.6.2-dev.R ',
+      '<GSE_ACCESSION>",'
+    )),
+    1L,
+    "v0.6.2 CLI usage identity is missing or duplicated."
   )
   expect_identical(
     paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
-    "0.6.1",
-    "Repository VERSION is not v0.6.1."
+    "0.6.2-dev",
+    "Repository VERSION is not v0.6.2-dev."
   )
   expect_identical(
     readLines(SNAPSHOT_CHECKSUM_MANIFEST, warn = FALSE),
@@ -411,7 +466,7 @@ run_fixture_contract_test("v0.6.1 release-preparation identity is exact", functi
 })
 
 run_fixture_contract_test(
-  "v0.6.1 promotion changes only approved release identity lines",
+  "historical v0.6.1 promotion changed only approved identity lines",
   function() {
     development_lines <- git_output(c(
       "show",
@@ -453,7 +508,9 @@ run_fixture_contract_test(
       expected_formal_lines[[positions]] <- approved_to[[i]]
     }
     expect_identical(
-      readLines(CANDIDATE_SCRIPT, warn = FALSE),
+      git_output(c(
+        "show", paste0("refs/tags/v0.6.1:", V061_FORMAL_SCRIPT)
+      )),
       expected_formal_lines,
       "Formal v0.6.1 executable differs beyond approved identity replacements."
     )
@@ -1181,15 +1238,16 @@ run_v060_behavior_test(
   function() {
     require_candidate()
     expect_true(
-      grepl("# Version: 0.6.1", candidate_text, fixed = TRUE) &&
+      grepl("# Version: 0.6.2-dev", candidate_text, fixed = TRUE) &&
         grepl(
-          'PIPELINE_VERSION <- "0.6.1"',
+          'PIPELINE_VERSION <- "0.6.2-dev"',
           candidate_text, fixed = TRUE
         ) &&
         identical(
           paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
-          "0.6.1"
+          "0.6.2-dev"
         ) &&
+        !file.exists("SOP_GEO_001_v0.6.1.R") &&
         !file.exists("SOP_GEO_001_v0.6.1-dev.R") &&
         !file.exists("SOP_GEO_001_v0.6.0.R") &&
         !file.exists("SOP_GEO_expression_pipeline_v0.6.0.R"),

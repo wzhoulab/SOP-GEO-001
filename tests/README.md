@@ -142,7 +142,7 @@ bash tests/run_v0.6_annotation_contract_tests.sh
 ```
 
 This suite is the final phase of `run_all_offline_tests.sh` and may also be run
-alone. It targets the current `SOP_GEO_001_v0.6.1.R` entry point and
+alone. It targets the current `SOP_GEO_001_v0.6.2-dev.R` entry point and
 uses only base R, Git, SHA-256 tooling, the frozen annotation contract and
 minimal synthetic reference fixtures. It does not contact GEO or Ensembl, load
 biomaRt, install packages or execute a production pipeline.
