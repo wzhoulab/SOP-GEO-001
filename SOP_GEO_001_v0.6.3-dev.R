@@ -473,6 +473,516 @@ parse_series_soft_membership <- function(lines, expected_series_accession) {
   )
 }
 
+empty_supplementary_inventory <- function() {
+  data.frame(
+    raw_url = character(), url = character(), file_name = character(),
+    provenance = character(), stringsAsFactors = FALSE
+  )
+}
+
+geo_series_stub <- function(accession) {
+  accession <- toupper(trimws(as.character(accession)))
+  if (length(accession) != 1L || is.na(accession) ||
+      !grepl("^GSE[0-9]+$", accession)) {
+    stop("Supplementary inventory accession must match ^GSE[0-9]+$.")
+  }
+  digits <- substring(accession, 4L)
+  prefix_length <- max(0L, nchar(digits) - 3L)
+  paste0(
+    "GSE",
+    if (prefix_length > 0L) substring(digits, 1L, prefix_length) else "",
+    "nnn"
+  )
+}
+
+geo_supplementary_directory_url <- function(accession) {
+  accession <- toupper(trimws(as.character(accession)))
+  paste0(
+    "https://ftp.ncbi.nlm.nih.gov/geo/series/",
+    geo_series_stub(accession), "/", accession, "/suppl/"
+  )
+}
+
+normalize_ncbi_geo_supplementary_url <- function(
+    raw_url, accession, provenance = "series_soft") {
+  if (!is.character(raw_url) || length(raw_url) != 1L || is.na(raw_url)) {
+    return(list(
+      valid = FALSE, ignored = FALSE, reason = "missing_url",
+      raw_url = NA_character_, url = NA_character_,
+      file_name = NA_character_
+    ))
+  }
+  value <- trimws(raw_url)
+  if (nchar(value) >= 2L) {
+    first <- substring(value, 1L, 1L)
+    last <- substring(value, nchar(value), nchar(value))
+    if ((first == '"' && last == '"') ||
+        (first == "'" && last == "'")) {
+      value <- trimws(substring(value, 2L, nchar(value) - 1L))
+    }
+  }
+  if (!nzchar(value) || tolower(value) == "none") {
+    return(list(
+      valid = FALSE, ignored = TRUE, reason = "empty_or_none",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  if (grepl("[?#]", value)) {
+    return(list(
+      valid = FALSE, ignored = FALSE, reason = "query_or_fragment_rejected",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  match <- regexec(
+    "^(ftp|https)://([^/]+)(/.*)$", value,
+    ignore.case = TRUE, perl = TRUE
+  )
+  fields <- regmatches(value, match)[[1L]]
+  if (length(fields) != 4L) {
+    return(list(
+      valid = FALSE, ignored = FALSE, reason = "unsupported_url_form",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  scheme <- tolower(fields[[2L]])
+  host <- tolower(fields[[3L]])
+  path <- fields[[4L]]
+  if (!identical(host, "ftp.ncbi.nlm.nih.gov")) {
+    return(list(
+      valid = FALSE, ignored = FALSE, reason = "foreign_host_rejected",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  if (identical(provenance, "directory")) {
+    path <- gsub("/+", "/", path)
+  }
+  decoded_path <- utils::URLdecode(path)
+  if (grepl("[?#]", decoded_path)) {
+    return(list(
+      valid = FALSE, ignored = FALSE,
+      reason = "encoded_query_or_fragment_rejected",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  segments <- strsplit(decoded_path, "/", fixed = TRUE)[[1L]]
+  if (any(segments %in% c(".", ".."))) {
+    return(list(
+      valid = FALSE, ignored = FALSE, reason = "path_traversal_rejected",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  expected_prefix <- sub(
+    "^https://ftp\\.ncbi\\.nlm\\.nih\\.gov", "",
+    geo_supplementary_directory_url(accession)
+  )
+  if (!startsWith(decoded_path, expected_prefix)) {
+    return(list(
+      valid = FALSE, ignored = FALSE,
+      reason = "cross_accession_or_non_suppl_path_rejected",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  decoded_file_name <- substring(
+    decoded_path, nchar(expected_prefix) + 1L
+  )
+  if (!nzchar(decoded_file_name) || grepl("/", decoded_file_name, fixed = TRUE)) {
+    return(list(
+      valid = FALSE, ignored = FALSE, reason = "non_file_url_rejected",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  canonical_url <- paste0("https://", host, path)
+  list(
+    valid = TRUE, ignored = FALSE, reason = "accepted",
+    raw_url = value, url = canonical_url,
+    file_name = decoded_file_name
+  )
+}
+
+parse_series_soft_supplementary_inventory <- function(
+    lines, expected_series_accession) {
+  if (!is.character(lines)) stop("SOFT input must be a character vector.")
+  accession <- toupper(trimws(as.character(expected_series_accession)))
+  geo_series_stub(accession)
+  series_start <- grep("^\\^SERIES[[:space:]]*=", lines)[1L]
+  if (!length(series_start) || is.na(series_start)) {
+    stop("Series SOFT contains no ^SERIES block.")
+  }
+  first_sample <- grep("^\\^SAMPLE[[:space:]]*=", lines)[1L]
+  block_end <- if (length(first_sample) && !is.na(first_sample)) {
+    first_sample - 1L
+  } else {
+    length(lines)
+  }
+  if (block_end < series_start) {
+    stop("Series SOFT has an invalid SERIES/SAMPLE block order.")
+  }
+  series_block <- lines[series_start:block_end]
+  series_lines <- grep(
+    "^\\^SERIES[[:space:]]*=", series_block, value = TRUE
+  )
+  if (length(series_lines) != 1L) {
+    stop("Series SOFT inventory requires exactly one ^SERIES record.")
+  }
+  recorded_accession <- sub(
+    "^\\^SERIES[[:space:]]*=[[:space:]]*\\\"?([^\\\"]+)\\\"?[[:space:]]*$",
+    "\\1", series_lines[[1L]], perl = TRUE
+  )
+  if (!identical(recorded_accession, accession)) {
+    stop(
+      "SOFT Series accession ", recorded_accession,
+      " does not match requested accession ", accession, "."
+    )
+  }
+  supplementary_lines <- grep(
+    "^!Series_supplementary_file[[:space:]]*=",
+    series_block, value = TRUE
+  )
+  raw_values <- sub(
+    "^!Series_supplementary_file[[:space:]]*=[[:space:]]*",
+    "", supplementary_lines
+  )
+  parsed <- lapply(
+    raw_values,
+    normalize_ncbi_geo_supplementary_url,
+    accession = accession, provenance = "series_soft"
+  )
+  audit <- data.frame(
+    position = seq_along(raw_values),
+    raw_value = raw_values,
+    normalized_url = vapply(
+      parsed, function(x) x$url, character(1)
+    ),
+    file_name = vapply(
+      parsed, function(x) x$file_name, character(1)
+    ),
+    parse_status = vapply(
+      parsed,
+      function(x) {
+        if (isTRUE(x$valid)) "accepted" else if (isTRUE(x$ignored)) {
+          "ignored"
+        } else {
+          "rejected"
+        }
+      },
+      character(1)
+    ),
+    reason = vapply(parsed, `[[`, character(1), "reason"),
+    provenance = rep("series_soft", length(parsed)),
+    stringsAsFactors = FALSE
+  )
+  accepted <- which(vapply(parsed, `[[`, logical(1), "valid"))
+  inventory <- if (length(accepted)) {
+    data.frame(
+      raw_url = vapply(parsed[accepted], `[[`, character(1), "raw_url"),
+      url = vapply(parsed[accepted], `[[`, character(1), "url"),
+      file_name = vapply(
+        parsed[accepted], `[[`, character(1), "file_name"
+      ),
+      provenance = rep("series_soft", length(accepted)),
+      stringsAsFactors = FALSE
+    )
+  } else {
+    empty_supplementary_inventory()
+  }
+  if (nrow(inventory)) {
+    duplicate <- duplicated(inventory$url)
+    if (any(duplicate)) {
+      duplicate_urls <- inventory$url[duplicate]
+      audit$parse_status[
+        audit$normalized_url %in% duplicate_urls &
+          duplicated(audit$normalized_url)
+      ] <- "accepted_duplicate"
+      audit$reason[
+        audit$normalized_url %in% duplicate_urls &
+          duplicated(audit$normalized_url)
+      ] <- "duplicate_url_deduplicated"
+      inventory <- inventory[!duplicate, , drop = FALSE]
+      rownames(inventory) <- NULL
+    }
+  }
+  list(
+    accession = accession,
+    inventory = inventory,
+    audit = audit,
+    status = if (nrow(inventory)) "available" else "not_available",
+    candidate_count = nrow(inventory)
+  )
+}
+
+read_series_soft_supplementary_inventory <- function(
+    path, expected_series_accession,
+    connection_factory_fn = function(x) {
+      if (grepl("\\.gz$", x, ignore.case = TRUE)) {
+        gzfile(x, open = "rt")
+      } else {
+        file(x, open = "rt")
+      }
+    },
+    read_lines_fn = readLines, chunk_size = 10000L) {
+  if (!is.function(connection_factory_fn) || !is.function(read_lines_fn)) {
+    stop("SOFT supplementary reader dependencies must be functions.")
+  }
+  con <- connection_factory_fn(path)
+  on.exit(try(close(con), silent = TRUE), add = TRUE)
+  header <- character()
+  repeat {
+    chunk <- read_lines_fn(con, n = chunk_size, warn = FALSE)
+    if (!length(chunk)) break
+    first_sample <- grep("^\\^SAMPLE[[:space:]]*=", chunk)[1L]
+    if (length(first_sample) && !is.na(first_sample)) {
+      if (first_sample > 1L) {
+        header <- c(header, chunk[seq_len(first_sample - 1L)])
+      }
+      break
+    }
+    header <- c(header, chunk)
+  }
+  parse_series_soft_supplementary_inventory(
+    header, expected_series_accession
+  )
+}
+
+retrieve_directory_supplementary_inventory <- function(
+    accession, listing_fn) {
+  if (!is.function(listing_fn)) {
+    stop("Directory supplementary inventory requires a listing function.")
+  }
+  directory_url <- geo_supplementary_directory_url(accession)
+  response <- tryCatch(listing_fn(directory_url), error = identity)
+  if (inherits(response, "error")) {
+    detail <- gsub("[\t\r\n]+", " ", conditionMessage(response))
+    access_status <- if (grepl("403|Forbidden", detail, ignore.case = TRUE)) {
+      "http_403"
+    } else if (grepl("timed? out|timeout", detail, ignore.case = TRUE)) {
+      "timeout"
+    } else if (grepl(
+      "connect|resolve|network|SSL|TLS", detail, ignore.case = TRUE
+    )) {
+      "connection_failed"
+    } else {
+      "request_failed"
+    }
+    return(list(
+      inventory = empty_supplementary_inventory(),
+      audit = data.frame(
+        position = integer(), raw_value = character(),
+        normalized_url = character(), file_name = character(),
+        parse_status = character(), reason = character(),
+        provenance = character(), stringsAsFactors = FALSE
+      ),
+      request_status = "failed", response_status = "error",
+      access_status = access_status, parse_outcome = "not_parsed",
+      response_row_count = 0L, error_detail = detail,
+      directory_url = directory_url
+    ))
+  }
+  file_names <- trimws(as.character(unlist(response, use.names = FALSE)))
+  file_names <- file_names[!is.na(file_names) & nzchar(file_names)]
+  raw_urls <- paste0(directory_url, file_names)
+  parsed <- lapply(
+    raw_urls,
+    normalize_ncbi_geo_supplementary_url,
+    accession = accession, provenance = "directory"
+  )
+  audit <- data.frame(
+    position = seq_along(raw_urls),
+    raw_value = raw_urls,
+    normalized_url = vapply(
+      parsed, function(x) x$url, character(1)
+    ),
+    file_name = vapply(
+      parsed, function(x) x$file_name, character(1)
+    ),
+    parse_status = vapply(
+      parsed, function(x) if (isTRUE(x$valid)) "accepted" else "rejected",
+      character(1)
+    ),
+    reason = vapply(parsed, `[[`, character(1), "reason"),
+    provenance = rep("directory", length(parsed)),
+    stringsAsFactors = FALSE
+  )
+  accepted <- which(vapply(parsed, `[[`, logical(1), "valid"))
+  inventory <- if (length(accepted)) {
+    data.frame(
+      raw_url = vapply(parsed[accepted], `[[`, character(1), "raw_url"),
+      url = vapply(parsed[accepted], `[[`, character(1), "url"),
+      file_name = vapply(
+        parsed[accepted], `[[`, character(1), "file_name"
+      ),
+      provenance = rep("directory", length(accepted)),
+      stringsAsFactors = FALSE
+    )
+  } else {
+    empty_supplementary_inventory()
+  }
+  if (nrow(inventory)) {
+    inventory <- inventory[!duplicated(inventory$url), , drop = FALSE]
+    rownames(inventory) <- NULL
+  }
+  list(
+    inventory = inventory, audit = audit,
+    request_status = "completed", response_status = "received",
+    access_status = if (!length(file_names)) {
+      "empty_inventory"
+    } else if (nrow(inventory)) {
+      "available"
+    } else {
+      "parse_rejected"
+    },
+    parse_outcome = if (!length(file_names)) {
+      "empty"
+    } else if (nrow(inventory) == length(file_names)) {
+      "parsed"
+    } else {
+      "parsed_with_rejections"
+    },
+    response_row_count = length(file_names), error_detail = NA_character_,
+    directory_url = directory_url
+  )
+}
+
+merge_supplementary_inventories <- function(series_soft_result,
+                                             directory_result) {
+  if (!is.list(series_soft_result) ||
+      !is.data.frame(series_soft_result$inventory) ||
+      !is.list(directory_result) ||
+      !is.data.frame(directory_result$inventory)) {
+    stop("Supplementary merge requires SOFT and directory inventory results.")
+  }
+  soft <- series_soft_result$inventory
+  directory <- directory_result$inventory
+  soft_urls <- unique(soft$url)
+  directory_urls <- unique(directory$url)
+  soft_nonempty <- length(soft_urls) > 0L
+  directory_nonempty <- length(directory_urls) > 0L
+  merge_status <- if (soft_nonempty && directory_nonempty &&
+                      setequal(soft_urls, directory_urls)) {
+    "corroborated"
+  } else if (soft_nonempty && !directory_nonempty) {
+    "series_soft_fallback"
+  } else if (!soft_nonempty && directory_nonempty) {
+    "directory_only"
+  } else if (soft_nonempty && directory_nonempty) {
+    "conflict"
+  } else {
+    "not_available"
+  }
+  if (identical(merge_status, "corroborated")) {
+    merged <- soft
+    merged$provenance <- "series_soft+directory"
+    inventory_source <- "series_soft+directory"
+  } else if (identical(merge_status, "series_soft_fallback")) {
+    merged <- soft
+    inventory_source <- "series_soft"
+  } else if (identical(merge_status, "directory_only")) {
+    merged <- directory
+    inventory_source <- "directory"
+  } else if (identical(merge_status, "conflict")) {
+    merged <- rbind(soft, directory)
+    all_urls <- unique(merged$url)
+    merged <- do.call(rbind, lapply(all_urls, function(url) {
+      rows <- merged[merged$url == url, , drop = FALSE]
+      rows <- rows[1L, , drop = FALSE]
+      rows$provenance <- paste(
+        sort(unique(merged$provenance[merged$url == url])),
+        collapse = "+"
+      )
+      rows
+    }))
+    rownames(merged) <- NULL
+    inventory_source <- "conflicting_sources"
+  } else {
+    merged <- empty_supplementary_inventory()
+    inventory_source <- "none"
+  }
+  list(
+    inventory = merged,
+    inventory_status = merge_status,
+    inventory_source = inventory_source,
+    conflict_status = if (identical(merge_status, "conflict")) {
+      "conflict"
+    } else {
+      "none"
+    },
+    blocked = identical(merge_status, "conflict"),
+    series_soft_candidate_count = nrow(soft),
+    directory_candidate_count = nrow(directory),
+    series_soft_urls = soft_urls,
+    directory_urls = directory_urls
+  )
+}
+
+build_supplementary_inventory_evidence <- function(
+    merge_result, directory_result, selected_candidate = NA_character_) {
+  if (!is.list(merge_result) || !is.list(directory_result)) {
+    stop("Supplementary inventory evidence requires merge results.")
+  }
+  selected_candidate <- as.character(selected_candidate)
+  if (length(selected_candidate) != 1L) {
+    stop("Selected supplementary candidate must be scalar.")
+  }
+  summary <- data.frame(
+    record_type = "summary",
+    inventory_source = merge_result$inventory_source,
+    series_soft_candidate_count = merge_result$series_soft_candidate_count,
+    directory_candidate_count = merge_result$directory_candidate_count,
+    inventory_merge_status = merge_result$inventory_status,
+    inventory_conflict_status = merge_result$conflict_status,
+    directory_request_status = directory_result$request_status,
+    directory_response_status = directory_result$response_status,
+    directory_access_status = directory_result$access_status,
+    directory_parse_outcome = directory_result$parse_outcome,
+    file_name = NA_character_, raw_url = NA_character_,
+    normalized_url = NA_character_, candidate_provenance = NA_character_,
+    selected_candidate_provenance = NA_character_,
+    stringsAsFactors = FALSE
+  )
+  inventory <- merge_result$inventory
+  if (!nrow(inventory)) return(summary)
+  selected_provenance <- rep(NA_character_, nrow(inventory))
+  if (!is.na(selected_candidate) && nzchar(selected_candidate)) {
+    selected_provenance[
+      inventory$file_name == selected_candidate
+    ] <- inventory$provenance[inventory$file_name == selected_candidate]
+  }
+  candidates <- data.frame(
+    record_type = "candidate",
+    inventory_source = rep(merge_result$inventory_source, nrow(inventory)),
+    series_soft_candidate_count = rep(
+      merge_result$series_soft_candidate_count, nrow(inventory)
+    ),
+    directory_candidate_count = rep(
+      merge_result$directory_candidate_count, nrow(inventory)
+    ),
+    inventory_merge_status = rep(
+      merge_result$inventory_status, nrow(inventory)
+    ),
+    inventory_conflict_status = rep(
+      merge_result$conflict_status, nrow(inventory)
+    ),
+    directory_request_status = rep(
+      directory_result$request_status, nrow(inventory)
+    ),
+    directory_response_status = rep(
+      directory_result$response_status, nrow(inventory)
+    ),
+    directory_access_status = rep(
+      directory_result$access_status, nrow(inventory)
+    ),
+    directory_parse_outcome = rep(
+      directory_result$parse_outcome, nrow(inventory)
+    ),
+    file_name = inventory$file_name,
+    raw_url = inventory$raw_url,
+    normalized_url = inventory$url,
+    candidate_provenance = inventory$provenance,
+    selected_candidate_provenance = selected_provenance,
+    stringsAsFactors = FALSE
+  )
+  rbind(summary, candidates)
+}
+
 read_series_soft_membership <- function(path, expected_series_accession,
                                         connection_factory_fn = function(x) {
                                           if (grepl("\\.gz$", x, ignore.case = TRUE)) {
@@ -1727,6 +2237,17 @@ evidence_paths <- list(
   ),
   supplementary_validation = file.path(
     dirs$reports, paste0(gse_id, "_supplementary_validation.tsv")
+  ),
+  supplementary_inventory = file.path(
+    dirs$manifest, paste0(gse_id, "_supplementary_inventory.tsv")
+  ),
+  series_soft_supplementary_audit = file.path(
+    dirs$manifest,
+    paste0(gse_id, "_Series_SOFT_supplementary_audit.tsv")
+  ),
+  directory_supplementary_audit = file.path(
+    dirs$manifest,
+    paste0(gse_id, "_directory_supplementary_audit.tsv")
   ),
   gsematrix_roster_crosscheck = file.path(
     dirs$reports, paste0(gse_id, "_GSEMatrix_roster_crosscheck.tsv")
@@ -3645,33 +4166,124 @@ geo_gpl_annotation_mode <- attr(gse_list, "sop_gpl_annotation_mode") %||%
   "SeriesMatrix_unavailable"
 log_message("INFO", "GEO GPL annotation mode: ", geo_gpl_annotation_mode)
 
-log_message("INFO", "Inspecting supplementary-file inventory...")
-supp_inventory <- tryCatch(
-  GEOquery::getGEOSuppFiles(
-    gse_id, makeDirectory = FALSE, baseDir = dirs$source,
-    fetch_files = FALSE
-  ),
-  error = function(e) {
-    log_message("WARNING", "Could not retrieve supplementary inventory: ", conditionMessage(e))
-    data.frame()
-  }
+log_message("INFO", "Retrieving full-Series SOFT discovery evidence...")
+soft_path <- NA_character_
+series_soft_fetch_error <- NA_character_
+soft_file <- tryCatch(
+  GEOquery::getGEOfile(gse_id, amount = "full", destdir = dirs$source),
+  error = identity
 )
-if (!is.data.frame(supp_inventory)) supp_inventory <- as.data.frame(supp_inventory)
-if (nrow(supp_inventory)) {
-  fname_col <- find_column(supp_inventory, c("fname", "file_name", "filename"))
-  if (!is.na(fname_col)) {
-    supp_inventory$file_name <- basename(supp_inventory[[fname_col]])
-  } else {
-    url_col <- find_column(supp_inventory, c("url", "URL"))
-    if (!is.na(url_col)) {
-      supp_inventory$file_name <- basename(supp_inventory[[url_col]])
-    } else {
-      supp_inventory$file_name <- basename(rownames(supp_inventory))
-    }
+if (inherits(soft_file, "error")) {
+  series_soft_fetch_error <- gsub(
+    "[\t\r\n]+", " ", conditionMessage(soft_file)
+  )
+  log_message(
+    "WARNING", "Could not retrieve full-Series SOFT evidence: ",
+    series_soft_fetch_error
+  )
+} else {
+  soft_path <- as.character(soft_file)[1L]
+  if (is.na(soft_path) || !nzchar(soft_path) || !file.exists(soft_path)) {
+    series_soft_fetch_error <-
+      "getGEOfile did not return an existing full-Series SOFT file."
+    soft_path <- NA_character_
+    log_message("WARNING", series_soft_fetch_error)
   }
-  write_tsv(supp_inventory, file.path(dirs$manifest, paste0(gse_id, "_supplementary_inventory.tsv")))
 }
-supp_names <- if (nrow(supp_inventory)) supp_inventory$file_name else character()
+
+series_soft_supplementary_result <- if (
+  !is.na(soft_path) && file.exists(soft_path)
+) {
+  tryCatch(
+    read_series_soft_supplementary_inventory(soft_path, gse_id),
+    error = identity
+  )
+} else {
+  simpleError(series_soft_fetch_error %||% "Series SOFT is unavailable.")
+}
+if (inherits(series_soft_supplementary_result, "error")) {
+  series_soft_inventory_error <- gsub(
+    "[\t\r\n]+", " ",
+    conditionMessage(series_soft_supplementary_result)
+  )
+  series_soft_supplementary_result <- list(
+    accession = gse_id,
+    inventory = empty_supplementary_inventory(),
+    audit = data.frame(
+      position = integer(), raw_value = character(),
+      normalized_url = character(), file_name = character(),
+      parse_status = character(), reason = character(),
+      provenance = character(), stringsAsFactors = FALSE
+    ),
+    status = "parse_failed", candidate_count = 0L,
+    error_detail = series_soft_inventory_error
+  )
+  log_message(
+    "WARNING", "Could not parse Series SOFT supplementary inventory: ",
+    series_soft_inventory_error
+  )
+}
+
+log_message("INFO", "Inspecting live supplementary directory inventory...")
+directory_listing_fn <- get(
+  "getDirListing", envir = asNamespace("GEOquery"), inherits = FALSE
+)
+directory_supplementary_result <-
+  retrieve_directory_supplementary_inventory(
+    gse_id, listing_fn = directory_listing_fn
+  )
+if (!identical(directory_supplementary_result$access_status, "available")) {
+  directory_detail <- directory_supplementary_result$error_detail
+  if (is.na(directory_detail) || !nzchar(directory_detail)) {
+    directory_detail <- paste0(
+      "rows=", directory_supplementary_result$response_row_count,
+      "; parse_outcome=", directory_supplementary_result$parse_outcome
+    )
+  }
+  log_message(
+    "WARNING", "Supplementary directory inventory status=",
+    directory_supplementary_result$access_status, "; ", directory_detail
+  )
+}
+
+supplementary_inventory_merge <- merge_supplementary_inventories(
+  series_soft_supplementary_result, directory_supplementary_result
+)
+supp_inventory <- supplementary_inventory_merge$inventory
+supp_names <- if (nrow(supp_inventory)) {
+  supp_inventory$file_name
+} else {
+  character()
+}
+selected_candidate_provenance <- NA_character_
+write_supplementary_inventory_report <- function(
+    selected_candidate = NA_character_) {
+  write_tsv(
+    build_supplementary_inventory_evidence(
+      supplementary_inventory_merge,
+      directory_supplementary_result,
+      selected_candidate = selected_candidate
+    ),
+    evidence_paths$supplementary_inventory
+  )
+}
+write_tsv(
+  series_soft_supplementary_result$audit,
+  evidence_paths$series_soft_supplementary_audit
+)
+write_tsv(
+  directory_supplementary_result$audit,
+  evidence_paths$directory_supplementary_audit
+)
+write_supplementary_inventory_report()
+log_message(
+  "INFO", "Supplementary inventory merge status=",
+  supplementary_inventory_merge$inventory_status,
+  "; Series_SOFT_candidates=",
+  supplementary_inventory_merge$series_soft_candidate_count,
+  "; directory_candidates=",
+  supplementary_inventory_merge$directory_candidate_count
+)
 
 ncbi_counts_advisory_error <- NA_character_
 ncbi_counts_geoquery_advisory <- if (rnaseq_advisory_geoquery_api_available) {
@@ -5237,11 +5849,33 @@ parse_expression_table <- function(path, metadata = NULL) {
 }
 
 download_supplementary_file <- function(file_name) {
-  GEOquery::getGEOSuppFiles(
-    gse_id, makeDirectory = FALSE, baseDir = dirs$source,
-    fetch_files = TRUE, filter_regex = paste0("^", escape_regex(file_name), "$")
-  )
+  inventory_index <- which(supp_inventory$file_name == file_name)
+  if (length(inventory_index) != 1L) {
+    stop(
+      "Supplementary download requires one unique inventory URL for: ",
+      file_name
+    )
+  }
+  inventory_row <- supp_inventory[inventory_index, , drop = FALSE]
+  candidate_provenance <- inventory_row$provenance[[1L]]
   candidate_path <- file.path(dirs$source, file_name)
+  if (grepl("series_soft", candidate_provenance, fixed = TRUE)) {
+    if (!file.exists(candidate_path)) {
+      result <- utils::download.file(
+        inventory_row$url[[1L]], destfile = candidate_path, mode = "wb",
+        method = getOption("download.file.method.GEOquery")
+      )
+      if (!identical(result, 0L) && !identical(result, 0)) {
+        stop("Direct Series SOFT supplementary download failed: ", file_name)
+      }
+    }
+  } else {
+    GEOquery::getGEOSuppFiles(
+      gse_id, makeDirectory = FALSE, baseDir = dirs$source,
+      fetch_files = TRUE,
+      filter_regex = paste0("^", escape_regex(file_name), "$")
+    )
+  }
   if (!file.exists(candidate_path)) {
     hits <- list.files(dirs$source, recursive = TRUE, full.names = TRUE)
     matched_hits <- hits[basename(hits) == file_name]
@@ -5250,6 +5884,7 @@ download_supplementary_file <- function(file_name) {
   if (is.na(candidate_path) || !file.exists(candidate_path)) {
     stop("Supplementary file was not downloaded successfully: ", file_name)
   }
+  attr(candidate_path, "inventory_provenance") <- candidate_provenance
   candidate_path
 }
 
@@ -5405,6 +6040,18 @@ record_source_decision <- function(priority, source, available, attempted,
     status = status,
     selected = as.character(selected),
     detail = detail,
+    inventory_source = supplementary_inventory_merge$inventory_source,
+    series_soft_candidate_count =
+      supplementary_inventory_merge$series_soft_candidate_count,
+    directory_candidate_count =
+      supplementary_inventory_merge$directory_candidate_count,
+    inventory_merge_status =
+      supplementary_inventory_merge$inventory_status,
+    inventory_conflict_status =
+      supplementary_inventory_merge$conflict_status,
+    directory_access_status =
+      directory_supplementary_result$access_status,
+    selected_candidate_provenance = selected_candidate_provenance,
     stringsAsFactors = FALSE
   )
 }
@@ -5467,22 +6114,20 @@ if (study_class$technology == "microarray") {
     if (!is_geo_expression_object(x)) return(NULL)
     tryCatch(extract_geo_sample_metadata(x), error = function(e) NULL)
   })
-  soft_path <- NA_character_
   expected_gsm <- NULL
 
   if (ncbi_counts_available) {
     log_message(
       "INFO",
-      "Retrieving authoritative full-Series SOFT membership before NCBI counts."
+      "Reading authoritative full-Series SOFT membership before NCBI counts."
     )
     soft_membership <- tryCatch(
       {
-        soft_file <- GEOquery::getGEOfile(
-          gse_id, amount = "full", destdir = dirs$source
-        )
-        soft_path <- as.character(soft_file)[1L]
         if (is.na(soft_path) || !nzchar(soft_path) || !file.exists(soft_path)) {
-          stop("getGEOfile did not return an existing full-Series SOFT file.")
+          stop(
+            "Full-Series SOFT discovery evidence is unavailable: ",
+            series_soft_fetch_error
+          )
         }
         read_series_soft_membership(soft_path, gse_id)
       },
@@ -5674,6 +6319,21 @@ if (study_class$technology == "microarray") {
     prepare_lower_routes()
     ranked <- lower_route_state$ranked
     series_payload <- lower_route_state$series_payload
+    if (isTRUE(supplementary_inventory_merge$blocked)) {
+      detail <- paste0(
+        "Series SOFT and live directory supplementary inventories conflict; ",
+        "Series_SOFT_urls=",
+        paste(supplementary_inventory_merge$series_soft_urls, collapse = ";"),
+        "; directory_urls=",
+        paste(supplementary_inventory_merge$directory_urls, collapse = ";"),
+        ". Automatic supplementary selection is blocked."
+      )
+      record_source_decision(
+        2L, "Author supplementary expression table", TRUE, FALSE,
+        "inventory_conflict", FALSE, detail
+      )
+      return(make_route_result("blocked", "inventory_conflict", detail))
+    }
     fallback_from_incomplete_ncbi <-
       identical(ncbi_result$outcome, "rejected") &&
       identical(
@@ -5911,9 +6571,20 @@ if (study_class$technology == "microarray") {
     } else if (identical(candidate_selection$status, "accepted")) {
       candidate <- candidate_selection$selected_candidate
       parsed <- candidate_results[[candidate]]$parsed
+      selected_candidate_provenance <<- supp_inventory$provenance[
+        match(candidate, supp_inventory$file_name)
+      ][[1L]]
+      write_supplementary_inventory_report(candidate)
       record_source_decision(
         2L, "Author supplementary expression table", TRUE, TRUE,
-        "accepted", TRUE, paste0("Unique validated candidate: ", candidate)
+        "accepted", TRUE,
+        paste0(
+          "Unique validated candidate: ", candidate,
+          "; inventory_merge_status=",
+          supplementary_inventory_merge$inventory_status,
+          "; selected_candidate_provenance=",
+          selected_candidate_provenance
+        )
       )
       log_message("INFO", "Selected uniquely validated supplementary expression file: ", candidate)
       record_source_decision(
