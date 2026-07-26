@@ -28,6 +28,18 @@ The v0.6.2 executable was promoted from approved feature commit
 `7b4f666941032220aba6b21f1106128e61bcc4ec` by changing only release identity
 and current executable filename references.
 
+## v0.6.3 machine-record boundary
+
+Schema v1 defines one-row success/failure run identity, fixed-order QC,
+effective configuration and a project-relative SHA-256 artifact inventory.
+Package versions and `sessionInfo()` remain detailed environment records.
+Scientific evidence stays in `07_reports/`, execution history stays in
+`08_logs/`, and canonical final state stays in `09_manifest/`.
+
+The complete interface is in `docs/machine_record_schema_v1.md`. It does not
+add structured event logging, doctor/preflight behavior, a maintenance CLI,
+new scientific QC or historical run-directory migration.
+
 ## Retained RNA-seq source decision
 
 Bulk RNA-seq source priority is NCBI uniformly computed counts, then one unique

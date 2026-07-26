@@ -11,6 +11,22 @@ All notable repository-governance and pipeline changes will be documented here.
   SOFT, Series Matrix, standardized counts/annotation, supplementary files and
   required GPL/GSM metadata; no fixed IP, Cookie or browser header is used.
 
+- Added schema-v1 canonical run manifest, QC summary, effective-configuration
+  snapshot and SHA-256 artifact inventory with one exact success/failure
+  manifest schema and deterministic TSV validation.
+- Consolidated the retained session record at `<GSE>_sessionInfo.txt`, kept
+  package-version records, and replaced new-run failure manifests and
+  MD5/mtime checksum tables with canonical status and artifact records.
+- Added fixed QC-status derivation, project-relative evidence paths, logical
+  annotation-reference identity and validation against absolute paths,
+  credentials, malformed vocabulary, missing evidence and checksum mismatch.
+- Preserved the v0.6.2 README human helpers and scientific helper bodies while
+  adding synthetic coverage for five successful/review contexts and three
+  stopped/failed contexts.
+- Did not add structured event logging, doctor/preflight behavior, a
+  maintenance CLI, new scientific QC, JSON/YAML dependencies, multi-GSE
+  project storage or historical run-directory migration.
+
 ## 0.6.2 - 2026-07-25
 
 - Promoted `SOP_GEO_001_v0.6.2.R` from approved feature commit

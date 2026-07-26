@@ -1197,10 +1197,15 @@ candidate_ready <- tryCatch(
     candidate_text <- paste0(paste(candidate_lines, collapse = "\n"), "\n")
     candidate_expressions <- parse(text = candidate_text, keep.source = FALSE)
     candidate_container <- new.env(parent = baseenv())
-    eval(
-      top_assignment(candidate_expressions, "main"),
-      envir = candidate_container
+    top_level_assignments <- Filter(
+      function(x) {
+        is.call(x) && identical(x[[1L]], as.name("<-"))
+      },
+      as.list(candidate_expressions)
     )
+    invisible(lapply(
+      top_level_assignments, eval, envir = candidate_container
+    ))
     candidate_main_expressions <-
       as.list(body(candidate_container$main))[-1L]
     extract_literal_manifest_fields <- function(name) {
@@ -1550,7 +1555,7 @@ run_v060_behavior_test(
     )
     expect_true(
       grepl(
-        "file.path(dirs$scripts, basename(script_path))",
+        "script_identity <- capture_current_script(project_dir)",
         candidate_text, fixed = TRUE
       ),
       "Successful provenance does not retain the actual script filename."
@@ -2327,11 +2332,10 @@ run_v060_behavior_test(
 )
 
 run_v060_behavior_test(
-  "reporting: retained failure README is human-readable",
+  "reporting: retained review-stop README is human-readable",
   function() {
     root <- tempfile("v062_failure_readme_")
-    retained <- paste0(root, "_retained")
-    on.exit(unlink(c(root, retained), recursive = TRUE), add = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
     for (directory in c("07_reports", "08_logs", "09_manifest")) {
       dir.create(file.path(root, directory), recursive = TRUE)
     }
@@ -2341,16 +2345,20 @@ run_v060_behavior_test(
     )
     writeLines(
       "field\tvalue",
-      file.path(root, "09_manifest", "GSE900205_failure_manifest.tsv")
+      file.path(root, "09_manifest", "GSE900205_run_manifest.tsv")
+    )
+    writeLines(
+      "record_type\tschema_version\tcheck_id",
+      file.path(root, "09_manifest", "GSE900205_qc_summary.tsv")
     )
     writeLines("status: FAILED", file.path(root, "FAILED"))
     first <- candidate_env$build_failure_readme(
       "GSE900205", "0.6.2", "synthetic_failure",
-      "Manual source review is required.", root
+      "Manual scientific review is required.", root
     )
     second <- candidate_env$build_failure_readme(
       "GSE900205", "0.6.2", "synthetic_failure",
-      "Manual source review is required.", root
+      "Manual scientific review is required.", root
     )
     expect_identical(first, second, "Failure README is not deterministic.")
     expect_identical(
@@ -2363,92 +2371,45 @@ run_v060_behavior_test(
     )
     text <- paste(first, collapse = "\n")
     expect_true(
-      grepl("Run status | FAILED", text, fixed = TRUE) &&
-        grepl("Manual source review is required.", text, fixed = TRUE) &&
+      grepl("Run status | STOPPED_FOR_REVIEW", text, fixed = TRUE) &&
+        grepl("scientific-review boundary", text, fixed = TRUE) &&
         grepl(
-          "09_manifest/GSE900205_failure_manifest.tsv",
+          "09_manifest/GSE900205_qc_summary.tsv",
           text, fixed = TRUE
-        ),
-      "Failure README omits status, reason or retained evidence."
-    )
-    writeLines("status: RUNNING", file.path(root, "RUNNING"))
-    writeLines(
-      c(
-        "field\tvalue",
-        "run_status\tRUNNING",
-        "run_completed_at\tNot completed"
       ),
-      file.path(root, "09_manifest", "GSE900205_run_manifest.tsv")
-    )
-    paths <- list(
-      running = file.path(root, "RUNNING"),
-      success = file.path(root, "SUCCESS"),
-      failed = file.path(root, "FAILED"),
-      file_checksums = file.path(
-        root, "09_manifest", "GSE900205_file_checksums.tsv"
-      ),
-      failure_manifest = file.path(
-        root, "09_manifest", "GSE900205_failure_manifest.tsv"
-      ),
-      run_manifest = file.path(
-        root, "09_manifest", "GSE900205_run_manifest.tsv"
-      )
-    )
-    context <- new.env(parent = emptyenv())
-    context$pipeline_name <- "SOP-GEO-001"
-    context$pipeline_version <- "0.6.2"
-    context$gse_id <- "GSE900205"
-    context$run_id <- "synthetic_failure"
-    context$run_started_at <- as.POSIXct(
-      "2026-07-25 00:00:00", tz = "UTC"
-    )
-    context$project_dir <- root
-    context$final_project_dir <- paste0(root, "_final")
-    context$failed_dir <- retained
-    context$preserve_failed_runs <- TRUE
-    context$run_context <- new.env(parent = emptyenv())
-    context$evidence_paths <- paths
-    context$run_success <- FALSE
-    context$failure_finalized <- FALSE
-    context$failure_log_fn <- function() invisible(NULL)
-    result <- candidate_env$finalize_failed_run(
-      context, function() invisible(NULL),
-      now_fn = function() as.POSIXct(
-        "2026-07-25 01:00:00", tz = "UTC"
-      )
-    )
-    expect_identical(
-      result, retained,
-      "Failure coordinator did not retain the expected directory."
-    )
-    retained_readme <- file.path(retained, "README.md")
-    expect_true(
-      file.exists(retained_readme) &&
-        grepl(
-          "## Recommended Next Step",
-          paste(readLines(retained_readme, warn = FALSE), collapse = "\n"),
-          fixed = TRUE
-        ),
-      "Failure coordinator did not generate the retained README."
+      "Review-stop README omits status, reason or canonical evidence."
     )
   }
 )
 
 run_v060_behavior_test(
-  "reporting preserves the v0.6.1 manifest schema",
+  "reporting adopts the canonical machine-record schema without doctor",
   function() {
     require_candidate()
-    require_v061_reporting_contract()
     expect_identical(
-      candidate_manifest_fields,
-      v061_reporting_contract$manifest_fields,
-      "v0.6.2 reporting changed the v0.6.1 manifest schema."
+      candidate_container$RUN_MANIFEST_COLUMNS,
+      c(
+        "record_type", "schema_version", "accession", "run_id",
+        "run_status", "overall_qc_status", "action_required_code",
+        "pipeline_name", "pipeline_version", "script_filename",
+        "script_sha256", "run_started_at", "run_completed_at",
+        "technology", "expression_scale", "selected_source_type",
+        "selected_source_name", "sample_count", "sample_mapping_status",
+        "feature_row_count", "gene_row_count",
+        "annotation_reference_status", "annotation_reference_id",
+        "annotation_reference_release", "gene_level_status",
+        "failure_stage", "failure_reason_code", "readme_path",
+        "qc_summary_path", "configuration_snapshot_path",
+        "artifact_inventory_path", "run_log_path"
+      ),
+      "v0.6.3 run-manifest columns do not match schema v1."
     )
     expect_true(
-      !grepl("qc_summary.tsv", candidate_text, fixed = TRUE) &&
-        !grepl("manifest_schema_version", candidate_text, fixed = TRUE) &&
+      grepl("_qc_summary.tsv", candidate_text, fixed = TRUE) &&
+        grepl("_configuration_snapshot.tsv", candidate_text, fixed = TRUE) &&
+        grepl("_artifact_inventory.tsv", candidate_text, fixed = TRUE) &&
         !grepl("--doctor", candidate_text, fixed = TRUE),
-      "v0.6.2 contains a deferred reporting or preflight schema."
+      "v0.6.3 canonical files or doctor prohibition is incorrect."
     )
   }
 )

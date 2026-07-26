@@ -36,6 +36,10 @@ attached only to its existing PI-approved annotated tag.
 The frozen baseline retains its approved `GSE325374` user input. Its approved
 checksum is recorded in `validation/v0.4.15.sha256`.
 
+The v0.6.3 machine interface is defined in
+[machine-record schema v1](docs/machine_record_schema_v1.md). Project READMEs
+remain concise human summaries; they do not duplicate the complete schema.
+
 ## v0.6 annotation reference and gene identity
 
 Annotation follows [annotation_contract_v1](docs/annotation_contract_v1.md).
