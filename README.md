@@ -5,15 +5,18 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-This working tree contains SOP-GEO-001 v0.6.2 formal release-candidate content.
-Internal Stable Production Release identity remains conditional on a future
-PI-approved annotated `v0.6.2` tag.
+This working tree contains formal SOP-GEO-001 v0.6.3 release content. It carries
+Internal Stable Production Release identity only when obtained from the
+PI-approved annotated `v0.6.3` tag.
 
-- The current version is `0.6.2`, recorded in `VERSION`.
+- The current version is `0.6.3`, recorded in `VERSION`.
 - The CLI entry point is
-  `Rscript SOP_GEO_001_v0.6.2.R <GSE_ACCESSION>`; `--help` and
+  `Rscript SOP_GEO_001_v0.6.3.R <GSE_ACCESSION>`; `--help` and
   `--version` are non-network informational actions.
-- Release preparation does not create, move or approve the `v0.6.2` tag.
+- The annotated `v0.6.3` tag identifies this approved release and must not be
+  moved or rebuilt.
+- The annotated `v0.6.2` tag and its formal executable identity remain
+  unmodified.
 - The annotated `v0.6.1` tag and its formal executable identity remain
   unmodified.
 - The annotated `v0.6.0` tag and its historical executable identity remain
@@ -34,6 +37,10 @@ PI-approved annotated `v0.6.2` tag.
 
 The frozen baseline retains its approved `GSE325374` user input. Its approved
 checksum is recorded in `validation/v0.4.15.sha256`.
+
+The v0.6.3 machine interface is defined in
+[machine-record schema v1](docs/machine_record_schema_v1.md). Project READMEs
+remain concise human summaries; they do not duplicate the complete schema.
 
 ## v0.6 annotation reference and gene identity
 
@@ -70,6 +77,15 @@ matrix is independently validated against metadata parsed from the full Series
 SOFT roster and exactly one candidate must pass the parser, mapping, coverage,
 scale and bijection contracts.
 
+## Network acquisition contract
+
+Required public GEO/NCBI HTTPS resources use at most three transport attempts
+with bounded backoff. Only approved transient access failures are retried;
+content parsing, source routing, sample mapping, scale validation, annotation
+and collapse are each evaluated once. Completed run-local files are reused,
+and an exhausted transient request remains an external-access failure rather
+than being reported as resource absence.
+
 ## Real-GEO validation scope
 
 - GSE164073 passed 32/32 annotation acceptance checks: source expression
@@ -82,8 +98,8 @@ scale and bijection contracts.
   representative, and the already log-like input correctly omitted a redundant
   visualization transform.
 - For all three datasets, source selection, source matrix dimensions, feature
-  order, sample columns, numeric values and sample mapping were invariant to
-  the approved v0.5.1 baselines.
+  order, sample columns, numeric values, sample mapping, annotation and
+  gene-level outputs remained invariant to the approved v0.6.2 release.
 
 This evidence does not validate every GEO structure or establish that all
 RNA-seq supplementary matrices are supported. Broader route/accession coverage

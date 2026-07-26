@@ -50,10 +50,25 @@ V062_DEVELOPMENT_SCRIPT <- "SOP_GEO_001_v0.6.2-dev.R"
 EXPECTED_V062_DEVELOPMENT_LINES <- 9748L
 EXPECTED_V062_DEVELOPMENT_SHA256 <-
   "00d6c38d76770c9a87b7c2c5a38e527a46610881a4890c7ac4904094dc0afd40"
-CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.2.R"
+EXPECTED_V062_TAG_OBJECT <-
+  "a6f9a18d9ed8bec32af56c516e26cc46f59b1a3e"
+EXPECTED_V062_PEELED_COMMIT <-
+  "c2749bfffa93e40a7ee654e05ef1d0d56bf5464e"
+EXPECTED_V062_TREE <-
+  "b8f32044fb969e1ad0a7b65b334761d089c1f583"
+V062_FORMAL_SCRIPT <- "SOP_GEO_001_v0.6.2.R"
 EXPECTED_V062_FORMAL_LINES <- 9748L
 EXPECTED_V062_FORMAL_SHA256 <-
   "76faf2206d619fef40c40014f734eef44e96352410ee3c6418c546c967310c3f"
+V063_FUNCTIONAL_BASELINE <-
+  "3d0eb370d5251ce30a66000086fcefb5be4abb6f"
+EXPECTED_V063_FUNCTIONAL_TREE <-
+  "d0b4ef7f4f6aedd1251b2401340dddc6b3e0d310"
+V063_DEVELOPMENT_SCRIPT <- paste0("SOP_GEO_001_v0.6.3", "-dev.R")
+EXPECTED_V063_DEVELOPMENT_LINES <- 12809L
+EXPECTED_V063_DEVELOPMENT_SHA256 <-
+  "0bb3b4747c69dc35754550893349a31adb3922670f48df30cf0af7feefc1c9e3"
+CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.3.R"
 SNAPSHOT_CHECKSUM_MANIFEST <-
   "validation/ensembl110_annotation_snapshot_artifacts.sha256"
 EXPECTED_SNAPSHOT_CHECKSUMS <- c(
@@ -420,16 +435,68 @@ run_fixture_contract_test("historical v0.6.1 tag identity is exact", function() 
   )
 })
 
-run_fixture_contract_test("v0.6.2 formal candidate identity is exact", function() {
-  expect_true(file.exists(CANDIDATE_SCRIPT), "v0.6.2 formal script is missing.")
+run_fixture_contract_test("historical v0.6.2 tag identity is exact", function() {
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.6.2"))[[1L]],
+    EXPECTED_V062_TAG_OBJECT,
+    "Historical v0.6.2 annotated tag object changed."
+  )
+  expect_identical(
+    git_output(c("cat-file", "-t", "refs/tags/v0.6.2"))[[1L]],
+    "tag",
+    "Historical v0.6.2 tag is not annotated."
+  )
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.6.2^{}"))[[1L]],
+    EXPECTED_V062_PEELED_COMMIT,
+    "Historical v0.6.2 peeled commit changed."
+  )
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.6.2^{tree}"))[[1L]],
+    EXPECTED_V062_TREE,
+    "Historical v0.6.2 tree changed."
+  )
+  historical_lines <- git_output(c(
+    "show", paste0("refs/tags/v0.6.2:", V062_FORMAL_SCRIPT)
+  ))
+  historical_sha_output <- suppressWarnings(system(
+    paste0(
+      "git show refs/tags/v0.6.2:", V062_FORMAL_SCRIPT,
+      " | sha256sum"
+    ),
+    intern = TRUE
+  ))
+  historical_sha <- strsplit(
+    historical_sha_output[[1L]], "[[:space:]]+"
+  )[[1L]][[1L]]
+  expect_identical(
+    length(historical_lines), EXPECTED_V062_FORMAL_LINES,
+    "Historical v0.6.2 script line count changed."
+  )
+  expect_identical(
+    historical_sha, EXPECTED_V062_FORMAL_SHA256,
+    "Historical v0.6.2 script SHA-256 changed."
+  )
+})
+
+run_fixture_contract_test("v0.6.3 formal identity is exact", function() {
+  expect_true(file.exists(CANDIDATE_SCRIPT), "v0.6.3 formal script is missing.")
   expect_identical(
     Sys.glob("SOP_GEO_001_v*.R"),
     CANDIDATE_SCRIPT,
-    "The unified formal SOP script is not unique."
+    "The formal SOP script is not the unique current entry point."
+  )
+  expect_true(
+    !file.exists(V063_DEVELOPMENT_SCRIPT),
+    "The v0.6.3 development script remains as a second current entry point."
   )
   expect_true(
     !file.exists(V062_DEVELOPMENT_SCRIPT),
     "The v0.6.2 development script remains as a second current entry point."
+  )
+  expect_true(
+    !file.exists(V062_FORMAL_SCRIPT),
+    "The v0.6.2 formal script remains as a second current entry point."
   )
   expect_true(
     !file.exists("SOP_GEO_001_v0.6.1.R"),
@@ -445,41 +512,45 @@ run_fixture_contract_test("v0.6.2 formal candidate identity is exact", function(
   )
   lines <- readLines(CANDIDATE_SCRIPT, warn = FALSE)
   expect_identical(
-    length(lines), EXPECTED_V062_FORMAL_LINES,
-    "v0.6.2 formal script line count changed."
-  )
-  expect_identical(
-    sha256_file(CANDIDATE_SCRIPT), EXPECTED_V062_FORMAL_SHA256,
-    "v0.6.2 formal script SHA-256 changed."
-  )
-  expect_identical(
-    sum(lines == "# Version: 0.6.2"), 1L,
-    "v0.6.2 formal header identity is missing or duplicated."
+    sum(lines == "# Version: 0.6.3"), 1L,
+    "v0.6.3 formal header identity is missing or duplicated."
   )
   expect_identical(
     sum(lines == paste0(
       "# Status: Internal Stable Production Release only when obtained from ",
-      "the PI-approved annotated v0.6.2 tag"
+      "the PI-approved annotated v0.6.3 tag"
     )),
     1L,
-    "v0.6.2 formal status is missing or duplicated."
+    "v0.6.3 formal release status is missing or duplicated."
   )
   expect_identical(
-    sum(lines == 'PIPELINE_VERSION <- "0.6.2"'), 1L,
-    "v0.6.2 PIPELINE_VERSION is missing or duplicated."
+    sum(lines == 'PIPELINE_VERSION <- "0.6.3"'), 1L,
+    "v0.6.3 PIPELINE_VERSION is missing or duplicated."
   )
   expect_identical(
-    sum(lines == paste0(
-      '  "Usage: Rscript SOP_GEO_001_v0.6.2.R ',
-      '<GSE_ACCESSION>",'
-    )),
+    sum(lines == 'CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.6.3.R"'),
     1L,
-    "v0.6.2 CLI usage identity is missing or duplicated."
+    "v0.6.3 current-script filename is missing or duplicated."
+  )
+  expected_usage <- c(
+    '  "Usage: Rscript SOP_GEO_001_v0.6.3.R <GSE_ACCESSION>",',
+    '  "       Rscript SOP_GEO_001_v0.6.3.R --help",',
+    '  "       Rscript SOP_GEO_001_v0.6.3.R --version",'
+  )
+  expect_true(
+    all(vapply(expected_usage, function(value) sum(lines == value) == 1L,
+               logical(1))),
+    "v0.6.3 CLI usage identity is incomplete or duplicated."
+  )
+  expect_identical(
+    sum(lines == "#   1. Run: Rscript SOP_GEO_001_v0.6.3.R GSE31056"),
+    1L,
+    "v0.6.3 routine-use filename is missing or duplicated."
   )
   expect_identical(
     paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
-    "0.6.2",
-    "Repository VERSION is not v0.6.2."
+    "0.6.3",
+    "Repository VERSION is not v0.6.3."
   )
   expect_identical(
     readLines(SNAPSHOT_CHECKSUM_MANIFEST, warn = FALSE),
@@ -489,7 +560,102 @@ run_fixture_contract_test("v0.6.2 formal candidate identity is exact", function(
 })
 
 run_fixture_contract_test(
-  "v0.6.2 promotion changes only approved identity lines",
+  "v0.6.3 promotion changes only approved identity lines",
+  function() {
+    expect_identical(
+      git_output(c("rev-parse", V063_FUNCTIONAL_BASELINE))[[1L]],
+      V063_FUNCTIONAL_BASELINE,
+      "Approved v0.6.3 development baseline commit changed."
+    )
+    expect_identical(
+      git_output(c(
+        "rev-parse", paste0(V063_FUNCTIONAL_BASELINE, "^{tree}")
+      ))[[1L]],
+      EXPECTED_V063_FUNCTIONAL_TREE,
+      "Approved v0.6.3 development baseline tree changed."
+    )
+    development_lines <- git_output(c(
+      "show",
+      paste0(V063_FUNCTIONAL_BASELINE, ":", V063_DEVELOPMENT_SCRIPT)
+    ))
+    expect_identical(
+      length(development_lines), EXPECTED_V063_DEVELOPMENT_LINES,
+      "Approved v0.6.3 development line count changed."
+    )
+    development_sha_output <- suppressWarnings(system(
+      paste0(
+        "git show ", V063_FUNCTIONAL_BASELINE, ":",
+        V063_DEVELOPMENT_SCRIPT, " | sha256sum"
+      ),
+      intern = TRUE
+    ))
+    development_sha <- strsplit(
+      development_sha_output[[1L]], "[[:space:]]+"
+    )[[1L]][[1L]]
+    expect_identical(
+      development_sha, EXPECTED_V063_DEVELOPMENT_SHA256,
+      "Approved v0.6.3 development SHA-256 changed."
+    )
+
+    development_version <- paste0("0.6.3", "-dev")
+    approved_from <- c(
+      paste0("# Version: ", development_version),
+      paste0(
+        "# Status: Internal Development Candidate; ",
+        "not a stable production release"
+      ),
+      paste0(
+        "#   1. Run: Rscript ", V063_DEVELOPMENT_SCRIPT, " GSE31056"
+      ),
+      paste0("# COMMAND-LINE ENTRY -- v", development_version),
+      paste0('PIPELINE_VERSION <- "', development_version, '"'),
+      paste0(
+        'CURRENT_SCRIPT_FILENAME <- "', V063_DEVELOPMENT_SCRIPT, '"'
+      ),
+      paste0(
+        '  "Usage: Rscript ', V063_DEVELOPMENT_SCRIPT,
+        ' <GSE_ACCESSION>",'
+      ),
+      paste0(
+        '  "       Rscript ', V063_DEVELOPMENT_SCRIPT, ' --help",'
+      ),
+      paste0(
+        '  "       Rscript ', V063_DEVELOPMENT_SCRIPT, ' --version",'
+      )
+    )
+    approved_to <- c(
+      "# Version: 0.6.3",
+      paste0(
+        "# Status: Internal Stable Production Release only when obtained from ",
+        "the PI-approved annotated v0.6.3 tag"
+      ),
+      "#   1. Run: Rscript SOP_GEO_001_v0.6.3.R GSE31056",
+      "# COMMAND-LINE ENTRY -- v0.6.3",
+      'PIPELINE_VERSION <- "0.6.3"',
+      'CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.6.3.R"',
+      '  "Usage: Rscript SOP_GEO_001_v0.6.3.R <GSE_ACCESSION>",',
+      '  "       Rscript SOP_GEO_001_v0.6.3.R --help",',
+      '  "       Rscript SOP_GEO_001_v0.6.3.R --version",'
+    )
+    expected_formal_lines <- development_lines
+    for (i in seq_along(approved_from)) {
+      positions <- which(expected_formal_lines == approved_from[[i]])
+      expect_identical(
+        length(positions), 1L,
+        paste0("Approved v0.6.3 identity line count changed: ", i)
+      )
+      expected_formal_lines[[positions]] <- approved_to[[i]]
+    }
+    expect_identical(
+      readLines(CANDIDATE_SCRIPT, warn = FALSE),
+      expected_formal_lines,
+      "Formal v0.6.3 executable differs beyond approved identity replacements."
+    )
+  }
+)
+
+run_fixture_contract_test(
+  "historical v0.6.2 promotion changed only approved identity lines",
   function() {
     expect_identical(
       git_output(c("rev-parse", V062_FUNCTIONAL_BASELINE))[[1L]],
@@ -561,7 +727,9 @@ run_fixture_contract_test(
       expected_formal_lines[[positions]] <- approved_to[[i]]
     }
     expect_identical(
-      readLines(CANDIDATE_SCRIPT, warn = FALSE),
+      git_output(c(
+        "show", paste0("refs/tags/v0.6.2:", V062_FORMAL_SCRIPT)
+      )),
       expected_formal_lines,
       "Formal v0.6.2 executable differs beyond approved identity replacements."
     )
@@ -1148,10 +1316,15 @@ candidate_ready <- tryCatch(
     candidate_text <- paste0(paste(candidate_lines, collapse = "\n"), "\n")
     candidate_expressions <- parse(text = candidate_text, keep.source = FALSE)
     candidate_container <- new.env(parent = baseenv())
-    eval(
-      top_assignment(candidate_expressions, "main"),
-      envir = candidate_container
+    top_level_assignments <- Filter(
+      function(x) {
+        is.call(x) && identical(x[[1L]], as.name("<-"))
+      },
+      as.list(candidate_expressions)
     )
+    invisible(lapply(
+      top_level_assignments, eval, envir = candidate_container
+    ))
     candidate_main_expressions <-
       as.list(body(candidate_container$main))[-1L]
     extract_literal_manifest_fields <- function(name) {
@@ -1430,16 +1603,18 @@ run_v060_behavior_test(
   function() {
     require_candidate()
     expect_true(
-      grepl("# Version: 0.6.2", candidate_text, fixed = TRUE) &&
+      grepl("# Version: 0.6.3", candidate_text, fixed = TRUE) &&
         grepl(
-          'PIPELINE_VERSION <- "0.6.2"',
+          'PIPELINE_VERSION <- "0.6.3"',
           candidate_text, fixed = TRUE
         ) &&
         identical(
           paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
-          "0.6.2"
+          "0.6.3"
         ) &&
+        !file.exists(V063_DEVELOPMENT_SCRIPT) &&
         !file.exists(V062_DEVELOPMENT_SCRIPT) &&
+        !file.exists(V062_FORMAL_SCRIPT) &&
         !file.exists("SOP_GEO_001_v0.6.1.R") &&
         !file.exists("SOP_GEO_001_v0.6.1-dev.R") &&
         !file.exists("SOP_GEO_001_v0.6.0.R") &&
@@ -1500,7 +1675,7 @@ run_v060_behavior_test(
     )
     expect_true(
       grepl(
-        "file.path(dirs$scripts, basename(script_path))",
+        "script_identity <- capture_current_script(project_dir)",
         candidate_text, fixed = TRUE
       ),
       "Successful provenance does not retain the actual script filename."
@@ -2277,11 +2452,10 @@ run_v060_behavior_test(
 )
 
 run_v060_behavior_test(
-  "reporting: retained failure README is human-readable",
+  "reporting: retained review-stop README is human-readable",
   function() {
     root <- tempfile("v062_failure_readme_")
-    retained <- paste0(root, "_retained")
-    on.exit(unlink(c(root, retained), recursive = TRUE), add = TRUE)
+    on.exit(unlink(root, recursive = TRUE), add = TRUE)
     for (directory in c("07_reports", "08_logs", "09_manifest")) {
       dir.create(file.path(root, directory), recursive = TRUE)
     }
@@ -2291,16 +2465,20 @@ run_v060_behavior_test(
     )
     writeLines(
       "field\tvalue",
-      file.path(root, "09_manifest", "GSE900205_failure_manifest.tsv")
+      file.path(root, "09_manifest", "GSE900205_run_manifest.tsv")
+    )
+    writeLines(
+      "record_type\tschema_version\tcheck_id",
+      file.path(root, "09_manifest", "GSE900205_qc_summary.tsv")
     )
     writeLines("status: FAILED", file.path(root, "FAILED"))
     first <- candidate_env$build_failure_readme(
       "GSE900205", "0.6.2", "synthetic_failure",
-      "Manual source review is required.", root
+      "Manual scientific review is required.", root
     )
     second <- candidate_env$build_failure_readme(
       "GSE900205", "0.6.2", "synthetic_failure",
-      "Manual source review is required.", root
+      "Manual scientific review is required.", root
     )
     expect_identical(first, second, "Failure README is not deterministic.")
     expect_identical(
@@ -2313,92 +2491,45 @@ run_v060_behavior_test(
     )
     text <- paste(first, collapse = "\n")
     expect_true(
-      grepl("Run status | FAILED", text, fixed = TRUE) &&
-        grepl("Manual source review is required.", text, fixed = TRUE) &&
+      grepl("Run status | STOPPED_FOR_REVIEW", text, fixed = TRUE) &&
+        grepl("scientific-review boundary", text, fixed = TRUE) &&
         grepl(
-          "09_manifest/GSE900205_failure_manifest.tsv",
+          "09_manifest/GSE900205_qc_summary.tsv",
           text, fixed = TRUE
-        ),
-      "Failure README omits status, reason or retained evidence."
-    )
-    writeLines("status: RUNNING", file.path(root, "RUNNING"))
-    writeLines(
-      c(
-        "field\tvalue",
-        "run_status\tRUNNING",
-        "run_completed_at\tNot completed"
       ),
-      file.path(root, "09_manifest", "GSE900205_run_manifest.tsv")
-    )
-    paths <- list(
-      running = file.path(root, "RUNNING"),
-      success = file.path(root, "SUCCESS"),
-      failed = file.path(root, "FAILED"),
-      file_checksums = file.path(
-        root, "09_manifest", "GSE900205_file_checksums.tsv"
-      ),
-      failure_manifest = file.path(
-        root, "09_manifest", "GSE900205_failure_manifest.tsv"
-      ),
-      run_manifest = file.path(
-        root, "09_manifest", "GSE900205_run_manifest.tsv"
-      )
-    )
-    context <- new.env(parent = emptyenv())
-    context$pipeline_name <- "SOP-GEO-001"
-    context$pipeline_version <- "0.6.2"
-    context$gse_id <- "GSE900205"
-    context$run_id <- "synthetic_failure"
-    context$run_started_at <- as.POSIXct(
-      "2026-07-25 00:00:00", tz = "UTC"
-    )
-    context$project_dir <- root
-    context$final_project_dir <- paste0(root, "_final")
-    context$failed_dir <- retained
-    context$preserve_failed_runs <- TRUE
-    context$run_context <- new.env(parent = emptyenv())
-    context$evidence_paths <- paths
-    context$run_success <- FALSE
-    context$failure_finalized <- FALSE
-    context$failure_log_fn <- function() invisible(NULL)
-    result <- candidate_env$finalize_failed_run(
-      context, function() invisible(NULL),
-      now_fn = function() as.POSIXct(
-        "2026-07-25 01:00:00", tz = "UTC"
-      )
-    )
-    expect_identical(
-      result, retained,
-      "Failure coordinator did not retain the expected directory."
-    )
-    retained_readme <- file.path(retained, "README.md")
-    expect_true(
-      file.exists(retained_readme) &&
-        grepl(
-          "## Recommended Next Step",
-          paste(readLines(retained_readme, warn = FALSE), collapse = "\n"),
-          fixed = TRUE
-        ),
-      "Failure coordinator did not generate the retained README."
+      "Review-stop README omits status, reason or canonical evidence."
     )
   }
 )
 
 run_v060_behavior_test(
-  "reporting preserves the v0.6.1 manifest schema",
+  "reporting adopts the canonical machine-record schema without doctor",
   function() {
     require_candidate()
-    require_v061_reporting_contract()
     expect_identical(
-      candidate_manifest_fields,
-      v061_reporting_contract$manifest_fields,
-      "v0.6.2 reporting changed the v0.6.1 manifest schema."
+      candidate_container$RUN_MANIFEST_COLUMNS,
+      c(
+        "record_type", "schema_version", "accession", "run_id",
+        "run_status", "overall_qc_status", "action_required_code",
+        "pipeline_name", "pipeline_version", "script_filename",
+        "script_sha256", "run_started_at", "run_completed_at",
+        "technology", "expression_scale", "selected_source_type",
+        "selected_source_name", "sample_count", "sample_mapping_status",
+        "feature_row_count", "gene_row_count",
+        "annotation_reference_status", "annotation_reference_id",
+        "annotation_reference_release", "gene_level_status",
+        "failure_stage", "failure_reason_code", "readme_path",
+        "qc_summary_path", "configuration_snapshot_path",
+        "artifact_inventory_path", "run_log_path"
+      ),
+      "v0.6.3 run-manifest columns do not match schema v1."
     )
     expect_true(
-      !grepl("qc_summary.tsv", candidate_text, fixed = TRUE) &&
-        !grepl("manifest_schema_version", candidate_text, fixed = TRUE) &&
+      grepl("_qc_summary.tsv", candidate_text, fixed = TRUE) &&
+        grepl("_configuration_snapshot.tsv", candidate_text, fixed = TRUE) &&
+        grepl("_artifact_inventory.tsv", candidate_text, fixed = TRUE) &&
         !grepl("--doctor", candidate_text, fixed = TRUE),
-      "v0.6.2 contains a deferred reporting or preflight schema."
+      "v0.6.3 canonical files or doctor prohibition is incorrect."
     )
   }
 )
@@ -3221,7 +3352,7 @@ cat(
 
 success <-
   fixture_contract_passes == fixture_tests_run &&
-  fixture_tests_run == 18L &&
+  fixture_tests_run == 19L &&
   expected_v051_failures_detected == expected_failure_tests_run &&
   expected_failure_tests_run == 12L &&
   v060_behavior_passes == v060_behavior_tests_run &&

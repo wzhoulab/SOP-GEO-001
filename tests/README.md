@@ -22,9 +22,20 @@ bash tests/run_all_offline_tests.sh
 
 The unified runner executes the Phase 1A suite first and stops if it fails. It
 then runs the Phase 1B historical v0.5.0 CLI suite, the Phase 0C historical
-v0.5.1 release suite, and the current v0.6.2 annotation/reporting contract
-suite. No phase performs a valid-GSE production run, accesses the network,
-installs packages, or creates `Lab_Project`.
+v0.5.1 release suite, the current v0.6 annotation/reporting contract suite,
+the v0.6.3 bounded-acquisition suite and the schema-v1 machine-record suite.
+No phase performs a valid-GSE production run, accesses the network, installs
+packages, or creates `Lab_Project`.
+
+The v0.6.3 bounded-acquisition suite can also be run directly:
+
+```sh
+bash tests/run_v0.6.3_network_retry_tests.sh
+```
+
+It injects fake HTTP and transport conditions to verify retry classification,
+backoff, fresh calls, partial-file cleanup, local reuse, logging and unchanged
+GSE186775 coverage/fallback contracts without making a network request.
 
 ## Phase 1A offline regression entry point
 
@@ -141,8 +152,9 @@ Run the independent v0.6 annotation contract suite from the repository root:
 bash tests/run_v0.6_annotation_contract_tests.sh
 ```
 
-This suite is the final phase of `run_all_offline_tests.sh` and may also be run
-alone. It targets the current `SOP_GEO_001_v0.6.2.R` entry point and
+This suite runs immediately before the v0.6.3 machine-record phase in
+`run_all_offline_tests.sh` and may also be run alone. It targets the current
+`SOP_GEO_001_v0.6.3.R` entry point and
 uses only base R, Git, SHA-256 tooling, the frozen annotation contract and
 minimal synthetic reference fixtures. It does not contact GEO or Ensembl, load
 biomaRt, install packages or execute a production pipeline.
@@ -160,11 +172,35 @@ zero.
 The current-candidate checks also exercise deterministic Suggested Methods
 wording for NCBI raw counts, an author-supplied raw-count matrix, a microarray
 Series Matrix with max-mean probe selection, and feature-level-only output.
-The v0.6.2 reporting checks cover stable success/failure README headings,
+The reporting checks cover stable success/failure README headings,
 human-readable Run Summary values, applicable Review Notes, conditional primary
 outputs, real Detailed Records paths, the project scope-and-limitations report,
-exact preservation of the v0.6.1 Methods and manifest contracts, and the
+exact preservation of the v0.6.1 Methods contract, and the
 distinction between an unavailable approved annotation reference and a
 legitimate feature-level-only context. The identity gates reconstruct the
 formal v0.6.2 executable from the approved development commit using only the
 eight authorized release-identity replacements.
+
+## v0.6.3 machine-record schema suite
+
+Run the synthetic schema-v1 tests alone from the repository root:
+
+```sh
+bash tests/run_v0.6.3_machine_record_tests.sh
+```
+
+The suite covers NCBI raw counts with sum collapse, author raw counts without
+duplicate aggregation, microarray max-mean, legitimate feature-level-only,
+missing fixed reference, `STOPPED_FOR_REVIEW`, external-access failure and
+generic pipeline failure. It validates the four canonical files, shared
+success/failure manifest schema, exact column and row order, status derivation,
+relative paths, secret rejection, SHA-256 recomputation, README consistency,
+configuration scope and artifact reality. Negative cases prove rejection of
+missing files, altered columns, duplicate identifiers, invalid vocabulary,
+absolute paths, credentials, invalid hashes, missing evidence, incorrect
+overall status and post-inventory artifact changes.
+
+The suite also compares README human-rendering helpers and scientific helper
+bodies directly with the formal v0.6.2 executable. It asserts that no
+`warning_summary.tsv`, legacy failure/checksum manifest, structured event log
+or `--doctor` interface is produced.

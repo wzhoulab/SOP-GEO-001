@@ -1,8 +1,8 @@
 ###############################################################################
 # SOP-GEO-001: GEO Expression Acquisition and Harmonization Workflow
 #
-# Version: 0.6.2
-# Status: Internal Stable Production Release only when obtained from the PI-approved annotated v0.6.2 tag
+# Version: 0.6.3
+# Status: Internal Stable Production Release only when obtained from the PI-approved annotated v0.6.3 tag
 # Intended use: Internal laboratory research
 #
 # =============================================================================
@@ -175,7 +175,7 @@
 # 7. ROUTINE USE AND OUTPUTS
 # =============================================================================
 #
-#   1. Run: Rscript SOP_GEO_001_v0.6.2.R GSE31056
+#   1. Run: Rscript SOP_GEO_001_v0.6.3.R GSE31056
 #   2. Do not edit workflow logic or maintainer settings.
 #   3. Open: Lab_Project/Public_GEO/<GSE_ID>/
 #   4. Confirm SUCCESS and read README.md.
@@ -189,7 +189,7 @@
 #   03_expression/  source-scale expression and optional derived matrices
 #   07_reports/     source, technology, scale and mapping decisions
 #   08_logs/        chronological run log
-#   09_manifest/    run identity, package/API records, session and checksums
+#   09_manifest/    canonical run/QC/config/artifact records and environment
 #
 # expression_as_downloaded preserves the numeric scale of the selected
 # processed source; it does not mean assay-level raw data were processed.
@@ -214,7 +214,7 @@
 ###############################################################################
 
 # ============================================================================
-# COMMAND-LINE ENTRY -- v0.6.2
+# COMMAND-LINE ENTRY -- v0.6.3
 # ============================================================================
 # Supply exactly one GSE accession to Rscript. Help, version and invalid
 # invocations stop before main(), package handling, network access or directory
@@ -224,7 +224,7 @@
 # LABORATORY SETTINGS -- SOP MAINTAINERS ONLY
 # ============================================================================
 PIPELINE_NAME <- "SOP-GEO-001"
-PIPELINE_VERSION <- "0.6.2"
+PIPELINE_VERSION <- "0.6.3"
 LAB_PROJECT_ROOT <- file.path(getwd(), "Lab_Project")
 DATA_CATEGORY <- "Public_GEO"
 STOP_WHEN_UNCERTAIN <- TRUE
@@ -255,13 +255,81 @@ PRESERVE_FAILED_RUNS <- TRUE
 UPDATE_PIPELINE_PACKAGES <- FALSE
 MAINTENANCE_TEST_GSE <- "GSE31056"
 
+# Stable machine-readable interface. These constants define serialization and
+# validation only; they do not add or change a scientific decision.
+MACHINE_RECORD_SCHEMA_VERSION <- "1"
+CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.6.3.R"
+RUN_MANIFEST_COLUMNS <- c(
+  "record_type", "schema_version", "accession", "run_id", "run_status",
+  "overall_qc_status", "action_required_code", "pipeline_name",
+  "pipeline_version", "script_filename", "script_sha256", "run_started_at",
+  "run_completed_at", "technology", "expression_scale",
+  "selected_source_type", "selected_source_name", "sample_count",
+  "sample_mapping_status", "feature_row_count", "gene_row_count",
+  "annotation_reference_status", "annotation_reference_id",
+  "annotation_reference_release", "gene_level_status", "failure_stage",
+  "failure_reason_code", "readme_path", "qc_summary_path",
+  "configuration_snapshot_path", "artifact_inventory_path", "run_log_path"
+)
+QC_SUMMARY_COLUMNS <- c(
+  "record_type", "schema_version", "check_id", "category", "status",
+  "observed_value", "action_required_code", "evidence_path", "note"
+)
+CONFIGURATION_SNAPSHOT_COLUMNS <- c(
+  "record_type", "schema_version", "key", "value", "value_type", "origin",
+  "description"
+)
+ARTIFACT_INVENTORY_COLUMNS <- c(
+  "record_type", "schema_version", "artifact_id", "role", "relative_path",
+  "description", "required", "exists", "size_bytes", "sha256", "rows",
+  "columns", "data_level", "expression_scale", "validation_status"
+)
+CORE_QC_CHECKS <- c(
+  "RUN_COMPLETION", "TECHNOLOGY_CLASSIFICATION", "SOURCE_SELECTION",
+  "EXPRESSION_SCALE_CLASSIFICATION", "SAMPLE_MAPPING",
+  "ANNOTATION_REFERENCE", "GENE_LEVEL_OUTPUT",
+  "REQUIRED_OUTPUT_VALIDATION"
+)
+CORE_QC_CATEGORIES <- c(
+  "run", "technology", "source", "scale", "sample_mapping", "annotation",
+  "gene_level", "output_validation"
+)
+CONFIGURATION_SNAPSHOT_KEYS <- c(
+  "accession", "source_priority_policy", "strict_sample_mapping",
+  "stop_when_uncertain", "annotation_reference_mode",
+  "annotation_reference_id", "annotation_release",
+  "annotation_reference_filename", "annotation_reference_sha256",
+  "annotation_reference_resolution_method", "gene_key_contract",
+  "rnaseq_count_collapse_method", "rnaseq_abundance_collapse_method",
+  "microarray_collapse_method", "visualization_policy",
+  "log2_pseudocount", "keep_source_files", "replace_existing_project",
+  "preserve_failed_runs", "package_update_mode"
+)
+RUN_STATUS_VALUES <- c("SUCCESS", "STOPPED_FOR_REVIEW", "FAILED")
+OVERALL_QC_STATUS_VALUES <- c(
+  "PASS", "PASS_WITH_NOTE", "REVIEW_REQUIRED", "FAIL", "NOT_COMPLETED"
+)
+ACTION_REQUIRED_VALUES <- c(
+  "NONE", "REVIEW_NOTES", "RERUN_AFTER_ENVIRONMENT_FIX",
+  "RERUN_AFTER_EXTERNAL_ACCESS_RECOVERY", "MANUAL_SCIENTIFIC_REVIEW",
+  "CONTACT_MAINTAINER"
+)
+QC_STATUS_VALUES <- c(
+  "PASS", "PASS_WITH_NOTE", "REVIEW_REQUIRED", "FAIL", "NOT_APPLICABLE",
+  "NOT_EVALUATED"
+)
+ARTIFACT_ROLE_VALUES <- c(
+  "input", "metadata", "annotation", "expression", "report", "log",
+  "manifest", "environment"
+)
+
 # ============================================================================
 # COMMAND-LINE PARSING -- NON-SCIENTIFIC ENTRY LAYER
 # ============================================================================
 CLI_USAGE <- c(
-  "Usage: Rscript SOP_GEO_001_v0.6.2.R <GSE_ACCESSION>",
-  "       Rscript SOP_GEO_001_v0.6.2.R --help",
-  "       Rscript SOP_GEO_001_v0.6.2.R --version",
+  "Usage: Rscript SOP_GEO_001_v0.6.3.R <GSE_ACCESSION>",
+  "       Rscript SOP_GEO_001_v0.6.3.R --help",
+  "       Rscript SOP_GEO_001_v0.6.3.R --version",
   "",
   "Arguments:",
   "  GSE_ACCESSION  One GEO Series accession matching GSE followed by digits.",
@@ -323,6 +391,355 @@ parse_cli_args <- function(args) {
   }
 
   list(action = "run", status = 0L, gse_id = validation$gse_id)
+}
+
+# ============================================================================
+# BOUNDED GEO/NCBI NETWORK ACQUISITION
+# ============================================================================
+# Retry is limited to one idempotent network acquisition. Parsing, source
+# selection, sample mapping, scientific validation, annotation, collapse and
+# publication are deliberately outside this boundary.
+
+approved_ncbi_geo_url <- function(url) {
+  if (!is.character(url) || length(url) != 1L || is.na(url)) return(FALSE)
+  match <- regexec(
+    "^https://([^/?#]+)(/[^?#]*)?(?:[?#].*)?$",
+    trimws(url), ignore.case = TRUE, perl = TRUE
+  )
+  fields <- regmatches(trimws(url), match)[[1L]]
+  if (length(fields) < 2L) return(FALSE)
+  hostname <- tolower(fields[[2L]])
+  path <- if (length(fields) >= 3L && nzchar(fields[[3L]])) {
+    fields[[3L]]
+  } else {
+    "/"
+  }
+  hostname %in% c(
+    "ftp.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov", "ncbi.nlm.nih.gov"
+  ) && startsWith(path, "/geo/")
+}
+
+network_url_hostname <- function(url) {
+  if (!is.character(url) || length(url) != 1L || is.na(url)) {
+    return("unknown")
+  }
+  host <- sub(
+    "^https://([^/?#]+).*$", "\\1", trimws(url),
+    ignore.case = TRUE, perl = TRUE
+  )
+  if (identical(host, trimws(url))) "unknown" else tolower(host)
+}
+
+network_condition_url <- function(error, fallback_url) {
+  candidates <- c(
+    tryCatch(error$request$url, error = function(e) NULL),
+    tryCatch(error$resp$url, error = function(e) NULL),
+    tryCatch(error$url, error = function(e) NULL),
+    fallback_url
+  )
+  candidates <- as.character(candidates)
+  candidates <- candidates[
+    !is.na(candidates) & nzchar(candidates) &
+      grepl("^https://", candidates, ignore.case = TRUE)
+  ]
+  if (length(candidates)) candidates[[1L]] else fallback_url
+}
+
+network_condition_http_status <- function(error) {
+  candidates <- suppressWarnings(as.integer(c(
+    tryCatch(error$status, error = function(e) NA_integer_),
+    tryCatch(error$status_code, error = function(e) NA_integer_),
+    tryCatch(error$resp$status_code, error = function(e) NA_integer_)
+  )))
+  candidates <- candidates[!is.na(candidates) & candidates >= 100L &
+                             candidates <= 599L]
+  if (length(candidates)) return(candidates[[1L]])
+  NA_integer_
+}
+
+classify_network_condition <- function(error, fallback_url) {
+  actual_url <- network_condition_url(error, fallback_url)
+  approved <- approved_ncbi_geo_url(actual_url)
+  status <- network_condition_http_status(error)
+  detail <- tolower(conditionMessage(error))
+  transport_condition <- inherits(error, c(
+    "httr2_failure", "curl_error", "sop_geo_transport_error"
+  ))
+  category <- "non_network_error"
+  network_failure <- FALSE
+  retryable <- FALSE
+
+  if (!is.na(status)) {
+    network_failure <- TRUE
+    category <- paste0("http_", status)
+    retryable <- approved && status %in% c(
+      403L, 408L, 429L, 500L, 502L, 503L, 504L
+    )
+  } else if (inherits(error, "sop_geo_zero_byte_transport")) {
+    network_failure <- TRUE
+    category <- "zero_byte_transport"
+    retryable <- approved
+  } else if (transport_condition && grepl(
+    "tls.*(unexpected eof|non-properly terminated)|unexpected eof.*tls",
+    detail, perl = TRUE
+  )) {
+    network_failure <- TRUE
+    category <- "tls_unexpected_eof"
+    retryable <- approved
+  } else if (transport_condition && grepl(
+    "connection reset|recv failure|reset by peer", detail, perl = TRUE
+  )) {
+    network_failure <- TRUE
+    category <- "connection_reset"
+    retryable <- approved
+  } else if (transport_condition &&
+             grepl("timed? out|timeout", detail, perl = TRUE)) {
+    network_failure <- TRUE
+    category <- "timeout"
+    retryable <- approved
+  } else if (transport_condition && grepl(
+    "could not resolve|couldn't resolve|temporary failure in name resolution|name or service not known",
+    detail, perl = TRUE
+  )) {
+    network_failure <- TRUE
+    category <- "temporary_dns_failure"
+    retryable <- approved
+  }
+
+  if (network_failure && !approved) {
+    category <- "unapproved_hostname"
+    retryable <- FALSE
+  }
+  list(
+    network_failure = network_failure,
+    retryable = retryable,
+    category = category,
+    http_status = status,
+    url = actual_url,
+    hostname = network_url_hostname(actual_url),
+    resource_absent = !is.na(status) && status %in% c(404L, 410L)
+  )
+}
+
+new_network_failure_condition <- function(resource_role, info, detail) {
+  absent <- isTRUE(info$resource_absent)
+  prefix <- if (absent) "RESOURCE_ABSENT" else "EXTERNAL_ACCESS_FAILURE"
+  message <- paste0(
+    prefix, ": resource_role=", resource_role,
+    "; hostname=", info$hostname,
+    "; category=", info$category,
+    if (!is.na(info$http_status)) {
+      paste0("; http_status=", info$http_status)
+    } else {
+      ""
+    },
+    "; detail=", gsub("[\t\r\n]+", " ", detail)
+  )
+  structure(
+    list(
+      message = message, call = NULL, resource_role = resource_role,
+      hostname = info$hostname, category = info$category,
+      http_status = info$http_status, retryable = info$retryable,
+      url = info$url
+    ),
+    class = c(
+      if (absent) "sop_geo_resource_absent" else
+        "sop_geo_external_access_failure",
+      "error", "condition"
+    )
+  )
+}
+
+network_retry_log_line <- function(resource_role, attempt, max_attempts,
+                                   hostname, http_status, category,
+                                   retryable, final_status) {
+  paste0(
+    "NETWORK_ACQUISITION resource_role=", resource_role,
+    " attempt=", attempt,
+    " max_attempts=", max_attempts,
+    " hostname=", hostname,
+    " http_status=", if (is.na(http_status)) "NA" else http_status,
+    " error_category=", category,
+    " retryable=", if (isTRUE(retryable)) "TRUE" else "FALSE",
+    " final=", final_status
+  )
+}
+
+with_bounded_network_retry <- function(
+    resource_role, url, operation_fn, max_attempts = 3L,
+    backoff_seconds = c(2, 5), sleep_fn = Sys.sleep,
+    logger_fn = NULL, zero_byte_check_fn = NULL, cleanup_fn = NULL) {
+  if (!approved_ncbi_geo_url(url)) {
+    stop("Network acquisition URL is not an approved public NCBI/GEO HTTPS URL.")
+  }
+  if (!is.character(resource_role) || length(resource_role) != 1L ||
+      is.na(resource_role) || !nzchar(resource_role)) {
+    stop("Network acquisition resource_role must be one non-empty value.")
+  }
+  max_attempts <- as.integer(max_attempts)
+  if (length(max_attempts) != 1L || is.na(max_attempts) ||
+      max_attempts < 1L) {
+    stop("max_attempts must be a positive integer.")
+  }
+  if (!is.function(operation_fn) || !is.function(sleep_fn)) {
+    stop("Network acquisition operation and sleep dependencies must be functions.")
+  }
+  if (!is.null(logger_fn) && !is.function(logger_fn)) {
+    stop("Network acquisition logger must be NULL or a function.")
+  }
+  if (!is.null(zero_byte_check_fn) && !is.function(zero_byte_check_fn)) {
+    stop("zero_byte_check_fn must be NULL or a function.")
+  }
+  if (!is.null(cleanup_fn) && !is.function(cleanup_fn)) {
+    stop("cleanup_fn must be NULL or a function.")
+  }
+  if (max_attempts > 1L &&
+      length(backoff_seconds) < max_attempts - 1L) {
+    stop("backoff_seconds must cover every possible retry.")
+  }
+
+  emit <- function(line) {
+    if (!is.null(logger_fn)) logger_fn(line)
+    invisible(line)
+  }
+  last_error <- NULL
+  for (attempt in seq_len(max_attempts)) {
+    result <- tryCatch(operation_fn(attempt), error = identity)
+    zero_byte <- FALSE
+    if (!is.null(zero_byte_check_fn)) {
+      zero_byte <- isTRUE(tryCatch(
+        zero_byte_check_fn(result, attempt),
+        error = function(e) FALSE
+      ))
+    }
+    if (!inherits(result, "error") && !zero_byte) {
+      status <- attr(result, "network_http_status", exact = TRUE)
+      if (is.null(status) || length(status) != 1L) status <- NA_integer_
+      emit(network_retry_log_line(
+        resource_role, attempt, max_attempts,
+        network_url_hostname(url), as.integer(status), "none", FALSE,
+        "success"
+      ))
+      return(result)
+    }
+    if (zero_byte) {
+      result <- structure(
+        list(message = "Expected non-empty network resource returned zero bytes.",
+             call = NULL),
+        class = c("sop_geo_zero_byte_transport", "error", "condition")
+      )
+    }
+    last_error <- result
+    info <- classify_network_condition(result, url)
+    will_retry <- isTRUE(info$retryable) && attempt < max_attempts
+    emit(network_retry_log_line(
+      resource_role, attempt, max_attempts, info$hostname,
+      info$http_status, info$category, info$retryable,
+      if (will_retry) "retrying" else "failure"
+    ))
+    if (!is.null(cleanup_fn)) {
+      try(cleanup_fn(attempt, result), silent = TRUE)
+    }
+    if (will_retry) {
+      sleep_fn(backoff_seconds[[attempt]])
+      next
+    }
+    if (isTRUE(info$network_failure)) {
+      stop(new_network_failure_condition(
+        resource_role, info, conditionMessage(result)
+      ))
+    }
+    stop(result)
+  }
+  stop(last_error)
+}
+
+download_network_file <- function(
+    url, destination, resource_role, max_attempts = 3L,
+    backoff_seconds = c(2, 5), sleep_fn = Sys.sleep,
+    logger_fn = NULL, perform_fn = NULL) {
+  if (file.exists(destination) && !dir.exists(destination) &&
+      isTRUE(file.info(destination)$size > 0)) {
+    if (!is.null(logger_fn)) {
+      logger_fn(network_retry_log_line(
+        resource_role, 0L, max_attempts, network_url_hostname(url),
+        NA_integer_, "local_reuse", FALSE, "success"
+      ))
+    }
+    return(destination)
+  }
+  if (file.exists(destination) && !dir.exists(destination) &&
+      identical(as.numeric(file.info(destination)$size), 0)) {
+    unlink(destination)
+  }
+  dir.create(dirname(destination), recursive = TRUE, showWarnings = FALSE)
+  if (is.null(perform_fn)) {
+    perform_fn <- function(request_url, part_path, attempt) {
+      timeout_seconds <- max(getOption("timeout"), 120)
+      request <- httr2::request(request_url)
+      request <- httr2::req_timeout(request, timeout_seconds)
+      response <- httr2::req_perform(request, path = part_path)
+      if (!approved_ncbi_geo_url(httr2::resp_url(response))) {
+        stop("Network acquisition redirected to an unapproved URL.")
+      }
+      httr2::resp_status(response)
+    }
+  }
+  if (!is.function(perform_fn)) stop("perform_fn must be a function.")
+
+  result <- with_bounded_network_retry(
+    resource_role = resource_role,
+    url = url,
+    max_attempts = max_attempts,
+    backoff_seconds = backoff_seconds,
+    sleep_fn = sleep_fn,
+    logger_fn = logger_fn,
+    operation_fn = function(attempt) {
+      part_path <- paste0(destination, ".attempt-", attempt, ".part")
+      if (file.exists(part_path)) unlink(part_path)
+      completed <- FALSE
+      on.exit({
+        if (!completed && file.exists(part_path)) unlink(part_path)
+      }, add = TRUE)
+      status <- perform_fn(url, part_path, attempt)
+      status <- suppressWarnings(as.integer(status))
+      if (length(status) != 1L || is.na(status)) {
+        stop("Network performer did not return one HTTP status.")
+      }
+      if (!status %in% c(200L, 206L)) {
+        stop(structure(
+          list(
+            message = paste0("HTTP ", status, " while downloading resource."),
+            call = NULL, status = status, url = url
+          ),
+          class = c(paste0("sop_geo_http_", status), "error", "condition")
+        ))
+      }
+      if (!file.exists(part_path) ||
+          !isTRUE(file.info(part_path)$size > 0)) {
+        stop(structure(
+          list(
+            message = "Expected non-empty network resource returned zero bytes.",
+            call = NULL, url = url
+          ),
+          class = c(
+            "sop_geo_zero_byte_transport", "error", "condition"
+          )
+        ))
+      }
+      if (file.exists(destination)) {
+        stop("Refusing to overwrite an existing acquisition destination.")
+      }
+      if (!isTRUE(file.rename(part_path, destination))) {
+        stop("Could not atomically publish the downloaded network resource.")
+      }
+      completed <- TRUE
+      output <- destination
+      attr(output, "network_http_status") <- status
+      output
+    }
+  )
+  unname(as.character(result)[[1L]])
 }
 
 # ============================================================================
@@ -471,6 +888,628 @@ parse_series_soft_membership <- function(lines, expected_series_accession) {
   validate_series_soft_membership_header(
     series_lines, header, expected_series_accession
   )
+}
+
+empty_supplementary_inventory <- function() {
+  data.frame(
+    raw_url = character(), url = character(), file_name = character(),
+    provenance = character(), stringsAsFactors = FALSE
+  )
+}
+
+geo_series_stub <- function(accession) {
+  accession <- toupper(trimws(as.character(accession)))
+  if (length(accession) != 1L || is.na(accession) ||
+      !grepl("^GSE[0-9]+$", accession)) {
+    stop("Supplementary inventory accession must match ^GSE[0-9]+$.")
+  }
+  digits <- substring(accession, 4L)
+  prefix_length <- max(0L, nchar(digits) - 3L)
+  paste0(
+    "GSE",
+    if (prefix_length > 0L) substring(digits, 1L, prefix_length) else "",
+    "nnn"
+  )
+}
+
+geo_full_series_soft_url <- function(accession) {
+  accession <- toupper(trimws(as.character(accession)))
+  paste0(
+    "https://ftp.ncbi.nlm.nih.gov/geo/series/",
+    geo_series_stub(accession), "/", accession, "/soft/",
+    accession, "_family.soft.gz"
+  )
+}
+
+geo_series_matrix_directory_url <- function(accession) {
+  accession <- toupper(trimws(as.character(accession)))
+  paste0(
+    "https://ftp.ncbi.nlm.nih.gov/geo/series/",
+    geo_series_stub(accession), "/", accession, "/matrix/"
+  )
+}
+
+geo_supplementary_directory_url <- function(accession) {
+  accession <- toupper(trimws(as.character(accession)))
+  paste0(
+    "https://ftp.ncbi.nlm.nih.gov/geo/series/",
+    geo_series_stub(accession), "/", accession, "/suppl/"
+  )
+}
+
+geo_gsm_soft_url <- function(accession) {
+  accession <- toupper(trimws(as.character(accession)))
+  if (length(accession) != 1L || is.na(accession) ||
+      !grepl("^GSM[0-9]+$", accession)) {
+    stop("GSM metadata accession must match ^GSM[0-9]+$.")
+  }
+  paste0(
+    "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?targ=self&acc=",
+    accession, "&form=text&view=full"
+  )
+}
+
+geo_gpl_soft_url <- function(accession) {
+  accession <- toupper(trimws(as.character(accession)))
+  if (length(accession) != 1L || is.na(accession) ||
+      !grepl("^GPL[0-9]+$", accession)) {
+    stop("GPL metadata accession must match ^GPL[0-9]+$.")
+  }
+  paste0(
+    "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?targ=self&acc=",
+    accession, "&form=text&view=full"
+  )
+}
+
+ncbi_geo_download_page_url <- function(accession) {
+  accession <- toupper(trimws(as.character(accession)))
+  geo_series_stub(accession)
+  paste0("https://ncbi.nlm.nih.gov/geo/download/?acc=", accession)
+}
+
+ncbi_download_filename <- function(url) {
+  if (!is.character(url) || length(url) != 1L || is.na(url) ||
+      !grepl("[?&]file=", url)) {
+    stop("NCBI download URL does not contain one file parameter.")
+  }
+  encoded <- sub("^.*[?&]file=([^&]+).*$", "\\1", url, perl = TRUE)
+  decoded <- utils::URLdecode(encoded)
+  if (!nzchar(decoded) || !identical(decoded, basename(decoded)) ||
+      decoded %in% c(".", "..")) {
+    stop("NCBI download URL contains an unsafe file parameter.")
+  }
+  decoded
+}
+
+read_geo_directory_listing_once <- function(url) {
+  timeout_seconds <- max(getOption("timeout"), 120)
+  request <- httr2::request(url)
+  request <- httr2::req_timeout(request, timeout_seconds)
+  response <- httr2::req_perform(request)
+  if (!approved_ncbi_geo_url(httr2::resp_url(response))) {
+    stop("GEO directory request redirected to an unapproved URL.")
+  }
+  document <- xml2::read_html(httr2::resp_body_string(response))
+  hrefs <- xml2::xml_text(xml2::xml_find_all(document, "//a/@href"))
+  grep("^G", hrefs, value = TRUE)
+}
+
+get_gse_download_page_urls_once <- function(accession) {
+  timeout_seconds <- 15
+  request <- httr2::request(
+    "https://ncbi.nlm.nih.gov/geo/download/"
+  )
+  request <- httr2::req_timeout(request, timeout_seconds)
+  request <- httr2::req_url_query(request, acc = accession)
+  response <- httr2::req_perform(request)
+  if (!approved_ncbi_geo_url(httr2::resp_url(response))) {
+    stop("NCBI download-page request redirected to an unapproved URL.")
+  }
+  document <- rvest::read_html(httr2::resp_body_string(response))
+  links <- rvest::html_attr(rvest::html_elements(document, "a"), "href")
+  links <- sub(
+    "^/geo/", "https://www.ncbi.nlm.nih.gov/geo/", links
+  )
+  links <- sub("^ftp://", "https://", links)
+  class(links) <- c("geoDownloadLinks", class(links))
+  links
+}
+
+normalize_ncbi_geo_supplementary_url <- function(
+    raw_url, accession, provenance = "series_soft") {
+  if (!is.character(raw_url) || length(raw_url) != 1L || is.na(raw_url)) {
+    return(list(
+      valid = FALSE, ignored = FALSE, reason = "missing_url",
+      raw_url = NA_character_, url = NA_character_,
+      file_name = NA_character_
+    ))
+  }
+  value <- trimws(raw_url)
+  if (nchar(value) >= 2L) {
+    first <- substring(value, 1L, 1L)
+    last <- substring(value, nchar(value), nchar(value))
+    if ((first == '"' && last == '"') ||
+        (first == "'" && last == "'")) {
+      value <- trimws(substring(value, 2L, nchar(value) - 1L))
+    }
+  }
+  if (!nzchar(value) || tolower(value) == "none") {
+    return(list(
+      valid = FALSE, ignored = TRUE, reason = "empty_or_none",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  if (grepl("[?#]", value)) {
+    return(list(
+      valid = FALSE, ignored = FALSE, reason = "query_or_fragment_rejected",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  match <- regexec(
+    "^(ftp|https)://([^/]+)(/.*)$", value,
+    ignore.case = TRUE, perl = TRUE
+  )
+  fields <- regmatches(value, match)[[1L]]
+  if (length(fields) != 4L) {
+    return(list(
+      valid = FALSE, ignored = FALSE, reason = "unsupported_url_form",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  scheme <- tolower(fields[[2L]])
+  host <- tolower(fields[[3L]])
+  path <- fields[[4L]]
+  if (!identical(host, "ftp.ncbi.nlm.nih.gov")) {
+    return(list(
+      valid = FALSE, ignored = FALSE, reason = "foreign_host_rejected",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  if (identical(provenance, "directory")) {
+    path <- gsub("/+", "/", path)
+  }
+  decoded_path <- utils::URLdecode(path)
+  if (grepl("[?#]", decoded_path)) {
+    return(list(
+      valid = FALSE, ignored = FALSE,
+      reason = "encoded_query_or_fragment_rejected",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  segments <- strsplit(decoded_path, "/", fixed = TRUE)[[1L]]
+  if (any(segments %in% c(".", ".."))) {
+    return(list(
+      valid = FALSE, ignored = FALSE, reason = "path_traversal_rejected",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  expected_prefix <- sub(
+    "^https://ftp\\.ncbi\\.nlm\\.nih\\.gov", "",
+    geo_supplementary_directory_url(accession)
+  )
+  if (!startsWith(decoded_path, expected_prefix)) {
+    return(list(
+      valid = FALSE, ignored = FALSE,
+      reason = "cross_accession_or_non_suppl_path_rejected",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  decoded_file_name <- substring(
+    decoded_path, nchar(expected_prefix) + 1L
+  )
+  if (!nzchar(decoded_file_name) || grepl("/", decoded_file_name, fixed = TRUE)) {
+    return(list(
+      valid = FALSE, ignored = FALSE, reason = "non_file_url_rejected",
+      raw_url = value, url = NA_character_, file_name = NA_character_
+    ))
+  }
+  canonical_url <- paste0("https://", host, path)
+  list(
+    valid = TRUE, ignored = FALSE, reason = "accepted",
+    raw_url = value, url = canonical_url,
+    file_name = decoded_file_name
+  )
+}
+
+parse_series_soft_supplementary_inventory <- function(
+    lines, expected_series_accession) {
+  if (!is.character(lines)) stop("SOFT input must be a character vector.")
+  accession <- toupper(trimws(as.character(expected_series_accession)))
+  geo_series_stub(accession)
+  series_start <- grep("^\\^SERIES[[:space:]]*=", lines)[1L]
+  if (!length(series_start) || is.na(series_start)) {
+    stop("Series SOFT contains no ^SERIES block.")
+  }
+  first_sample <- grep("^\\^SAMPLE[[:space:]]*=", lines)[1L]
+  block_end <- if (length(first_sample) && !is.na(first_sample)) {
+    first_sample - 1L
+  } else {
+    length(lines)
+  }
+  if (block_end < series_start) {
+    stop("Series SOFT has an invalid SERIES/SAMPLE block order.")
+  }
+  series_block <- lines[series_start:block_end]
+  series_lines <- grep(
+    "^\\^SERIES[[:space:]]*=", series_block, value = TRUE
+  )
+  if (length(series_lines) != 1L) {
+    stop("Series SOFT inventory requires exactly one ^SERIES record.")
+  }
+  recorded_accession <- sub(
+    "^\\^SERIES[[:space:]]*=[[:space:]]*\\\"?([^\\\"]+)\\\"?[[:space:]]*$",
+    "\\1", series_lines[[1L]], perl = TRUE
+  )
+  if (!identical(recorded_accession, accession)) {
+    stop(
+      "SOFT Series accession ", recorded_accession,
+      " does not match requested accession ", accession, "."
+    )
+  }
+  supplementary_lines <- grep(
+    "^!Series_supplementary_file[[:space:]]*=",
+    series_block, value = TRUE
+  )
+  raw_values <- sub(
+    "^!Series_supplementary_file[[:space:]]*=[[:space:]]*",
+    "", supplementary_lines
+  )
+  parsed <- lapply(
+    raw_values,
+    normalize_ncbi_geo_supplementary_url,
+    accession = accession, provenance = "series_soft"
+  )
+  audit <- data.frame(
+    position = seq_along(raw_values),
+    raw_value = raw_values,
+    normalized_url = vapply(
+      parsed, function(x) x$url, character(1)
+    ),
+    file_name = vapply(
+      parsed, function(x) x$file_name, character(1)
+    ),
+    parse_status = vapply(
+      parsed,
+      function(x) {
+        if (isTRUE(x$valid)) "accepted" else if (isTRUE(x$ignored)) {
+          "ignored"
+        } else {
+          "rejected"
+        }
+      },
+      character(1)
+    ),
+    reason = vapply(parsed, `[[`, character(1), "reason"),
+    provenance = rep("series_soft", length(parsed)),
+    stringsAsFactors = FALSE
+  )
+  accepted <- which(vapply(parsed, `[[`, logical(1), "valid"))
+  inventory <- if (length(accepted)) {
+    data.frame(
+      raw_url = vapply(parsed[accepted], `[[`, character(1), "raw_url"),
+      url = vapply(parsed[accepted], `[[`, character(1), "url"),
+      file_name = vapply(
+        parsed[accepted], `[[`, character(1), "file_name"
+      ),
+      provenance = rep("series_soft", length(accepted)),
+      stringsAsFactors = FALSE
+    )
+  } else {
+    empty_supplementary_inventory()
+  }
+  if (nrow(inventory)) {
+    duplicate <- duplicated(inventory$url)
+    if (any(duplicate)) {
+      duplicate_urls <- inventory$url[duplicate]
+      audit$parse_status[
+        audit$normalized_url %in% duplicate_urls &
+          duplicated(audit$normalized_url)
+      ] <- "accepted_duplicate"
+      audit$reason[
+        audit$normalized_url %in% duplicate_urls &
+          duplicated(audit$normalized_url)
+      ] <- "duplicate_url_deduplicated"
+      inventory <- inventory[!duplicate, , drop = FALSE]
+      rownames(inventory) <- NULL
+    }
+  }
+  list(
+    accession = accession,
+    inventory = inventory,
+    audit = audit,
+    status = if (nrow(inventory)) "available" else "not_available",
+    candidate_count = nrow(inventory)
+  )
+}
+
+read_series_soft_supplementary_inventory <- function(
+    path, expected_series_accession,
+    connection_factory_fn = function(x) {
+      if (grepl("\\.gz$", x, ignore.case = TRUE)) {
+        gzfile(x, open = "rt")
+      } else {
+        file(x, open = "rt")
+      }
+    },
+    read_lines_fn = readLines, chunk_size = 10000L) {
+  if (!is.function(connection_factory_fn) || !is.function(read_lines_fn)) {
+    stop("SOFT supplementary reader dependencies must be functions.")
+  }
+  con <- connection_factory_fn(path)
+  on.exit(try(close(con), silent = TRUE), add = TRUE)
+  header <- character()
+  repeat {
+    chunk <- read_lines_fn(con, n = chunk_size, warn = FALSE)
+    if (!length(chunk)) break
+    first_sample <- grep("^\\^SAMPLE[[:space:]]*=", chunk)[1L]
+    if (length(first_sample) && !is.na(first_sample)) {
+      if (first_sample > 1L) {
+        header <- c(header, chunk[seq_len(first_sample - 1L)])
+      }
+      break
+    }
+    header <- c(header, chunk)
+  }
+  parse_series_soft_supplementary_inventory(
+    header, expected_series_accession
+  )
+}
+
+retrieve_directory_supplementary_inventory <- function(
+    accession, listing_fn) {
+  if (!is.function(listing_fn)) {
+    stop("Directory supplementary inventory requires a listing function.")
+  }
+  directory_url <- geo_supplementary_directory_url(accession)
+  response <- tryCatch(listing_fn(directory_url), error = identity)
+  if (inherits(response, "error")) {
+    detail <- gsub("[\t\r\n]+", " ", conditionMessage(response))
+    access_status <- if (inherits(
+      response, "sop_geo_external_access_failure"
+    )) {
+      "connection_failed"
+    } else if (grepl("403|Forbidden", detail, ignore.case = TRUE)) {
+      "http_403"
+    } else if (grepl("timed? out|timeout", detail, ignore.case = TRUE)) {
+      "timeout"
+    } else if (grepl(
+      "connect|resolve|network|SSL|TLS", detail, ignore.case = TRUE
+    )) {
+      "connection_failed"
+    } else {
+      "request_failed"
+    }
+    return(list(
+      inventory = empty_supplementary_inventory(),
+      audit = data.frame(
+        position = integer(), raw_value = character(),
+        normalized_url = character(), file_name = character(),
+        parse_status = character(), reason = character(),
+        provenance = character(), stringsAsFactors = FALSE
+      ),
+      request_status = "failed", response_status = "error",
+      access_status = access_status, parse_outcome = "not_parsed",
+      response_row_count = 0L, error_detail = detail,
+      directory_url = directory_url
+    ))
+  }
+  file_names <- trimws(as.character(unlist(response, use.names = FALSE)))
+  file_names <- file_names[!is.na(file_names) & nzchar(file_names)]
+  raw_urls <- paste0(directory_url, file_names)
+  parsed <- lapply(
+    raw_urls,
+    normalize_ncbi_geo_supplementary_url,
+    accession = accession, provenance = "directory"
+  )
+  audit <- data.frame(
+    position = seq_along(raw_urls),
+    raw_value = raw_urls,
+    normalized_url = vapply(
+      parsed, function(x) x$url, character(1)
+    ),
+    file_name = vapply(
+      parsed, function(x) x$file_name, character(1)
+    ),
+    parse_status = vapply(
+      parsed, function(x) if (isTRUE(x$valid)) "accepted" else "rejected",
+      character(1)
+    ),
+    reason = vapply(parsed, `[[`, character(1), "reason"),
+    provenance = rep("directory", length(parsed)),
+    stringsAsFactors = FALSE
+  )
+  accepted <- which(vapply(parsed, `[[`, logical(1), "valid"))
+  inventory <- if (length(accepted)) {
+    data.frame(
+      raw_url = vapply(parsed[accepted], `[[`, character(1), "raw_url"),
+      url = vapply(parsed[accepted], `[[`, character(1), "url"),
+      file_name = vapply(
+        parsed[accepted], `[[`, character(1), "file_name"
+      ),
+      provenance = rep("directory", length(accepted)),
+      stringsAsFactors = FALSE
+    )
+  } else {
+    empty_supplementary_inventory()
+  }
+  if (nrow(inventory)) {
+    inventory <- inventory[!duplicated(inventory$url), , drop = FALSE]
+    rownames(inventory) <- NULL
+  }
+  list(
+    inventory = inventory, audit = audit,
+    request_status = "completed", response_status = "received",
+    access_status = if (!length(file_names)) {
+      "empty_inventory"
+    } else if (nrow(inventory)) {
+      "available"
+    } else {
+      "parse_rejected"
+    },
+    parse_outcome = if (!length(file_names)) {
+      "empty"
+    } else if (nrow(inventory) == length(file_names)) {
+      "parsed"
+    } else {
+      "parsed_with_rejections"
+    },
+    response_row_count = length(file_names), error_detail = NA_character_,
+    directory_url = directory_url
+  )
+}
+
+merge_supplementary_inventories <- function(series_soft_result,
+                                             directory_result) {
+  if (!is.list(series_soft_result) ||
+      !is.data.frame(series_soft_result$inventory) ||
+      !is.list(directory_result) ||
+      !is.data.frame(directory_result$inventory)) {
+    stop("Supplementary merge requires SOFT and directory inventory results.")
+  }
+  soft <- series_soft_result$inventory
+  directory <- directory_result$inventory
+  soft_urls <- unique(soft$url)
+  directory_urls <- unique(directory$url)
+  soft_nonempty <- length(soft_urls) > 0L
+  directory_nonempty <- length(directory_urls) > 0L
+  soft_access_failed <- identical(
+    series_soft_result$status, "access_failed"
+  )
+  directory_access_failed <- identical(
+    directory_result$request_status, "failed"
+  )
+  merge_status <- if (soft_access_failed && directory_access_failed) {
+    "indeterminate_access_failure"
+  } else if (soft_nonempty && directory_nonempty &&
+                      setequal(soft_urls, directory_urls)) {
+    "corroborated"
+  } else if (soft_nonempty && !directory_nonempty) {
+    "series_soft_fallback"
+  } else if (!soft_nonempty && directory_nonempty) {
+    "directory_only"
+  } else if (soft_nonempty && directory_nonempty) {
+    "conflict"
+  } else {
+    "not_available"
+  }
+  if (identical(merge_status, "corroborated")) {
+    merged <- soft
+    merged$provenance <- "series_soft+directory"
+    inventory_source <- "series_soft+directory"
+  } else if (identical(merge_status, "series_soft_fallback")) {
+    merged <- soft
+    inventory_source <- "series_soft"
+  } else if (identical(merge_status, "directory_only")) {
+    merged <- directory
+    inventory_source <- "directory"
+  } else if (identical(merge_status, "conflict")) {
+    merged <- rbind(soft, directory)
+    all_urls <- unique(merged$url)
+    merged <- do.call(rbind, lapply(all_urls, function(url) {
+      rows <- merged[merged$url == url, , drop = FALSE]
+      rows <- rows[1L, , drop = FALSE]
+      rows$provenance <- paste(
+        sort(unique(merged$provenance[merged$url == url])),
+        collapse = "+"
+      )
+      rows
+    }))
+    rownames(merged) <- NULL
+    inventory_source <- "conflicting_sources"
+  } else if (identical(merge_status, "indeterminate_access_failure")) {
+    merged <- empty_supplementary_inventory()
+    inventory_source <- "indeterminate"
+  } else {
+    merged <- empty_supplementary_inventory()
+    inventory_source <- "none"
+  }
+  list(
+    inventory = merged,
+    inventory_status = merge_status,
+    inventory_source = inventory_source,
+    conflict_status = if (identical(merge_status, "conflict")) {
+      "conflict"
+    } else {
+      "none"
+    },
+    blocked = merge_status %in% c(
+      "conflict", "indeterminate_access_failure"
+    ),
+    series_soft_candidate_count = nrow(soft),
+    directory_candidate_count = nrow(directory),
+    series_soft_urls = soft_urls,
+    directory_urls = directory_urls
+  )
+}
+
+build_supplementary_inventory_evidence <- function(
+    merge_result, directory_result, selected_candidate = NA_character_) {
+  if (!is.list(merge_result) || !is.list(directory_result)) {
+    stop("Supplementary inventory evidence requires merge results.")
+  }
+  selected_candidate <- as.character(selected_candidate)
+  if (length(selected_candidate) != 1L) {
+    stop("Selected supplementary candidate must be scalar.")
+  }
+  summary <- data.frame(
+    record_type = "summary",
+    inventory_source = merge_result$inventory_source,
+    series_soft_candidate_count = merge_result$series_soft_candidate_count,
+    directory_candidate_count = merge_result$directory_candidate_count,
+    inventory_merge_status = merge_result$inventory_status,
+    inventory_conflict_status = merge_result$conflict_status,
+    directory_request_status = directory_result$request_status,
+    directory_response_status = directory_result$response_status,
+    directory_access_status = directory_result$access_status,
+    directory_parse_outcome = directory_result$parse_outcome,
+    file_name = NA_character_, raw_url = NA_character_,
+    normalized_url = NA_character_, candidate_provenance = NA_character_,
+    selected_candidate_provenance = NA_character_,
+    stringsAsFactors = FALSE
+  )
+  inventory <- merge_result$inventory
+  if (!nrow(inventory)) return(summary)
+  selected_provenance <- rep(NA_character_, nrow(inventory))
+  if (!is.na(selected_candidate) && nzchar(selected_candidate)) {
+    selected_provenance[
+      inventory$file_name == selected_candidate
+    ] <- inventory$provenance[inventory$file_name == selected_candidate]
+  }
+  candidates <- data.frame(
+    record_type = "candidate",
+    inventory_source = rep(merge_result$inventory_source, nrow(inventory)),
+    series_soft_candidate_count = rep(
+      merge_result$series_soft_candidate_count, nrow(inventory)
+    ),
+    directory_candidate_count = rep(
+      merge_result$directory_candidate_count, nrow(inventory)
+    ),
+    inventory_merge_status = rep(
+      merge_result$inventory_status, nrow(inventory)
+    ),
+    inventory_conflict_status = rep(
+      merge_result$conflict_status, nrow(inventory)
+    ),
+    directory_request_status = rep(
+      directory_result$request_status, nrow(inventory)
+    ),
+    directory_response_status = rep(
+      directory_result$response_status, nrow(inventory)
+    ),
+    directory_access_status = rep(
+      directory_result$access_status, nrow(inventory)
+    ),
+    directory_parse_outcome = rep(
+      directory_result$parse_outcome, nrow(inventory)
+    ),
+    file_name = inventory$file_name,
+    raw_url = inventory$raw_url,
+    normalized_url = inventory$url,
+    candidate_provenance = inventory$provenance,
+    selected_candidate_provenance = selected_provenance,
+    stringsAsFactors = FALSE
+  )
+  rbind(summary, candidates)
 }
 
 read_series_soft_membership <- function(path, expected_series_accession,
@@ -779,7 +1818,19 @@ parse_ncbi_standardized_count_header <- function(header_line) {
 
 read_ncbi_standardized_count_header <- function(raw_count_url,
                                                 connection_factory_fn = function(x) {
-                                                  gzcon(url(x, open = "rb"))
+                                                  if (grepl(
+                                                    "^https://", x,
+                                                    ignore.case = TRUE
+                                                  )) {
+                                                    gzcon(url(x, open = "rb"))
+                                                  } else if (grepl(
+                                                    "[.]gz$", x,
+                                                    ignore.case = TRUE
+                                                  )) {
+                                                    gzfile(x, open = "rt")
+                                                  } else {
+                                                    file(x, open = "rt")
+                                                  }
                                                 },
                                                 read_lines_fn = readLines) {
   if (!is.function(connection_factory_fn) || !is.function(read_lines_fn)) {
@@ -1022,7 +2073,11 @@ run_ncbi_expected_sample_gates <- function(expected_gsm, raw_count_url,
   header_result <- tryCatch(read_header_fn(raw_count_url), error = identity)
   if (inherits(header_result, "error")) {
     return(make_route_result(
-      "blocked", "coverage_probe_failed", conditionMessage(header_result)
+      "blocked",
+      if (inherits(
+        header_result, "sop_geo_external_access_failure"
+      )) "EXTERNAL_ACCESS_FAILURE" else "coverage_probe_failed",
+      conditionMessage(header_result)
     ))
   }
   header_audit <- tryCatch(
@@ -1086,7 +2141,11 @@ run_ncbi_expected_sample_gates <- function(expected_gsm, raw_count_url,
   ncbi_object <- tryCatch(retrieve_ncbi_fn(), error = identity)
   if (inherits(ncbi_object, "error")) {
     return(make_route_result(
-      "blocked", "retrieval_failed", conditionMessage(ncbi_object),
+      "blocked",
+      if (inherits(
+        ncbi_object, "sop_geo_external_access_failure"
+      )) "EXTERNAL_ACCESS_FAILURE" else "retrieval_failed",
+      conditionMessage(ncbi_object),
       coverage_audits = list(gate1)
     ))
   }
@@ -1306,46 +2365,1401 @@ write_rnaseq_early_provenance <- function(provenance, evidence_paths,
   invisible(evidence_paths[required_paths])
 }
 
-write_initial_run_manifest <- function(pipeline_name, pipeline_version, gse_id,
-                                       run_id, run_started_at,
-                                       execution_staging_directory,
-                                       intended_final_directory,
-                                       run_manifest_path,
-                                       write_tsv_fn = function(x, path) {
-                                         utils::write.table(
-                                           x, file = path, sep = "\t",
-                                           quote = FALSE, row.names = FALSE,
-                                           col.names = TRUE, na = ""
-                                         )
-                                       }) {
-  if (!is.function(write_tsv_fn)) {
-    stop("Initial run-manifest writer dependency must be a function.")
+machine_scalar <- function(value, field, allow_na = FALSE) {
+  value <- as.character(value)
+  if (length(value) != 1L) {
+    stop("Machine record requires one ", field, " value.")
   }
-  manifest <- data.frame(
-    field = c(
-      "pipeline_name", "pipeline_version", "gse_id", "run_id",
-      "run_started_at", "run_completed_at", "run_status",
-      "execution_staging_directory", "intended_final_directory"
+  if (is.na(value)) {
+    if (isTRUE(allow_na)) return(NA_character_)
+    stop("Machine record requires a non-missing ", field, " value.")
+  }
+  value <- trimws(gsub("[\t\r\n]+", " ", enc2utf8(value)))
+  if (!nzchar(value)) {
+    if (isTRUE(allow_na)) return(NA_character_)
+    stop("Machine record requires a non-empty ", field, " value.")
+  }
+  value
+}
+
+machine_optional_scalar <- function(value, field) {
+  if (is.null(value) || !length(value) || is.na(value)) {
+    return(NA_character_)
+  }
+  machine_scalar(value, field, allow_na = TRUE)
+}
+
+format_machine_timestamp <- function(value) {
+  if (!inherits(value, "POSIXt")) {
+    value <- as.POSIXct(value)
+  }
+  if (length(value) != 1L || is.na(value)) {
+    stop("Machine timestamp must contain one valid time.")
+  }
+  timezone <- attr(value, "tzone")
+  timezone <- if (length(timezone) && nzchar(timezone[[1L]])) {
+    timezone[[1L]]
+  } else {
+    ""
+  }
+  stamp <- format(value, "%Y-%m-%dT%H:%M:%S%z", tz = timezone)
+  sub("([+-][0-9]{2})([0-9]{2})$", "\\1:\\2", stamp)
+}
+
+write_canonical_tsv <- function(x, path) {
+  if (!is.data.frame(x) || anyDuplicated(colnames(x))) {
+    stop("Canonical TSV writer requires a data frame with unique columns.")
+  }
+  x[] <- lapply(x, function(column) {
+    if (is.logical(column)) {
+      ifelse(is.na(column), NA_character_, ifelse(column, "TRUE", "FALSE"))
+    } else {
+      as.character(column)
+    }
+  })
+  values <- unlist(x, use.names = FALSE)
+  values <- values[!is.na(values)]
+  if (any(grepl("[\t\r\n]", values))) {
+    stop("Canonical TSV values cannot contain tabs or line breaks.")
+  }
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  utils::write.table(
+    x, file = path, sep = "\t", quote = FALSE, row.names = FALSE,
+    col.names = TRUE, na = "NA", eol = "\n", fileEncoding = "UTF-8"
+  )
+  invisible(x)
+}
+
+read_canonical_tsv <- function(path) {
+  utils::read.delim(
+    path, stringsAsFactors = FALSE, check.names = FALSE, quote = "",
+    comment.char = "", colClasses = "character", na.strings = "NA",
+    fileEncoding = "UTF-8"
+  )
+}
+
+sha256_file_machine <- function(path) {
+  if (!file.exists(path) || dir.exists(path)) {
+    stop("Cannot checksum missing or non-file artifact: ", path)
+  }
+  output <- suppressWarnings(system2(
+    "sha256sum", shQuote(path), stdout = TRUE, stderr = TRUE
+  ))
+  status <- attr(output, "status")
+  if (!is.null(status) && status != 0L) {
+    stop("sha256sum failed for project artifact.")
+  }
+  checksum <- strsplit(output[[1L]], "[[:space:]]+")[[1L]][[1L]]
+  checksum <- tolower(checksum)
+  if (!grepl("^[0-9a-f]{64}$", checksum)) {
+    stop("sha256sum returned a non-canonical digest.")
+  }
+  checksum
+}
+
+capture_current_script <- function(project_root) {
+  script_args <- grep(
+    "^--file=", commandArgs(trailingOnly = FALSE), value = TRUE
+  )
+  candidates <- c(
+    if (length(script_args)) sub("^--file=", "", script_args[[1L]]) else NULL,
+    file.path(getwd(), CURRENT_SCRIPT_FILENAME),
+    CURRENT_SCRIPT_FILENAME
+  )
+  candidates <- unique(candidates[
+    basename(candidates) == CURRENT_SCRIPT_FILENAME & file.exists(candidates)
+  ])
+  if (!length(candidates)) {
+    stop("Could not resolve the current SOP executable for machine identity.")
+  }
+  source_path <- normalizePath(
+    candidates[[1L]], winslash = "/", mustWork = TRUE
+  )
+  script_dir <- file.path(project_root, "04_scripts")
+  dir.create(script_dir, recursive = TRUE, showWarnings = FALSE)
+  destination <- file.path(script_dir, CURRENT_SCRIPT_FILENAME)
+  if (!isTRUE(file.copy(source_path, destination, overwrite = TRUE))) {
+    stop("Could not retain the current SOP executable.")
+  }
+  list(
+    filename = CURRENT_SCRIPT_FILENAME,
+    sha256 = sha256_file_machine(destination),
+    relative_path = file.path("04_scripts", CURRENT_SCRIPT_FILENAME)
+  )
+}
+
+is_relative_posix_path <- function(path) {
+  path <- as.character(path)
+  length(path) == 1L && !is.na(path) && nzchar(path) &&
+    !grepl("\\\\", path) &&
+    !grepl("^/", path) &&
+    !grepl("^[A-Za-z]:", path) &&
+    !grepl("^[A-Za-z][A-Za-z0-9+.-]*://", path) &&
+    !grepl("(^|/)\\.\\.?(/|$)", path)
+}
+
+machine_values_are_safe <- function(x) {
+  values <- unlist(x, use.names = FALSE)
+  values <- values[!is.na(values)]
+  if (!length(values)) return(TRUE)
+  absolute_pattern <-
+    "(^|[[:space:]\"'=:(])(/[A-Za-z0-9_.-]|[A-Za-z]:[/\\\\])"
+  credential_pattern <- paste0(
+    "(token|password|passwd|secret|credential|api[_-]?key)",
+    "[[:space:]]*[:=]"
+  )
+  !any(grepl(absolute_pattern, values, perl = TRUE)) &&
+    !any(grepl(credential_pattern, values, ignore.case = TRUE, perl = TRUE))
+}
+
+derive_overall_qc_status <- function(run_status, qc_status) {
+  run_status <- machine_scalar(run_status, "run status")
+  qc_status <- as.character(qc_status)
+  if (identical(run_status, "FAILED") || any(qc_status == "FAIL")) {
+    return("FAIL")
+  }
+  if (any(qc_status == "REVIEW_REQUIRED")) return("REVIEW_REQUIRED")
+  if (any(qc_status == "PASS_WITH_NOTE")) return("PASS_WITH_NOTE")
+  applicable <- qc_status[!qc_status %in% c(
+    "NOT_APPLICABLE", "NOT_EVALUATED"
+  )]
+  if (length(applicable) && all(applicable == "PASS") &&
+      !any(qc_status == "NOT_EVALUATED")) {
+    return("PASS")
+  }
+  "NOT_COMPLETED"
+}
+
+build_qc_summary <- function(status, observed_value, action_required_code,
+                             evidence_path, note) {
+  inputs <- list(
+    status = status, observed_value = observed_value,
+    action_required_code = action_required_code,
+    evidence_path = evidence_path, note = note
+  )
+  if (any(vapply(inputs, length, integer(1)) != length(CORE_QC_CHECKS))) {
+    stop("QC summary inputs must cover every core check exactly once.")
+  }
+  qc <- data.frame(
+    record_type = rep("qc_summary", length(CORE_QC_CHECKS)),
+    schema_version = rep(MACHINE_RECORD_SCHEMA_VERSION,
+                         length(CORE_QC_CHECKS)),
+    check_id = CORE_QC_CHECKS,
+    category = CORE_QC_CATEGORIES,
+    status = as.character(status),
+    observed_value = as.character(observed_value),
+    action_required_code = as.character(action_required_code),
+    evidence_path = as.character(evidence_path),
+    note = as.character(note),
+    stringsAsFactors = FALSE
+  )
+  qc[is.na(qc)] <- NA_character_
+  qc
+}
+
+classify_failure_record <- function(reason, requested_status = NULL) {
+  reason <- machine_scalar(reason, "failure reason")
+  requested_status <- if (is.null(requested_status)) {
+    NA_character_
+  } else {
+    machine_scalar(requested_status, "requested failure status")
+  }
+  review <- identical(requested_status, "STOPPED_FOR_REVIEW") ||
+    grepl(
+      paste(
+        c(
+          "manual scientific review", "scientific review is required",
+          "stopped for review", "requires review before"
+        ),
+        collapse = "|"
+      ),
+      reason, ignore.case = TRUE
+    )
+  external <- grepl(
+    paste(
+      c(
+        "could not resolve host", "timed? out", "connection",
+        "cannot open.*url", "failed to download", "external access",
+        "http[^[:alnum:]]*[45][0-9][0-9]", "network"
+      ),
+      collapse = "|"
     ),
-    value = c(
-      as.character(pipeline_name), as.character(pipeline_version),
-      as.character(gse_id), as.character(run_id),
-      as.character(run_started_at), "Not completed", "RUNNING",
-      as.character(execution_staging_directory),
-      as.character(intended_final_directory)
+    reason, ignore.case = TRUE
+  )
+  environment <- grepl(
+    paste(
+      c(
+        "package.*unavailable", "package.*install", "namespace",
+        "dependency", "library.*not found", "api.*unavailable"
+      ),
+      collapse = "|"
+    ),
+    reason, ignore.case = TRUE
+  )
+  output_validation <- grepl(
+    paste(
+      c(
+        "canonical .*invalid", "required canonical", "artifact .*validation",
+        "required output", "readme .*does not match",
+        "serialization is not deterministic"
+      ),
+      collapse = "|"
+    ),
+    reason, ignore.case = TRUE
+  )
+  if (review) {
+    return(list(
+      run_status = "STOPPED_FOR_REVIEW",
+      failure_stage = "SCIENTIFIC_REVIEW",
+      failure_reason_code = "SCIENTIFIC_REVIEW_REQUIRED",
+      action_required_code = "MANUAL_SCIENTIFIC_REVIEW",
+      note = paste0(
+        "The run stopped at an existing scientific-review boundary. ",
+        "Review the detailed reports and run log."
+      )
+    ))
+  }
+  if (external) {
+    return(list(
+      run_status = "FAILED", failure_stage = "EXTERNAL_ACCESS",
+      failure_reason_code = "EXTERNAL_ACCESS_FAILURE",
+      action_required_code = "RERUN_AFTER_EXTERNAL_ACCESS_RECOVERY",
+      note = paste0(
+        "The run failed because required external access was unavailable. ",
+        "Review the run log and rerun after access recovers."
+      )
+    ))
+  }
+  if (environment) {
+    return(list(
+      run_status = "FAILED", failure_stage = "ENVIRONMENT_SETUP",
+      failure_reason_code = "ENVIRONMENT_FAILURE",
+      action_required_code = "RERUN_AFTER_ENVIRONMENT_FIX",
+      note = paste0(
+        "The run failed during environment setup. Review package and session ",
+        "records, correct the environment and rerun."
+      )
+    ))
+  }
+  if (output_validation) {
+    return(list(
+      run_status = "FAILED", failure_stage = "OUTPUT_VALIDATION",
+      failure_reason_code = "REQUIRED_OUTPUT_VALIDATION_FAILED",
+      action_required_code = "CONTACT_MAINTAINER",
+      note = paste0(
+        "The run failed final required-output validation. Review the retained ",
+        "records and contact the SOP maintainer."
+      )
+    ))
+  }
+  list(
+    run_status = "FAILED", failure_stage = "PIPELINE_EXECUTION",
+    failure_reason_code = "PIPELINE_ERROR",
+    action_required_code = "CONTACT_MAINTAINER",
+    note = paste0(
+      "The run failed during pipeline execution. Review the run log and ",
+      "contact the SOP maintainer."
+    )
+  )
+}
+
+build_failure_qc_summary <- function(classification, failed_record_path) {
+  if (!is.list(classification) ||
+      !all(c(
+        "run_status", "action_required_code", "note"
+      ) %in% names(classification))) {
+    stop("Failure QC requires a complete failure classification.")
+  }
+  first_status <- if (
+    identical(classification$run_status, "STOPPED_FOR_REVIEW")
+  ) {
+    "REVIEW_REQUIRED"
+  } else {
+    "FAIL"
+  }
+  build_qc_summary(
+    status = c(first_status, rep("NOT_EVALUATED", 7L)),
+    observed_value = c(classification$run_status, rep(NA_character_, 7L)),
+    action_required_code = c(
+      classification$action_required_code, rep("NONE", 7L)
+    ),
+    evidence_path = c(failed_record_path, rep(NA_character_, 7L)),
+    note = c(
+      classification$note,
+      rep("The run stopped before this check was completed.", 7L)
+    )
+  )
+}
+
+build_success_qc_summary <- function(
+    accession, technology, selected_source_type, expression_scale,
+    sample_count, annotation_reference_status, gene_level_status,
+    feature_row_count, gene_row_count, source_fallback = FALSE,
+    annotation_excluded_count = 0L, duplicate_group_count = 0L) {
+  accession <- toupper(machine_scalar(accession, "accession"))
+  annotation_excluded_count <- as.integer(annotation_excluded_count)
+  duplicate_group_count <- as.integer(duplicate_group_count)
+  if (anyNA(c(annotation_excluded_count, duplicate_group_count)) ||
+      any(c(annotation_excluded_count, duplicate_group_count) < 0L)) {
+    stop("Success QC counts must be non-negative.")
+  }
+  statuses <- rep("PASS", length(CORE_QC_CHECKS))
+  actions <- rep("NONE", length(CORE_QC_CHECKS))
+  observed <- c(
+    "SUCCESS",
+    technology,
+    selected_source_type,
+    expression_scale,
+    paste0(sample_count, "_samples_complete"),
+    annotation_reference_status,
+    gene_level_status,
+    "canonical_outputs_present"
+  )
+  evidence <- c(
+    "SUCCESS",
+    file.path("07_reports", paste0(accession, "_data_type_report.tsv")),
+    file.path("07_reports", paste0(accession, "_source_decision.tsv")),
+    file.path("07_reports", paste0(accession, "_data_type_report.tsv")),
+    file.path(
+      "07_reports", paste0(accession, "_sample_bijection_report.tsv")
+    ),
+    file.path(
+      "02_annotation", paste0(accession, "_feature_annotation.tsv")
+    ),
+    if (identical(gene_level_status, "GENERATED")) {
+      file.path(
+        "03_expression", paste0(accession, "_expression_gene_level.tsv")
+      )
+    } else {
+      file.path(
+        "02_annotation", paste0(accession, "_feature_annotation.tsv")
+      )
+    },
+    file.path(
+      "09_manifest", paste0(accession, "_artifact_inventory.tsv")
+    )
+  )
+  notes <- c(
+    "The staged workflow completed and produced its final status record.",
+    "Technology uses the existing classification outcome.",
+    "The selected source uses the existing source-priority decision.",
+    "Expression scale uses the existing classification outcome.",
+    "Every expression sample maps one-to-one to GEO metadata.",
+    "Annotation-reference applicability uses the existing contract.",
+    "Gene-level applicability uses the existing annotation and collapse contract.",
+    "Required outputs are present and canonical records validate."
+  )
+  if (isTRUE(source_fallback)) {
+    statuses[[3L]] <- "PASS_WITH_NOTE"
+    actions[[3L]] <- "REVIEW_NOTES"
+    notes[[3L]] <- paste0(
+      "The accepted author matrix followed the existing incomplete-coverage ",
+      "rejection of the NCBI count source."
+    )
+  }
+  if (identical(annotation_reference_status, "MISSING_REQUIRED")) {
+    statuses[[6L]] <- "REVIEW_REQUIRED"
+    actions[[6L]] <- "MANUAL_SCIENTIFIC_REVIEW"
+    notes[[6L]] <- paste0(
+      "The required fixed annotation reference was unavailable; feature-level ",
+      "outputs were retained."
+    )
+  } else if (identical(annotation_reference_status, "NOT_APPLICABLE")) {
+    statuses[[6L]] <- "NOT_APPLICABLE"
+    notes[[6L]] <- "A fixed annotation reference was not applicable."
+  } else if (annotation_excluded_count > 0L) {
+    statuses[[6L]] <- "PASS_WITH_NOTE"
+    actions[[6L]] <- "REVIEW_NOTES"
+    notes[[6L]] <- paste0(
+      annotation_excluded_count,
+      " feature rows were normally excluded under the existing annotation ",
+      "contract; this is not a warning or a new QC finding."
+    )
+  }
+  if (identical(gene_level_status, "NOT_GENERATED_MISSING_REFERENCE")) {
+    statuses[[7L]] <- "REVIEW_REQUIRED"
+    actions[[7L]] <- "MANUAL_SCIENTIFIC_REVIEW"
+    notes[[7L]] <- paste0(
+      "Gene-level output was not generated because the required fixed ",
+      "reference was unavailable."
+    )
+  } else if (identical(gene_level_status, "NOT_APPLICABLE")) {
+    statuses[[7L]] <- "NOT_APPLICABLE"
+    notes[[7L]] <- "Gene-level output was legitimately not applicable."
+  } else if (duplicate_group_count > 0L) {
+    statuses[[7L]] <- "PASS_WITH_NOTE"
+    actions[[7L]] <- "REVIEW_NOTES"
+    notes[[7L]] <- paste0(
+      duplicate_group_count,
+      " duplicate groups used the existing scale-specific collapse rule."
+    )
+  }
+  build_qc_summary(
+    status = statuses,
+    observed_value = observed,
+    action_required_code = actions,
+    evidence_path = evidence,
+    note = notes
+  )
+}
+
+build_configuration_snapshot <- function(
+    accession, annotation_reference_filename = NA_character_,
+    annotation_reference_sha256 = NA_character_,
+    annotation_reference_resolution_method = NULL) {
+  accession <- toupper(machine_scalar(accession, "accession"))
+  environment_root <- Sys.getenv(
+    "SOP_GEO_ANNOTATION_REFERENCE_ROOT", unset = ""
+  )
+  resolution_method <- annotation_reference_resolution_method
+  if (is.null(resolution_method)) {
+    resolution_method <- if (nzchar(environment_root)) {
+      "environment_reference_root"
+    } else {
+      "default_project_reference_root"
+    }
+  }
+  values <- c(
+    accession,
+    "ncbi_uniform_counts>validated_supplementary_table>series_matrix",
+    "TRUE",
+    as.character(STOP_WHEN_UNCERTAIN),
+    "fixed_snapshot_only",
+    ANNOTATION_REFERENCE_ID,
+    ANNOTATION_REFERENCE_RELEASE,
+    machine_optional_scalar(
+      annotation_reference_filename, "annotation reference filename"
+    ),
+    machine_optional_scalar(
+      annotation_reference_sha256, "annotation reference SHA-256"
+    ),
+    machine_scalar(resolution_method, "annotation resolution method"),
+    "stable_gene_key_v1",
+    "sum",
+    "mean",
+    MICROARRAY_GENE_COLLAPSE,
+    if (isTRUE(CREATE_LOG2_VISUALIZATION_COPY)) {
+      "log2_plus_pseudocount_when_applicable"
+    } else {
+      "disabled"
+    },
+    as.character(LOG2_PSEUDOCOUNT),
+    as.character(KEEP_SOURCE_FILES),
+    as.character(REPLACE_EXISTING_PROJECT),
+    as.character(PRESERVE_FAILED_RUNS),
+    if (isTRUE(UPDATE_PIPELINE_PACKAGES)) "update_enabled" else "no_update"
+  )
+  value_type <- c(
+    "character", "character", "boolean", "boolean", "character",
+    "character", "integer", "character", "character", "character",
+    "character", "character", "character", "character", "character",
+    "numeric", "boolean", "boolean", "boolean", "character"
+  )
+  origin <- c(
+    "cli", rep("default", 6L), "derived", "derived",
+    if (nzchar(environment_root)) "environment" else "default",
+    rep("default", 10L)
+  )
+  description <- c(
+    "GEO Series accession supplied to this run.",
+    "Effective source-priority policy.",
+    "Complete one-to-one sample mapping is required.",
+    "The existing stop-when-uncertain policy.",
+    "Fixed offline annotation-reference mode.",
+    "Logical annotation-reference identity.",
+    "Pinned Ensembl release.",
+    "Resolved reference basename without its root.",
+    "Verified reference-file SHA-256.",
+    "Method used to resolve the reference without storing its root.",
+    "Stable gene-key contract.",
+    "Duplicate raw-count collapse method.",
+    "Duplicate abundance collapse method.",
+    "Microarray duplicate-probe collapse method.",
+    "Visualization-copy policy.",
+    "Visualization log2 pseudocount.",
+    "Whether selected source files are retained.",
+    "Whether an existing finalized project may be replaced.",
+    "Whether failed staging projects are retained.",
+    "Effective package-update mode."
+  )
+  snapshot <- data.frame(
+    record_type = rep(
+      "configuration_snapshot", length(CONFIGURATION_SNAPSHOT_KEYS)
+    ),
+    schema_version = rep(
+      MACHINE_RECORD_SCHEMA_VERSION, length(CONFIGURATION_SNAPSHOT_KEYS)
+    ),
+    key = CONFIGURATION_SNAPSHOT_KEYS,
+    value = values,
+    value_type = value_type,
+    origin = origin,
+    description = description,
+    stringsAsFactors = FALSE
+  )
+  snapshot
+}
+
+build_run_manifest_record <- function(
+    accession, run_id, run_status, overall_qc_status, action_required_code,
+    pipeline_name, pipeline_version, script_filename, script_sha256,
+    run_started_at, run_completed_at, technology = NA_character_,
+    expression_scale = NA_character_, selected_source_type = NA_character_,
+    selected_source_name = NA_character_, sample_count = NA_integer_,
+    sample_mapping_status = "NOT_EVALUATED",
+    feature_row_count = NA_integer_, gene_row_count = NA_integer_,
+    annotation_reference_status = "NOT_EVALUATED",
+    annotation_reference_id = NA_character_,
+    annotation_reference_release = NA_character_,
+    gene_level_status = "NOT_EVALUATED", failure_stage = NA_character_,
+    failure_reason_code = NA_character_, readme_path = "README.md",
+    qc_summary_path, configuration_snapshot_path, artifact_inventory_path,
+    run_log_path = NA_character_) {
+  count_value <- function(value, field) {
+    if (length(value) != 1L || is.na(value)) return(NA_character_)
+    value <- suppressWarnings(as.integer(value))
+    if (is.na(value) || value < 0L) {
+      stop("Machine record requires a non-negative ", field, " count.")
+    }
+    as.character(value)
+  }
+  values <- list(
+    record_type = "run_manifest",
+    schema_version = MACHINE_RECORD_SCHEMA_VERSION,
+    accession = toupper(machine_scalar(accession, "accession")),
+    run_id = machine_scalar(run_id, "run ID"),
+    run_status = machine_scalar(run_status, "run status"),
+    overall_qc_status = machine_scalar(overall_qc_status, "overall QC status"),
+    action_required_code =
+      machine_scalar(action_required_code, "action-required code"),
+    pipeline_name = machine_scalar(pipeline_name, "pipeline name"),
+    pipeline_version = machine_scalar(pipeline_version, "pipeline version"),
+    script_filename = basename(machine_scalar(
+      script_filename, "script filename"
+    )),
+    script_sha256 = machine_scalar(script_sha256, "script SHA-256"),
+    run_started_at = if (inherits(run_started_at, "POSIXt")) {
+      format_machine_timestamp(run_started_at)
+    } else {
+      machine_scalar(run_started_at, "run start timestamp")
+    },
+    run_completed_at = if (inherits(run_completed_at, "POSIXt")) {
+      format_machine_timestamp(run_completed_at)
+    } else {
+      machine_scalar(run_completed_at, "run completion timestamp")
+    },
+    technology = machine_optional_scalar(technology, "technology"),
+    expression_scale =
+      machine_optional_scalar(expression_scale, "expression scale"),
+    selected_source_type =
+      machine_optional_scalar(selected_source_type, "selected source type"),
+    selected_source_name = machine_optional_scalar(
+      if (is.na(selected_source_name)) NA_character_ else
+        basename(gsub("\\\\", "/", selected_source_name)),
+      "selected source name"
+    ),
+    sample_count = count_value(sample_count, "sample"),
+    sample_mapping_status =
+      machine_scalar(sample_mapping_status, "sample mapping status"),
+    feature_row_count = count_value(feature_row_count, "feature-row"),
+    gene_row_count = count_value(gene_row_count, "gene-row"),
+    annotation_reference_status = machine_scalar(
+      annotation_reference_status, "annotation reference status"
+    ),
+    annotation_reference_id = machine_optional_scalar(
+      annotation_reference_id, "annotation reference ID"
+    ),
+    annotation_reference_release = machine_optional_scalar(
+      annotation_reference_release, "annotation reference release"
+    ),
+    gene_level_status =
+      machine_scalar(gene_level_status, "gene-level status"),
+    failure_stage = machine_optional_scalar(failure_stage, "failure stage"),
+    failure_reason_code =
+      machine_optional_scalar(failure_reason_code, "failure reason code"),
+    readme_path = machine_scalar(readme_path, "README path"),
+    qc_summary_path = machine_scalar(qc_summary_path, "QC-summary path"),
+    configuration_snapshot_path = machine_scalar(
+      configuration_snapshot_path, "configuration-snapshot path"
+    ),
+    artifact_inventory_path = machine_scalar(
+      artifact_inventory_path, "artifact-inventory path"
+    ),
+    run_log_path = machine_optional_scalar(run_log_path, "run-log path")
+  )
+  record <- as.data.frame(values, stringsAsFactors = FALSE)
+  record <- record[, RUN_MANIFEST_COLUMNS, drop = FALSE]
+  record
+}
+
+artifact_role_for_path <- function(relative_path) {
+  if (startsWith(relative_path, "00_source/") ||
+      startsWith(relative_path, "04_scripts/")) {
+    return("input")
+  }
+  if (startsWith(relative_path, "01_metadata/")) return("metadata")
+  if (startsWith(relative_path, "02_annotation/")) return("annotation")
+  if (startsWith(relative_path, "03_expression/")) return("expression")
+  if (startsWith(relative_path, "08_logs/")) return("log")
+  if (startsWith(relative_path, "09_manifest/")) {
+    if (grepl(
+      "(package_versions|sessionInfo|GEOquery_API_capabilities)",
+      basename(relative_path)
+    )) {
+      return("environment")
+    }
+    return("manifest")
+  }
+  "report"
+}
+
+artifact_data_level_for_path <- function(relative_path) {
+  name <- basename(relative_path)
+  if (grepl("_expression_as_downloaded\\.tsv$", name)) return("feature")
+  if (grepl("_expression_gene_level\\.tsv$", name)) return("gene")
+  if (grepl("_expression_log2_for_visualization\\.tsv$", name)) {
+    return("NA")
+  }
+  if (grepl("_sample_(metadata|mapping)\\.tsv$", name)) return("sample")
+  if (grepl("_feature_", name)) return("feature")
+  if (grepl("_gene_", name)) return("gene")
+  if (startsWith(relative_path, "02_annotation/")) return("annotation")
+  if (startsWith(relative_path, "07_reports/")) return("report")
+  if (startsWith(relative_path, "08_logs/")) return("log")
+  if (startsWith(relative_path, "09_manifest/")) {
+    if (identical(artifact_role_for_path(relative_path), "environment")) {
+      return("environment")
+    }
+    return("manifest")
+  }
+  if (startsWith(relative_path, "00_source/")) return("source")
+  "project"
+}
+
+artifact_description_for_path <- function(relative_path, role) {
+  name <- basename(relative_path)
+  if (grepl("_run_manifest\\.tsv$", name)) {
+    return("Canonical final run manifest.")
+  }
+  if (grepl("_qc_summary\\.tsv$", name)) {
+    return("Canonical QC summary.")
+  }
+  if (grepl("_configuration_snapshot\\.tsv$", name)) {
+    return("Canonical effective-configuration snapshot.")
+  }
+  if (grepl("_artifact_inventory\\.tsv$", name)) {
+    return("Canonical persisted-artifact inventory.")
+  }
+  if (grepl("_package_versions", name)) {
+    return("Detailed package-version record.")
+  }
+  if (grepl("_sessionInfo\\.txt$", name)) {
+    return("Detailed R session information.")
+  }
+  if (identical(relative_path, "README.md")) {
+    return("Human-readable run summary and record navigation.")
+  }
+  if (name %in% c("SUCCESS", "FAILED")) {
+    return("Run lifecycle status record.")
+  }
+  paste0("Persisted ", role, " artifact.")
+}
+
+artifact_is_required <- function(relative_path, accession, run_status) {
+  canonical <- file.path(
+    "09_manifest",
+    paste0(
+      accession,
+      c(
+        "_run_manifest.tsv", "_qc_summary.tsv",
+        "_configuration_snapshot.tsv", "_artifact_inventory.tsv"
+      )
+    )
+  )
+  status_record <- if (identical(run_status, "SUCCESS")) "SUCCESS" else "FAILED"
+  always_required <- relative_path %in% c(
+    canonical, "README.md", status_record,
+    file.path("04_scripts", CURRENT_SCRIPT_FILENAME),
+    file.path("08_logs", paste0(accession, "_run.log")),
+    file.path("09_manifest", paste0(accession, "_sessionInfo.txt"))
+  )
+  success_required <- identical(run_status, "SUCCESS") && (
+    grepl(
+      paste0(
+        "^(01_metadata|02_annotation|03_expression)/", accession,
+        "_(sample_metadata|sample_mapping|feature_annotation|",
+        "expression_as_downloaded|gene_annotation|",
+        "expression_gene_level)\\.tsv$"
+      ),
+      relative_path
+    ) ||
+      relative_path %in% file.path(
+        "07_reports",
+        paste0(
+          accession,
+          c(
+            "_data_type_report.tsv", "_source_decision.tsv",
+            "_sample_bijection_report.tsv"
+          )
+        )
+      ) ||
+      relative_path == file.path(
+        "09_manifest", paste0(accession, "_package_versions.tsv")
+      )
+  )
+  always_required || success_required
+}
+
+build_artifact_inventory <- function(
+    project_root, accession, run_status, inventory_path,
+    matrix_metadata = NULL) {
+  project_root <- normalizePath(
+    project_root, winslash = "/", mustWork = TRUE
+  )
+  inventory_relative <- file.path(
+    "09_manifest", paste0(accession, "_artifact_inventory.tsv")
+  )
+  expected_inventory_path <- file.path(project_root, inventory_relative)
+  if (!identical(
+    normalizePath(dirname(inventory_path), winslash = "/", mustWork = TRUE),
+    dirname(expected_inventory_path)
+  ) || !identical(basename(inventory_path), basename(expected_inventory_path))) {
+    stop("Artifact inventory path does not match the canonical location.")
+  }
+  if (!file.exists(inventory_path)) {
+    writeLines(character(), inventory_path, useBytes = TRUE)
+  }
+  files <- list.files(
+    project_root, recursive = TRUE, full.names = TRUE, all.files = TRUE,
+    include.dirs = FALSE, no.. = TRUE
+  )
+  files <- files[file.exists(files) & !dir.exists(files)]
+  normalized <- normalizePath(files, winslash = "/", mustWork = TRUE)
+  prefix <- paste0(project_root, "/")
+  if (any(!startsWith(normalized, prefix))) {
+    stop("Artifact inventory encountered a file outside the project root.")
+  }
+  relative <- substring(normalized, nchar(prefix) + 1L)
+  relative <- gsub("\\\\", "/", relative)
+  ordering <- order(relative, method = "radix")
+  relative <- relative[ordering]
+  normalized <- normalized[ordering]
+  if (anyDuplicated(relative) || !all(vapply(
+    relative, is_relative_posix_path, logical(1)
+  ))) {
+    stop("Artifact inventory paths are not unique relative POSIX paths.")
+  }
+  self <- relative == inventory_relative
+  if (sum(self) != 1L) {
+    stop("Artifact inventory must contain exactly one self row.")
+  }
+  role <- vapply(relative, artifact_role_for_path, character(1))
+  info <- file.info(normalized)
+  size_bytes <- format(
+    info$size, scientific = FALSE, trim = TRUE, digits = 22
+  )
+  size_bytes[self] <- NA_character_
+  sha256 <- vapply(
+    seq_along(normalized),
+    function(i) {
+      if (self[[i]]) NA_character_ else sha256_file_machine(normalized[[i]])
+    },
+    character(1)
+  )
+  rows <- rep(NA_character_, length(relative))
+  columns <- rep(NA_character_, length(relative))
+  data_level <- vapply(relative, artifact_data_level_for_path, character(1))
+  expression_scale <- rep(NA_character_, length(relative))
+  if (!is.null(matrix_metadata) && nrow(matrix_metadata)) {
+    required_metadata <- c(
+      "relative_path", "rows", "columns", "data_level", "expression_scale"
+    )
+    if (!identical(colnames(matrix_metadata), required_metadata) ||
+        anyDuplicated(matrix_metadata$relative_path)) {
+      stop("Artifact matrix metadata schema is invalid.")
+    }
+    matched <- match(matrix_metadata$relative_path, relative)
+    if (anyNA(matched)) {
+      stop("Artifact matrix metadata points to a non-persisted file.")
+    }
+    rows[matched] <- as.character(matrix_metadata$rows)
+    columns[matched] <- as.character(matrix_metadata$columns)
+    data_level[matched] <- as.character(matrix_metadata$data_level)
+    expression_scale[matched] <- as.character(
+      matrix_metadata$expression_scale
+    )
+  }
+  inventory <- data.frame(
+    record_type = rep("artifact_inventory", length(relative)),
+    schema_version = rep(MACHINE_RECORD_SCHEMA_VERSION, length(relative)),
+    artifact_id = sprintf("artifact_%04d", seq_along(relative)),
+    role = role,
+    relative_path = relative,
+    description = mapply(
+      artifact_description_for_path, relative, role, USE.NAMES = FALSE
+    ),
+    required = vapply(
+      relative, artifact_is_required, logical(1),
+      accession = accession, run_status = run_status
+    ),
+    exists = rep(TRUE, length(relative)),
+    size_bytes = size_bytes,
+    sha256 = sha256,
+    rows = rows,
+    columns = columns,
+    data_level = data_level,
+    expression_scale = expression_scale,
+    validation_status = ifelse(
+      self, "SELF_NOT_CHECKSUMMED", "VALIDATED"
     ),
     stringsAsFactors = FALSE
   )
-  if (anyNA(manifest$value) || any(!nzchar(manifest$value))) {
-    stop("Initial run manifest contains a missing or empty identity value.")
+  inventory
+}
+
+action_required_text <- function(code) {
+  switch(
+    machine_scalar(code, "action-required code"),
+    NONE = "None",
+    REVIEW_NOTES = "Review notes below",
+    RERUN_AFTER_ENVIRONMENT_FIX =
+      "Correct the recorded environment problem and rerun.",
+    RERUN_AFTER_EXTERNAL_ACCESS_RECOVERY =
+      "Rerun after required external access has recovered.",
+    MANUAL_SCIENTIFIC_REVIEW =
+      "Complete the requested scientific review before rerunning.",
+    CONTACT_MAINTAINER =
+      "Review the retained evidence and contact the SOP maintainer.",
+    stop("Unknown action-required code.")
+  )
+}
+
+validate_readme_machine_consistency <- function(
+    project_root, manifest, readme_path) {
+  display_count <- function(value) {
+    format(
+      as.integer(value), big.mark = ",", scientific = FALSE, trim = TRUE
+    )
   }
-  write_tsv_fn(manifest, run_manifest_path)
-  invisible(manifest)
+  display_technology <- function(value) {
+    switch(
+      value, rnaseq = "RNA-seq", microarray = "Microarray",
+      stop("README validation received an unsupported technology.")
+    )
+  }
+  display_scale <- function(value) {
+    switch(
+      value,
+      rnaseq_raw_counts = "Raw counts",
+      microarray_processed_log_like =
+        "Processed microarray values on a log-like scale",
+      processed_log_like = "Processed values on a log-like scale",
+      rnaseq_tpm = "TPM abundance values",
+      rnaseq_fpkm = "FPKM abundance values",
+      rnaseq_rpkm = "RPKM abundance values",
+      rnaseq_cpm = "CPM abundance values",
+      rnaseq_vst = "Variance-stabilized abundance values",
+      rnaseq_rlog = "Regularized-log abundance values",
+      "Deposited processed expression values"
+    )
+  }
+  display_source <- function(source_type, source_name, scale) {
+    source_name <- basename(gsub("\\\\", "/", source_name))
+    switch(
+      source_type,
+      ncbi_uniform_counts =
+        "NCBI uniformly computed RNA-seq count matrix",
+      validated_supplementary_table = paste0(
+        if (identical(scale, "rnaseq_raw_counts")) {
+          "Author-supplied raw gene-count matrix"
+        } else {
+          "Author-supplied expression matrix"
+        },
+        " (", gsub("\\|", "/", source_name), ")"
+      ),
+      series_matrix = paste0(
+        "Processed GEO Series Matrix (",
+        gsub("\\|", "/", source_name), ")"
+      ),
+      stop("README validation received an unsupported selected source.")
+    )
+  }
+  lines <- readLines(readme_path, warn = FALSE, encoding = "UTF-8")
+  if (!length(lines) ||
+      !identical(lines[[1L]], paste0("# ", manifest$accession[[1L]]))) {
+    stop("README accession does not match the run manifest.")
+  }
+  table_lines <- lines[grepl("^\\| [^|]+ \\| .+ \\|$", lines)]
+  table_lines <- table_lines[!grepl("^\\|---", table_lines)]
+  table_content <- sub(" \\|$", "", sub("^\\| ", "", table_lines))
+  split_rows <- strsplit(table_content, " \\| ")
+  fields <- vapply(split_rows, `[[`, character(1), 1L)
+  values <- vapply(split_rows, `[[`, character(1), 2L)
+  summary <- stats::setNames(values, fields)
+  expect_value <- function(field, value) {
+    if (!field %in% names(summary) || !identical(summary[[field]], value)) {
+      stop("README ", field, " does not match the run manifest.")
+    }
+  }
+  expect_value("Pipeline version", manifest$pipeline_version[[1L]])
+  expect_value("Run ID", manifest$run_id[[1L]])
+  expect_value("Run status", manifest$run_status[[1L]])
+  expect_value(
+    "Action required",
+    if (identical(manifest$action_required_code[[1L]],
+                  "MANUAL_SCIENTIFIC_REVIEW") &&
+        identical(manifest$run_status[[1L]], "SUCCESS")) {
+      paste0(
+        "Provide the approved annotation reference and rerun if a ",
+        "standardized gene-level matrix is required."
+      )
+    } else {
+      action_required_text(manifest$action_required_code[[1L]])
+    }
+  )
+  if (!is.na(manifest$technology[[1L]])) {
+    expect_value(
+      "Technology", display_technology(manifest$technology[[1L]])
+    )
+  }
+  if (!is.na(manifest$selected_source_type[[1L]])) {
+    expect_value(
+      "Selected source",
+      display_source(
+        manifest$selected_source_type[[1L]],
+        manifest$selected_source_name[[1L]],
+        manifest$expression_scale[[1L]]
+      )
+    )
+  }
+  if (!is.na(manifest$expression_scale[[1L]])) {
+    expect_value(
+      "Expression scale",
+      display_scale(manifest$expression_scale[[1L]])
+    )
+  }
+  if (identical(manifest$sample_mapping_status[[1L]], "COMPLETE")) {
+    expect_value("Sample mapping", "Complete one-to-one match to GEO metadata")
+  }
+  if (!is.na(manifest$feature_row_count[[1L]]) &&
+      !is.na(manifest$sample_count[[1L]])) {
+    expect_value(
+      "Feature-level matrix",
+      paste0(
+        "Generated (",
+        display_count(manifest$feature_row_count[[1L]]),
+        " features × ",
+        display_count(manifest$sample_count[[1L]]), " samples)"
+      )
+    )
+  }
+  if (identical(manifest$gene_level_status[[1L]], "GENERATED")) {
+    expect_value(
+      "Gene-level matrix",
+      paste0(
+        "Generated (",
+        display_count(manifest$gene_row_count[[1L]]),
+        " features × ",
+        display_count(manifest$sample_count[[1L]]), " samples)"
+      )
+    )
+  } else if (identical(manifest$run_status[[1L]], "SUCCESS")) {
+    expect_value("Gene-level matrix", "Not generated")
+  }
+  if (identical(manifest$annotation_reference_status[[1L]], "AVAILABLE")) {
+    expected <- if (identical(
+      manifest$annotation_reference_release[[1L]], "110"
+    )) {
+      "Ensembl release 110 fixed reference"
+    } else {
+      "Fixed annotation reference"
+    }
+    expect_value("Annotation reference", expected)
+  } else if (identical(manifest$run_status[[1L]], "SUCCESS")) {
+    expect_value("Annotation reference", "No fixed annotation reference used")
+  }
+  invisible(TRUE)
+}
+
+canonical_tsv_matches_serialization <- function(data, path) {
+  temporary <- tempfile("machine_record_", fileext = ".tsv")
+  on.exit(unlink(temporary, force = TRUE), add = TRUE)
+  write_canonical_tsv(data, temporary)
+  identical(
+    readBin(path, what = "raw", n = file.info(path)$size),
+    readBin(temporary, what = "raw", n = file.info(temporary)$size)
+  )
+}
+
+validate_machine_record_schema <- function(project_root, accession,
+                                           check_readme = TRUE) {
+  project_root <- normalizePath(
+    project_root, winslash = "/", mustWork = TRUE
+  )
+  accession <- toupper(machine_scalar(accession, "accession"))
+  canonical_relative <- c(
+    run_manifest = file.path(
+      "09_manifest", paste0(accession, "_run_manifest.tsv")
+    ),
+    qc_summary = file.path(
+      "09_manifest", paste0(accession, "_qc_summary.tsv")
+    ),
+    configuration_snapshot = file.path(
+      "09_manifest", paste0(accession, "_configuration_snapshot.tsv")
+    ),
+    artifact_inventory = file.path(
+      "09_manifest", paste0(accession, "_artifact_inventory.tsv")
+    )
+  )
+  canonical_paths <- stats::setNames(
+    file.path(project_root, canonical_relative),
+    names(canonical_relative)
+  )
+  if (!all(file.exists(canonical_paths))) {
+    stop(
+      "Required canonical machine record is missing: ",
+      paste(canonical_relative[!file.exists(canonical_paths)], collapse = ", ")
+    )
+  }
+  manifest <- read_canonical_tsv(canonical_paths[["run_manifest"]])
+  qc <- read_canonical_tsv(canonical_paths[["qc_summary"]])
+  configuration <- read_canonical_tsv(
+    canonical_paths[["configuration_snapshot"]]
+  )
+  inventory <- read_canonical_tsv(
+    canonical_paths[["artifact_inventory"]]
+  )
+  records <- list(
+    manifest = manifest, qc = qc, configuration = configuration,
+    inventory = inventory
+  )
+  record_paths <- list(
+    manifest = canonical_paths[["run_manifest"]],
+    qc = canonical_paths[["qc_summary"]],
+    configuration = canonical_paths[["configuration_snapshot"]],
+    inventory = canonical_paths[["artifact_inventory"]]
+  )
+  expected_columns <- list(
+    manifest = RUN_MANIFEST_COLUMNS,
+    qc = QC_SUMMARY_COLUMNS,
+    configuration = CONFIGURATION_SNAPSHOT_COLUMNS,
+    inventory = ARTIFACT_INVENTORY_COLUMNS
+  )
+  for (name in names(records)) {
+    if (!identical(colnames(records[[name]]), expected_columns[[name]])) {
+      stop("Canonical ", name, " columns do not match schema v1.")
+    }
+    if (!machine_values_are_safe(records[[name]])) {
+      stop("Canonical ", name, " contains an absolute path or credential.")
+    }
+  }
+  if (nrow(manifest) != 1L ||
+      !identical(manifest$record_type, "run_manifest") ||
+      !identical(manifest$schema_version, MACHINE_RECORD_SCHEMA_VERSION) ||
+      !identical(manifest$accession, accession)) {
+    stop("Run manifest identity or one-row contract is invalid.")
+  }
+  one_of <- function(value, vocabulary, field) {
+    if (length(value) != 1L || is.na(value) || !value %in% vocabulary) {
+      stop("Invalid ", field, " vocabulary value.")
+    }
+  }
+  one_of(manifest$run_status, RUN_STATUS_VALUES, "run status")
+  one_of(
+    manifest$overall_qc_status, OVERALL_QC_STATUS_VALUES,
+    "overall QC status"
+  )
+  one_of(
+    manifest$action_required_code, ACTION_REQUIRED_VALUES,
+    "action-required code"
+  )
+  one_of(
+    manifest$sample_mapping_status,
+    c("COMPLETE", "INCOMPLETE", "NOT_EVALUATED"),
+    "sample-mapping status"
+  )
+  one_of(
+    manifest$annotation_reference_status,
+    c("AVAILABLE", "MISSING_REQUIRED", "NOT_APPLICABLE", "NOT_EVALUATED"),
+    "annotation-reference status"
+  )
+  one_of(
+    manifest$gene_level_status,
+    c(
+      "GENERATED", "NOT_APPLICABLE", "NOT_GENERATED_MISSING_REFERENCE",
+      "NOT_EVALUATED"
+    ),
+    "gene-level status"
+  )
+  timestamp_pattern <-
+    "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}$"
+  if (!grepl(timestamp_pattern, manifest$run_started_at) ||
+      !grepl(timestamp_pattern, manifest$run_completed_at)) {
+    stop("Run-manifest timestamps are not canonical ISO 8601 values.")
+  }
+  if (!grepl("^[0-9a-f]{64}$", manifest$script_sha256) ||
+      grepl("[/\\\\]", manifest$script_filename)) {
+    stop("Run-manifest script identity is invalid.")
+  }
+  count_fields <- c(
+    "sample_count", "feature_row_count", "gene_row_count"
+  )
+  for (field in count_fields) {
+    value <- manifest[[field]]
+    if (!is.na(value) && !grepl("^(0|[1-9][0-9]*)$", value)) {
+      stop("Run-manifest count is not canonical: ", field)
+    }
+  }
+  if (identical(manifest$run_status, "SUCCESS")) {
+    if (!is.na(manifest$failure_stage) ||
+        !is.na(manifest$failure_reason_code)) {
+      stop("Successful run manifest contains failure fields.")
+    }
+    if (anyNA(manifest[c(
+      "technology", "expression_scale", "selected_source_type",
+      "selected_source_name", "sample_count", "feature_row_count"
+    )])) {
+      stop("Successful run manifest is missing required scientific facts.")
+    }
+  } else {
+    one_of(
+      manifest$failure_stage,
+      c(
+        "SCIENTIFIC_REVIEW", "ENVIRONMENT_SETUP", "EXTERNAL_ACCESS",
+        "PIPELINE_EXECUTION", "OUTPUT_VALIDATION"
+      ),
+      "failure stage"
+    )
+    one_of(
+      manifest$failure_reason_code,
+      c(
+        "SCIENTIFIC_REVIEW_REQUIRED", "ENVIRONMENT_FAILURE",
+        "EXTERNAL_ACCESS_FAILURE", "PIPELINE_ERROR",
+        "REQUIRED_OUTPUT_VALIDATION_FAILED"
+      ),
+      "failure-reason code"
+    )
+  }
+  expected_pointer_values <- c(
+    readme_path = "README.md",
+    qc_summary_path = unname(canonical_relative[["qc_summary"]]),
+    configuration_snapshot_path =
+      unname(canonical_relative[["configuration_snapshot"]]),
+    artifact_inventory_path =
+      unname(canonical_relative[["artifact_inventory"]])
+  )
+  for (field in names(expected_pointer_values)) {
+    if (!identical(manifest[[field]], expected_pointer_values[[field]])) {
+      stop("Run-manifest canonical pointer is invalid: ", field)
+    }
+  }
+  path_fields <- c(
+    "readme_path", "qc_summary_path", "configuration_snapshot_path",
+    "artifact_inventory_path", "run_log_path"
+  )
+  for (field in path_fields) {
+    value <- manifest[[field]]
+    if (is.na(value)) next
+    if (!is_relative_posix_path(value) ||
+        !file.exists(file.path(project_root, value))) {
+      stop("Run-manifest path contract failed: ", field)
+    }
+  }
+
+  if (!identical(qc$record_type, rep("qc_summary", length(CORE_QC_CHECKS))) ||
+      !identical(
+        qc$schema_version,
+        rep(MACHINE_RECORD_SCHEMA_VERSION, length(CORE_QC_CHECKS))
+      ) ||
+      !identical(qc$check_id, CORE_QC_CHECKS) ||
+      !identical(qc$category, CORE_QC_CATEGORIES) ||
+      anyDuplicated(qc$check_id)) {
+    stop("QC-summary core row identity or order is invalid.")
+  }
+  if (any(!qc$status %in% QC_STATUS_VALUES) ||
+      any(!qc$action_required_code %in% ACTION_REQUIRED_VALUES)) {
+    stop("QC-summary controlled vocabulary is invalid.")
+  }
+  evidence <- qc$evidence_path[!is.na(qc$evidence_path)]
+  if (length(evidence) &&
+      (!all(vapply(evidence, is_relative_posix_path, logical(1))) ||
+       !all(file.exists(file.path(project_root, evidence))))) {
+    stop("QC-summary evidence path is missing or non-relative.")
+  }
+  derived_overall <- derive_overall_qc_status(
+    manifest$run_status, qc$status
+  )
+  if (!identical(manifest$overall_qc_status, derived_overall)) {
+    stop("Run-manifest overall QC status does not match fixed derivation.")
+  }
+  if (identical(manifest$run_status, "STOPPED_FOR_REVIEW") &&
+      !any(qc$status == "REVIEW_REQUIRED")) {
+    stop("STOPPED_FOR_REVIEW lacks a REVIEW_REQUIRED QC row.")
+  }
+  if (identical(manifest$overall_qc_status, "PASS") &&
+      !identical(manifest$action_required_code, "NONE")) {
+    stop("PASS run cannot require an action.")
+  }
+  if (identical(manifest$overall_qc_status, "PASS_WITH_NOTE") &&
+      !identical(manifest$action_required_code, "REVIEW_NOTES")) {
+    stop("PASS_WITH_NOTE must use REVIEW_NOTES.")
+  }
+  if (!identical(manifest$action_required_code, "NONE") &&
+      !manifest$action_required_code %in% qc$action_required_code) {
+    stop("Manifest action code is not represented in the QC summary.")
+  }
+
+  if (!identical(
+    configuration$record_type,
+    rep("configuration_snapshot", length(CONFIGURATION_SNAPSHOT_KEYS))
+  ) ||
+      !identical(
+        configuration$schema_version,
+        rep(
+          MACHINE_RECORD_SCHEMA_VERSION, length(CONFIGURATION_SNAPSHOT_KEYS)
+        )
+      ) ||
+      !identical(configuration$key, CONFIGURATION_SNAPSHOT_KEYS) ||
+      anyDuplicated(configuration$key)) {
+    stop("Configuration-snapshot key identity or order is invalid.")
+  }
+  if (any(!configuration$value_type %in% c(
+    "character", "boolean", "integer", "numeric"
+  )) ||
+      any(!configuration$origin %in% c(
+        "cli", "environment", "default", "derived"
+      ))) {
+    stop("Configuration-snapshot controlled vocabulary is invalid.")
+  }
+  boolean_rows <- configuration$value_type == "boolean"
+  if (any(!configuration$value[boolean_rows] %in% c("TRUE", "FALSE"))) {
+    stop("Configuration snapshot contains a non-canonical boolean.")
+  }
+  reference_sha <- configuration$value[
+    configuration$key == "annotation_reference_sha256"
+  ]
+  if (!is.na(reference_sha) &&
+      !grepl("^[0-9a-f]{64}$", reference_sha)) {
+    stop("Configuration annotation-reference SHA-256 is invalid.")
+  }
+
+  if (!nrow(inventory) ||
+      any(inventory$record_type != "artifact_inventory") ||
+      any(inventory$schema_version != MACHINE_RECORD_SCHEMA_VERSION) ||
+      anyDuplicated(inventory$artifact_id) ||
+      anyDuplicated(inventory$relative_path) ||
+      !identical(
+        inventory$relative_path,
+        sort(inventory$relative_path, method = "radix")
+      ) ||
+      !identical(
+        inventory$artifact_id,
+        sprintf("artifact_%04d", seq_len(nrow(inventory)))
+      )) {
+    stop("Artifact-inventory identity, uniqueness or order is invalid.")
+  }
+  if (any(!inventory$role %in% ARTIFACT_ROLE_VALUES) ||
+      any(!inventory$required %in% c("TRUE", "FALSE")) ||
+      any(inventory$exists != "TRUE") ||
+      any(!inventory$validation_status %in% c(
+        "VALIDATED", "SELF_NOT_CHECKSUMMED"
+      )) ||
+      !all(vapply(
+        inventory$relative_path, is_relative_posix_path, logical(1)
+      ))) {
+    stop("Artifact-inventory controlled value is invalid.")
+  }
+  forbidden_new_records <- c(
+    paste0(accession, "_failure_manifest.tsv"),
+    paste0(accession, "_file_checksums.tsv"),
+    paste0(accession, "_warning_summary.tsv")
+  )
+  if (any(basename(inventory$relative_path) %in% forbidden_new_records) ||
+      any(grepl(
+        "(structured[_-]?event|event[_-]?log)",
+        basename(inventory$relative_path), ignore.case = TRUE
+      ))) {
+    stop("Artifact inventory contains a prohibited v0.6.3 record.")
+  }
+  self <- inventory$relative_path ==
+    canonical_relative[["artifact_inventory"]]
+  if (sum(self) != 1L ||
+      !all(is.na(inventory[self, c(
+        "size_bytes", "sha256", "rows", "columns"
+      )])) ||
+      !identical(inventory$validation_status[self], "SELF_NOT_CHECKSUMMED")) {
+    stop("Artifact-inventory self row is invalid.")
+  }
+  numeric_fields <- c("size_bytes", "rows", "columns")
+  for (field in numeric_fields) {
+    values <- inventory[[field]]
+    invalid <- !is.na(values) & !grepl("^(0|[1-9][0-9]*)$", values)
+    if (any(invalid)) {
+      stop("Artifact inventory contains an invalid ", field, " value.")
+    }
+  }
+  root_prefix <- paste0(project_root, "/")
+  for (i in seq_len(nrow(inventory))) {
+    relative_path <- inventory$relative_path[[i]]
+    path <- file.path(project_root, relative_path)
+    if (!file.exists(path) || dir.exists(path)) {
+      stop("Artifact inventory points to a missing file.")
+    }
+    normalized <- normalizePath(path, winslash = "/", mustWork = TRUE)
+    if (!startsWith(normalized, root_prefix)) {
+      stop("Artifact inventory escaped the project root.")
+    }
+    if (self[[i]]) next
+    if (!grepl("^[0-9a-f]{64}$", inventory$sha256[[i]]) ||
+        !identical(sha256_file_machine(path), inventory$sha256[[i]])) {
+      stop("Artifact SHA-256 validation failed: ", relative_path)
+    }
+    actual_size <- format(
+      file.info(path)$size, scientific = FALSE, trim = TRUE, digits = 22
+    )
+    if (!identical(actual_size, inventory$size_bytes[[i]])) {
+      stop("Artifact size validation failed: ", relative_path)
+    }
+  }
+  required_inventory_paths <- c(
+    unname(canonical_relative), "README.md",
+    manifest$run_log_path[!is.na(manifest$run_log_path)]
+  )
+  if (!all(required_inventory_paths %in% inventory$relative_path)) {
+    stop("Artifact inventory omits a canonical referenced file.")
+  }
+  script_rows <- which(
+    basename(inventory$relative_path) == manifest$script_filename
+  )
+  if (length(script_rows) != 1L ||
+      !startsWith(inventory$relative_path[script_rows], "04_scripts/") ||
+      !identical(
+        inventory$sha256[script_rows], manifest$script_sha256
+      )) {
+    stop("Run-manifest script identity does not match the script artifact.")
+  }
+  for (name in names(records)) {
+    if (!canonical_tsv_matches_serialization(
+      records[[name]], record_paths[[name]]
+    )) {
+      stop("Canonical ", name, " serialization is not deterministic.")
+    }
+  }
+  if (isTRUE(check_readme)) {
+    validate_readme_machine_consistency(
+      project_root, manifest, file.path(project_root, manifest$readme_path)
+    )
+  }
+  invisible(list(
+    run_manifest = manifest, qc_summary = qc,
+    configuration_snapshot = configuration,
+    artifact_inventory = inventory
+  ))
 }
 
 build_failure_readme <- function(
     gse_id, pipeline_version, run_id, reason, project_dir,
-    failed_stage = "Pipeline execution", run_status = "FAILED") {
+    failed_stage = NULL, run_status = NULL,
+    action_required_code = NULL) {
   scalar_text <- function(value, field) {
     value <- as.character(value)
     if (length(value) != 1L || is.na(value) || !nzchar(trimws(value))) {
@@ -1359,20 +3773,25 @@ build_failure_readme <- function(
   }
   pipeline_version <- scalar_text(pipeline_version, "pipeline version")
   run_id <- scalar_text(run_id, "run ID")
-  reason <- gsub(
-    "[\t\r\n]+", " ", scalar_text(reason, "failure reason")
-  )
-  reason <- gsub("\\|", "/", reason)
-  failed_stage <- gsub(
-    "\\|", "/", scalar_text(failed_stage, "failed stage")
-  )
-  run_status <- scalar_text(run_status, "run status")
-  project_dir <- scalar_text(project_dir, "failed project directory")
-  action_required <- if (grepl("review", reason, ignore.case = TRUE)) {
-    "Review the retained evidence and obtain the requested scientific review before rerunning."
+  classification <- classify_failure_record(reason, run_status)
+  reason <- gsub("\\|", "/", classification$note)
+  failed_stage <- if (is.null(failed_stage)) {
+    classification$failure_stage
   } else {
-    "Review the retained evidence, correct the reported cause and rerun only when appropriate."
+    gsub("\\|", "/", scalar_text(failed_stage, "failed stage"))
   }
+  run_status <- if (is.null(run_status)) {
+    classification$run_status
+  } else {
+    scalar_text(run_status, "run status")
+  }
+  action_required_code <- if (is.null(action_required_code)) {
+    classification$action_required_code
+  } else {
+    scalar_text(action_required_code, "action-required code")
+  }
+  project_dir <- scalar_text(project_dir, "failed project directory")
+  action_required <- action_required_text(action_required_code)
   candidates <- c(
     "Source-decision report" = file.path(
       "07_reports", paste0(gse_id, "_source_decision.tsv")
@@ -1382,11 +3801,17 @@ build_failure_readme <- function(
     ),
     "Run log" = file.path("08_logs", paste0(gse_id, "_run.log")),
     "Failure record" = "FAILED",
-    "Failure manifest" = file.path(
-      "09_manifest", paste0(gse_id, "_failure_manifest.tsv")
-    ),
     "Run manifest" = file.path(
       "09_manifest", paste0(gse_id, "_run_manifest.tsv")
+    ),
+    "QC summary" = file.path(
+      "09_manifest", paste0(gse_id, "_qc_summary.tsv")
+    ),
+    "Configuration snapshot" = file.path(
+      "09_manifest", paste0(gse_id, "_configuration_snapshot.tsv")
+    ),
+    "Artifact inventory" = file.path(
+      "09_manifest", paste0(gse_id, "_artifact_inventory.tsv")
     )
   )
   candidates <- candidates[vapply(
@@ -1426,6 +3851,135 @@ build_failure_readme <- function(
   )
 }
 
+failure_context_value <- function(context, name, default = NA_character_) {
+  if (exists(name, envir = context, inherits = FALSE)) {
+    get(name, envir = context, inherits = FALSE)
+  } else {
+    default
+  }
+}
+
+write_failure_machine_records <- function(
+    failure_context, project_root, classification) {
+  paths <- failure_context$evidence_paths
+  gse_id <- failure_context$gse_id
+  project_root <- normalizePath(
+    project_root, winslash = "/", mustWork = TRUE
+  )
+  if (!file.exists(paths$configuration_snapshot)) {
+    write_canonical_tsv(
+      build_configuration_snapshot(gse_id),
+      paths$configuration_snapshot
+    )
+  }
+  if (!file.exists(paths$final_session_info)) {
+    writeLines(
+      utils::capture.output(sessionInfo()), paths$final_session_info,
+      useBytes = TRUE
+    )
+  }
+  qc <- build_failure_qc_summary(classification, "FAILED")
+  write_canonical_tsv(qc, paths$qc_summary)
+  overall <- derive_overall_qc_status(
+    classification$run_status, qc$status
+  )
+  run_log_relative <- file.path(
+    "08_logs", paste0(gse_id, "_run.log")
+  )
+  if (!file.exists(file.path(project_root, run_log_relative))) {
+    run_log_relative <- NA_character_
+  }
+  manifest <- build_run_manifest_record(
+    accession = gse_id,
+    run_id = failure_context$run_id,
+    run_status = classification$run_status,
+    overall_qc_status = overall,
+    action_required_code = classification$action_required_code,
+    pipeline_name = failure_context$pipeline_name,
+    pipeline_version = failure_context$pipeline_version,
+    script_filename = failure_context$script_filename,
+    script_sha256 = failure_context$script_sha256,
+    run_started_at = failure_context$run_started_at,
+    run_completed_at = failure_context$run_completed_at,
+    technology = failure_context_value(
+      failure_context, "technology", NA_character_
+    ),
+    expression_scale = failure_context_value(
+      failure_context, "expression_scale", NA_character_
+    ),
+    selected_source_type = failure_context_value(
+      failure_context, "selected_source_type", NA_character_
+    ),
+    selected_source_name = failure_context_value(
+      failure_context, "selected_source_name", NA_character_
+    ),
+    sample_count = failure_context_value(
+      failure_context, "sample_count", NA_integer_
+    ),
+    sample_mapping_status = failure_context_value(
+      failure_context, "sample_mapping_status", "NOT_EVALUATED"
+    ),
+    feature_row_count = failure_context_value(
+      failure_context, "feature_row_count", NA_integer_
+    ),
+    gene_row_count = failure_context_value(
+      failure_context, "gene_row_count", NA_integer_
+    ),
+    annotation_reference_status = failure_context_value(
+      failure_context, "annotation_reference_status", "NOT_EVALUATED"
+    ),
+    annotation_reference_id = failure_context_value(
+      failure_context, "annotation_reference_id", NA_character_
+    ),
+    annotation_reference_release = failure_context_value(
+      failure_context, "annotation_reference_release", NA_character_
+    ),
+    gene_level_status = failure_context_value(
+      failure_context, "gene_level_status", "NOT_EVALUATED"
+    ),
+    failure_stage = classification$failure_stage,
+    failure_reason_code = classification$failure_reason_code,
+    qc_summary_path = file.path(
+      "09_manifest", basename(paths$qc_summary)
+    ),
+    configuration_snapshot_path = file.path(
+      "09_manifest", basename(paths$configuration_snapshot)
+    ),
+    artifact_inventory_path = file.path(
+      "09_manifest", basename(paths$artifact_inventory)
+    ),
+    run_log_path = run_log_relative
+  )
+  write_canonical_tsv(manifest, paths$run_manifest)
+  if (!file.exists(paths$artifact_inventory)) {
+    writeLines(character(), paths$artifact_inventory, useBytes = TRUE)
+  }
+  writeLines(
+    build_failure_readme(
+      gse_id = gse_id,
+      pipeline_version = failure_context$pipeline_version,
+      run_id = failure_context$run_id,
+      reason = classification$note,
+      project_dir = project_root,
+      failed_stage = classification$failure_stage,
+      run_status = classification$run_status,
+      action_required_code = classification$action_required_code
+    ),
+    file.path(project_root, "README.md"),
+    useBytes = TRUE
+  )
+  inventory <- build_artifact_inventory(
+    project_root, gse_id, classification$run_status,
+    paths$artifact_inventory
+  )
+  write_canonical_tsv(inventory, paths$artifact_inventory)
+  validate_machine_record_schema(project_root, gse_id)
+  invisible(list(
+    run_manifest = manifest, qc_summary = qc,
+    artifact_inventory = inventory
+  ))
+}
+
 finalize_failed_run <- function(failure_context, close_logging_fn,
                                 now_fn = Sys.time,
                                 file_rename_fn = file.rename) {
@@ -1459,80 +4013,34 @@ finalize_failed_run <- function(failure_context, close_logging_fn,
   }
 
   try(failure_context$failure_log_fn(), silent = TRUE)
-  unlink(c(paths$running, paths$success, paths$file_checksums), force = TRUE)
-  dir.create(dirname(paths$failure_manifest), recursive = TRUE,
+  unlink(c(paths$running, paths$success), force = TRUE)
+  dir.create(dirname(paths$run_manifest), recursive = TRUE,
              showWarnings = FALSE)
   failure_time <- now_fn()
+  failure_context$run_completed_at <- failure_time
+  classification <- classify_failure_record(
+    failure_context_value(
+      failure_context, "failure_reason",
+      "The pipeline stopped during execution."
+    ),
+    failure_context_value(failure_context, "requested_run_status", NULL)
+  )
   writeLines(
     c(
-      "status: FAILED",
+      paste0("status: ", classification$run_status),
       paste0("pipeline: ", failure_context$pipeline_name, " v",
              failure_context$pipeline_version),
       paste0("gse_id: ", failure_context$gse_id),
       paste0("run_id: ", failure_context$run_id),
       paste0("time: ", format(failure_time, "%Y-%m-%d %H:%M:%S %Z")),
-      "error_message: Review the failure manifest and run log."
+      "error_message: Review the canonical run manifest, QC summary and run log."
     ),
-    paths$failed
+    paths$failed, useBytes = TRUE
   )
-  failure_manifest <- data.frame(
-    field = c(
-      "pipeline_name", "pipeline_version", "gse_id", "run_id",
-      "run_started_at", "failure_time", "staging_directory",
-      "intended_final_directory", "retained_failure_directory", "status"
-    ),
-    value = c(
-      failure_context$pipeline_name, failure_context$pipeline_version,
-      failure_context$gse_id, failure_context$run_id,
-      as.character(failure_context$run_started_at), as.character(failure_time),
-      normalizePath(project_dir, winslash = "/", mustWork = FALSE),
-      normalizePath(failure_context$final_project_dir, winslash = "/",
-                    mustWork = FALSE),
-      normalizePath(failure_context$failed_dir, winslash = "/",
-                    mustWork = FALSE),
-      "FAILED"
-    ),
-    stringsAsFactors = FALSE
-  )
-  utils::write.table(
-    failure_manifest, file = paths$failure_manifest, sep = "\t", quote = FALSE,
-    row.names = FALSE, col.names = TRUE, na = ""
-  )
-
-  if (file.exists(paths$run_manifest)) {
-    run_manifest <- utils::read.delim(
-      paths$run_manifest, stringsAsFactors = FALSE, check.names = FALSE
-    )
-    status_row <- which(run_manifest$field == "run_status")
-    if (length(status_row) == 1L) run_manifest$value[status_row] <- "FAILED"
-    completed_row <- which(run_manifest$field == "run_completed_at")
-    if (length(completed_row) == 1L) {
-      run_manifest$value[completed_row] <- "Not completed"
-    }
-    utils::write.table(
-      run_manifest, file = paths$run_manifest, sep = "\t", quote = FALSE,
-      row.names = FALSE, col.names = TRUE, na = ""
-    )
-  }
-
-  try(
-    writeLines(
-      build_failure_readme(
-        gse_id = failure_context$gse_id,
-        pipeline_version = failure_context$pipeline_version,
-        run_id = failure_context$run_id,
-        reason = paste0(
-          "The run stopped before successful publication. Review the retained ",
-          "failure record and run log for the final recorded reason."
-        ),
-        project_dir = project_dir
-      ),
-      file.path(project_dir, "README.md")
-    ),
-    silent = TRUE
-  )
-
   close_logging_once()
+  write_failure_machine_records(
+    failure_context, project_dir, classification
+  )
   retained_dir <- NULL
   if (isTRUE(failure_context$preserve_failed_runs)) {
     moved <- isTRUE(file_rename_fn(project_dir, failure_context$failed_dir))
@@ -1542,6 +4050,7 @@ finalize_failed_run <- function(failure_context, close_logging_fn,
   }
   if (!is.null(failure_context$run_context)) {
     failure_context$run_context$failed_dir <- retained_dir
+    failure_context$run_context$failure_context <- failure_context
   }
   invisible(retained_dir)
 }
@@ -1688,14 +4197,17 @@ evidence_paths <- list(
   running = file.path(project_dir, "RUNNING"),
   success = file.path(project_dir, "SUCCESS"),
   failed = file.path(project_dir, "FAILED"),
-  file_checksums = file.path(
-    dirs$manifest, paste0(gse_id, "_file_checksums.tsv")
-  ),
-  failure_manifest = file.path(
-    dirs$manifest, paste0(gse_id, "_failure_manifest.tsv")
-  ),
   run_manifest = file.path(
     dirs$manifest, paste0(gse_id, "_run_manifest.tsv")
+  ),
+  qc_summary = file.path(
+    dirs$manifest, paste0(gse_id, "_qc_summary.tsv")
+  ),
+  configuration_snapshot = file.path(
+    dirs$manifest, paste0(gse_id, "_configuration_snapshot.tsv")
+  ),
+  artifact_inventory = file.path(
+    dirs$manifest, paste0(gse_id, "_artifact_inventory.tsv")
   ),
   package_versions = file.path(
     dirs$manifest, paste0(gse_id, "_package_versions.tsv")
@@ -1707,7 +4219,7 @@ evidence_paths <- list(
     dirs$manifest, paste0(gse_id, "_RNAseq_advisory.tsv")
   ),
   early_session_info = file.path(
-    dirs$manifest, paste0(gse_id, "_early_sessionInfo.txt")
+    dirs$manifest, paste0(gse_id, "_sessionInfo.txt")
   ),
   final_session_info = file.path(
     dirs$manifest, paste0(gse_id, "_sessionInfo.txt")
@@ -1727,6 +4239,17 @@ evidence_paths <- list(
   ),
   supplementary_validation = file.path(
     dirs$reports, paste0(gse_id, "_supplementary_validation.tsv")
+  ),
+  supplementary_inventory = file.path(
+    dirs$manifest, paste0(gse_id, "_supplementary_inventory.tsv")
+  ),
+  series_soft_supplementary_audit = file.path(
+    dirs$manifest,
+    paste0(gse_id, "_Series_SOFT_supplementary_audit.tsv")
+  ),
+  directory_supplementary_audit = file.path(
+    dirs$manifest,
+    paste0(gse_id, "_directory_supplementary_audit.tsv")
   ),
   gsematrix_roster_crosscheck = file.path(
     dirs$reports, paste0(gse_id, "_GSEMatrix_roster_crosscheck.tsv")
@@ -1773,9 +4296,12 @@ close_logging <- function() {
   invisible(TRUE)
 }
 
+script_identity <- capture_current_script(project_dir)
 failure_context <- new.env(parent = emptyenv())
 failure_context$pipeline_name <- PIPELINE_NAME
 failure_context$pipeline_version <- PIPELINE_VERSION
+failure_context$script_filename <- script_identity$filename
+failure_context$script_sha256 <- script_identity$sha256
 failure_context$gse_id <- gse_id
 failure_context$run_id <- run_id
 failure_context$run_started_at <- run_started_at
@@ -1793,6 +4319,9 @@ failure_context$failure_log_fn <- function() {
             "] [ERROR] Workflow terminated before successful publication.")
   }
   invisible(NULL)
+}
+if (!is.null(run_context)) {
+  run_context$failure_context <- failure_context
 }
 
 on.exit({
@@ -1819,11 +4348,13 @@ if (!all(vapply(dirs, dir.exists, logical(1)))) {
   stop("Failed to create the standard project directory structure.")
 }
 
-write_initial_run_manifest(
-  PIPELINE_NAME, PIPELINE_VERSION, gse_id, run_id, run_started_at,
-  normalizePath(project_dir, winslash = "/", mustWork = FALSE),
-  normalizePath(final_project_dir, winslash = "/", mustWork = FALSE),
-  evidence_paths$run_manifest
+write_canonical_tsv(
+  build_configuration_snapshot(gse_id),
+  evidence_paths$configuration_snapshot
+)
+writeLines(
+  utils::capture.output(sessionInfo()), evidence_paths$final_session_info,
+  useBytes = TRUE
 )
 
 log_file <- file.path(dirs$logs, paste0(gse_id, "_run.log"))
@@ -1835,6 +4366,15 @@ sink(log_con, type = "message", append = TRUE)
 log_message <- function(level = "INFO", ...) {
   message(sprintf("[%s] [%s] %s", format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
                   level, paste0(..., collapse = "")))
+}
+
+network_log <- function(message) {
+  level <- if (grepl("final=failure", message, fixed = TRUE)) {
+    "WARNING"
+  } else {
+    "INFO"
+  }
+  log_message(level, message)
 }
 
 log_message("INFO", "Starting ", PIPELINE_NAME, " v", PIPELINE_VERSION)
@@ -2175,7 +4715,7 @@ log_message("INFO", "Dependency check completed. All required packages are avail
 #   - Value/table helpers: missing text, name normalization and TSV writing.
 #   - Identifier helpers: Ensembl versions, GSM accessions and URL parameters.
 #   - Source-audit helpers: genuine NCBI RNA-seq count/annotation link pairs.
-#   - Provenance helpers: paths, file metadata and MD5 checksums.
+#   - Provenance helpers: paths, file metadata and SHA-256 checksums.
 #   - GEO adapters: normalize ExpressionSet/SummarizedExperiment payloads and
 #     retrieve Series Matrix objects with an explicit GPL fallback.
 #
@@ -2651,29 +5191,6 @@ audit_ncbi_rnaseq_links <- function(links) {
   )
 }
 
-file_checksum <- function(paths, root = NULL) {
-  paths <- paths[file.exists(paths)]
-  if (!length(paths)) return(data.frame())
-  info <- file.info(paths)
-  normalized_paths <- normalizePath(paths, winslash = "/", mustWork = FALSE)
-  recorded_paths <- normalized_paths
-  if (!is.null(root)) {
-    normalized_root <- normalizePath(root, winslash = "/", mustWork = FALSE)
-    prefix <- paste0(normalized_root, "/")
-    inside_root <- startsWith(normalized_paths, prefix)
-    recorded_paths[inside_root] <- substring(
-      normalized_paths[inside_root], nchar(prefix) + 1L
-    )
-  }
-  data.frame(
-    file = recorded_paths,
-    size_bytes = info$size,
-    modified_time = as.character(info$mtime),
-    md5 = unname(tools::md5sum(paths)),
-    stringsAsFactors = FALSE
-  )
-}
-
 is_geo_expression_object <- function(x) {
   inherits(x, "ExpressionSet") || inherits(x, "SummarizedExperiment")
 }
@@ -2837,45 +5354,118 @@ extract_geo_payload <- function(x, preferred_assay = NULL) {
 }
 
 get_geo_series_objects <- function(accession, destination) {
-  call_args <- list(
-    GEO = accession,
-    GSEMatrix = TRUE,
-    getGPL = TRUE,
-    destdir = destination
+  directory_url <- geo_series_matrix_directory_url(accession)
+  matrix_files <- with_bounded_network_retry(
+    resource_role = "series_matrix",
+    url = directory_url,
+    operation_fn = function(attempt) {
+      read_geo_directory_listing_once(directory_url)
+    },
+    logger_fn = network_log
   )
-  available_args <- names(formals(GEOquery::getGEO))
-  # New GEOquery releases support returnType; request the modern object while
-  # retaining a common adapter for older releases that return ExpressionSet.
-  if ("returnType" %in% available_args) {
-    call_args$returnType <- "SummarizedExperiment"
+  matrix_files <- unique(as.character(matrix_files))
+  unsafe <- is.na(matrix_files) | !nzchar(matrix_files) |
+    basename(matrix_files) != matrix_files |
+    grepl("[?#]", matrix_files)
+  if (any(unsafe)) {
+    stop("Series Matrix directory returned an unsafe filename.")
   }
-  # GPL information is requested because probe-to-gene annotation is part of
-  # the microarray SOP output. Some GEO records have unavailable or malformed
-  # GPL data; in that case retain the expression matrix but mark the fallback
-  # explicitly so its annotation is never mislabeled as GPL-derived.
-  retrieval <- tryCatch(
-    list(
-      result = do.call(GEOquery::getGEO, call_args),
-      gpl_annotation_mode = "GPL_included"
-    ),
-    error = function(gpl_error) {
+  if (!length(matrix_files)) {
+    result <- list()
+    attr(result, "sop_gpl_annotation_mode") <- "SeriesMatrix_unavailable"
+    return(result)
+  }
+
+  matrix_paths <- vapply(matrix_files, function(file_name) {
+    download_network_file(
+      paste0(directory_url, file_name),
+      file.path(destination, file_name),
+      resource_role = "series_matrix",
+      logger_fn = network_log
+    )
+  }, character(1))
+  names(matrix_paths) <- matrix_files
+
+  gpl_annotation_mode <- "GPL_included"
+  result <- lapply(matrix_paths, function(matrix_path) {
+    matrix_without_gpl <- GEOquery::getGEO(
+      filename = matrix_path, destdir = destination, getGPL = FALSE
+    )
+    matrix_object <- if (is.list(matrix_without_gpl) &&
+                         length(matrix_without_gpl) == 1L) {
+      matrix_without_gpl[[1L]]
+    } else {
+      matrix_without_gpl
+    }
+    gpl_id <- geo_platform_id(matrix_object)
+    gpl_result <- tryCatch(
+      {
+        if (is.na(gpl_id) || !grepl("^GPL[0-9]+$", gpl_id)) {
+          stop("Series Matrix did not identify one valid GPL accession.")
+        }
+        download_network_file(
+          geo_gpl_soft_url(gpl_id),
+          file.path(destination, paste0(gpl_id, ".soft.gz")),
+          resource_role = "gpl_metadata", logger_fn = network_log
+        )
+        GEOquery::getGEO(
+          filename = matrix_path, destdir = destination, getGPL = TRUE
+        )
+      },
+      error = identity
+    )
+    if (inherits(gpl_result, "sop_geo_external_access_failure")) {
+      stop(gpl_result)
+    }
+    if (inherits(gpl_result, "error")) {
       log_message(
         "WARNING",
-        "Series Matrix retrieval with GPL annotation failed; retrying without GPL data. ",
-        conditionMessage(gpl_error)
+        "Series Matrix GPL annotation was unavailable or malformed; ",
+        "using the already parsed local matrix without GPL data. ",
+        conditionMessage(gpl_result)
       )
-      call_args$getGPL <- FALSE
-      list(
-        result = do.call(GEOquery::getGEO, call_args),
-        gpl_annotation_mode = "SeriesMatrix_fallback_without_GPL"
-      )
+      gpl_annotation_mode <<- "SeriesMatrix_fallback_without_GPL"
+      matrix_without_gpl
+    } else {
+      gpl_result
     }
-  )
-  result <- retrieval$result
-  if (is_geo_expression_object(result)) result <- list(result)
-  if (is.null(result)) result <- list()
-  attr(result, "sop_gpl_annotation_mode") <- retrieval$gpl_annotation_mode
+  })
+  names(result) <- matrix_files
+  attr(result, "sop_gpl_annotation_mode") <- gpl_annotation_mode
   result
+}
+
+build_ncbi_rnaseq_data_from_local_files <- function(
+    raw_count_path, annotation_path, annotation_url, series_object) {
+  if (!is_geo_expression_object(series_object)) {
+    stop("NCBI count construction requires one locally retrieved GEO Series object.")
+  }
+  read_counts <- get(
+    "readRNAQuantRawCounts", envir = asNamespace("GEOquery"),
+    inherits = FALSE
+  )
+  read_annotation <- get(
+    "readRNAQuantAnnotation", envir = asNamespace("GEOquery"),
+    inherits = FALSE
+  )
+  extract_genome_info <- get(
+    "urlExtractRNASeqQuantGenomeInfo", envir = asNamespace("GEOquery"),
+    inherits = FALSE
+  )
+  quantifications <- list(
+    quants = read_counts(raw_count_path),
+    annotation = read_annotation(annotation_path)
+  )
+  series_se <- methods::as(series_object, "SummarizedExperiment")
+  object_metadata <- S4Vectors::metadata(series_se)
+  object_metadata$genomeInfo <- extract_genome_info(annotation_url)
+  object_metadata$created_at <- Sys.time()
+  SummarizedExperiment::SummarizedExperiment(
+    assays = list(counts = quantifications$quants),
+    rowData = quantifications$annotation,
+    colData = SummarizedExperiment::colData(series_se),
+    metadata = object_metadata
+  )
 }
 
 # ============================================================================
@@ -3496,7 +6086,19 @@ extract_gsm_value_description <- function(gsm_object) {
   list(count = length(value_rows), description = description)
 }
 
-retrieve_gsm_value_descriptions <- function(mapping, destination) {
+retrieve_gsm_value_descriptions <- function(
+    mapping, destination,
+    retrieve_gsm_fn = function(gsm_id, destination) {
+      gsm_url <- geo_gsm_soft_url(gsm_id)
+      gsm_path <- download_network_file(
+        gsm_url, file.path(destination, paste0(gsm_id, ".soft")),
+        resource_role = "gsm_metadata", logger_fn = network_log
+      )
+      GEOquery::getGEO(
+        filename = gsm_path, GSEMatrix = FALSE, getGPL = FALSE,
+        destdir = destination
+      )
+    }) {
   required <- c("expression_column", "geo_accession")
   if (!all(required %in% colnames(mapping))) {
     stop("GSM VALUE-description fallback requires expression/GSM mapping columns.")
@@ -3524,6 +6126,9 @@ retrieve_gsm_value_descriptions <- function(mapping, destination) {
     audit$error_message <- "GEOquery Columns accessor is unavailable"
     return(list(audit = audit, summary = summarize_gsm_value_description_audit(audit)))
   }
+  if (!is.function(retrieve_gsm_fn)) {
+    stop("GSM metadata retriever must be a function.")
+  }
 
   for (i in seq_len(nrow(audit))) {
     gsm_id <- audit$geo_accession[i]
@@ -3538,15 +6143,13 @@ retrieve_gsm_value_descriptions <- function(mapping, destination) {
       ": ", gsm_id
     )
     gsm_object <- tryCatch(
-      GEOquery::getGEO(
-        GEO = gsm_id,
-        destdir = destination,
-        GSEMatrix = FALSE,
-        getGPL = FALSE
-      ),
+      retrieve_gsm_fn(gsm_id, destination),
       error = function(e) e
     )
     if (inherits(gsm_object, "error")) {
+      if (inherits(gsm_object, "sop_geo_external_access_failure")) {
+        stop(gsm_object)
+      }
       audit$retrieval_status[i] <- "retrieval_failed"
       audit$error_message[i] <- gsub(
         "[\t\r\n]+", " ", conditionMessage(gsm_object)
@@ -3636,6 +6239,7 @@ log_message("INFO", "Downloading GEO Series Matrix metadata/expression objects..
 gse_list <- tryCatch(
   get_geo_series_objects(gse_id, dirs$source),
   error = function(e) {
+    if (inherits(e, "sop_geo_external_access_failure")) stop(e)
     log_message("ERROR", "getGEO failed: ", conditionMessage(e))
     NULL
   }
@@ -3645,64 +6249,185 @@ geo_gpl_annotation_mode <- attr(gse_list, "sop_gpl_annotation_mode") %||%
   "SeriesMatrix_unavailable"
 log_message("INFO", "GEO GPL annotation mode: ", geo_gpl_annotation_mode)
 
-log_message("INFO", "Inspecting supplementary-file inventory...")
-supp_inventory <- tryCatch(
-  GEOquery::getGEOSuppFiles(
-    gse_id, makeDirectory = FALSE, baseDir = dirs$source,
-    fetch_files = FALSE
+log_message("INFO", "Retrieving full-Series SOFT discovery evidence...")
+soft_path <- NA_character_
+series_soft_fetch_error <- NA_character_
+series_soft_access_failed <- FALSE
+soft_url <- geo_full_series_soft_url(gse_id)
+soft_file <- tryCatch(
+  download_network_file(
+    soft_url, file.path(dirs$source, paste0(gse_id, ".soft.gz")),
+    resource_role = "series_soft", logger_fn = network_log
   ),
-  error = function(e) {
-    log_message("WARNING", "Could not retrieve supplementary inventory: ", conditionMessage(e))
-    data.frame()
-  }
+  error = identity
 )
-if (!is.data.frame(supp_inventory)) supp_inventory <- as.data.frame(supp_inventory)
-if (nrow(supp_inventory)) {
-  fname_col <- find_column(supp_inventory, c("fname", "file_name", "filename"))
-  if (!is.na(fname_col)) {
-    supp_inventory$file_name <- basename(supp_inventory[[fname_col]])
-  } else {
-    url_col <- find_column(supp_inventory, c("url", "URL"))
-    if (!is.na(url_col)) {
-      supp_inventory$file_name <- basename(supp_inventory[[url_col]])
-    } else {
-      supp_inventory$file_name <- basename(rownames(supp_inventory))
-    }
-  }
-  write_tsv(supp_inventory, file.path(dirs$manifest, paste0(gse_id, "_supplementary_inventory.tsv")))
-}
-supp_names <- if (nrow(supp_inventory)) supp_inventory$file_name else character()
-
-ncbi_counts_advisory_error <- NA_character_
-ncbi_counts_geoquery_advisory <- if (rnaseq_advisory_geoquery_api_available) {
-  tryCatch(
-    isTRUE(GEOquery::hasRNASeqQuantifications(gse_id)),
-    error = function(e) {
-      ncbi_counts_advisory_error <<- conditionMessage(e)
-      NA
-    }
+if (inherits(soft_file, "error")) {
+  series_soft_access_failed <- inherits(
+    soft_file, "sop_geo_external_access_failure"
+  )
+  series_soft_fetch_error <- gsub(
+    "[\t\r\n]+", " ", conditionMessage(soft_file)
+  )
+  log_message(
+    "WARNING", "Could not retrieve full-Series SOFT evidence: ",
+    series_soft_fetch_error
   )
 } else {
-  NA
+  soft_path <- as.character(soft_file)[1L]
+  if (is.na(soft_path) || !nzchar(soft_path) || !file.exists(soft_path)) {
+    series_soft_fetch_error <-
+      "Series SOFT acquisition did not return an existing local file."
+    soft_path <- NA_character_
+    log_message("WARNING", series_soft_fetch_error)
+  }
 }
 
+series_soft_supplementary_result <- if (
+  !is.na(soft_path) && file.exists(soft_path)
+) {
+  tryCatch(
+    read_series_soft_supplementary_inventory(soft_path, gse_id),
+    error = identity
+  )
+} else {
+  simpleError(series_soft_fetch_error %||% "Series SOFT is unavailable.")
+}
+if (inherits(series_soft_supplementary_result, "error")) {
+  series_soft_inventory_error <- gsub(
+    "[\t\r\n]+", " ",
+    conditionMessage(series_soft_supplementary_result)
+  )
+  series_soft_supplementary_result <- list(
+    accession = gse_id,
+    inventory = empty_supplementary_inventory(),
+    audit = data.frame(
+      position = integer(), raw_value = character(),
+      normalized_url = character(), file_name = character(),
+      parse_status = character(), reason = character(),
+      provenance = character(), stringsAsFactors = FALSE
+    ),
+    status = if (isTRUE(series_soft_access_failed)) {
+      "access_failed"
+    } else {
+      "parse_failed"
+    },
+    candidate_count = 0L,
+    error_detail = series_soft_inventory_error
+  )
+  log_message(
+    "WARNING", "Could not parse Series SOFT supplementary inventory: ",
+    series_soft_inventory_error
+  )
+}
+
+log_message("INFO", "Inspecting live supplementary directory inventory...")
+directory_url <- geo_supplementary_directory_url(gse_id)
+directory_listing_fn <- function(url) {
+  with_bounded_network_retry(
+    resource_role = "supplementary_directory",
+    url = url,
+    operation_fn = function(attempt) read_geo_directory_listing_once(url),
+    logger_fn = network_log
+  )
+}
+directory_supplementary_result <-
+  retrieve_directory_supplementary_inventory(
+    gse_id, listing_fn = directory_listing_fn
+  )
+if (!identical(directory_supplementary_result$access_status, "available")) {
+  directory_detail <- directory_supplementary_result$error_detail
+  if (is.na(directory_detail) || !nzchar(directory_detail)) {
+    directory_detail <- paste0(
+      "rows=", directory_supplementary_result$response_row_count,
+      "; parse_outcome=", directory_supplementary_result$parse_outcome
+    )
+  }
+  log_message(
+    "WARNING", "Supplementary directory inventory status=",
+    directory_supplementary_result$access_status, "; ", directory_detail
+  )
+}
+
+supplementary_inventory_merge <- merge_supplementary_inventories(
+  series_soft_supplementary_result, directory_supplementary_result
+)
+supp_inventory <- supplementary_inventory_merge$inventory
+supp_names <- if (nrow(supp_inventory)) {
+  supp_inventory$file_name
+} else {
+  character()
+}
+selected_candidate_provenance <- NA_character_
+write_supplementary_inventory_report <- function(
+    selected_candidate = NA_character_) {
+  write_tsv(
+    build_supplementary_inventory_evidence(
+      supplementary_inventory_merge,
+      directory_supplementary_result,
+      selected_candidate = selected_candidate
+    ),
+    evidence_paths$supplementary_inventory
+  )
+}
+write_tsv(
+  series_soft_supplementary_result$audit,
+  evidence_paths$series_soft_supplementary_audit
+)
+write_tsv(
+  directory_supplementary_result$audit,
+  evidence_paths$directory_supplementary_audit
+)
+write_supplementary_inventory_report()
+log_message(
+  "INFO", "Supplementary inventory merge status=",
+  supplementary_inventory_merge$inventory_status,
+  "; Series_SOFT_candidates=",
+  supplementary_inventory_merge$series_soft_candidate_count,
+  "; directory_candidates=",
+  supplementary_inventory_merge$directory_candidate_count
+)
+
+ncbi_counts_advisory_error <- NA_character_
 ncbi_counts_probe_error <- NA_character_
+ncbi_counts_probe_access_failure <- FALSE
 ncbi_download_links <- if (rnaseq_geoquery_api_available) {
   tryCatch(
     {
-      link_getter <- get(
-        "getGSEDownloadPageURLs", envir = asNamespace("GEOquery"),
-        inherits = FALSE
+      links <- with_bounded_network_retry(
+        resource_role = "ncbi_link_inventory",
+        url = ncbi_geo_download_page_url(gse_id),
+        operation_fn = function(attempt) {
+          get_gse_download_page_urls_once(gse_id)
+        },
+        logger_fn = network_log
       )
-      safe_character(unlist(link_getter(gse_id), use.names = FALSE))
+      safe_character(unlist(links, use.names = FALSE))
     },
     error = function(e) {
+      ncbi_counts_probe_access_failure <<- inherits(
+        e, "sop_geo_external_access_failure"
+      )
       ncbi_counts_probe_error <<- conditionMessage(e)
+      ncbi_counts_advisory_error <<- conditionMessage(e)
       character()
     }
   )
 } else {
   character()
+}
+ncbi_counts_geoquery_advisory <- if (
+  rnaseq_advisory_geoquery_api_available &&
+  is.na(ncbi_counts_probe_error)
+) {
+  raw_link_getter <- get(
+    "getRNAQuantRawCountsURL", envir = asNamespace("GEOquery"),
+    inherits = FALSE
+  )
+  advisory_links <- ncbi_download_links
+  class(advisory_links) <- c("geoDownloadLinks", class(advisory_links))
+  length(raw_link_getter(advisory_links)) > 0L
+} else {
+  NA
 }
 ncbi_link_validation <- audit_ncbi_rnaseq_links(ncbi_download_links)
 ncbi_counts_available <- isTRUE(ncbi_link_validation$available)
@@ -3711,7 +6436,11 @@ ncbi_counts_annotation_url_count <- length(ncbi_link_validation$annotation_urls)
 ncbi_counts_probe_status <- if (!rnaseq_geoquery_api_available) {
   "not_probed_api_unavailable"
 } else if (!is.na(ncbi_counts_probe_error)) {
-  "link_inventory_failed"
+  if (isTRUE(ncbi_counts_probe_access_failure)) {
+    "EXTERNAL_ACCESS_FAILURE"
+  } else {
+    "link_inventory_failed"
+  }
 } else if (isTRUE(ncbi_counts_geoquery_advisory) &&
            ncbi_link_validation$status %in% c(
              "not_available_no_links", "not_available_no_genuine_links"
@@ -5237,11 +7966,21 @@ parse_expression_table <- function(path, metadata = NULL) {
 }
 
 download_supplementary_file <- function(file_name) {
-  GEOquery::getGEOSuppFiles(
-    gse_id, makeDirectory = FALSE, baseDir = dirs$source,
-    fetch_files = TRUE, filter_regex = paste0("^", escape_regex(file_name), "$")
-  )
+  inventory_index <- which(supp_inventory$file_name == file_name)
+  if (length(inventory_index) != 1L) {
+    stop(
+      "Supplementary download requires one unique inventory URL for: ",
+      file_name
+    )
+  }
+  inventory_row <- supp_inventory[inventory_index, , drop = FALSE]
+  candidate_provenance <- inventory_row$provenance[[1L]]
   candidate_path <- file.path(dirs$source, file_name)
+  candidate_path <- download_network_file(
+    inventory_row$url[[1L]], candidate_path,
+    resource_role = "supplementary_file",
+    logger_fn = network_log
+  )
   if (!file.exists(candidate_path)) {
     hits <- list.files(dirs$source, recursive = TRUE, full.names = TRUE)
     matched_hits <- hits[basename(hits) == file_name]
@@ -5250,6 +7989,7 @@ download_supplementary_file <- function(file_name) {
   if (is.na(candidate_path) || !file.exists(candidate_path)) {
     stop("Supplementary file was not downloaded successfully: ", file_name)
   }
+  attr(candidate_path, "inventory_provenance") <- candidate_provenance
   candidate_path
 }
 
@@ -5405,6 +8145,18 @@ record_source_decision <- function(priority, source, available, attempted,
     status = status,
     selected = as.character(selected),
     detail = detail,
+    inventory_source = supplementary_inventory_merge$inventory_source,
+    series_soft_candidate_count =
+      supplementary_inventory_merge$series_soft_candidate_count,
+    directory_candidate_count =
+      supplementary_inventory_merge$directory_candidate_count,
+    inventory_merge_status =
+      supplementary_inventory_merge$inventory_status,
+    inventory_conflict_status =
+      supplementary_inventory_merge$conflict_status,
+    directory_access_status =
+      directory_supplementary_result$access_status,
+    selected_candidate_provenance = selected_candidate_provenance,
     stringsAsFactors = FALSE
   )
 }
@@ -5467,22 +8219,20 @@ if (study_class$technology == "microarray") {
     if (!is_geo_expression_object(x)) return(NULL)
     tryCatch(extract_geo_sample_metadata(x), error = function(e) NULL)
   })
-  soft_path <- NA_character_
   expected_gsm <- NULL
 
   if (ncbi_counts_available) {
     log_message(
       "INFO",
-      "Retrieving authoritative full-Series SOFT membership before NCBI counts."
+      "Reading authoritative full-Series SOFT membership before NCBI counts."
     )
     soft_membership <- tryCatch(
       {
-        soft_file <- GEOquery::getGEOfile(
-          gse_id, amount = "full", destdir = dirs$source
-        )
-        soft_path <- as.character(soft_file)[1L]
         if (is.na(soft_path) || !nzchar(soft_path) || !file.exists(soft_path)) {
-          stop("getGEOfile did not return an existing full-Series SOFT file.")
+          stop(
+            "Full-Series SOFT discovery evidence is unavailable: ",
+            series_soft_fetch_error
+          )
         }
         read_series_soft_membership(soft_path, gse_id)
       },
@@ -5506,19 +8256,56 @@ if (study_class$technology == "microarray") {
         build_gsematrix_roster_crosscheck_report(expected_gsm, gsematrix_gsm),
         evidence_paths$gsematrix_roster_crosscheck
       )
+      raw_count_url <- ncbi_link_validation$raw_count_urls[[1L]]
+      annotation_url <- ncbi_link_validation$annotation_urls[[1L]]
+      raw_count_path <- NA_character_
+      series_metadata_objects <- Filter(
+        is_geo_expression_object, gse_list
+      )
+      series_metadata_object <- if (length(series_metadata_objects)) {
+        series_metadata_objects[[1L]]
+      } else {
+        NULL
+      }
       log_message(
-        "INFO", "Probing standardized raw-count header before getRNASeqData()."
+        "INFO",
+        "Acquiring the standardized raw-count file before the coverage gate."
       )
       ncbi_result <- run_ncbi_expected_sample_gates(
         expected_gsm = expected_gsm,
-        raw_count_url = ncbi_link_validation$raw_count_urls[[1L]],
-        read_header_fn = read_ncbi_standardized_count_header,
+        raw_count_url = raw_count_url,
+        read_header_fn = function(url) {
+          raw_count_path <<- download_network_file(
+            url,
+            file.path(dirs$source, ncbi_download_filename(url)),
+            resource_role = "ncbi_uniform_counts",
+            logger_fn = network_log
+          )
+          read_ncbi_standardized_count_header(raw_count_path)
+        },
         retrieve_ncbi_fn = function() {
           log_message(
             "INFO",
-            "Downloading preferred NCBI uniformly computed RNA-seq counts..."
+            "Acquiring NCBI annotation and constructing the preferred ",
+            "uniformly computed RNA-seq count object from local files."
           )
-          GEOquery::getRNASeqData(gse_id)
+          annotation_path <- download_network_file(
+            annotation_url,
+            file.path(
+              dirs$source, ncbi_download_filename(annotation_url)
+            ),
+            resource_role = "ncbi_annotation",
+            logger_fn = network_log
+          )
+          if (is.na(raw_count_path) || !file.exists(raw_count_path)) {
+            stop(
+              "The locally acquired raw-count file was not available for reuse."
+            )
+          }
+          build_ncbi_rnaseq_data_from_local_files(
+            raw_count_path, annotation_path, annotation_url,
+            series_metadata_object
+          )
         },
         extract_payload_fn = function(x) {
           extract_geo_payload(x, preferred_assay = "counts")
@@ -5674,6 +8461,42 @@ if (study_class$technology == "microarray") {
     prepare_lower_routes()
     ranked <- lower_route_state$ranked
     series_payload <- lower_route_state$series_payload
+    if (isTRUE(supplementary_inventory_merge$blocked)) {
+      access_indeterminate <- identical(
+        supplementary_inventory_merge$inventory_status,
+        "indeterminate_access_failure"
+      )
+      detail <- if (access_indeterminate) {
+        paste0(
+          "EXTERNAL_ACCESS_FAILURE: both Series SOFT and live directory ",
+          "supplementary inventories were indeterminate after bounded ",
+          "network acquisition failures."
+        )
+      } else {
+        paste0(
+          "Series SOFT and live directory supplementary inventories conflict; ",
+          "Series_SOFT_urls=",
+          paste(
+            supplementary_inventory_merge$series_soft_urls, collapse = ";"
+          ),
+          "; directory_urls=",
+          paste(
+            supplementary_inventory_merge$directory_urls, collapse = ";"
+          ),
+          ". Automatic supplementary selection is blocked."
+        )
+      }
+      status <- if (access_indeterminate) {
+        "EXTERNAL_ACCESS_FAILURE"
+      } else {
+        "inventory_conflict"
+      }
+      record_source_decision(
+        2L, "Author supplementary expression table", TRUE, FALSE,
+        status, FALSE, detail
+      )
+      return(make_route_result("blocked", status, detail))
+    }
     fallback_from_incomplete_ncbi <-
       identical(ncbi_result$outcome, "rejected") &&
       identical(
@@ -5767,6 +8590,18 @@ if (study_class$technology == "microarray") {
           download_supplementary_file(candidate),
           error = function(e) e
         )
+        if (inherits(
+          candidate_path, "sop_geo_external_access_failure"
+        )) {
+          detail <- conditionMessage(candidate_path)
+          record_source_decision(
+            2L, "Author supplementary expression table", TRUE, TRUE,
+            "EXTERNAL_ACCESS_FAILURE", FALSE, detail
+          )
+          return(make_route_result(
+            "blocked", "EXTERNAL_ACCESS_FAILURE", detail
+          ))
+        }
         if (inherits(candidate_path, "error")) {
           candidate_results[[candidate]] <- list(
             valid = FALSE, parsed = NULL, mapping_audit = data.frame(),
@@ -5911,9 +8746,20 @@ if (study_class$technology == "microarray") {
     } else if (identical(candidate_selection$status, "accepted")) {
       candidate <- candidate_selection$selected_candidate
       parsed <- candidate_results[[candidate]]$parsed
+      selected_candidate_provenance <<- supp_inventory$provenance[
+        match(candidate, supp_inventory$file_name)
+      ][[1L]]
+      write_supplementary_inventory_report(candidate)
       record_source_decision(
         2L, "Author supplementary expression table", TRUE, TRUE,
-        "accepted", TRUE, paste0("Unique validated candidate: ", candidate)
+        "accepted", TRUE,
+        paste0(
+          "Unique validated candidate: ", candidate,
+          "; inventory_merge_status=",
+          supplementary_inventory_merge$inventory_status,
+          "; selected_candidate_provenance=",
+          selected_candidate_provenance
+        )
       )
       log_message("INFO", "Selected uniquely validated supplementary expression file: ", candidate)
       record_source_decision(
@@ -7994,14 +10840,15 @@ if (!is.null(collapsed$expr)) {
 #   when applicable. The visualization copy never replaces the original scale.
 #
 # PROVENANCE
-#   README.md summarizes the run for users. The machine-readable Manifest,
-#   package/API tables, session information, source/mapping reports, log and
-#   exact script copy record how the result was produced.
+#   README.md summarizes the run for users. The canonical run/QC/configuration
+#   and artifact records, package/API tables, session information,
+#   source/mapping reports, log and exact script copy record how the result was
+#   produced.
 #
 # FINALIZATION ORDER
 #   1. Write data, reports and provenance.
 #   2. Close the final log and replace RUNNING with SUCCESS.
-#   3. Calculate checksums, excluding the checksum file from itself.
+#   3. Write and validate the deterministic SHA-256 artifact inventory.
 #   4. Archive an existing result only when replacement was approved.
 #   5. Rename the completed staging directory to the final project path.
 #
@@ -9161,16 +12008,8 @@ methods_draft <- build_methods_draft(
   collapse_methods = actual_collapse_methods
 )
 
-# Save the exact script used.
-script_arg <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
-if (length(script_arg)) {
-  script_path <- sub("^--file=", "", script_arg[1])
-  if (file.exists(script_path)) {
-    file.copy(script_path,
-              file.path(dirs$scripts, basename(script_path)),
-              overwrite = TRUE)
-  }
-}
+# The exact executable was copied and hashed when staging was established so
+# retained failures and successes use the same script-identity contract.
 
 # Package versions and GEOquery API capabilities were already written by the
 # early-provenance coordinator. Rewriting them here could create contradictory
@@ -9529,16 +12368,153 @@ annotation_manifest <- data.frame(
   ),
   stringsAsFactors = FALSE
 )
-manifest <- rbind(manifest, annotation_manifest)
-if (anyDuplicated(manifest$field)) {
-  stop("Success manifest contains duplicate field names.")
+detailed_run_facts <- rbind(manifest, annotation_manifest)
+if (anyDuplicated(detailed_run_facts$field)) {
+  stop("Detailed run facts contain duplicate field names.")
 }
-write_tsv(manifest, evidence_paths$run_manifest)
-utils::capture.output(sessionInfo(), file = evidence_paths$final_session_info)
+
+annotation_machine_status <- if (
+  identical(annotation_snapshot_status, "available")
+) {
+  "AVAILABLE"
+} else if (!is.null(annotation_snapshot_spec)) {
+  "MISSING_REQUIRED"
+} else {
+  "NOT_APPLICABLE"
+}
+gene_machine_status <- if (!is.null(collapsed$expr)) {
+  "GENERATED"
+} else if (identical(annotation_machine_status, "MISSING_REQUIRED")) {
+  "NOT_GENERATED_MISSING_REFERENCE"
+} else {
+  "NOT_APPLICABLE"
+}
+action_required_code <- if (
+  identical(annotation_machine_status, "MISSING_REQUIRED") &&
+    is.null(collapsed$expr)
+) {
+  "MANUAL_SCIENTIFIC_REVIEW"
+} else if (review_notes$note_count > 0L) {
+  "REVIEW_NOTES"
+} else {
+  "NONE"
+}
+qc_summary <- build_success_qc_summary(
+  accession = gse_id,
+  technology = study_class$technology,
+  selected_source_type = selected_source,
+  expression_scale = scale_class$type,
+  sample_count = ncol(expr),
+  annotation_reference_status = annotation_machine_status,
+  gene_level_status = gene_machine_status,
+  feature_row_count = nrow(expr),
+  gene_row_count = if (is.null(collapsed$expr)) {
+    NA_integer_
+  } else {
+    nrow(collapsed$expr)
+  },
+  source_fallback = source_fallback_from_incomplete_ncbi,
+  annotation_excluded_count = gene_level_features_excluded,
+  duplicate_group_count = gene_level_duplicate_groups
+)
+overall_qc_status <- derive_overall_qc_status("SUCCESS", qc_summary$status)
+configuration_snapshot <- build_configuration_snapshot(
+  accession = gse_id,
+  annotation_reference_filename = if (is.null(annotation_snapshot_spec)) {
+    NA_character_
+  } else {
+    basename(annotation_snapshot_spec$snapshot_path)
+  },
+  annotation_reference_sha256 = if (
+    identical(annotation_snapshot_status, "available")
+  ) {
+    annotation_snapshot$manifest$file_sha256
+  } else {
+    NA_character_
+  }
+)
+write_canonical_tsv(
+  configuration_snapshot, evidence_paths$configuration_snapshot
+)
+write_canonical_tsv(qc_summary, evidence_paths$qc_summary)
+run_manifest <- build_run_manifest_record(
+  accession = gse_id,
+  run_id = run_id,
+  run_status = "SUCCESS",
+  overall_qc_status = overall_qc_status,
+  action_required_code = action_required_code,
+  pipeline_name = PIPELINE_NAME,
+  pipeline_version = PIPELINE_VERSION,
+  script_filename = script_identity$filename,
+  script_sha256 = script_identity$sha256,
+  run_started_at = run_started_at,
+  run_completed_at = run_completed_at,
+  technology = study_class$technology,
+  expression_scale = scale_class$type,
+  selected_source_type = selected_source,
+  selected_source_name = selected_source_name,
+  sample_count = ncol(expr),
+  sample_mapping_status = "COMPLETE",
+  feature_row_count = nrow(expr),
+  gene_row_count = if (is.null(collapsed$expr)) {
+    NA_integer_
+  } else {
+    nrow(collapsed$expr)
+  },
+  annotation_reference_status = annotation_machine_status,
+  annotation_reference_id = if (
+    identical(annotation_machine_status, "NOT_APPLICABLE")
+  ) {
+    NA_character_
+  } else {
+    ANNOTATION_REFERENCE_ID
+  },
+  annotation_reference_release = if (
+    identical(annotation_machine_status, "NOT_APPLICABLE")
+  ) {
+    NA_character_
+  } else {
+    ANNOTATION_REFERENCE_RELEASE
+  },
+  gene_level_status = gene_machine_status,
+  qc_summary_path = file.path(
+    "09_manifest", basename(evidence_paths$qc_summary)
+  ),
+  configuration_snapshot_path = file.path(
+    "09_manifest", basename(evidence_paths$configuration_snapshot)
+  ),
+  artifact_inventory_path = file.path(
+    "09_manifest", basename(evidence_paths$artifact_inventory)
+  ),
+  run_log_path = file.path("08_logs", basename(log_file))
+)
+write_canonical_tsv(run_manifest, evidence_paths$run_manifest)
+writeLines(
+  utils::capture.output(sessionInfo()), evidence_paths$final_session_info,
+  useBytes = TRUE
+)
+
+failure_context$technology <- study_class$technology
+failure_context$expression_scale <- scale_class$type
+failure_context$selected_source_type <- selected_source
+failure_context$selected_source_name <- selected_source_name
+failure_context$sample_count <- ncol(expr)
+failure_context$sample_mapping_status <- "COMPLETE"
+failure_context$feature_row_count <- nrow(expr)
+failure_context$gene_row_count <- if (is.null(collapsed$expr)) {
+  NA_integer_
+} else {
+  nrow(collapsed$expr)
+}
+failure_context$annotation_reference_status <- annotation_machine_status
+failure_context$annotation_reference_id <- run_manifest$annotation_reference_id
+failure_context$annotation_reference_release <-
+  run_manifest$annotation_reference_release
+failure_context$gene_level_status <- gene_machine_status
 
 log_message("INFO", "Workflow completed successfully.")
 log_message("INFO", "Final publication target: ", final_project_dir)
-log_message("INFO", "Closing the run log before checksum generation.")
+log_message("INFO", "Closing the run log before artifact inventory generation.")
 close_logging()
 
 unlink(status_path("RUNNING"), force = TRUE)
@@ -9550,13 +12526,66 @@ write_status(
   )
 )
 
-# Checksums are generated only after the final log and SUCCESS marker are
-# complete. Paths are relative so they remain valid after staging is renamed.
-checksum_path <- evidence_paths$file_checksums
-all_outputs <- list.files(project_dir, recursive = TRUE, full.names = TRUE)
-all_outputs <- setdiff(all_outputs, checksum_path)
-checksums <- file_checksum(all_outputs, root = project_dir)
-write_tsv(checksums, checksum_path)
+# The inventory is the final staged file. It replaces the v0.6.2 MD5/mtime
+# checksum table with deterministic project-relative SHA-256 records.
+matrix_metadata <- data.frame(
+  relative_path = file.path(
+    "03_expression", basename(expression_source_path)
+  ),
+  rows = nrow(expr),
+  columns = ncol(expr),
+  data_level = "feature",
+  expression_scale = scale_class$type,
+  stringsAsFactors = FALSE
+)
+if (!is.null(collapsed$expr)) {
+  matrix_metadata <- rbind(
+    matrix_metadata,
+    data.frame(
+      relative_path = file.path(
+        "03_expression",
+        paste0(gse_id, "_expression_gene_level.tsv")
+      ),
+      rows = nrow(collapsed$expr),
+      columns = ncol(collapsed$expr),
+      data_level = "gene",
+      expression_scale = scale_class$type,
+      stringsAsFactors = FALSE
+    )
+  )
+}
+if (identical(visualization_output_status, "generated")) {
+  visualization_rows <- if (is.null(collapsed$expr)) {
+    nrow(expr)
+  } else {
+    nrow(collapsed$expr)
+  }
+  matrix_metadata <- rbind(
+    matrix_metadata,
+    data.frame(
+      relative_path = visualization_output_file,
+      rows = visualization_rows,
+      columns = ncol(expr),
+      data_level = if (identical(
+        visualization_input_level, "gene_level"
+      )) {
+        "gene"
+      } else {
+        "feature"
+      },
+      expression_scale = "log2_visualization_copy",
+      stringsAsFactors = FALSE
+    )
+  )
+}
+artifact_inventory <- build_artifact_inventory(
+  project_dir, gse_id, "SUCCESS", evidence_paths$artifact_inventory,
+  matrix_metadata = matrix_metadata
+)
+write_canonical_tsv(
+  artifact_inventory, evidence_paths$artifact_inventory
+)
+validate_machine_record_schema(project_dir, gse_id)
 
 archived_existing <- FALSE
 if (file.exists(final_project_dir)) {
@@ -9657,13 +12686,6 @@ execute_pipeline <- function(gse_id) {
       failed_run_retained <- FALSE
       if (!is.null(failed_dir) && dir.exists(failed_dir)) {
         failed_status <- file.path(failed_dir, "FAILED")
-        failure_manifest <- file.path(
-          failed_dir, "09_manifest", paste0(toupper(trimws(gse_id)), "_failure_manifest.tsv")
-        )
-        try(cat(paste0("error_message: ", error_text, "\n"),
-                file = failed_status, append = TRUE), silent = TRUE)
-        try(cat(paste0("error_message\t", error_text, "\n"),
-                file = failure_manifest, append = TRUE), silent = TRUE)
         retained_run_id <- if (
           !is.null(run_context$run_id) &&
           length(run_context$run_id) == 1L &&
@@ -9674,26 +12696,65 @@ execute_pipeline <- function(gse_id) {
         } else {
           "Not available"
         }
-        try(
+        classification <- classify_failure_record(error_text)
+        retained_context <- run_context$failure_context
+        if (is.environment(retained_context)) {
+          old_root <- normalizePath(
+            retained_context$project_dir,
+            winslash = "/", mustWork = FALSE
+          )
+          old_prefix <- paste0(old_root, "/")
+          retained_context$evidence_paths <- lapply(
+            retained_context$evidence_paths,
+            function(path) {
+              normalized <- normalizePath(
+                path, winslash = "/", mustWork = FALSE
+              )
+              if (startsWith(normalized, old_prefix)) {
+                file.path(
+                  failed_dir,
+                  substring(normalized, nchar(old_prefix) + 1L)
+                )
+              } else {
+                path
+              }
+            }
+          )
+          retained_context$project_dir <- failed_dir
+          retained_context$failure_reason <- error_text
+          retained_context$requested_run_status <-
+            classification$run_status
           writeLines(
-            build_failure_readme(
-              gse_id = gse_id,
-              pipeline_version = PIPELINE_VERSION,
-              run_id = retained_run_id,
-              reason = error_text,
-              project_dir = failed_dir
+            c(
+              paste0("status: ", classification$run_status),
+              paste0("pipeline: ", PIPELINE_NAME, " v", PIPELINE_VERSION),
+              paste0("gse_id: ", toupper(trimws(gse_id))),
+              paste0("run_id: ", retained_run_id),
+              paste0(
+                "time: ",
+                format(
+                  retained_context$run_completed_at,
+                  "%Y-%m-%d %H:%M:%S %Z"
+                )
+              ),
+              paste0("error_message: ", error_text)
             ),
-            file.path(failed_dir, "README.md")
-          ),
-          silent = TRUE
-        )
+            failed_status, useBytes = TRUE
+          )
+          write_failure_machine_records(
+            retained_context, failed_dir, classification
+          )
+        }
         message("[FATAL] Failed run retained at: ", failed_dir)
         failed_run_retained <- TRUE
       }
       message("[FATAL] ", error_text)
       if (failed_run_retained) {
         stop(
-          "SOP-GEO-001 failed. Review the FAILED record, failure manifest, and run log if present.",
+          paste0(
+            "SOP-GEO-001 failed. Review the FAILED record, canonical run ",
+            "manifest, QC summary and run log if present."
+          ),
           call. = FALSE
         )
       }

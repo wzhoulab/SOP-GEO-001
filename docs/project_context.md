@@ -6,13 +6,18 @@ SOP-GEO-001 is internal laboratory research software for retrieving and
 harmonizing processed bulk gene-expression data from NCBI GEO while preserving
 source evidence, sample identity, scientific uncertainty, and run provenance.
 
-## Current release-candidate content
+## Current release content
 
-This tree contains formal v0.6.2 release-candidate content. Internal Stable
-Production Release identity remains conditional on a future PI-approved
-annotated `v0.6.2` tag. The current version is `0.6.2`; the CLI is
-`Rscript SOP_GEO_001_v0.6.2.R <GSE_ACCESSION>`, with `--help` and `--version`
-as non-network informational actions.
+This tree contains formal v0.6.3 release content. It carries Internal Stable
+Production Release identity only when obtained from the PI-approved annotated
+`v0.6.3` tag. The current version is `0.6.3`; the CLI is
+`Rscript SOP_GEO_001_v0.6.3.R <GSE_ACCESSION>`, with `--help` and `--version`
+as non-network informational actions. The formal executable was promoted from
+approved development commit `3d0eb370d5251ce30a66000086fcefb5be4abb6f`
+using release-identity replacements only.
+
+The formal v0.6.2 executable and annotated tag remain unmodified historical
+release identities.
 
 The `SOP_GEO_expression_pipeline_v0.5.1.R` and v0.5.0 scripts and annotated tags
 remain unmodified historical release identities. The v0.6.0 executable was
@@ -26,6 +31,18 @@ and current executable filename references.
 The v0.6.2 executable was promoted from approved feature commit
 `7b4f666941032220aba6b21f1106128e61bcc4ec` by changing only release identity
 and current executable filename references.
+
+## v0.6.3 machine-record boundary
+
+Schema v1 defines one-row success/failure run identity, fixed-order QC,
+effective configuration and a project-relative SHA-256 artifact inventory.
+Package versions and `sessionInfo()` remain detailed environment records.
+Scientific evidence stays in `07_reports/`, execution history stays in
+`08_logs/`, and canonical final state stays in `09_manifest/`.
+
+The complete interface is in `docs/machine_record_schema_v1.md`. It does not
+add structured event logging, doctor/preflight behavior, a maintenance CLI,
+new scientific QC or historical run-directory migration.
 
 ## Retained RNA-seq source decision
 
