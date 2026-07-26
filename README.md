@@ -5,15 +5,16 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-This working tree contains SOP-GEO-001 v0.6.2 formal release-candidate content.
-Internal Stable Production Release identity remains conditional on a future
-PI-approved annotated `v0.6.2` tag.
+This working tree contains SOP-GEO-001 v0.6.3 development content. It does not
+carry Stable Production Release identity. The formal v0.6.2 identity remains
+attached only to its existing PI-approved annotated tag.
 
-- The current version is `0.6.2`, recorded in `VERSION`.
+- The current version is `0.6.3-dev`, recorded in `VERSION`.
 - The CLI entry point is
-  `Rscript SOP_GEO_001_v0.6.2.R <GSE_ACCESSION>`; `--help` and
+  `Rscript SOP_GEO_001_v0.6.3-dev.R <GSE_ACCESSION>`; `--help` and
   `--version` are non-network informational actions.
-- Release preparation does not create, move or approve the `v0.6.2` tag.
+- The annotated `v0.6.2` tag and its formal executable identity remain
+  unmodified.
 - The annotated `v0.6.1` tag and its formal executable identity remain
   unmodified.
 - The annotated `v0.6.0` tag and its historical executable identity remain

@@ -50,10 +50,17 @@ V062_DEVELOPMENT_SCRIPT <- "SOP_GEO_001_v0.6.2-dev.R"
 EXPECTED_V062_DEVELOPMENT_LINES <- 9748L
 EXPECTED_V062_DEVELOPMENT_SHA256 <-
   "00d6c38d76770c9a87b7c2c5a38e527a46610881a4890c7ac4904094dc0afd40"
-CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.2.R"
+EXPECTED_V062_TAG_OBJECT <-
+  "a6f9a18d9ed8bec32af56c516e26cc46f59b1a3e"
+EXPECTED_V062_PEELED_COMMIT <-
+  "c2749bfffa93e40a7ee654e05ef1d0d56bf5464e"
+EXPECTED_V062_TREE <-
+  "b8f32044fb969e1ad0a7b65b334761d089c1f583"
+V062_FORMAL_SCRIPT <- "SOP_GEO_001_v0.6.2.R"
 EXPECTED_V062_FORMAL_LINES <- 9748L
 EXPECTED_V062_FORMAL_SHA256 <-
   "76faf2206d619fef40c40014f734eef44e96352410ee3c6418c546c967310c3f"
+CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.3-dev.R"
 SNAPSHOT_CHECKSUM_MANIFEST <-
   "validation/ensembl110_annotation_snapshot_artifacts.sha256"
 EXPECTED_SNAPSHOT_CHECKSUMS <- c(
@@ -420,16 +427,64 @@ run_fixture_contract_test("historical v0.6.1 tag identity is exact", function() 
   )
 })
 
-run_fixture_contract_test("v0.6.2 formal candidate identity is exact", function() {
-  expect_true(file.exists(CANDIDATE_SCRIPT), "v0.6.2 formal script is missing.")
+run_fixture_contract_test("historical v0.6.2 tag identity is exact", function() {
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.6.2"))[[1L]],
+    EXPECTED_V062_TAG_OBJECT,
+    "Historical v0.6.2 annotated tag object changed."
+  )
+  expect_identical(
+    git_output(c("cat-file", "-t", "refs/tags/v0.6.2"))[[1L]],
+    "tag",
+    "Historical v0.6.2 tag is not annotated."
+  )
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.6.2^{}"))[[1L]],
+    EXPECTED_V062_PEELED_COMMIT,
+    "Historical v0.6.2 peeled commit changed."
+  )
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.6.2^{tree}"))[[1L]],
+    EXPECTED_V062_TREE,
+    "Historical v0.6.2 tree changed."
+  )
+  historical_lines <- git_output(c(
+    "show", paste0("refs/tags/v0.6.2:", V062_FORMAL_SCRIPT)
+  ))
+  historical_sha_output <- suppressWarnings(system(
+    paste0(
+      "git show refs/tags/v0.6.2:", V062_FORMAL_SCRIPT,
+      " | sha256sum"
+    ),
+    intern = TRUE
+  ))
+  historical_sha <- strsplit(
+    historical_sha_output[[1L]], "[[:space:]]+"
+  )[[1L]][[1L]]
+  expect_identical(
+    length(historical_lines), EXPECTED_V062_FORMAL_LINES,
+    "Historical v0.6.2 script line count changed."
+  )
+  expect_identical(
+    historical_sha, EXPECTED_V062_FORMAL_SHA256,
+    "Historical v0.6.2 script SHA-256 changed."
+  )
+})
+
+run_fixture_contract_test("v0.6.3 development identity is exact", function() {
+  expect_true(file.exists(CANDIDATE_SCRIPT), "v0.6.3 development script is missing.")
   expect_identical(
     Sys.glob("SOP_GEO_001_v*.R"),
     CANDIDATE_SCRIPT,
-    "The unified formal SOP script is not unique."
+    "The unified SOP script candidate is not unique."
   )
   expect_true(
     !file.exists(V062_DEVELOPMENT_SCRIPT),
     "The v0.6.2 development script remains as a second current entry point."
+  )
+  expect_true(
+    !file.exists(V062_FORMAL_SCRIPT),
+    "The v0.6.2 formal script remains as a second current entry point."
   )
   expect_true(
     !file.exists("SOP_GEO_001_v0.6.1.R"),
@@ -445,41 +500,33 @@ run_fixture_contract_test("v0.6.2 formal candidate identity is exact", function(
   )
   lines <- readLines(CANDIDATE_SCRIPT, warn = FALSE)
   expect_identical(
-    length(lines), EXPECTED_V062_FORMAL_LINES,
-    "v0.6.2 formal script line count changed."
-  )
-  expect_identical(
-    sha256_file(CANDIDATE_SCRIPT), EXPECTED_V062_FORMAL_SHA256,
-    "v0.6.2 formal script SHA-256 changed."
-  )
-  expect_identical(
-    sum(lines == "# Version: 0.6.2"), 1L,
-    "v0.6.2 formal header identity is missing or duplicated."
+    sum(lines == "# Version: 0.6.3-dev"), 1L,
+    "v0.6.3 development header identity is missing or duplicated."
   )
   expect_identical(
     sum(lines == paste0(
-      "# Status: Internal Stable Production Release only when obtained from ",
-      "the PI-approved annotated v0.6.2 tag"
+      "# Status: Internal Development Candidate; ",
+      "not a stable production release"
     )),
     1L,
-    "v0.6.2 formal status is missing or duplicated."
+    "v0.6.3 development status is missing or duplicated."
   )
   expect_identical(
-    sum(lines == 'PIPELINE_VERSION <- "0.6.2"'), 1L,
-    "v0.6.2 PIPELINE_VERSION is missing or duplicated."
+    sum(lines == 'PIPELINE_VERSION <- "0.6.3-dev"'), 1L,
+    "v0.6.3 PIPELINE_VERSION is missing or duplicated."
   )
   expect_identical(
     sum(lines == paste0(
-      '  "Usage: Rscript SOP_GEO_001_v0.6.2.R ',
+      '  "Usage: Rscript SOP_GEO_001_v0.6.3-dev.R ',
       '<GSE_ACCESSION>",'
     )),
     1L,
-    "v0.6.2 CLI usage identity is missing or duplicated."
+    "v0.6.3 CLI usage identity is missing or duplicated."
   )
   expect_identical(
     paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
-    "0.6.2",
-    "Repository VERSION is not v0.6.2."
+    "0.6.3-dev",
+    "Repository VERSION is not v0.6.3-dev."
   )
   expect_identical(
     readLines(SNAPSHOT_CHECKSUM_MANIFEST, warn = FALSE),
@@ -489,7 +536,7 @@ run_fixture_contract_test("v0.6.2 formal candidate identity is exact", function(
 })
 
 run_fixture_contract_test(
-  "v0.6.2 promotion changes only approved identity lines",
+  "historical v0.6.2 promotion changed only approved identity lines",
   function() {
     expect_identical(
       git_output(c("rev-parse", V062_FUNCTIONAL_BASELINE))[[1L]],
@@ -561,7 +608,9 @@ run_fixture_contract_test(
       expected_formal_lines[[positions]] <- approved_to[[i]]
     }
     expect_identical(
-      readLines(CANDIDATE_SCRIPT, warn = FALSE),
+      git_output(c(
+        "show", paste0("refs/tags/v0.6.2:", V062_FORMAL_SCRIPT)
+      )),
       expected_formal_lines,
       "Formal v0.6.2 executable differs beyond approved identity replacements."
     )
@@ -1430,16 +1479,17 @@ run_v060_behavior_test(
   function() {
     require_candidate()
     expect_true(
-      grepl("# Version: 0.6.2", candidate_text, fixed = TRUE) &&
+      grepl("# Version: 0.6.3-dev", candidate_text, fixed = TRUE) &&
         grepl(
-          'PIPELINE_VERSION <- "0.6.2"',
+          'PIPELINE_VERSION <- "0.6.3-dev"',
           candidate_text, fixed = TRUE
         ) &&
         identical(
           paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
-          "0.6.2"
+          "0.6.3-dev"
         ) &&
         !file.exists(V062_DEVELOPMENT_SCRIPT) &&
+        !file.exists(V062_FORMAL_SCRIPT) &&
         !file.exists("SOP_GEO_001_v0.6.1.R") &&
         !file.exists("SOP_GEO_001_v0.6.1-dev.R") &&
         !file.exists("SOP_GEO_001_v0.6.0.R") &&
@@ -3221,7 +3271,7 @@ cat(
 
 success <-
   fixture_contract_passes == fixture_tests_run &&
-  fixture_tests_run == 18L &&
+  fixture_tests_run == 19L &&
   expected_v051_failures_detected == expected_failure_tests_run &&
   expected_failure_tests_run == 12L &&
   v060_behavior_passes == v060_behavior_tests_run &&
