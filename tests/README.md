@@ -22,9 +22,20 @@ bash tests/run_all_offline_tests.sh
 
 The unified runner executes the Phase 1A suite first and stops if it fails. It
 then runs the Phase 1B historical v0.5.0 CLI suite, the Phase 0C historical
-v0.5.1 release suite, and the current v0.6.2 annotation/reporting contract
-suite. No phase performs a valid-GSE production run, accesses the network,
-installs packages, or creates `Lab_Project`.
+v0.5.1 release suite, the current v0.6 annotation/reporting contract suite,
+the v0.6.3 bounded-acquisition suite.
+No phase performs a valid-GSE production run, accesses the network, installs
+packages, or creates `Lab_Project`.
+
+The v0.6.3 bounded-acquisition suite can also be run directly:
+
+```sh
+bash tests/run_v0.6.3_network_retry_tests.sh
+```
+
+It injects fake HTTP and transport conditions to verify retry classification,
+backoff, fresh calls, partial-file cleanup, local reuse, logging and unchanged
+GSE186775 coverage/fallback contracts without making a network request.
 
 ## Phase 1A offline regression entry point
 

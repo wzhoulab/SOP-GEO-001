@@ -71,6 +71,15 @@ matrix is independently validated against metadata parsed from the full Series
 SOFT roster and exactly one candidate must pass the parser, mapping, coverage,
 scale and bijection contracts.
 
+## Network acquisition contract
+
+Required public GEO/NCBI HTTPS resources use at most three transport attempts
+with bounded backoff. Only approved transient access failures are retried;
+content parsing, source routing, sample mapping, scale validation, annotation
+and collapse are each evaluated once. Completed run-local files are reused,
+and an exhausted transient request remains an external-access failure rather
+than being reported as resource absence.
+
 ## Real-GEO validation scope
 
 - GSE164073 passed 32/32 annotation acceptance checks: source expression

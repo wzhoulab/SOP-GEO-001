@@ -2,6 +2,15 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 0.6.3-dev - 2026-07-25
+
+- Added a three-attempt bounded retry boundary for transient public GEO/NCBI
+  acquisition failures, with fresh requests, 2/5-second backoff, auditable
+  attempt logging and no retry of parsing or scientific validation.
+- Added attempt-specific partial-file cleanup and run-local reuse for Series
+  SOFT, Series Matrix, standardized counts/annotation, supplementary files and
+  required GPL/GSM metadata; no fixed IP, Cookie or browser header is used.
+
 ## 0.6.2 - 2026-07-25
 
 - Promoted `SOP_GEO_001_v0.6.2.R` from approved feature commit

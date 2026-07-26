@@ -326,6 +326,355 @@ parse_cli_args <- function(args) {
 }
 
 # ============================================================================
+# BOUNDED GEO/NCBI NETWORK ACQUISITION
+# ============================================================================
+# Retry is limited to one idempotent network acquisition. Parsing, source
+# selection, sample mapping, scientific validation, annotation, collapse and
+# publication are deliberately outside this boundary.
+
+approved_ncbi_geo_url <- function(url) {
+  if (!is.character(url) || length(url) != 1L || is.na(url)) return(FALSE)
+  match <- regexec(
+    "^https://([^/?#]+)(/[^?#]*)?(?:[?#].*)?$",
+    trimws(url), ignore.case = TRUE, perl = TRUE
+  )
+  fields <- regmatches(trimws(url), match)[[1L]]
+  if (length(fields) < 2L) return(FALSE)
+  hostname <- tolower(fields[[2L]])
+  path <- if (length(fields) >= 3L && nzchar(fields[[3L]])) {
+    fields[[3L]]
+  } else {
+    "/"
+  }
+  hostname %in% c(
+    "ftp.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov", "ncbi.nlm.nih.gov"
+  ) && startsWith(path, "/geo/")
+}
+
+network_url_hostname <- function(url) {
+  if (!is.character(url) || length(url) != 1L || is.na(url)) {
+    return("unknown")
+  }
+  host <- sub(
+    "^https://([^/?#]+).*$", "\\1", trimws(url),
+    ignore.case = TRUE, perl = TRUE
+  )
+  if (identical(host, trimws(url))) "unknown" else tolower(host)
+}
+
+network_condition_url <- function(error, fallback_url) {
+  candidates <- c(
+    tryCatch(error$request$url, error = function(e) NULL),
+    tryCatch(error$resp$url, error = function(e) NULL),
+    tryCatch(error$url, error = function(e) NULL),
+    fallback_url
+  )
+  candidates <- as.character(candidates)
+  candidates <- candidates[
+    !is.na(candidates) & nzchar(candidates) &
+      grepl("^https://", candidates, ignore.case = TRUE)
+  ]
+  if (length(candidates)) candidates[[1L]] else fallback_url
+}
+
+network_condition_http_status <- function(error) {
+  candidates <- suppressWarnings(as.integer(c(
+    tryCatch(error$status, error = function(e) NA_integer_),
+    tryCatch(error$status_code, error = function(e) NA_integer_),
+    tryCatch(error$resp$status_code, error = function(e) NA_integer_)
+  )))
+  candidates <- candidates[!is.na(candidates) & candidates >= 100L &
+                             candidates <= 599L]
+  if (length(candidates)) return(candidates[[1L]])
+  NA_integer_
+}
+
+classify_network_condition <- function(error, fallback_url) {
+  actual_url <- network_condition_url(error, fallback_url)
+  approved <- approved_ncbi_geo_url(actual_url)
+  status <- network_condition_http_status(error)
+  detail <- tolower(conditionMessage(error))
+  transport_condition <- inherits(error, c(
+    "httr2_failure", "curl_error", "sop_geo_transport_error"
+  ))
+  category <- "non_network_error"
+  network_failure <- FALSE
+  retryable <- FALSE
+
+  if (!is.na(status)) {
+    network_failure <- TRUE
+    category <- paste0("http_", status)
+    retryable <- approved && status %in% c(
+      403L, 408L, 429L, 500L, 502L, 503L, 504L
+    )
+  } else if (inherits(error, "sop_geo_zero_byte_transport")) {
+    network_failure <- TRUE
+    category <- "zero_byte_transport"
+    retryable <- approved
+  } else if (transport_condition && grepl(
+    "tls.*(unexpected eof|non-properly terminated)|unexpected eof.*tls",
+    detail, perl = TRUE
+  )) {
+    network_failure <- TRUE
+    category <- "tls_unexpected_eof"
+    retryable <- approved
+  } else if (transport_condition && grepl(
+    "connection reset|recv failure|reset by peer", detail, perl = TRUE
+  )) {
+    network_failure <- TRUE
+    category <- "connection_reset"
+    retryable <- approved
+  } else if (transport_condition &&
+             grepl("timed? out|timeout", detail, perl = TRUE)) {
+    network_failure <- TRUE
+    category <- "timeout"
+    retryable <- approved
+  } else if (transport_condition && grepl(
+    "could not resolve|couldn't resolve|temporary failure in name resolution|name or service not known",
+    detail, perl = TRUE
+  )) {
+    network_failure <- TRUE
+    category <- "temporary_dns_failure"
+    retryable <- approved
+  }
+
+  if (network_failure && !approved) {
+    category <- "unapproved_hostname"
+    retryable <- FALSE
+  }
+  list(
+    network_failure = network_failure,
+    retryable = retryable,
+    category = category,
+    http_status = status,
+    url = actual_url,
+    hostname = network_url_hostname(actual_url),
+    resource_absent = !is.na(status) && status %in% c(404L, 410L)
+  )
+}
+
+new_network_failure_condition <- function(resource_role, info, detail) {
+  absent <- isTRUE(info$resource_absent)
+  prefix <- if (absent) "RESOURCE_ABSENT" else "EXTERNAL_ACCESS_FAILURE"
+  message <- paste0(
+    prefix, ": resource_role=", resource_role,
+    "; hostname=", info$hostname,
+    "; category=", info$category,
+    if (!is.na(info$http_status)) {
+      paste0("; http_status=", info$http_status)
+    } else {
+      ""
+    },
+    "; detail=", gsub("[\t\r\n]+", " ", detail)
+  )
+  structure(
+    list(
+      message = message, call = NULL, resource_role = resource_role,
+      hostname = info$hostname, category = info$category,
+      http_status = info$http_status, retryable = info$retryable,
+      url = info$url
+    ),
+    class = c(
+      if (absent) "sop_geo_resource_absent" else
+        "sop_geo_external_access_failure",
+      "error", "condition"
+    )
+  )
+}
+
+network_retry_log_line <- function(resource_role, attempt, max_attempts,
+                                   hostname, http_status, category,
+                                   retryable, final_status) {
+  paste0(
+    "NETWORK_ACQUISITION resource_role=", resource_role,
+    " attempt=", attempt,
+    " max_attempts=", max_attempts,
+    " hostname=", hostname,
+    " http_status=", if (is.na(http_status)) "NA" else http_status,
+    " error_category=", category,
+    " retryable=", if (isTRUE(retryable)) "TRUE" else "FALSE",
+    " final=", final_status
+  )
+}
+
+with_bounded_network_retry <- function(
+    resource_role, url, operation_fn, max_attempts = 3L,
+    backoff_seconds = c(2, 5), sleep_fn = Sys.sleep,
+    logger_fn = NULL, zero_byte_check_fn = NULL, cleanup_fn = NULL) {
+  if (!approved_ncbi_geo_url(url)) {
+    stop("Network acquisition URL is not an approved public NCBI/GEO HTTPS URL.")
+  }
+  if (!is.character(resource_role) || length(resource_role) != 1L ||
+      is.na(resource_role) || !nzchar(resource_role)) {
+    stop("Network acquisition resource_role must be one non-empty value.")
+  }
+  max_attempts <- as.integer(max_attempts)
+  if (length(max_attempts) != 1L || is.na(max_attempts) ||
+      max_attempts < 1L) {
+    stop("max_attempts must be a positive integer.")
+  }
+  if (!is.function(operation_fn) || !is.function(sleep_fn)) {
+    stop("Network acquisition operation and sleep dependencies must be functions.")
+  }
+  if (!is.null(logger_fn) && !is.function(logger_fn)) {
+    stop("Network acquisition logger must be NULL or a function.")
+  }
+  if (!is.null(zero_byte_check_fn) && !is.function(zero_byte_check_fn)) {
+    stop("zero_byte_check_fn must be NULL or a function.")
+  }
+  if (!is.null(cleanup_fn) && !is.function(cleanup_fn)) {
+    stop("cleanup_fn must be NULL or a function.")
+  }
+  if (max_attempts > 1L &&
+      length(backoff_seconds) < max_attempts - 1L) {
+    stop("backoff_seconds must cover every possible retry.")
+  }
+
+  emit <- function(line) {
+    if (!is.null(logger_fn)) logger_fn(line)
+    invisible(line)
+  }
+  last_error <- NULL
+  for (attempt in seq_len(max_attempts)) {
+    result <- tryCatch(operation_fn(attempt), error = identity)
+    zero_byte <- FALSE
+    if (!is.null(zero_byte_check_fn)) {
+      zero_byte <- isTRUE(tryCatch(
+        zero_byte_check_fn(result, attempt),
+        error = function(e) FALSE
+      ))
+    }
+    if (!inherits(result, "error") && !zero_byte) {
+      status <- attr(result, "network_http_status", exact = TRUE)
+      if (is.null(status) || length(status) != 1L) status <- NA_integer_
+      emit(network_retry_log_line(
+        resource_role, attempt, max_attempts,
+        network_url_hostname(url), as.integer(status), "none", FALSE,
+        "success"
+      ))
+      return(result)
+    }
+    if (zero_byte) {
+      result <- structure(
+        list(message = "Expected non-empty network resource returned zero bytes.",
+             call = NULL),
+        class = c("sop_geo_zero_byte_transport", "error", "condition")
+      )
+    }
+    last_error <- result
+    info <- classify_network_condition(result, url)
+    will_retry <- isTRUE(info$retryable) && attempt < max_attempts
+    emit(network_retry_log_line(
+      resource_role, attempt, max_attempts, info$hostname,
+      info$http_status, info$category, info$retryable,
+      if (will_retry) "retrying" else "failure"
+    ))
+    if (!is.null(cleanup_fn)) {
+      try(cleanup_fn(attempt, result), silent = TRUE)
+    }
+    if (will_retry) {
+      sleep_fn(backoff_seconds[[attempt]])
+      next
+    }
+    if (isTRUE(info$network_failure)) {
+      stop(new_network_failure_condition(
+        resource_role, info, conditionMessage(result)
+      ))
+    }
+    stop(result)
+  }
+  stop(last_error)
+}
+
+download_network_file <- function(
+    url, destination, resource_role, max_attempts = 3L,
+    backoff_seconds = c(2, 5), sleep_fn = Sys.sleep,
+    logger_fn = NULL, perform_fn = NULL) {
+  if (file.exists(destination) && !dir.exists(destination) &&
+      isTRUE(file.info(destination)$size > 0)) {
+    if (!is.null(logger_fn)) {
+      logger_fn(network_retry_log_line(
+        resource_role, 0L, max_attempts, network_url_hostname(url),
+        NA_integer_, "local_reuse", FALSE, "success"
+      ))
+    }
+    return(destination)
+  }
+  if (file.exists(destination) && !dir.exists(destination) &&
+      identical(as.numeric(file.info(destination)$size), 0)) {
+    unlink(destination)
+  }
+  dir.create(dirname(destination), recursive = TRUE, showWarnings = FALSE)
+  if (is.null(perform_fn)) {
+    perform_fn <- function(request_url, part_path, attempt) {
+      timeout_seconds <- max(getOption("timeout"), 120)
+      request <- httr2::request(request_url)
+      request <- httr2::req_timeout(request, timeout_seconds)
+      response <- httr2::req_perform(request, path = part_path)
+      if (!approved_ncbi_geo_url(httr2::resp_url(response))) {
+        stop("Network acquisition redirected to an unapproved URL.")
+      }
+      httr2::resp_status(response)
+    }
+  }
+  if (!is.function(perform_fn)) stop("perform_fn must be a function.")
+
+  result <- with_bounded_network_retry(
+    resource_role = resource_role,
+    url = url,
+    max_attempts = max_attempts,
+    backoff_seconds = backoff_seconds,
+    sleep_fn = sleep_fn,
+    logger_fn = logger_fn,
+    operation_fn = function(attempt) {
+      part_path <- paste0(destination, ".attempt-", attempt, ".part")
+      if (file.exists(part_path)) unlink(part_path)
+      completed <- FALSE
+      on.exit({
+        if (!completed && file.exists(part_path)) unlink(part_path)
+      }, add = TRUE)
+      status <- perform_fn(url, part_path, attempt)
+      status <- suppressWarnings(as.integer(status))
+      if (length(status) != 1L || is.na(status)) {
+        stop("Network performer did not return one HTTP status.")
+      }
+      if (!status %in% c(200L, 206L)) {
+        stop(structure(
+          list(
+            message = paste0("HTTP ", status, " while downloading resource."),
+            call = NULL, status = status, url = url
+          ),
+          class = c(paste0("sop_geo_http_", status), "error", "condition")
+        ))
+      }
+      if (!file.exists(part_path) ||
+          !isTRUE(file.info(part_path)$size > 0)) {
+        stop(structure(
+          list(
+            message = "Expected non-empty network resource returned zero bytes.",
+            call = NULL, url = url
+          ),
+          class = c(
+            "sop_geo_zero_byte_transport", "error", "condition"
+          )
+        ))
+      }
+      if (file.exists(destination)) {
+        stop("Refusing to overwrite an existing acquisition destination.")
+      }
+      if (!isTRUE(file.rename(part_path, destination))) {
+        stop("Could not atomically publish the downloaded network resource.")
+      }
+      completed <- TRUE
+      output <- destination
+      attr(output, "network_http_status") <- status
+      output
+    }
+  )
+  unname(as.character(result)[[1L]])
+}
+
+# ============================================================================
 # RNA-SEQ EXPECTED-SAMPLE COVERAGE -- SOURCE-SAFE CONTROL PLANE
 # ============================================================================
 # These helpers use base R only. They are top-level so offline tests can source
@@ -495,12 +844,107 @@ geo_series_stub <- function(accession) {
   )
 }
 
+geo_full_series_soft_url <- function(accession) {
+  accession <- toupper(trimws(as.character(accession)))
+  paste0(
+    "https://ftp.ncbi.nlm.nih.gov/geo/series/",
+    geo_series_stub(accession), "/", accession, "/soft/",
+    accession, "_family.soft.gz"
+  )
+}
+
+geo_series_matrix_directory_url <- function(accession) {
+  accession <- toupper(trimws(as.character(accession)))
+  paste0(
+    "https://ftp.ncbi.nlm.nih.gov/geo/series/",
+    geo_series_stub(accession), "/", accession, "/matrix/"
+  )
+}
+
 geo_supplementary_directory_url <- function(accession) {
   accession <- toupper(trimws(as.character(accession)))
   paste0(
     "https://ftp.ncbi.nlm.nih.gov/geo/series/",
     geo_series_stub(accession), "/", accession, "/suppl/"
   )
+}
+
+geo_gsm_soft_url <- function(accession) {
+  accession <- toupper(trimws(as.character(accession)))
+  if (length(accession) != 1L || is.na(accession) ||
+      !grepl("^GSM[0-9]+$", accession)) {
+    stop("GSM metadata accession must match ^GSM[0-9]+$.")
+  }
+  paste0(
+    "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?targ=self&acc=",
+    accession, "&form=text&view=full"
+  )
+}
+
+geo_gpl_soft_url <- function(accession) {
+  accession <- toupper(trimws(as.character(accession)))
+  if (length(accession) != 1L || is.na(accession) ||
+      !grepl("^GPL[0-9]+$", accession)) {
+    stop("GPL metadata accession must match ^GPL[0-9]+$.")
+  }
+  paste0(
+    "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?targ=self&acc=",
+    accession, "&form=text&view=full"
+  )
+}
+
+ncbi_geo_download_page_url <- function(accession) {
+  accession <- toupper(trimws(as.character(accession)))
+  geo_series_stub(accession)
+  paste0("https://ncbi.nlm.nih.gov/geo/download/?acc=", accession)
+}
+
+ncbi_download_filename <- function(url) {
+  if (!is.character(url) || length(url) != 1L || is.na(url) ||
+      !grepl("[?&]file=", url)) {
+    stop("NCBI download URL does not contain one file parameter.")
+  }
+  encoded <- sub("^.*[?&]file=([^&]+).*$", "\\1", url, perl = TRUE)
+  decoded <- utils::URLdecode(encoded)
+  if (!nzchar(decoded) || !identical(decoded, basename(decoded)) ||
+      decoded %in% c(".", "..")) {
+    stop("NCBI download URL contains an unsafe file parameter.")
+  }
+  decoded
+}
+
+read_geo_directory_listing_once <- function(url) {
+  timeout_seconds <- max(getOption("timeout"), 120)
+  request <- httr2::request(url)
+  request <- httr2::req_timeout(request, timeout_seconds)
+  response <- httr2::req_perform(request)
+  if (!approved_ncbi_geo_url(httr2::resp_url(response))) {
+    stop("GEO directory request redirected to an unapproved URL.")
+  }
+  document <- xml2::read_html(httr2::resp_body_string(response))
+  hrefs <- xml2::xml_text(xml2::xml_find_all(document, "//a/@href"))
+  grep("^G", hrefs, value = TRUE)
+}
+
+get_gse_download_page_urls_once <- function(accession) {
+  timeout_seconds <- 15
+  request <- httr2::request(
+    "https://ncbi.nlm.nih.gov/geo/download/"
+  )
+  request <- httr2::req_timeout(request, timeout_seconds)
+  request <- httr2::req_url_query(request, acc = accession)
+  response <- httr2::req_perform(request)
+  if (!approved_ncbi_geo_url(httr2::resp_url(response))) {
+    stop("NCBI download-page request redirected to an unapproved URL.")
+  }
+  document <- rvest::read_html(httr2::resp_body_string(response))
+  links <- rvest::html_attr(rvest::html_elements(document, "a"), "href")
+  links <- sub(
+    "^/geo/", "https://www.ncbi.nlm.nih.gov/geo/", links
+  )
+  links <- sub("^ftp://", "https://", links)
+  class(links) <- c("geoDownloadLinks", class(links))
+  links
 }
 
 normalize_ncbi_geo_supplementary_url <- function(
@@ -752,7 +1196,11 @@ retrieve_directory_supplementary_inventory <- function(
   response <- tryCatch(listing_fn(directory_url), error = identity)
   if (inherits(response, "error")) {
     detail <- gsub("[\t\r\n]+", " ", conditionMessage(response))
-    access_status <- if (grepl("403|Forbidden", detail, ignore.case = TRUE)) {
+    access_status <- if (inherits(
+      response, "sop_geo_external_access_failure"
+    )) {
+      "connection_failed"
+    } else if (grepl("403|Forbidden", detail, ignore.case = TRUE)) {
       "http_403"
     } else if (grepl("timed? out|timeout", detail, ignore.case = TRUE)) {
       "timeout"
@@ -856,7 +1304,15 @@ merge_supplementary_inventories <- function(series_soft_result,
   directory_urls <- unique(directory$url)
   soft_nonempty <- length(soft_urls) > 0L
   directory_nonempty <- length(directory_urls) > 0L
-  merge_status <- if (soft_nonempty && directory_nonempty &&
+  soft_access_failed <- identical(
+    series_soft_result$status, "access_failed"
+  )
+  directory_access_failed <- identical(
+    directory_result$request_status, "failed"
+  )
+  merge_status <- if (soft_access_failed && directory_access_failed) {
+    "indeterminate_access_failure"
+  } else if (soft_nonempty && directory_nonempty &&
                       setequal(soft_urls, directory_urls)) {
     "corroborated"
   } else if (soft_nonempty && !directory_nonempty) {
@@ -892,6 +1348,9 @@ merge_supplementary_inventories <- function(series_soft_result,
     }))
     rownames(merged) <- NULL
     inventory_source <- "conflicting_sources"
+  } else if (identical(merge_status, "indeterminate_access_failure")) {
+    merged <- empty_supplementary_inventory()
+    inventory_source <- "indeterminate"
   } else {
     merged <- empty_supplementary_inventory()
     inventory_source <- "none"
@@ -905,7 +1364,9 @@ merge_supplementary_inventories <- function(series_soft_result,
     } else {
       "none"
     },
-    blocked = identical(merge_status, "conflict"),
+    blocked = merge_status %in% c(
+      "conflict", "indeterminate_access_failure"
+    ),
     series_soft_candidate_count = nrow(soft),
     directory_candidate_count = nrow(directory),
     series_soft_urls = soft_urls,
@@ -1289,7 +1750,19 @@ parse_ncbi_standardized_count_header <- function(header_line) {
 
 read_ncbi_standardized_count_header <- function(raw_count_url,
                                                 connection_factory_fn = function(x) {
-                                                  gzcon(url(x, open = "rb"))
+                                                  if (grepl(
+                                                    "^https://", x,
+                                                    ignore.case = TRUE
+                                                  )) {
+                                                    gzcon(url(x, open = "rb"))
+                                                  } else if (grepl(
+                                                    "[.]gz$", x,
+                                                    ignore.case = TRUE
+                                                  )) {
+                                                    gzfile(x, open = "rt")
+                                                  } else {
+                                                    file(x, open = "rt")
+                                                  }
                                                 },
                                                 read_lines_fn = readLines) {
   if (!is.function(connection_factory_fn) || !is.function(read_lines_fn)) {
@@ -1532,7 +2005,11 @@ run_ncbi_expected_sample_gates <- function(expected_gsm, raw_count_url,
   header_result <- tryCatch(read_header_fn(raw_count_url), error = identity)
   if (inherits(header_result, "error")) {
     return(make_route_result(
-      "blocked", "coverage_probe_failed", conditionMessage(header_result)
+      "blocked",
+      if (inherits(
+        header_result, "sop_geo_external_access_failure"
+      )) "EXTERNAL_ACCESS_FAILURE" else "coverage_probe_failed",
+      conditionMessage(header_result)
     ))
   }
   header_audit <- tryCatch(
@@ -1596,7 +2073,11 @@ run_ncbi_expected_sample_gates <- function(expected_gsm, raw_count_url,
   ncbi_object <- tryCatch(retrieve_ncbi_fn(), error = identity)
   if (inherits(ncbi_object, "error")) {
     return(make_route_result(
-      "blocked", "retrieval_failed", conditionMessage(ncbi_object),
+      "blocked",
+      if (inherits(
+        ncbi_object, "sop_geo_external_access_failure"
+      )) "EXTERNAL_ACCESS_FAILURE" else "retrieval_failed",
+      conditionMessage(ncbi_object),
       coverage_audits = list(gate1)
     ))
   }
@@ -2356,6 +2837,15 @@ sink(log_con, type = "message", append = TRUE)
 log_message <- function(level = "INFO", ...) {
   message(sprintf("[%s] [%s] %s", format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
                   level, paste0(..., collapse = "")))
+}
+
+network_log <- function(message) {
+  level <- if (grepl("final=failure", message, fixed = TRUE)) {
+    "WARNING"
+  } else {
+    "INFO"
+  }
+  log_message(level, message)
 }
 
 log_message("INFO", "Starting ", PIPELINE_NAME, " v", PIPELINE_VERSION)
@@ -3358,45 +3848,118 @@ extract_geo_payload <- function(x, preferred_assay = NULL) {
 }
 
 get_geo_series_objects <- function(accession, destination) {
-  call_args <- list(
-    GEO = accession,
-    GSEMatrix = TRUE,
-    getGPL = TRUE,
-    destdir = destination
+  directory_url <- geo_series_matrix_directory_url(accession)
+  matrix_files <- with_bounded_network_retry(
+    resource_role = "series_matrix",
+    url = directory_url,
+    operation_fn = function(attempt) {
+      read_geo_directory_listing_once(directory_url)
+    },
+    logger_fn = network_log
   )
-  available_args <- names(formals(GEOquery::getGEO))
-  # New GEOquery releases support returnType; request the modern object while
-  # retaining a common adapter for older releases that return ExpressionSet.
-  if ("returnType" %in% available_args) {
-    call_args$returnType <- "SummarizedExperiment"
+  matrix_files <- unique(as.character(matrix_files))
+  unsafe <- is.na(matrix_files) | !nzchar(matrix_files) |
+    basename(matrix_files) != matrix_files |
+    grepl("[?#]", matrix_files)
+  if (any(unsafe)) {
+    stop("Series Matrix directory returned an unsafe filename.")
   }
-  # GPL information is requested because probe-to-gene annotation is part of
-  # the microarray SOP output. Some GEO records have unavailable or malformed
-  # GPL data; in that case retain the expression matrix but mark the fallback
-  # explicitly so its annotation is never mislabeled as GPL-derived.
-  retrieval <- tryCatch(
-    list(
-      result = do.call(GEOquery::getGEO, call_args),
-      gpl_annotation_mode = "GPL_included"
-    ),
-    error = function(gpl_error) {
+  if (!length(matrix_files)) {
+    result <- list()
+    attr(result, "sop_gpl_annotation_mode") <- "SeriesMatrix_unavailable"
+    return(result)
+  }
+
+  matrix_paths <- vapply(matrix_files, function(file_name) {
+    download_network_file(
+      paste0(directory_url, file_name),
+      file.path(destination, file_name),
+      resource_role = "series_matrix",
+      logger_fn = network_log
+    )
+  }, character(1))
+  names(matrix_paths) <- matrix_files
+
+  gpl_annotation_mode <- "GPL_included"
+  result <- lapply(matrix_paths, function(matrix_path) {
+    matrix_without_gpl <- GEOquery::getGEO(
+      filename = matrix_path, destdir = destination, getGPL = FALSE
+    )
+    matrix_object <- if (is.list(matrix_without_gpl) &&
+                         length(matrix_without_gpl) == 1L) {
+      matrix_without_gpl[[1L]]
+    } else {
+      matrix_without_gpl
+    }
+    gpl_id <- geo_platform_id(matrix_object)
+    gpl_result <- tryCatch(
+      {
+        if (is.na(gpl_id) || !grepl("^GPL[0-9]+$", gpl_id)) {
+          stop("Series Matrix did not identify one valid GPL accession.")
+        }
+        download_network_file(
+          geo_gpl_soft_url(gpl_id),
+          file.path(destination, paste0(gpl_id, ".soft.gz")),
+          resource_role = "gpl_metadata", logger_fn = network_log
+        )
+        GEOquery::getGEO(
+          filename = matrix_path, destdir = destination, getGPL = TRUE
+        )
+      },
+      error = identity
+    )
+    if (inherits(gpl_result, "sop_geo_external_access_failure")) {
+      stop(gpl_result)
+    }
+    if (inherits(gpl_result, "error")) {
       log_message(
         "WARNING",
-        "Series Matrix retrieval with GPL annotation failed; retrying without GPL data. ",
-        conditionMessage(gpl_error)
+        "Series Matrix GPL annotation was unavailable or malformed; ",
+        "using the already parsed local matrix without GPL data. ",
+        conditionMessage(gpl_result)
       )
-      call_args$getGPL <- FALSE
-      list(
-        result = do.call(GEOquery::getGEO, call_args),
-        gpl_annotation_mode = "SeriesMatrix_fallback_without_GPL"
-      )
+      gpl_annotation_mode <<- "SeriesMatrix_fallback_without_GPL"
+      matrix_without_gpl
+    } else {
+      gpl_result
     }
-  )
-  result <- retrieval$result
-  if (is_geo_expression_object(result)) result <- list(result)
-  if (is.null(result)) result <- list()
-  attr(result, "sop_gpl_annotation_mode") <- retrieval$gpl_annotation_mode
+  })
+  names(result) <- matrix_files
+  attr(result, "sop_gpl_annotation_mode") <- gpl_annotation_mode
   result
+}
+
+build_ncbi_rnaseq_data_from_local_files <- function(
+    raw_count_path, annotation_path, annotation_url, series_object) {
+  if (!is_geo_expression_object(series_object)) {
+    stop("NCBI count construction requires one locally retrieved GEO Series object.")
+  }
+  read_counts <- get(
+    "readRNAQuantRawCounts", envir = asNamespace("GEOquery"),
+    inherits = FALSE
+  )
+  read_annotation <- get(
+    "readRNAQuantAnnotation", envir = asNamespace("GEOquery"),
+    inherits = FALSE
+  )
+  extract_genome_info <- get(
+    "urlExtractRNASeqQuantGenomeInfo", envir = asNamespace("GEOquery"),
+    inherits = FALSE
+  )
+  quantifications <- list(
+    quants = read_counts(raw_count_path),
+    annotation = read_annotation(annotation_path)
+  )
+  series_se <- methods::as(series_object, "SummarizedExperiment")
+  object_metadata <- S4Vectors::metadata(series_se)
+  object_metadata$genomeInfo <- extract_genome_info(annotation_url)
+  object_metadata$created_at <- Sys.time()
+  SummarizedExperiment::SummarizedExperiment(
+    assays = list(counts = quantifications$quants),
+    rowData = quantifications$annotation,
+    colData = SummarizedExperiment::colData(series_se),
+    metadata = object_metadata
+  )
 }
 
 # ============================================================================
@@ -4017,7 +4580,19 @@ extract_gsm_value_description <- function(gsm_object) {
   list(count = length(value_rows), description = description)
 }
 
-retrieve_gsm_value_descriptions <- function(mapping, destination) {
+retrieve_gsm_value_descriptions <- function(
+    mapping, destination,
+    retrieve_gsm_fn = function(gsm_id, destination) {
+      gsm_url <- geo_gsm_soft_url(gsm_id)
+      gsm_path <- download_network_file(
+        gsm_url, file.path(destination, paste0(gsm_id, ".soft")),
+        resource_role = "gsm_metadata", logger_fn = network_log
+      )
+      GEOquery::getGEO(
+        filename = gsm_path, GSEMatrix = FALSE, getGPL = FALSE,
+        destdir = destination
+      )
+    }) {
   required <- c("expression_column", "geo_accession")
   if (!all(required %in% colnames(mapping))) {
     stop("GSM VALUE-description fallback requires expression/GSM mapping columns.")
@@ -4045,6 +4620,9 @@ retrieve_gsm_value_descriptions <- function(mapping, destination) {
     audit$error_message <- "GEOquery Columns accessor is unavailable"
     return(list(audit = audit, summary = summarize_gsm_value_description_audit(audit)))
   }
+  if (!is.function(retrieve_gsm_fn)) {
+    stop("GSM metadata retriever must be a function.")
+  }
 
   for (i in seq_len(nrow(audit))) {
     gsm_id <- audit$geo_accession[i]
@@ -4059,15 +4637,13 @@ retrieve_gsm_value_descriptions <- function(mapping, destination) {
       ": ", gsm_id
     )
     gsm_object <- tryCatch(
-      GEOquery::getGEO(
-        GEO = gsm_id,
-        destdir = destination,
-        GSEMatrix = FALSE,
-        getGPL = FALSE
-      ),
+      retrieve_gsm_fn(gsm_id, destination),
       error = function(e) e
     )
     if (inherits(gsm_object, "error")) {
+      if (inherits(gsm_object, "sop_geo_external_access_failure")) {
+        stop(gsm_object)
+      }
       audit$retrieval_status[i] <- "retrieval_failed"
       audit$error_message[i] <- gsub(
         "[\t\r\n]+", " ", conditionMessage(gsm_object)
@@ -4157,6 +4733,7 @@ log_message("INFO", "Downloading GEO Series Matrix metadata/expression objects..
 gse_list <- tryCatch(
   get_geo_series_objects(gse_id, dirs$source),
   error = function(e) {
+    if (inherits(e, "sop_geo_external_access_failure")) stop(e)
     log_message("ERROR", "getGEO failed: ", conditionMessage(e))
     NULL
   }
@@ -4169,11 +4746,19 @@ log_message("INFO", "GEO GPL annotation mode: ", geo_gpl_annotation_mode)
 log_message("INFO", "Retrieving full-Series SOFT discovery evidence...")
 soft_path <- NA_character_
 series_soft_fetch_error <- NA_character_
+series_soft_access_failed <- FALSE
+soft_url <- geo_full_series_soft_url(gse_id)
 soft_file <- tryCatch(
-  GEOquery::getGEOfile(gse_id, amount = "full", destdir = dirs$source),
+  download_network_file(
+    soft_url, file.path(dirs$source, paste0(gse_id, ".soft.gz")),
+    resource_role = "series_soft", logger_fn = network_log
+  ),
   error = identity
 )
 if (inherits(soft_file, "error")) {
+  series_soft_access_failed <- inherits(
+    soft_file, "sop_geo_external_access_failure"
+  )
   series_soft_fetch_error <- gsub(
     "[\t\r\n]+", " ", conditionMessage(soft_file)
   )
@@ -4185,7 +4770,7 @@ if (inherits(soft_file, "error")) {
   soft_path <- as.character(soft_file)[1L]
   if (is.na(soft_path) || !nzchar(soft_path) || !file.exists(soft_path)) {
     series_soft_fetch_error <-
-      "getGEOfile did not return an existing full-Series SOFT file."
+      "Series SOFT acquisition did not return an existing local file."
     soft_path <- NA_character_
     log_message("WARNING", series_soft_fetch_error)
   }
@@ -4215,7 +4800,12 @@ if (inherits(series_soft_supplementary_result, "error")) {
       parse_status = character(), reason = character(),
       provenance = character(), stringsAsFactors = FALSE
     ),
-    status = "parse_failed", candidate_count = 0L,
+    status = if (isTRUE(series_soft_access_failed)) {
+      "access_failed"
+    } else {
+      "parse_failed"
+    },
+    candidate_count = 0L,
     error_detail = series_soft_inventory_error
   )
   log_message(
@@ -4225,9 +4815,15 @@ if (inherits(series_soft_supplementary_result, "error")) {
 }
 
 log_message("INFO", "Inspecting live supplementary directory inventory...")
-directory_listing_fn <- get(
-  "getDirListing", envir = asNamespace("GEOquery"), inherits = FALSE
-)
+directory_url <- geo_supplementary_directory_url(gse_id)
+directory_listing_fn <- function(url) {
+  with_bounded_network_retry(
+    resource_role = "supplementary_directory",
+    url = url,
+    operation_fn = function(attempt) read_geo_directory_listing_once(url),
+    logger_fn = network_log
+  )
+}
 directory_supplementary_result <-
   retrieve_directory_supplementary_inventory(
     gse_id, listing_fn = directory_listing_fn
@@ -4286,35 +4882,46 @@ log_message(
 )
 
 ncbi_counts_advisory_error <- NA_character_
-ncbi_counts_geoquery_advisory <- if (rnaseq_advisory_geoquery_api_available) {
-  tryCatch(
-    isTRUE(GEOquery::hasRNASeqQuantifications(gse_id)),
-    error = function(e) {
-      ncbi_counts_advisory_error <<- conditionMessage(e)
-      NA
-    }
-  )
-} else {
-  NA
-}
-
 ncbi_counts_probe_error <- NA_character_
+ncbi_counts_probe_access_failure <- FALSE
 ncbi_download_links <- if (rnaseq_geoquery_api_available) {
   tryCatch(
     {
-      link_getter <- get(
-        "getGSEDownloadPageURLs", envir = asNamespace("GEOquery"),
-        inherits = FALSE
+      links <- with_bounded_network_retry(
+        resource_role = "ncbi_link_inventory",
+        url = ncbi_geo_download_page_url(gse_id),
+        operation_fn = function(attempt) {
+          get_gse_download_page_urls_once(gse_id)
+        },
+        logger_fn = network_log
       )
-      safe_character(unlist(link_getter(gse_id), use.names = FALSE))
+      safe_character(unlist(links, use.names = FALSE))
     },
     error = function(e) {
+      ncbi_counts_probe_access_failure <<- inherits(
+        e, "sop_geo_external_access_failure"
+      )
       ncbi_counts_probe_error <<- conditionMessage(e)
+      ncbi_counts_advisory_error <<- conditionMessage(e)
       character()
     }
   )
 } else {
   character()
+}
+ncbi_counts_geoquery_advisory <- if (
+  rnaseq_advisory_geoquery_api_available &&
+  is.na(ncbi_counts_probe_error)
+) {
+  raw_link_getter <- get(
+    "getRNAQuantRawCountsURL", envir = asNamespace("GEOquery"),
+    inherits = FALSE
+  )
+  advisory_links <- ncbi_download_links
+  class(advisory_links) <- c("geoDownloadLinks", class(advisory_links))
+  length(raw_link_getter(advisory_links)) > 0L
+} else {
+  NA
 }
 ncbi_link_validation <- audit_ncbi_rnaseq_links(ncbi_download_links)
 ncbi_counts_available <- isTRUE(ncbi_link_validation$available)
@@ -4323,7 +4930,11 @@ ncbi_counts_annotation_url_count <- length(ncbi_link_validation$annotation_urls)
 ncbi_counts_probe_status <- if (!rnaseq_geoquery_api_available) {
   "not_probed_api_unavailable"
 } else if (!is.na(ncbi_counts_probe_error)) {
-  "link_inventory_failed"
+  if (isTRUE(ncbi_counts_probe_access_failure)) {
+    "EXTERNAL_ACCESS_FAILURE"
+  } else {
+    "link_inventory_failed"
+  }
 } else if (isTRUE(ncbi_counts_geoquery_advisory) &&
            ncbi_link_validation$status %in% c(
              "not_available_no_links", "not_available_no_genuine_links"
@@ -5859,23 +6470,11 @@ download_supplementary_file <- function(file_name) {
   inventory_row <- supp_inventory[inventory_index, , drop = FALSE]
   candidate_provenance <- inventory_row$provenance[[1L]]
   candidate_path <- file.path(dirs$source, file_name)
-  if (grepl("series_soft", candidate_provenance, fixed = TRUE)) {
-    if (!file.exists(candidate_path)) {
-      result <- utils::download.file(
-        inventory_row$url[[1L]], destfile = candidate_path, mode = "wb",
-        method = getOption("download.file.method.GEOquery")
-      )
-      if (!identical(result, 0L) && !identical(result, 0)) {
-        stop("Direct Series SOFT supplementary download failed: ", file_name)
-      }
-    }
-  } else {
-    GEOquery::getGEOSuppFiles(
-      gse_id, makeDirectory = FALSE, baseDir = dirs$source,
-      fetch_files = TRUE,
-      filter_regex = paste0("^", escape_regex(file_name), "$")
-    )
-  }
+  candidate_path <- download_network_file(
+    inventory_row$url[[1L]], candidate_path,
+    resource_role = "supplementary_file",
+    logger_fn = network_log
+  )
   if (!file.exists(candidate_path)) {
     hits <- list.files(dirs$source, recursive = TRUE, full.names = TRUE)
     matched_hits <- hits[basename(hits) == file_name]
@@ -6151,19 +6750,56 @@ if (study_class$technology == "microarray") {
         build_gsematrix_roster_crosscheck_report(expected_gsm, gsematrix_gsm),
         evidence_paths$gsematrix_roster_crosscheck
       )
+      raw_count_url <- ncbi_link_validation$raw_count_urls[[1L]]
+      annotation_url <- ncbi_link_validation$annotation_urls[[1L]]
+      raw_count_path <- NA_character_
+      series_metadata_objects <- Filter(
+        is_geo_expression_object, gse_list
+      )
+      series_metadata_object <- if (length(series_metadata_objects)) {
+        series_metadata_objects[[1L]]
+      } else {
+        NULL
+      }
       log_message(
-        "INFO", "Probing standardized raw-count header before getRNASeqData()."
+        "INFO",
+        "Acquiring the standardized raw-count file before the coverage gate."
       )
       ncbi_result <- run_ncbi_expected_sample_gates(
         expected_gsm = expected_gsm,
-        raw_count_url = ncbi_link_validation$raw_count_urls[[1L]],
-        read_header_fn = read_ncbi_standardized_count_header,
+        raw_count_url = raw_count_url,
+        read_header_fn = function(url) {
+          raw_count_path <<- download_network_file(
+            url,
+            file.path(dirs$source, ncbi_download_filename(url)),
+            resource_role = "ncbi_uniform_counts",
+            logger_fn = network_log
+          )
+          read_ncbi_standardized_count_header(raw_count_path)
+        },
         retrieve_ncbi_fn = function() {
           log_message(
             "INFO",
-            "Downloading preferred NCBI uniformly computed RNA-seq counts..."
+            "Acquiring NCBI annotation and constructing the preferred ",
+            "uniformly computed RNA-seq count object from local files."
           )
-          GEOquery::getRNASeqData(gse_id)
+          annotation_path <- download_network_file(
+            annotation_url,
+            file.path(
+              dirs$source, ncbi_download_filename(annotation_url)
+            ),
+            resource_role = "ncbi_annotation",
+            logger_fn = network_log
+          )
+          if (is.na(raw_count_path) || !file.exists(raw_count_path)) {
+            stop(
+              "The locally acquired raw-count file was not available for reuse."
+            )
+          }
+          build_ncbi_rnaseq_data_from_local_files(
+            raw_count_path, annotation_path, annotation_url,
+            series_metadata_object
+          )
         },
         extract_payload_fn = function(x) {
           extract_geo_payload(x, preferred_assay = "counts")
@@ -6320,19 +6956,40 @@ if (study_class$technology == "microarray") {
     ranked <- lower_route_state$ranked
     series_payload <- lower_route_state$series_payload
     if (isTRUE(supplementary_inventory_merge$blocked)) {
-      detail <- paste0(
-        "Series SOFT and live directory supplementary inventories conflict; ",
-        "Series_SOFT_urls=",
-        paste(supplementary_inventory_merge$series_soft_urls, collapse = ";"),
-        "; directory_urls=",
-        paste(supplementary_inventory_merge$directory_urls, collapse = ";"),
-        ". Automatic supplementary selection is blocked."
+      access_indeterminate <- identical(
+        supplementary_inventory_merge$inventory_status,
+        "indeterminate_access_failure"
       )
+      detail <- if (access_indeterminate) {
+        paste0(
+          "EXTERNAL_ACCESS_FAILURE: both Series SOFT and live directory ",
+          "supplementary inventories were indeterminate after bounded ",
+          "network acquisition failures."
+        )
+      } else {
+        paste0(
+          "Series SOFT and live directory supplementary inventories conflict; ",
+          "Series_SOFT_urls=",
+          paste(
+            supplementary_inventory_merge$series_soft_urls, collapse = ";"
+          ),
+          "; directory_urls=",
+          paste(
+            supplementary_inventory_merge$directory_urls, collapse = ";"
+          ),
+          ". Automatic supplementary selection is blocked."
+        )
+      }
+      status <- if (access_indeterminate) {
+        "EXTERNAL_ACCESS_FAILURE"
+      } else {
+        "inventory_conflict"
+      }
       record_source_decision(
         2L, "Author supplementary expression table", TRUE, FALSE,
-        "inventory_conflict", FALSE, detail
+        status, FALSE, detail
       )
-      return(make_route_result("blocked", "inventory_conflict", detail))
+      return(make_route_result("blocked", status, detail))
     }
     fallback_from_incomplete_ncbi <-
       identical(ncbi_result$outcome, "rejected") &&
@@ -6427,6 +7084,18 @@ if (study_class$technology == "microarray") {
           download_supplementary_file(candidate),
           error = function(e) e
         )
+        if (inherits(
+          candidate_path, "sop_geo_external_access_failure"
+        )) {
+          detail <- conditionMessage(candidate_path)
+          record_source_decision(
+            2L, "Author supplementary expression table", TRUE, TRUE,
+            "EXTERNAL_ACCESS_FAILURE", FALSE, detail
+          )
+          return(make_route_result(
+            "blocked", "EXTERNAL_ACCESS_FAILURE", detail
+          ))
+        }
         if (inherits(candidate_path, "error")) {
           candidate_results[[candidate]] <- list(
             valid = FALSE, parsed = NULL, mapping_audit = data.frame(),
