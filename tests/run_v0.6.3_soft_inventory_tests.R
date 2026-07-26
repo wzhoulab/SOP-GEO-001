@@ -12,7 +12,7 @@ repo_root <- normalizePath(file.path(dirname(test_script), ".."), mustWork = TRU
 old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 
-CANDIDATE <- "SOP_GEO_001_v0.6.3-dev.R"
+CANDIDATE <- "SOP_GEO_001_v0.6.3.R"
 FORMAL_V062 <- "SOP_GEO_001_v0.6.2.R"
 tests_run <- 0L
 failures <- 0L

@@ -5,14 +5,16 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-This working tree contains SOP-GEO-001 v0.6.3 development content. It does not
-carry Stable Production Release identity. The formal v0.6.2 identity remains
-attached only to its existing PI-approved annotated tag.
+This working tree contains formal SOP-GEO-001 v0.6.3 release content. It carries
+Internal Stable Production Release identity only when obtained from the
+PI-approved annotated `v0.6.3` tag.
 
-- The current version is `0.6.3-dev`, recorded in `VERSION`.
+- The current version is `0.6.3`, recorded in `VERSION`.
 - The CLI entry point is
-  `Rscript SOP_GEO_001_v0.6.3-dev.R <GSE_ACCESSION>`; `--help` and
+  `Rscript SOP_GEO_001_v0.6.3.R <GSE_ACCESSION>`; `--help` and
   `--version` are non-network informational actions.
+- The annotated `v0.6.3` tag identifies this approved release and must not be
+  moved or rebuilt.
 - The annotated `v0.6.2` tag and its formal executable identity remain
   unmodified.
 - The annotated `v0.6.1` tag and its formal executable identity remain
@@ -96,8 +98,8 @@ than being reported as resource absence.
   representative, and the already log-like input correctly omitted a redundant
   visualization transform.
 - For all three datasets, source selection, source matrix dimensions, feature
-  order, sample columns, numeric values and sample mapping were invariant to
-  the approved v0.5.1 baselines.
+  order, sample columns, numeric values, sample mapping, annotation and
+  gene-level outputs remained invariant to the approved v0.6.2 release.
 
 This evidence does not validate every GEO structure or establish that all
 RNA-seq supplementary matrices are supported. Broader route/accession coverage

@@ -11,7 +11,7 @@ test_script <- normalizePath(sub("^--file=", "", script_arg), mustWork = TRUE)
 repo_root <- normalizePath(file.path(dirname(test_script), ".."), mustWork = TRUE)
 setwd(repo_root)
 
-CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.3-dev.R"
+CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.3.R"
 FORMAL_BASELINE <- "refs/tags/v0.6.2:SOP_GEO_001_v0.6.2.R"
 
 pipeline <- new.env(parent = baseenv())

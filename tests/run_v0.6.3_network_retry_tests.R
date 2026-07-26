@@ -43,7 +43,7 @@ run_test <- function(description, fn) {
 }
 
 candidate <- normalizePath(
-  "SOP_GEO_001_v0.6.3-dev.R", mustWork = TRUE
+  "SOP_GEO_001_v0.6.3.R", mustWork = TRUE
 )
 source_root <- tempfile("sop_geo_retry_source_")
 dir.create(source_root)

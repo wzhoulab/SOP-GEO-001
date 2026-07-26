@@ -2,14 +2,20 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
-## 0.6.3-dev - 2026-07-25
+## 0.6.3 - 2026-07-26
 
+- Promoted `SOP_GEO_001_v0.6.3.R` from approved development commit
+  `3d0eb370d5251ce30a66000086fcefb5be4abb6f` using release-identity
+  replacements only.
 - Added a three-attempt bounded retry boundary for transient public GEO/NCBI
   acquisition failures, with fresh requests, 2/5-second backoff, auditable
   attempt logging and no retry of parsing or scientific validation.
 - Added attempt-specific partial-file cleanup and run-local reuse for Series
   SOFT, Series Matrix, standardized counts/annotation, supplementary files and
   required GPL/GSM metadata; no fixed IP, Cookie or browser header is used.
+- Recovered supplementary-file inventory from the official full-Series SOFT
+  record, with directory corroboration when available and an auditable SOFT
+  fallback when directory access fails.
 
 - Added schema-v1 canonical run manifest, QC summary, effective-configuration
   snapshot and SHA-256 artifact inventory with one exact success/failure
@@ -26,6 +32,9 @@ All notable repository-governance and pipeline changes will be documented here.
 - Did not add structured event logging, doctor/preflight behavior, a
   maintenance CLI, new scientific QC, JSON/YAML dependencies, multi-GSE
   project storage or historical run-directory migration.
+- Preserved the approved v0.6.2 source selection, sample mapping, expression
+  matrices, annotation and gene-level scientific outputs for GSE164073,
+  GSE186775 and GSE325374.
 
 ## 0.6.2 - 2026-07-25
 
