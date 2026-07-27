@@ -2,6 +2,30 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 0.6.4-dev - unreleased
+
+- Began the PI-approved production-simplification and test-consolidation line
+  from annotated tag `v0.6.3`; no Stable Production Release status is claimed.
+- Established machine-record schema v1 as the sole canonical run-manifest
+  contract for v0.6.3 and later, and aligned the annotation contract's record
+  responsibility without adding or changing machine fields.
+- Removed production runtime synthetic contract checks and retained their
+  high-value scientific cases in an external, base-R Stage 1 test suite.
+- Removed the unused rich field/value `manifest`/`annotation_manifest` object
+  that was no longer written or consumed after schema v1.
+- Removed the derived NCBI RNA-seq object RDS write while retaining downloaded
+  raw-count and annotation source files and all accepted scientific outputs.
+- Removed the disable-able `STOP_WHEN_UNCERTAIN` setting and made every existing
+  technology, assay, source-availability, source-ambiguity and scale stop
+  unconditional. The schema-v1 configuration key remains fixed at `TRUE`.
+- Reused the source-safe CLI GSE validator inside `main()`, reused the existing
+  machine-record SHA-256 helper for annotation snapshots, and removed three
+  unreferenced helper/variable definitions.
+- Did not change source priority, coverage/fallback, sample mapping, technology
+  or scale classification, annotation, stable gene-key selection, collapse,
+  README/output schemas, failure/publication lifecycle or network retry
+  behavior.
+
 ## 0.6.3 - 2026-07-26
 
 - Promoted `SOP_GEO_001_v0.6.3.R` from approved development commit

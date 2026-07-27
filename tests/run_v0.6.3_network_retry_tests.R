@@ -43,7 +43,7 @@ run_test <- function(description, fn) {
 }
 
 candidate <- normalizePath(
-  "SOP_GEO_001_v0.6.3.R", mustWork = TRUE
+  "SOP_GEO_001_v0.6.4-dev.R", mustWork = TRUE
 )
 source_root <- tempfile("sop_geo_retry_source_")
 dir.create(source_root)
@@ -117,7 +117,7 @@ soft_inventory_result <- function(accession = "GSE186775") {
   )
 }
 
-cat("SOP-GEO-001 v0.6.3 bounded network retry tests\n")
+cat("SOP-GEO-001 current-candidate bounded network retry tests\n")
 cat("Network/GEO/package operations: disabled by injected design\n\n")
 
 run_test("candidate sources without side effects", function() {

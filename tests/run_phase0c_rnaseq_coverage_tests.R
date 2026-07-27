@@ -352,23 +352,34 @@ run_test("historical v0.5.1 filename, version fields and source-safe CLI agree",
   invisible(invalid_messages)
 })
 
-run_test("v0.5.1 release governance documents are version-consistent", function() {
+run_test("v0.5.1 tag-tree governance documents are version-consistent", function() {
   core_documents <- c(
     "AGENTS.md", "CHANGELOG.md", "README.md", "docs/project_context.md",
     "docs/scientific_contracts.md", "tests/README.md"
   )
-  document_text <- vapply(core_documents, read_text_file, character(1))
+  read_tagged_text <- function(path) {
+    output <- git_command(c(
+      "show", paste0(RELEASE_TAG, ":", path)
+    ))$output
+    paste0(paste(output, collapse = "\n"), "\n")
+  }
+  document_text <- vapply(
+    core_documents, read_tagged_text, character(1)
+  )
   expect_true(all(grepl("0.5.1", document_text, fixed = TRUE)),
-              "A release governance document does not name v0.5.1.")
+              "A tagged release governance document does not name v0.5.1.")
   expect_true(all(!grepl("0.5.1-dev", document_text, fixed = TRUE)),
-              "A release governance document retains development identity.")
+              "A tagged release governance document retains development identity.")
   cli_documents <- c("README.md", "docs/project_context.md", "tests/README.md")
   expect_true(all(vapply(
     cli_documents,
     function(path) grepl(
-      "SOP_GEO_expression_pipeline_v0.5.1.R", read_text_file(path), fixed = TRUE
-    ), logical(1)
-  )), "A CLI governance document names the wrong release file.")
+      "SOP_GEO_expression_pipeline_v0.5.1.R",
+      read_tagged_text(path),
+      fixed = TRUE
+    ),
+    logical(1)
+  )), "A tagged CLI governance document names the wrong release file.")
 })
 
 run_test("annotated v0.5.1 tag object, commit and script identity remain pinned", function() {

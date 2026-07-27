@@ -22,10 +22,30 @@ bash tests/run_all_offline_tests.sh
 
 The unified runner executes the Phase 1A suite first and stops if it fails. It
 then runs the Phase 1B historical v0.5.0 CLI suite, the Phase 0C historical
-v0.5.1 release suite, the current v0.6 annotation/reporting contract suite,
-the v0.6.3 bounded-acquisition suite and the schema-v1 machine-record suite.
-No phase performs a valid-GSE production run, accesses the network, installs
-packages, or creates `Lab_Project`.
+v0.5.1 release suite, the v0.6.4 Stage 1 zero-scientific-change suite, the
+existing v0.6 annotation/reporting contract suite, the v0.6.3 bounded-
+acquisition suite and the schema-v1 machine-record suite. Historical suites
+continue to protect immutable release identities; the Stage 1 suite directly
+targets `SOP_GEO_001_v0.6.4-dev.R`. No phase performs a valid-GSE production
+run, accesses the network, installs packages, or creates `Lab_Project`.
+
+## v0.6.4 Stage 1 zero-scientific-change suite
+
+Run the development cleanup checks alone from the repository root:
+
+```sh
+bash tests/run_v0.6.4_stage1_tests.sh
+```
+
+The suite targets `SOP_GEO_001_v0.6.4-dev.R`. It verifies development identity,
+source-safe CLI behavior, removal of runtime synthetic self-tests, removal of
+the deprecated rich-manifest object and NCBI object RDS, the fixed
+`stop_when_uncertain=TRUE` invariant, reuse of the single GSE validator and
+shared SHA-256 helper, preservation of local NCBI source files, and alignment
+of the annotation contract with machine-record schema v1. Representative
+scientific cases formerly run inside every production invocation are exercised
+with synthetic, non-network inputs. The suite does not claim real-GEO
+validation or release approval.
 
 The v0.6.3 bounded-acquisition suite can also be run directly:
 

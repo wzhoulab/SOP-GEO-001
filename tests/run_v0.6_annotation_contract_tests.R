@@ -68,7 +68,18 @@ V063_DEVELOPMENT_SCRIPT <- paste0("SOP_GEO_001_v0.6.3", "-dev.R")
 EXPECTED_V063_DEVELOPMENT_LINES <- 12809L
 EXPECTED_V063_DEVELOPMENT_SHA256 <-
   "0bb3b4747c69dc35754550893349a31adb3922670f48df30cf0af7feefc1c9e3"
-CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.3.R"
+EXPECTED_V063_TAG_OBJECT <-
+  "a304fd9f576cc8550fe776704a5080fbcfc1fc54"
+EXPECTED_V063_PEELED_COMMIT <-
+  "9e37263c0b51a78a7547d919b26bc47f1c5c1fd4"
+EXPECTED_V063_TREE <-
+  "84d6f18ac506253ddc69252a10ecf3d329c9fc74"
+V063_FORMAL_SCRIPT <- "SOP_GEO_001_v0.6.3.R"
+EXPECTED_V063_FORMAL_LINES <- 12809L
+EXPECTED_V063_FORMAL_SHA256 <-
+  "234e67c3eb23310c3fd0ffc1e8254937ed8c62ebd42d59fccc95e7ab7638f5f6"
+CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.4-dev.R"
+CURRENT_CANDIDATE_VERSION <- "0.6.4-dev"
 SNAPSHOT_CHECKSUM_MANIFEST <-
   "validation/ensembl110_annotation_snapshot_artifacts.sha256"
 EXPECTED_SNAPSHOT_CHECKSUMS <- c(
@@ -479,83 +490,81 @@ run_fixture_contract_test("historical v0.6.2 tag identity is exact", function() 
   )
 })
 
-run_fixture_contract_test("v0.6.3 formal identity is exact", function() {
-  expect_true(file.exists(CANDIDATE_SCRIPT), "v0.6.3 formal script is missing.")
+run_fixture_contract_test("historical v0.6.3 tag identity is exact", function() {
   expect_identical(
-    Sys.glob("SOP_GEO_001_v*.R"),
-    CANDIDATE_SCRIPT,
-    "The formal SOP script is not the unique current entry point."
-  )
-  expect_true(
-    !file.exists(V063_DEVELOPMENT_SCRIPT),
-    "The v0.6.3 development script remains as a second current entry point."
-  )
-  expect_true(
-    !file.exists(V062_DEVELOPMENT_SCRIPT),
-    "The v0.6.2 development script remains as a second current entry point."
-  )
-  expect_true(
-    !file.exists(V062_FORMAL_SCRIPT),
-    "The v0.6.2 formal script remains as a second current entry point."
-  )
-  expect_true(
-    !file.exists("SOP_GEO_001_v0.6.1.R"),
-    "The v0.6.1 formal script remains as a second current entry point."
-  )
-  expect_true(
-    !file.exists("SOP_GEO_expression_pipeline_v0.6.0.R"),
-    "The superseded v0.6.0 production filename remains in the working tree."
-  )
-  expect_true(
-    !file.exists("SOP_GEO_001_v0.6.0.R"),
-    "The renamed v0.6.0 script remains as a second entry point."
-  )
-  lines <- readLines(CANDIDATE_SCRIPT, warn = FALSE)
-  expect_identical(
-    sum(lines == "# Version: 0.6.3"), 1L,
-    "v0.6.3 formal header identity is missing or duplicated."
+    git_output(c("rev-parse", "refs/tags/v0.6.3^{tag}"))[[1L]],
+    EXPECTED_V063_TAG_OBJECT,
+    "Historical v0.6.3 annotated tag object changed."
   )
   expect_identical(
-    sum(lines == paste0(
-      "# Status: Internal Stable Production Release only when obtained from ",
-      "the PI-approved annotated v0.6.3 tag"
-    )),
+    git_output(c("cat-file", "-t", "refs/tags/v0.6.3"))[[1L]],
+    "tag",
+    "Historical v0.6.3 tag is not annotated."
+  )
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.6.3^{}"))[[1L]],
+    EXPECTED_V063_PEELED_COMMIT,
+    "Historical v0.6.3 peeled commit changed."
+  )
+  expect_identical(
+    git_output(c("rev-parse", "refs/tags/v0.6.3^{tree}"))[[1L]],
+    EXPECTED_V063_TREE,
+    "Historical v0.6.3 tree changed."
+  )
+
+  historical_lines <- git_output(c(
+    "show", paste0("refs/tags/v0.6.3:", V063_FORMAL_SCRIPT)
+  ))
+  historical_sha_output <- suppressWarnings(system(
+    paste0(
+      "git show refs/tags/v0.6.3:", V063_FORMAL_SCRIPT,
+      " | sha256sum"
+    ),
+    intern = TRUE
+  ))
+  historical_sha <- strsplit(
+    historical_sha_output[[1L]], "[[:space:]]+"
+  )[[1L]][[1L]]
+
+  expect_identical(
+    length(historical_lines), EXPECTED_V063_FORMAL_LINES,
+    "Historical v0.6.3 script line count changed."
+  )
+  expect_identical(
+    historical_sha, EXPECTED_V063_FORMAL_SHA256,
+    "Historical v0.6.3 script SHA-256 changed."
+  )
+  expect_identical(
+    sum(historical_lines == "# Version: 0.6.3"), 1L,
+    "Historical v0.6.3 header identity is missing or duplicated."
+  )
+  expect_identical(
+    sum(historical_lines == 'PIPELINE_VERSION <- "0.6.3"'), 1L,
+    "Historical v0.6.3 PIPELINE_VERSION is missing or duplicated."
+  )
+  expect_identical(
+    sum(
+      historical_lines ==
+        'CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.6.3.R"'
+    ),
     1L,
-    "v0.6.3 formal release status is missing or duplicated."
+    "Historical v0.6.3 script filename is missing or duplicated."
   )
   expect_identical(
-    sum(lines == 'PIPELINE_VERSION <- "0.6.3"'), 1L,
-    "v0.6.3 PIPELINE_VERSION is missing or duplicated."
-  )
-  expect_identical(
-    sum(lines == 'CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.6.3.R"'),
-    1L,
-    "v0.6.3 current-script filename is missing or duplicated."
-  )
-  expected_usage <- c(
-    '  "Usage: Rscript SOP_GEO_001_v0.6.3.R <GSE_ACCESSION>",',
-    '  "       Rscript SOP_GEO_001_v0.6.3.R --help",',
-    '  "       Rscript SOP_GEO_001_v0.6.3.R --version",'
-  )
-  expect_true(
-    all(vapply(expected_usage, function(value) sum(lines == value) == 1L,
-               logical(1))),
-    "v0.6.3 CLI usage identity is incomplete or duplicated."
-  )
-  expect_identical(
-    sum(lines == "#   1. Run: Rscript SOP_GEO_001_v0.6.3.R GSE31056"),
-    1L,
-    "v0.6.3 routine-use filename is missing or duplicated."
-  )
-  expect_identical(
-    paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
+    git_output(c("show", "refs/tags/v0.6.3:VERSION"))[[1L]],
     "0.6.3",
-    "Repository VERSION is not v0.6.3."
+    "Historical v0.6.3 VERSION changed."
   )
   expect_identical(
-    readLines(SNAPSHOT_CHECKSUM_MANIFEST, warn = FALSE),
+    git_output(c(
+      "show",
+      paste0(
+        "refs/tags/v0.6.3:",
+        SNAPSHOT_CHECKSUM_MANIFEST
+      )
+    )),
     EXPECTED_SNAPSHOT_CHECKSUMS,
-    "Ensembl 110 deployment artifact checksums changed."
+    "Historical v0.6.3 annotation snapshot checksums changed."
   )
 })
 
@@ -647,9 +656,11 @@ run_fixture_contract_test(
       expected_formal_lines[[positions]] <- approved_to[[i]]
     }
     expect_identical(
-      readLines(CANDIDATE_SCRIPT, warn = FALSE),
+      git_output(c(
+        "show", paste0("refs/tags/v0.6.3:", V063_FORMAL_SCRIPT)
+      )),
       expected_formal_lines,
-      "Formal v0.6.3 executable differs beyond approved identity replacements."
+      "Tagged v0.6.3 executable differs beyond approved identity replacements."
     )
   }
 )
@@ -1327,31 +1338,6 @@ candidate_ready <- tryCatch(
     ))
     candidate_main_expressions <-
       as.list(body(candidate_container$main))[-1L]
-    extract_literal_manifest_fields <- function(name) {
-      hits <- Filter(
-        function(x) {
-          is.call(x) && identical(x[[1L]], as.name("<-")) &&
-            identical(as.character(x[[2L]]), name) &&
-            is.call(x[[3L]]) &&
-            identical(x[[3L]][[1L]], as.name("data.frame"))
-        },
-        candidate_main_expressions
-      )
-      if (length(hits) != 1L) {
-        fail("Expected one literal data.frame assignment for ", name, ".")
-      }
-      arguments <- as.list(hits[[1L]][[3L]])[-1L]
-      argument_names <- names(hits[[1L]][[3L]])[-1L]
-      field_index <- which(argument_names == "field")
-      if (length(field_index) != 1L) {
-        fail("Expected one literal field vector for ", name, ".")
-      }
-      eval(arguments[[field_index]], envir = baseenv())
-    }
-    candidate_manifest_fields <- c(
-      extract_literal_manifest_fields("manifest"),
-      extract_literal_manifest_fields("annotation_manifest")
-    )
     candidate_env <- new.env(parent = environment(candidate_container$main))
     extract_candidate_local <- function(name) {
       hits <- Filter(
@@ -1371,7 +1357,7 @@ candidate_ready <- tryCatch(
     }
     for (name in c(
       "write_tsv", "normalize_name", "find_column", "safe_character",
-      "strip_ensembl_version", "is_ensembl_gene", "sha256_file",
+      "strip_ensembl_version", "is_ensembl_gene",
       "is_valid_entrez_id", "unique_scalar",
       "annotation_reference_spec", "validate_annotation_snapshot_manifest",
       "build_annotation_reference_index", "load_annotation_snapshot",
@@ -1599,18 +1585,35 @@ run_v060_behavior_test(
 )
 
 run_v060_behavior_test(
-  "candidate pins the offline reference and required manifest contract",
+  "current candidate pins the offline reference and schema-v1 manifest contract",
   function() {
     require_candidate()
+
+    expect_identical(
+      sort(Sys.glob("SOP_GEO_001_v*.R")),
+      sort(c(V063_FORMAL_SCRIPT, CANDIDATE_SCRIPT)),
+      paste0(
+        "The development tree must contain the frozen v0.6.3 formal script ",
+        "and exactly one v0.6.4 development candidate."
+      )
+    )
     expect_true(
-      grepl("# Version: 0.6.3", candidate_text, fixed = TRUE) &&
-        grepl(
-          'PIPELINE_VERSION <- "0.6.3"',
-          candidate_text, fixed = TRUE
+      grepl(
+        paste0("# Version: ", CURRENT_CANDIDATE_VERSION),
+        candidate_text,
+        fixed = TRUE
+      ) &&
+        identical(
+          candidate_container$PIPELINE_VERSION,
+          CURRENT_CANDIDATE_VERSION
+        ) &&
+        identical(
+          candidate_container$CURRENT_SCRIPT_FILENAME,
+          CANDIDATE_SCRIPT
         ) &&
         identical(
           paste(readLines("VERSION", warn = FALSE), collapse = "\n"),
-          "0.6.3"
+          CURRENT_CANDIDATE_VERSION
         ) &&
         !file.exists(V063_DEVELOPMENT_SCRIPT) &&
         !file.exists(V062_DEVELOPMENT_SCRIPT) &&
@@ -1619,8 +1622,9 @@ run_v060_behavior_test(
         !file.exists("SOP_GEO_001_v0.6.1-dev.R") &&
         !file.exists("SOP_GEO_001_v0.6.0.R") &&
         !file.exists("SOP_GEO_expression_pipeline_v0.6.0.R"),
-      "Candidate filename target, header and PIPELINE_VERSION do not agree."
+      "Current candidate filename, header, VERSION and PIPELINE_VERSION do not agree."
     )
+
     forbidden_live_calls <- c(
       "biomaRt::", "useEnsembl(", "getBM("
     )
@@ -1632,51 +1636,55 @@ run_v060_behavior_test(
       )),
       "Candidate contains a live annotation call."
     )
-    required_manifest_fields <- c(
-      "annotation_schema_version", "annotation_reference_mode",
-      "annotation_reference_id", "annotation_reference_release",
-      "annotation_reference_species", "annotation_reference_dataset",
-      "annotation_reference_host", "annotation_reference_attributes",
-      "annotation_reference_snapshot_file",
-      "annotation_reference_snapshot_sha256",
-      "annotation_reference_snapshot_rows", "annotation_reference_status",
-      "annotation_source_symbol_nonempty",
-      "annotation_official_symbol_nonempty",
-      "annotation_ensembl_nonempty", "annotation_entrez_nonempty",
-      "annotation_all_three_nonempty",
-      "annotation_excel_date_like_count",
-      "annotation_excel_date_resolved_count",
-      "annotation_excel_date_unresolved_count",
-      "annotation_conflict_count", "annotation_ambiguous_count",
-      "annotation_unmapped_count", "gene_key_contract_version",
-      "gene_key_namespace_counts", "gene_level_features_eligible",
-      "gene_level_features_excluded", "gene_level_exclusion_reasons",
-      "gene_level_duplicate_groups", "gene_level_identifier",
-      "methods_draft_status", "methods_draft_sentence_count",
-      "methods_draft_basis", "methods_draft_readme_section",
-      "annotation_field_provenance_file",
-      "visualization_output_status", "visualization_input_level",
-      "visualization_identifier_column", "visualization_output_file"
+
+    expect_identical(
+      candidate_container$MACHINE_RECORD_SCHEMA_VERSION,
+      "1",
+      "Current candidate does not retain machine-record schema v1."
     )
     expect_true(
-      !anyDuplicated(candidate_manifest_fields),
-      "Candidate manifest fields are not unique."
+      all(c(
+        "annotation_reference_status",
+        "annotation_reference_id",
+        "annotation_reference_release",
+        "gene_level_status"
+      ) %in% candidate_container$RUN_MANIFEST_COLUMNS),
+      "Schema-v1 run manifest omits required annotation summary fields."
     )
     expect_true(
-      all(required_manifest_fields %in% candidate_manifest_fields),
-      "Candidate is missing a required annotation manifest field."
+      all(c(
+        "annotation_reference_mode",
+        "annotation_reference_id",
+        "annotation_release",
+        "annotation_reference_filename",
+        "annotation_reference_sha256",
+        "annotation_reference_resolution_method",
+        "gene_key_contract"
+      ) %in% candidate_container$CONFIGURATION_SNAPSHOT_KEYS),
+      "Schema-v1 configuration snapshot omits required annotation provenance."
+    )
+    expect_true(
+      !grepl(
+        "annotation_manifest <- data.frame(",
+        candidate_text,
+        fixed = TRUE
+      ) &&
+        !grepl("detailed_run_facts <-", candidate_text, fixed = TRUE),
+      "Current candidate retains the superseded rich-manifest implementation."
     )
     expect_true(
       grepl(
         'ANNOTATION_REFERENCE_RELEASE <- "110"',
-        candidate_text, fixed = TRUE
+        candidate_text,
+        fixed = TRUE
       ),
       "Candidate does not pin Ensembl release 110."
     )
     expect_true(
       grepl(
         "script_identity <- capture_current_script(project_dir)",
-        candidate_text, fixed = TRUE
+        candidate_text,
+        fixed = TRUE
       ),
       "Successful provenance does not retain the actual script filename."
     )
@@ -3352,7 +3360,7 @@ cat(
 
 success <-
   fixture_contract_passes == fixture_tests_run &&
-  fixture_tests_run == 19L &&
+  fixture_tests_run == 20L &&
   expected_v051_failures_detected == expected_failure_tests_run &&
   expected_failure_tests_run == 12L &&
   v060_behavior_passes == v060_behavior_tests_run &&

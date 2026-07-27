@@ -5,40 +5,33 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-This working tree contains formal SOP-GEO-001 v0.6.3 release content. It carries
-Internal Stable Production Release identity only when obtained from the
-PI-approved annotated `v0.6.3` tag.
+This working tree is the SOP-GEO-001 v0.6.4 development line. It is derived
+from the PI-approved annotated `v0.6.3` release but is **not** a Stable
+Production Release.
 
-- The current version is `0.6.3`, recorded in `VERSION`.
-- The CLI entry point is
-  `Rscript SOP_GEO_001_v0.6.3.R <GSE_ACCESSION>`; `--help` and
-  `--version` are non-network informational actions.
-- The annotated `v0.6.3` tag identifies this approved release and must not be
-  moved or rebuilt.
-- The annotated `v0.6.2` tag and its formal executable identity remain
-  unmodified.
-- The annotated `v0.6.1` tag and its formal executable identity remain
-  unmodified.
-- The annotated `v0.6.0` tag and its historical executable identity remain
-  unmodified.
-- `SOP_GEO_expression_pipeline_v0.5.1.R` and its annotated tag remain an
-  unmodified historical release identity.
-- `SOP_GEO_expression_pipeline_v0.5.0.R` and its annotated tag also remain
-  unmodified historical release identities.
-- `SOP_GEO_expression_pipeline_v0.4.15.R` remains the immutable Frozen Internal
-  Development Baseline from which v0.5.0 was derived.
-- v0.4.15 remains an internal development baseline, not a Stable Production
-  Release or an approval for public distribution.
-- Routine users must not modify source selection, technology classification,
-  expression-scale assessment, sample mapping, annotation, gene-level rules,
-  or other scientific workflow logic.
-- Real-GEO validation and final scientific approval are performed by the
-  Principal Investigator (PI).
+- The development version is `0.6.4-dev`, recorded in `VERSION`.
+- The development CLI entry point is
+  `Rscript SOP_GEO_001_v0.6.4-dev.R <GSE_ACCESSION>`; `--help` and
+  `--version` remain non-network informational actions.
+- The stable production baseline remains the immutable annotated `v0.6.3` tag;
+  this development branch does not move or rebuild that tag.
+- Stage 1 removes runtime synthetic self-tests, an unused rich-manifest object,
+  a derived NCBI RDS cache and the disable-able uncertainty switch. Every
+  existing scientific uncertainty stop remains unconditional.
+- The main workflow reuses the source-safe accession validator and shared
+  SHA-256 implementation; unreferenced helper stubs were removed.
+- Machine-record schema v1 remains the sole canonical run-manifest contract;
+  its four file names, columns, vocabularies and `schema_version=1` are
+  unchanged.
+- Source selection, technology/scale classification, sample mapping,
+  annotation, stable gene keys, collapse, README structure, failure/publication
+  lifecycle and network retry semantics are outside the Stage 1 change scope.
+- Real-GEO validation and final scientific/release approval remain PI-only.
 
-The frozen baseline retains its approved `GSE325374` user input. Its approved
-checksum is recorded in `validation/v0.4.15.sha256`.
+Historical annotated tags and formal executable identities remain unmodified.
+The v0.4.15 frozen baseline and its approved checksum also remain unchanged.
 
-The v0.6.3 machine interface is defined in
+The machine interface is defined in
 [machine-record schema v1](docs/machine_record_schema_v1.md). Project READMEs
 remain concise human summaries; they do not duplicate the complete schema.
 

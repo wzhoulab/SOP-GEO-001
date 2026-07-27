@@ -305,6 +305,10 @@ preserve_failed_runs
 package_update_mode
 ```
 
+`stop_when_uncertain` remains the literal boolean `TRUE` for schema-v1
+compatibility. From v0.6.4 onward it records an unconditional scientific
+invariant rather than a maintainer switch; no permissive override exists.
+
 The snapshot contains only values that affected the run. An unresolved or
 inapplicable derived reference filename/checksum is `NA`. Reference identity is
 represented by logical ID, release, basename, checksum and resolution method;

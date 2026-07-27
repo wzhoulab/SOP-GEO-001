@@ -6,31 +6,17 @@ SOP-GEO-001 is internal laboratory research software for retrieving and
 harmonizing processed bulk gene-expression data from NCBI GEO while preserving
 source evidence, sample identity, scientific uncertainty, and run provenance.
 
-## Current release content
+## Current development content
 
-This tree contains formal v0.6.3 release content. It carries Internal Stable
-Production Release identity only when obtained from the PI-approved annotated
-`v0.6.3` tag. The current version is `0.6.3`; the CLI is
-`Rscript SOP_GEO_001_v0.6.3.R <GSE_ACCESSION>`, with `--help` and `--version`
-as non-network informational actions. The formal executable was promoted from
-approved development commit `3d0eb370d5251ce30a66000086fcefb5be4abb6f`
-using release-identity replacements only.
+This tree contains the SOP-GEO-001 v0.6.4 development candidate. It is derived
+from the PI-approved annotated `v0.6.3` release and does not carry Stable
+Production Release status. The current development identity is `0.6.4-dev`; the
+CLI is `Rscript SOP_GEO_001_v0.6.4-dev.R <GSE_ACCESSION>`, with `--help` and
+`--version` as non-network informational actions.
 
-The formal v0.6.2 executable and annotated tag remain unmodified historical
-release identities.
-
-The `SOP_GEO_expression_pipeline_v0.5.1.R` and v0.5.0 scripts and annotated tags
-remain unmodified historical release identities. The v0.6.0 executable was
-promoted from the validated v0.6.0-dev candidate by changing only version
-identity and filename references.
-
-The v0.6.1 executable was promoted from functional baseline
-`0cdfcfd8d352d884d4deb3038ef50f612bd3321a` by changing only release identity
-and current executable filename references.
-
-The v0.6.2 executable was promoted from approved feature commit
-`7b4f666941032220aba6b21f1106128e61bcc4ec` by changing only release identity
-and current executable filename references.
+The annotated `v0.6.3` tag, formal executable, merge commit and release tree
+remain the stable immutable baseline. All earlier formal tags and historical
+identities remain unmodified.
 
 ## v0.6.3 machine-record boundary
 
@@ -43,6 +29,23 @@ Scientific evidence stays in `07_reports/`, execution history stays in
 The complete interface is in `docs/machine_record_schema_v1.md`. It does not
 add structured event logging, doctor/preflight behavior, a maintenance CLI,
 new scientific QC or historical run-directory migration.
+
+## v0.6.4 Stage 1 boundary
+
+Stage 1 is a PI-authorized zero-scientific-change cleanup. It removes production
+runtime synthetic contract checks, the deprecated unused rich field/value
+manifest object, a derived NCBI `SummarizedExperiment` RDS cache and the
+`STOP_WHEN_UNCERTAIN` switch. The five existing uncertainty boundaries remain
+unconditional, and schema v1 continues to record `stop_when_uncertain=TRUE` as
+a fixed invariant. The main workflow now reuses the source-safe CLI accession
+validator and the existing machine-record SHA-256 helper; unreferenced helper
+stubs were removed without changing scientific outputs.
+
+The downloaded NCBI raw-count and annotation files remain in `00_source/` under
+existing `KEEP_SOURCE_FILES` behavior. Stage 1 does not change source routing,
+coverage gates, sample mapping, technology/scale rules, annotation resolution,
+stable gene keys, collapse, output schemas, README structure, failure handling,
+publication or bounded network acquisition.
 
 ## Retained RNA-seq source decision
 
