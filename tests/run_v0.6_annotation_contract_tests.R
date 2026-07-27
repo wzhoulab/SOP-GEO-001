@@ -1385,7 +1385,13 @@ candidate_ready <- tryCatch(
       envir = candidate_env
     )
     eval(
-      top_assignment(candidate_expressions, "finalize_failed_run"),
+      top_assignment(candidate_expressions, "prepare_failed_run"),
+      envir = candidate_env
+    )
+    eval(
+      top_assignment(
+        candidate_expressions, "write_failure_machine_records"
+      ),
       envir = candidate_env
     )
     candidate_env$MICROARRAY_GENE_COLLAPSE <- "max_mean"

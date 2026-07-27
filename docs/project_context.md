@@ -105,3 +105,6 @@ and sanitized test fixtures. It must not contain real downloaded GEO data,
 expression matrices, routine run outputs, host-specific manifests, credentials,
 or secrets. Generated projects belong outside version control under ignored
 working directories.
+## v0.6.4 Stage 2 terminal-record simplification
+
+Stage 2 keeps schema v1 and all scientific decisions unchanged while reducing terminal record handling to one final write path. `on.exit()` now performs cleanup and failed-staging retention only; the outer error boundary records the actual condition once. Final configuration, session, QC, manifest, README/status and artifact inventory are written from the terminal outcome, and production no longer immediately rehashes every artifact, rewrites TSV files for byte comparison or reverse-parses its own README.

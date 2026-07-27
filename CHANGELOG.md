@@ -25,6 +25,16 @@ All notable repository-governance and pipeline changes will be documented here.
   or scale classification, annotation, stable gene-key selection, collapse,
   README/output schemas, failure/publication lifecycle or network retry
   behavior.
+- Simplified Stage 2 terminal record handling so failed staging is retained by
+  `on.exit()` without provisional canonical records, and the outer error
+  boundary classifies the actual condition and writes the final failed-run
+  records once.
+- Retained actual error text in the chronological log, `FAILED` marker and
+  failed-run README while preserving schema-v1 failure stage/reason/action
+  vocabulary.
+- Consolidated final configuration/session writes, removed immediate duplicate
+  artifact rehashing, runtime TSV rewrite comparison and README reverse parsing,
+  without changing canonical file names, columns or scientific decisions.
 
 ## 0.6.3 - 2026-07-26
 

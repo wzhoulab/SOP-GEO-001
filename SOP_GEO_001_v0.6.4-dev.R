@@ -2340,26 +2340,22 @@ select_unique_validated_supplementary <- function(candidate_results) {
 }
 
 write_rnaseq_early_provenance <- function(provenance, evidence_paths,
-                                          write_tsv_fn, write_lines_fn) {
-  required <- c(
-    "package_versions", "api_capabilities", "advisory", "early_session_info"
-  )
+                                          write_tsv_fn) {
+  required <- c("package_versions", "api_capabilities", "advisory")
   if (!all(required %in% names(provenance))) {
     stop("Early provenance object is incomplete.")
   }
   required_paths <- c(
-    "package_versions", "geoquery_api_capabilities", "rnaseq_advisory",
-    "early_session_info"
+    "package_versions", "geoquery_api_capabilities", "rnaseq_advisory"
   )
   if (!all(required_paths %in% names(evidence_paths))) {
     stop("Early provenance paths are incomplete.")
   }
   write_tsv_fn(provenance$package_versions, evidence_paths$package_versions)
-  write_tsv_fn(provenance$api_capabilities,
-               evidence_paths$geoquery_api_capabilities)
+  write_tsv_fn(
+    provenance$api_capabilities, evidence_paths$geoquery_api_capabilities
+  )
   write_tsv_fn(provenance$advisory, evidence_paths$rnaseq_advisory)
-  write_lines_fn(provenance$early_session_info,
-                 evidence_paths$early_session_info)
   invisible(evidence_paths[required_paths])
 }
 
@@ -2555,7 +2551,8 @@ build_qc_summary <- function(status, observed_value, action_required_code,
   qc
 }
 
-classify_failure_record <- function(reason, requested_status = NULL) {
+classify_failure_record <- function(reason, requested_status = NULL,
+                                    error = NULL) {
   reason <- machine_scalar(reason, "failure reason")
   requested_status <- if (is.null(requested_status)) {
     NA_character_
@@ -2573,7 +2570,14 @@ classify_failure_record <- function(reason, requested_status = NULL) {
       ),
       reason, ignore.case = TRUE
     )
-  external <- grepl(
+  external_condition <- !is.null(error) && inherits(
+    error,
+    c(
+      "sop_geo_external_access_failure", "sop_geo_resource_absent",
+      "httr2_failure", "curl_error"
+    )
+  )
+  external <- external_condition || grepl(
     paste(
       c(
         "could not resolve host", "timed? out", "connection",
@@ -3231,165 +3235,8 @@ action_required_text <- function(code) {
   )
 }
 
-validate_readme_machine_consistency <- function(
-    project_root, manifest, readme_path) {
-  display_count <- function(value) {
-    format(
-      as.integer(value), big.mark = ",", scientific = FALSE, trim = TRUE
-    )
-  }
-  display_technology <- function(value) {
-    switch(
-      value, rnaseq = "RNA-seq", microarray = "Microarray",
-      stop("README validation received an unsupported technology.")
-    )
-  }
-  display_scale <- function(value) {
-    switch(
-      value,
-      rnaseq_raw_counts = "Raw counts",
-      microarray_processed_log_like =
-        "Processed microarray values on a log-like scale",
-      processed_log_like = "Processed values on a log-like scale",
-      rnaseq_tpm = "TPM abundance values",
-      rnaseq_fpkm = "FPKM abundance values",
-      rnaseq_rpkm = "RPKM abundance values",
-      rnaseq_cpm = "CPM abundance values",
-      rnaseq_vst = "Variance-stabilized abundance values",
-      rnaseq_rlog = "Regularized-log abundance values",
-      "Deposited processed expression values"
-    )
-  }
-  display_source <- function(source_type, source_name, scale) {
-    source_name <- basename(gsub("\\\\", "/", source_name))
-    switch(
-      source_type,
-      ncbi_uniform_counts =
-        "NCBI uniformly computed RNA-seq count matrix",
-      validated_supplementary_table = paste0(
-        if (identical(scale, "rnaseq_raw_counts")) {
-          "Author-supplied raw gene-count matrix"
-        } else {
-          "Author-supplied expression matrix"
-        },
-        " (", gsub("\\|", "/", source_name), ")"
-      ),
-      series_matrix = paste0(
-        "Processed GEO Series Matrix (",
-        gsub("\\|", "/", source_name), ")"
-      ),
-      stop("README validation received an unsupported selected source.")
-    )
-  }
-  lines <- readLines(readme_path, warn = FALSE, encoding = "UTF-8")
-  if (!length(lines) ||
-      !identical(lines[[1L]], paste0("# ", manifest$accession[[1L]]))) {
-    stop("README accession does not match the run manifest.")
-  }
-  table_lines <- lines[grepl("^\\| [^|]+ \\| .+ \\|$", lines)]
-  table_lines <- table_lines[!grepl("^\\|---", table_lines)]
-  table_content <- sub(" \\|$", "", sub("^\\| ", "", table_lines))
-  split_rows <- strsplit(table_content, " \\| ")
-  fields <- vapply(split_rows, `[[`, character(1), 1L)
-  values <- vapply(split_rows, `[[`, character(1), 2L)
-  summary <- stats::setNames(values, fields)
-  expect_value <- function(field, value) {
-    if (!field %in% names(summary) || !identical(summary[[field]], value)) {
-      stop("README ", field, " does not match the run manifest.")
-    }
-  }
-  expect_value("Pipeline version", manifest$pipeline_version[[1L]])
-  expect_value("Run ID", manifest$run_id[[1L]])
-  expect_value("Run status", manifest$run_status[[1L]])
-  expect_value(
-    "Action required",
-    if (identical(manifest$action_required_code[[1L]],
-                  "MANUAL_SCIENTIFIC_REVIEW") &&
-        identical(manifest$run_status[[1L]], "SUCCESS")) {
-      paste0(
-        "Provide the approved annotation reference and rerun if a ",
-        "standardized gene-level matrix is required."
-      )
-    } else {
-      action_required_text(manifest$action_required_code[[1L]])
-    }
-  )
-  if (!is.na(manifest$technology[[1L]])) {
-    expect_value(
-      "Technology", display_technology(manifest$technology[[1L]])
-    )
-  }
-  if (!is.na(manifest$selected_source_type[[1L]])) {
-    expect_value(
-      "Selected source",
-      display_source(
-        manifest$selected_source_type[[1L]],
-        manifest$selected_source_name[[1L]],
-        manifest$expression_scale[[1L]]
-      )
-    )
-  }
-  if (!is.na(manifest$expression_scale[[1L]])) {
-    expect_value(
-      "Expression scale",
-      display_scale(manifest$expression_scale[[1L]])
-    )
-  }
-  if (identical(manifest$sample_mapping_status[[1L]], "COMPLETE")) {
-    expect_value("Sample mapping", "Complete one-to-one match to GEO metadata")
-  }
-  if (!is.na(manifest$feature_row_count[[1L]]) &&
-      !is.na(manifest$sample_count[[1L]])) {
-    expect_value(
-      "Feature-level matrix",
-      paste0(
-        "Generated (",
-        display_count(manifest$feature_row_count[[1L]]),
-        " features × ",
-        display_count(manifest$sample_count[[1L]]), " samples)"
-      )
-    )
-  }
-  if (identical(manifest$gene_level_status[[1L]], "GENERATED")) {
-    expect_value(
-      "Gene-level matrix",
-      paste0(
-        "Generated (",
-        display_count(manifest$gene_row_count[[1L]]),
-        " features × ",
-        display_count(manifest$sample_count[[1L]]), " samples)"
-      )
-    )
-  } else if (identical(manifest$run_status[[1L]], "SUCCESS")) {
-    expect_value("Gene-level matrix", "Not generated")
-  }
-  if (identical(manifest$annotation_reference_status[[1L]], "AVAILABLE")) {
-    expected <- if (identical(
-      manifest$annotation_reference_release[[1L]], "110"
-    )) {
-      "Ensembl release 110 fixed reference"
-    } else {
-      "Fixed annotation reference"
-    }
-    expect_value("Annotation reference", expected)
-  } else if (identical(manifest$run_status[[1L]], "SUCCESS")) {
-    expect_value("Annotation reference", "No fixed annotation reference used")
-  }
-  invisible(TRUE)
-}
 
-canonical_tsv_matches_serialization <- function(data, path) {
-  temporary <- tempfile("machine_record_", fileext = ".tsv")
-  on.exit(unlink(temporary, force = TRUE), add = TRUE)
-  write_canonical_tsv(data, temporary)
-  identical(
-    readBin(path, what = "raw", n = file.info(path)$size),
-    readBin(temporary, what = "raw", n = file.info(temporary)$size)
-  )
-}
-
-validate_machine_record_schema <- function(project_root, accession,
-                                           check_readme = TRUE) {
+validate_machine_record_schema <- function(project_root, accession) {
   project_root <- normalizePath(
     project_root, winslash = "/", mustWork = TRUE
   )
@@ -3429,12 +3276,6 @@ validate_machine_record_schema <- function(project_root, accession,
   records <- list(
     manifest = manifest, qc = qc, configuration = configuration,
     inventory = inventory
-  )
-  record_paths <- list(
-    manifest = canonical_paths[["run_manifest"]],
-    qc = canonical_paths[["qc_summary"]],
-    configuration = canonical_paths[["configuration_snapshot"]],
-    inventory = canonical_paths[["artifact_inventory"]]
   )
   expected_columns <- list(
     manifest = RUN_MANIFEST_COLUMNS,
@@ -3706,16 +3547,8 @@ validate_machine_record_schema <- function(project_root, accession,
     if (!startsWith(normalized, root_prefix)) {
       stop("Artifact inventory escaped the project root.")
     }
-    if (self[[i]]) next
-    if (!grepl("^[0-9a-f]{64}$", inventory$sha256[[i]]) ||
-        !identical(sha256_file_machine(path), inventory$sha256[[i]])) {
-      stop("Artifact SHA-256 validation failed: ", relative_path)
-    }
-    actual_size <- format(
-      file.info(path)$size, scientific = FALSE, trim = TRUE, digits = 22
-    )
-    if (!identical(actual_size, inventory$size_bytes[[i]])) {
-      stop("Artifact size validation failed: ", relative_path)
+    if (!self[[i]] && !grepl("^[0-9a-f]{64}$", inventory$sha256[[i]])) {
+      stop("Artifact inventory contains an invalid SHA-256: ", relative_path)
     }
   }
   required_inventory_paths <- c(
@@ -3735,18 +3568,6 @@ validate_machine_record_schema <- function(project_root, accession,
       )) {
     stop("Run-manifest script identity does not match the script artifact.")
   }
-  for (name in names(records)) {
-    if (!canonical_tsv_matches_serialization(
-      records[[name]], record_paths[[name]]
-    )) {
-      stop("Canonical ", name, " serialization is not deterministic.")
-    }
-  }
-  if (isTRUE(check_readme)) {
-    validate_readme_machine_consistency(
-      project_root, manifest, file.path(project_root, manifest$readme_path)
-    )
-  }
   invisible(list(
     run_manifest = manifest, qc_summary = qc,
     configuration_snapshot = configuration,
@@ -3756,7 +3577,7 @@ validate_machine_record_schema <- function(project_root, accession,
 
 build_failure_readme <- function(
     gse_id, pipeline_version, run_id, reason, project_dir,
-    failed_stage = NULL, run_status = NULL,
+    classification = NULL, failed_stage = NULL, run_status = NULL,
     action_required_code = NULL) {
   scalar_text <- function(value, field) {
     value <- as.character(value)
@@ -3771,8 +3592,19 @@ build_failure_readme <- function(
   }
   pipeline_version <- scalar_text(pipeline_version, "pipeline version")
   run_id <- scalar_text(run_id, "run ID")
-  classification <- classify_failure_record(reason, run_status)
-  reason <- gsub("\\|", "/", classification$note)
+  actual_error <- gsub(
+    "[|\t\r\n]+", " ", scalar_text(reason, "actual error")
+  )
+  if (is.null(classification)) {
+    classification <- classify_failure_record(actual_error, run_status)
+  }
+  if (!is.list(classification) || !all(c(
+    "run_status", "failure_stage", "failure_reason_code",
+    "action_required_code", "note"
+  ) %in% names(classification))) {
+    stop("Failure README requires one complete failure classification.")
+  }
+  summary_reason <- gsub("\\|", "/", classification$note)
   failed_stage <- if (is.null(failed_stage)) {
     classification$failure_stage
   } else {
@@ -3828,12 +3660,16 @@ build_failure_readme <- function(
     paste0("| Run ID | ", gsub("\\|", "/", run_id), " |"),
     paste0("| Run status | ", gsub("\\|", "/", run_status), " |"),
     paste0("| Failed/stopped stage | ", failed_stage, " |"),
-    paste0("| Reason | ", reason, " |"),
+    paste0("| Failure category | ", classification$failure_reason_code, " |"),
+    paste0("| Reason | ", summary_reason, " |"),
+    paste0("| Actual error | ", actual_error, " |"),
     paste0("| Action required | ", action_required, " |"),
     "",
     "## What Happened",
     "",
-    reason,
+    summary_reason,
+    "",
+    paste0("Actual error: ", actual_error),
     "",
     "## Recommended Next Step",
     "",
@@ -3857,25 +3693,69 @@ failure_context_value <- function(context, name, default = NA_character_) {
   }
 }
 
+rebase_failure_context <- function(failure_context, new_root) {
+  if (!is.environment(failure_context)) {
+    stop("failure_context must be an environment.")
+  }
+  old_root <- normalizePath(
+    failure_context$project_dir, winslash = "/", mustWork = FALSE
+  )
+  new_root <- normalizePath(new_root, winslash = "/", mustWork = FALSE)
+  old_prefix <- paste0(old_root, "/")
+  failure_context$evidence_paths <- lapply(
+    failure_context$evidence_paths,
+    function(path) {
+      normalized <- normalizePath(path, winslash = "/", mustWork = FALSE)
+      if (startsWith(normalized, old_prefix)) {
+        file.path(new_root, substring(normalized, nchar(old_prefix) + 1L))
+      } else {
+        path
+      }
+    }
+  )
+  failure_context$project_dir <- new_root
+  invisible(failure_context)
+}
+
 write_failure_machine_records <- function(
-    failure_context, project_root, classification) {
+    failure_context, project_root, classification, actual_error) {
+  if (!is.environment(failure_context)) {
+    stop("failure_context must be an environment.")
+  }
+  if (!is.list(classification) || !all(c(
+    "run_status", "failure_stage", "failure_reason_code",
+    "action_required_code", "note"
+  ) %in% names(classification))) {
+    stop("Failure records require one complete failure classification.")
+  }
+  actual_error <- machine_scalar(actual_error, "actual error")
   paths <- failure_context$evidence_paths
   gse_id <- failure_context$gse_id
   project_root <- normalizePath(
     project_root, winslash = "/", mustWork = TRUE
   )
-  if (!file.exists(paths$configuration_snapshot)) {
-    write_canonical_tsv(
-      build_configuration_snapshot(gse_id),
-      paths$configuration_snapshot
+  dir.create(dirname(paths$run_manifest), recursive = TRUE, showWarnings = FALSE)
+  dir.create(dirname(paths$final_session_info), recursive = TRUE,
+             showWarnings = FALSE)
+
+  configuration <- build_configuration_snapshot(
+    accession = gse_id,
+    annotation_reference_filename = failure_context_value(
+      failure_context, "annotation_reference_filename", NA_character_
+    ),
+    annotation_reference_sha256 = failure_context_value(
+      failure_context, "annotation_reference_sha256", NA_character_
+    ),
+    annotation_reference_resolution_method = failure_context_value(
+      failure_context, "annotation_reference_resolution_method", NULL
     )
-  }
-  if (!file.exists(paths$final_session_info)) {
-    writeLines(
-      utils::capture.output(sessionInfo()), paths$final_session_info,
-      useBytes = TRUE
-    )
-  }
+  )
+  write_canonical_tsv(configuration, paths$configuration_snapshot)
+  writeLines(
+    utils::capture.output(utils::sessionInfo()), paths$final_session_info,
+    useBytes = TRUE
+  )
+
   qc <- build_failure_qc_summary(classification, "FAILED")
   write_canonical_tsv(qc, paths$qc_summary)
   overall <- derive_overall_qc_status(
@@ -3949,16 +3829,31 @@ write_failure_machine_records <- function(
     run_log_path = run_log_relative
   )
   write_canonical_tsv(manifest, paths$run_manifest)
-  if (!file.exists(paths$artifact_inventory)) {
-    writeLines(character(), paths$artifact_inventory, useBytes = TRUE)
-  }
+  writeLines(
+    c(
+      paste0("status: ", classification$run_status),
+      paste0("pipeline: ", failure_context$pipeline_name, " v",
+             failure_context$pipeline_version),
+      paste0("gse_id: ", gse_id),
+      paste0("run_id: ", failure_context$run_id),
+      paste0(
+        "time: ",
+        format(failure_context$run_completed_at, "%Y-%m-%d %H:%M:%S %Z")
+      ),
+      paste0("failure_reason_code: ", classification$failure_reason_code),
+      paste0("error_message: ", gsub("[\t\r\n]+", " ", actual_error))
+    ),
+    paths$failed,
+    useBytes = TRUE
+  )
   writeLines(
     build_failure_readme(
       gse_id = gse_id,
       pipeline_version = failure_context$pipeline_version,
       run_id = failure_context$run_id,
-      reason = classification$note,
+      reason = actual_error,
       project_dir = project_root,
+      classification = classification,
       failed_stage = classification$failure_stage,
       run_status = classification$run_status,
       action_required_code = classification$action_required_code
@@ -3966,6 +3861,9 @@ write_failure_machine_records <- function(
     file.path(project_root, "README.md"),
     useBytes = TRUE
   )
+  if (!file.exists(paths$artifact_inventory)) {
+    writeLines(character(), paths$artifact_inventory, useBytes = TRUE)
+  }
   inventory <- build_artifact_inventory(
     project_root, gse_id, classification$run_status,
     paths$artifact_inventory
@@ -3974,75 +3872,42 @@ write_failure_machine_records <- function(
   validate_machine_record_schema(project_root, gse_id)
   invisible(list(
     run_manifest = manifest, qc_summary = qc,
+    configuration_snapshot = configuration,
     artifact_inventory = inventory
   ))
 }
 
-finalize_failed_run <- function(failure_context, close_logging_fn,
-                                now_fn = Sys.time,
-                                file_rename_fn = file.rename) {
+prepare_failed_run <- function(failure_context, close_logging_fn,
+                               file_rename_fn = file.rename) {
   if (!is.environment(failure_context)) {
     stop("failure_context must be an environment.")
   }
-  if (!is.function(close_logging_fn) || !is.function(now_fn) ||
-      !is.function(file_rename_fn)) {
-    stop("Failure-coordinator dependencies must be functions.")
+  if (!is.function(close_logging_fn) || !is.function(file_rename_fn)) {
+    stop("Failure preparation dependencies must be functions.")
   }
-  logging_closed <- FALSE
-  close_logging_once <- function() {
-    if (!isTRUE(logging_closed)) {
-      close_logging_fn()
-      logging_closed <<- TRUE
-    }
-    invisible(TRUE)
-  }
-  on.exit(try(close_logging_once(), silent = TRUE), add = TRUE)
   if (isTRUE(failure_context$run_success)) {
-    close_logging_once()
+    close_logging_fn()
     return(invisible(NULL))
   }
-  if (isTRUE(failure_context$failure_finalized)) return(invisible(NULL))
-  failure_context$failure_finalized <- TRUE
-  paths <- failure_context$evidence_paths
-  project_dir <- failure_context$project_dir
-  if (!dir.exists(project_dir)) {
-    close_logging_once()
-    return(invisible(NULL))
+  if (isTRUE(failure_context$failure_prepared)) {
+    return(invisible(failure_context$project_dir))
   }
-
+  failure_context$failure_prepared <- TRUE
   try(failure_context$failure_log_fn(), silent = TRUE)
-  unlink(c(paths$running, paths$success), force = TRUE)
-  dir.create(dirname(paths$run_manifest), recursive = TRUE,
-             showWarnings = FALSE)
-  failure_time <- now_fn()
-  failure_context$run_completed_at <- failure_time
-  classification <- classify_failure_record(
-    failure_context_value(
-      failure_context, "failure_reason",
-      "The pipeline stopped during execution."
-    ),
-    failure_context_value(failure_context, "requested_run_status", NULL)
+  unlink(
+    c(failure_context$evidence_paths$running,
+      failure_context$evidence_paths$success),
+    force = TRUE
   )
-  writeLines(
-    c(
-      paste0("status: ", classification$run_status),
-      paste0("pipeline: ", failure_context$pipeline_name, " v",
-             failure_context$pipeline_version),
-      paste0("gse_id: ", failure_context$gse_id),
-      paste0("run_id: ", failure_context$run_id),
-      paste0("time: ", format(failure_time, "%Y-%m-%d %H:%M:%S %Z")),
-      "error_message: Review the canonical run manifest, QC summary and run log."
-    ),
-    paths$failed, useBytes = TRUE
-  )
-  close_logging_once()
-  write_failure_machine_records(
-    failure_context, project_dir, classification
-  )
+  close_logging_fn()
+  project_dir <- failure_context$project_dir
+  if (!dir.exists(project_dir)) return(invisible(NULL))
+
   retained_dir <- NULL
   if (isTRUE(failure_context$preserve_failed_runs)) {
     moved <- isTRUE(file_rename_fn(project_dir, failure_context$failed_dir))
     retained_dir <- if (moved) failure_context$failed_dir else project_dir
+    rebase_failure_context(failure_context, retained_dir)
   } else {
     unlink(project_dir, recursive = TRUE, force = TRUE)
   }
@@ -4205,9 +4070,6 @@ evidence_paths <- list(
   rnaseq_advisory = file.path(
     dirs$manifest, paste0(gse_id, "_RNAseq_advisory.tsv")
   ),
-  early_session_info = file.path(
-    dirs$manifest, paste0(gse_id, "_sessionInfo.txt")
-  ),
   final_session_info = file.path(
     dirs$manifest, paste0(gse_id, "_sessionInfo.txt")
   ),
@@ -4299,7 +4161,7 @@ failure_context$preserve_failed_runs <- PRESERVE_FAILED_RUNS
 failure_context$run_context <- run_context
 failure_context$evidence_paths <- evidence_paths
 failure_context$run_success <- FALSE
-failure_context$failure_finalized <- FALSE
+failure_context$failure_prepared <- FALSE
 failure_context$failure_log_fn <- function() {
   if (isTRUE(logging_active)) {
     message("[", format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
@@ -4314,7 +4176,7 @@ if (!is.null(run_context)) {
 on.exit({
   if (!isTRUE(failure_context$run_success)) {
     try(
-      finalize_failed_run(failure_context, close_logging),
+      prepare_failed_run(failure_context, close_logging),
       silent = TRUE
     )
   } else {
@@ -4334,15 +4196,6 @@ invisible(lapply(dirs, dir.create, recursive = TRUE, showWarnings = FALSE))
 if (!all(vapply(dirs, dir.exists, logical(1)))) {
   stop("Failed to create the standard project directory structure.")
 }
-
-write_canonical_tsv(
-  build_configuration_snapshot(gse_id),
-  evidence_paths$configuration_snapshot
-)
-writeLines(
-  utils::capture.output(sessionInfo()), evidence_paths$final_session_info,
-  useBytes = TRUE
-)
 
 log_file <- file.path(dirs$logs, paste0(gse_id, "_run.log"))
 log_con <- file(log_file, open = "wt")
@@ -6433,12 +6286,10 @@ write_rnaseq_early_provenance(
   provenance = list(
     package_versions = package_versions,
     api_capabilities = geoquery_api_report,
-    advisory = rnaseq_advisory_report,
-    early_session_info = utils::capture.output(sessionInfo())
+    advisory = rnaseq_advisory_report
   ),
   evidence_paths = evidence_paths,
-  write_tsv_fn = write_tsv,
-  write_lines_fn = function(x, path) writeLines(x, path, useBytes = TRUE)
+  write_tsv_fn = write_tsv
 )
 
 if (ncbi_counts_available) {
@@ -6530,6 +6381,8 @@ if (isTRUE(study_class$unsupported_assay_detected)) {
     "No expression output was created."
   )
 }
+failure_context$technology <- study_class$technology
+
 if (study_class$technology == "rnaseq" && !rnaseq_geoquery_api_available) {
   missing_api_detail <- paste0(
     "Missing required GEOquery RNA-seq API(s): ",
@@ -8243,6 +8096,10 @@ if (study_class$technology == "microarray") {
 
 write_source_decision_report()
 
+failure_context$technology <- study_class$technology
+failure_context$selected_source_type <- selected_source
+failure_context$selected_source_name <- selected_source_name
+
 if (is.null(expr) || !nrow(expr) || !ncol(expr)) stop("No usable expression matrix was produced.")
 if (is.null(rownames(expr))) rownames(expr) <- paste0("feature_", seq_len(nrow(expr)))
 if (is.null(colnames(expr))) stop("Expression matrix has no sample column names.")
@@ -8315,6 +8172,9 @@ if (!isTRUE(sample_bijection$valid)) {
     paste(sample_bijection$reasons, collapse = " | ")
   )
 }
+failure_context$sample_count <- ncol(expr)
+failure_context$sample_mapping_status <- "COMPLETE"
+failure_context$feature_row_count <- nrow(expr)
 
 output_sample_labels <- build_output_sample_labels(sample_mapping)
 output_expression_columns <- output_sample_labels$labels
@@ -9436,6 +9296,44 @@ log_message(
 annotation_std <- annotation_resolution$annotation
 annotation_field_provenance <- annotation_resolution$provenance
 annotation_snapshot_status <- annotation_resolution$snapshot_status
+annotation_machine_status <- if (
+  identical(annotation_snapshot_status, "available")
+) {
+  "AVAILABLE"
+} else if (!is.null(annotation_snapshot_spec)) {
+  "MISSING_REQUIRED"
+} else {
+  "NOT_APPLICABLE"
+}
+failure_context$annotation_reference_status <- annotation_machine_status
+failure_context$annotation_reference_id <- if (
+  identical(annotation_machine_status, "NOT_APPLICABLE")
+) {
+  NA_character_
+} else {
+  ANNOTATION_REFERENCE_ID
+}
+failure_context$annotation_reference_release <- if (
+  identical(annotation_machine_status, "NOT_APPLICABLE")
+) {
+  NA_character_
+} else {
+  ANNOTATION_REFERENCE_RELEASE
+}
+failure_context$annotation_reference_filename <- if (
+  is.null(annotation_snapshot_spec)
+) {
+  NA_character_
+} else {
+  basename(annotation_snapshot_spec$snapshot_path)
+}
+failure_context$annotation_reference_sha256 <- if (
+  identical(annotation_snapshot_status, "available")
+) {
+  annotation_snapshot$manifest$file_sha256
+} else {
+  NA_character_
+}
 
 # ============================================================================
 # SECTION 10. FINAL SCALE CLASSIFICATION AND GENE-LEVEL EXPRESSION
@@ -10115,6 +10013,7 @@ if (scale_class$confidence == "low") {
        gsm_value_description_status,
        ". No final expression files were written.")
 }
+failure_context$expression_scale <- scale_class$type
 
 feature_type <- infer_feature_type(annotation_std, study_class$technology)
 gene_collapse_started_at <- Sys.time()
@@ -10151,6 +10050,19 @@ log_message(
   "; gene_rows=",
   if (is.null(collapsed$expr)) 0L else nrow(collapsed$expr)
 )
+gene_machine_status <- if (!is.null(collapsed$expr)) {
+  "GENERATED"
+} else if (identical(annotation_machine_status, "MISSING_REQUIRED")) {
+  "NOT_GENERATED_MISSING_REFERENCE"
+} else {
+  "NOT_APPLICABLE"
+}
+failure_context$gene_row_count <- if (is.null(collapsed$expr)) {
+  NA_integer_
+} else {
+  nrow(collapsed$expr)
+}
+failure_context$gene_level_status <- gene_machine_status
 
 gene_level_identifier <- "not_generated"
 if (!is.null(collapsed$expr)) {
@@ -11359,22 +11271,6 @@ writeLines(readme, file.path(project_dir, "README.md"))
 # Final canonical machine records and software versions
 run_completed_at <- Sys.time()
 # Canonical schema-v1 records are constructed below from the final run state.
-annotation_machine_status <- if (
-  identical(annotation_snapshot_status, "available")
-) {
-  "AVAILABLE"
-} else if (!is.null(annotation_snapshot_spec)) {
-  "MISSING_REQUIRED"
-} else {
-  "NOT_APPLICABLE"
-}
-gene_machine_status <- if (!is.null(collapsed$expr)) {
-  "GENERATED"
-} else if (identical(annotation_machine_status, "MISSING_REQUIRED")) {
-  "NOT_GENERATED_MISSING_REFERENCE"
-} else {
-  "NOT_APPLICABLE"
-}
 action_required_code <- if (
   identical(annotation_machine_status, "MISSING_REQUIRED") &&
     is.null(collapsed$expr)
@@ -11476,27 +11372,9 @@ run_manifest <- build_run_manifest_record(
 )
 write_canonical_tsv(run_manifest, evidence_paths$run_manifest)
 writeLines(
-  utils::capture.output(sessionInfo()), evidence_paths$final_session_info,
+  utils::capture.output(utils::sessionInfo()), evidence_paths$final_session_info,
   useBytes = TRUE
 )
-
-failure_context$technology <- study_class$technology
-failure_context$expression_scale <- scale_class$type
-failure_context$selected_source_type <- selected_source
-failure_context$selected_source_name <- selected_source_name
-failure_context$sample_count <- ncol(expr)
-failure_context$sample_mapping_status <- "COMPLETE"
-failure_context$feature_row_count <- nrow(expr)
-failure_context$gene_row_count <- if (is.null(collapsed$expr)) {
-  NA_integer_
-} else {
-  nrow(collapsed$expr)
-}
-failure_context$annotation_reference_status <- annotation_machine_status
-failure_context$annotation_reference_id <- run_manifest$annotation_reference_id
-failure_context$annotation_reference_release <-
-  run_manifest$annotation_reference_release
-failure_context$gene_level_status <- gene_machine_status
 
 log_message("INFO", "Workflow completed successfully.")
 log_message("INFO", "Final publication target: ", final_project_dir)
@@ -11631,15 +11509,15 @@ invisible(final_project_dir)
 # If an error occurs anywhere inside main(), the cleanup procedures registered
 # in Section 1 run first.
 #
-# These procedures close the log, remove provisional success indicators,
+# These procedures close the log, remove provisional status indicators,
 # preserve the failed staging project when configured and release the execution
-# lock when appropriate.
+# lock when appropriate. They do not write provisional canonical records.
 #
 # After cleanup, this outer handler:
 #
-# - receives the final error message;
+# - receives the actual error condition and classifies it once;
 # - checks whether a failed-run directory was retained;
-# - appends the error message to the FAILED record and failure Manifest;
+# - writes the final failed-run records once from the retained facts;
 # - reports the failed-run location when available; and
 # - terminates Rscript with a non-zero exit status.
 #
@@ -11653,8 +11531,8 @@ invisible(final_project_dir)
 # A non-zero Rscript exit status means that the workflow did not produce a
 # successfully published project.
 #
-# When a failed-run directory is retained, review its FAILED record, failure
-# Manifest and run log.
+# When a failed-run directory is retained, review its FAILED record, canonical
+# run manifest, README and run log.
 #
 # Partial files from a failed run must not be copied into a final laboratory
 # analysis project.
@@ -11670,66 +11548,54 @@ execute_pipeline <- function(gse_id) {
       error_text <- gsub("[\t\r\n]+", " ", conditionMessage(e))
       failed_dir <- run_context$failed_dir
       failed_run_retained <- FALSE
+      finalization_error <- NULL
       if (!is.null(failed_dir) && dir.exists(failed_dir)) {
-        failed_status <- file.path(failed_dir, "FAILED")
-        retained_run_id <- if (
-          !is.null(run_context$run_id) &&
-          length(run_context$run_id) == 1L &&
-          !is.na(run_context$run_id) &&
-          nzchar(as.character(run_context$run_id))
-        ) {
-          as.character(run_context$run_id)
-        } else {
-          "Not available"
-        }
-        classification <- classify_failure_record(error_text)
         retained_context <- run_context$failure_context
         if (is.environment(retained_context)) {
-          old_root <- normalizePath(
-            retained_context$project_dir,
-            winslash = "/", mustWork = FALSE
+          retained_context$run_completed_at <- Sys.time()
+          retained_context$actual_error <- error_text
+          requested_status <- failure_context_value(
+            retained_context, "requested_run_status", NULL
           )
-          old_prefix <- paste0(old_root, "/")
-          retained_context$evidence_paths <- lapply(
-            retained_context$evidence_paths,
-            function(path) {
-              normalized <- normalizePath(
-                path, winslash = "/", mustWork = FALSE
-              )
-              if (startsWith(normalized, old_prefix)) {
-                file.path(
-                  failed_dir,
-                  substring(normalized, nchar(old_prefix) + 1L)
-                )
-              } else {
-                path
-              }
-            }
+          classification <- classify_failure_record(
+            error_text, requested_status = requested_status, error = e
           )
-          retained_context$project_dir <- failed_dir
-          retained_context$failure_reason <- error_text
-          retained_context$requested_run_status <-
-            classification$run_status
-          writeLines(
-            c(
-              paste0("status: ", classification$run_status),
-              paste0("pipeline: ", PIPELINE_NAME, " v", PIPELINE_VERSION),
-              paste0("gse_id: ", toupper(trimws(gse_id))),
-              paste0("run_id: ", retained_run_id),
-              paste0(
-                "time: ",
-                format(
-                  retained_context$run_completed_at,
-                  "%Y-%m-%d %H:%M:%S %Z"
-                )
+          run_log_path <- file.path(
+            failed_dir, "08_logs", paste0(retained_context$gse_id, "_run.log")
+          )
+          if (file.exists(run_log_path)) {
+            cat(
+              sprintf(
+                "[%s] [ERROR] Actual error: %s\\n",
+                format(Sys.time(), "%Y-%m-%d %H:%M:%S"), error_text
               ),
-              paste0("error_message: ", error_text)
-            ),
-            failed_status, useBytes = TRUE
+              file = run_log_path,
+              append = TRUE
+            )
+          }
+          finalization_error <- tryCatch(
+            {
+              write_failure_machine_records(
+                retained_context, failed_dir, classification, error_text
+              )
+              NULL
+            },
+            error = identity
           )
-          write_failure_machine_records(
-            retained_context, failed_dir, classification
-          )
+          if (inherits(finalization_error, "error")) {
+            secondary <- gsub(
+              "[\t\r\n]+", " ", conditionMessage(finalization_error)
+            )
+            cat(
+              paste0("record_finalization_error: ", secondary, "\\n"),
+              file = file.path(failed_dir, "FAILED"),
+              append = TRUE
+            )
+            message(
+              "[FATAL] Failure records could not be finalized completely: ",
+              secondary
+            )
+          }
         }
         message("[FATAL] Failed run retained at: ", failed_dir)
         failed_run_retained <- TRUE
@@ -11745,7 +11611,10 @@ execute_pipeline <- function(gse_id) {
         )
       }
       stop(
-        "SOP-GEO-001 stopped before staging began; no failed-run directory was created. Review the fatal message above.",
+        paste0(
+          "SOP-GEO-001 stopped before a failed run could be retained; ",
+          "review the fatal message above."
+        ),
         call. = FALSE
       )
     }

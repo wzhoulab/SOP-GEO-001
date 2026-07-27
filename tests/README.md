@@ -224,3 +224,6 @@ The suite also compares README human-rendering helpers and scientific helper
 bodies directly with the formal v0.6.2 executable. It asserts that no
 `warning_summary.tsv`, legacy failure/checksum manifest, structured event log
 or `--doctor` interface is produced.
+## v0.6.4 Stage 2 record/failure tests
+
+`run_v0.6.4_stage2_records_tests.sh` verifies the simplified final-record path: one failure classification, one canonical write pass, actual-error retention, one artifact hash pass, preparation-only failed-run retention, and one final `sessionInfo()` write per terminal outcome. It uses synthetic local projects only and performs no network or GEO access.

@@ -22,6 +22,7 @@ bash tests/run_offline_tests.sh || exit $?
 bash tests/run_phase1b_cli_tests.sh || exit $?
 bash tests/run_phase0c_rnaseq_coverage_tests.sh || exit $?
 bash tests/run_v0.6.4_stage1_tests.sh || exit $?
+bash tests/run_v0.6.4_stage2_records_tests.sh || exit $?
 bash tests/run_v0.6_annotation_contract_tests.sh || exit $?
 bash tests/run_v0.6.3_network_retry_tests.sh || exit $?
 bash tests/run_v0.6.3_machine_record_tests.sh || exit $?

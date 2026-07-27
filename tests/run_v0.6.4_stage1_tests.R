@@ -21,8 +21,10 @@ CANDIDATE <- "SOP_GEO_001_v0.6.4-dev.R"
 CONTRACT <- file.path("docs", "annotation_contract_v1.md")
 EXPECTED_VERSION <- "0.6.4-dev"
 EXPECTED_FILENAME <- "SOP_GEO_001_v0.6.4-dev.R"
-EXPECTED_LINES <- 11795L
-EXPECTED_SHA256 <- "f8b356a683322aa6a06e42f416e9d0cc6c1bc92e68a90b7c62084bf01ac3a9e1"
+STAGE1_COMMIT <- "14e3fc3a4499d421099ef588feccc99fb9e383b5"
+EXPECTED_STAGE1_LINES <- 11795L
+EXPECTED_STAGE1_SHA256 <-
+  "f8b356a683322aa6a06e42f416e9d0cc6c1bc92e68a90b7c62084bf01ac3a9e1"
 
 fail <- function(...) stop(paste0(..., collapse = ""), call. = FALSE)
 expect_true <- function(value, message) {
@@ -90,11 +92,28 @@ setwd(source_previous)
 candidate_text <- read_text(CANDIDATE)
 contract_text <- read_text(CONTRACT)
 
-run_test("candidate line count and SHA-256 match the reviewed Stage 1 identity", function() {
-  expect_identical(length(readLines(CANDIDATE, warn = FALSE)), EXPECTED_LINES,
-                   "Candidate line count changed after review.")
-  expect_identical(sha256_file(CANDIDATE), EXPECTED_SHA256,
-                   "Candidate SHA-256 changed after review.")
+run_test("Stage 1 checkpoint identity remains immutable", function() {
+  stage1_lines <- system2(
+    "git", c("show", paste0(STAGE1_COMMIT, ":", CANDIDATE)),
+    stdout = TRUE, stderr = TRUE
+  )
+  status <- attr(stage1_lines, "status")
+  if (!is.null(status) && status != 0L) {
+    fail("Could not read the Stage 1 checkpoint candidate.")
+  }
+  stage1_sha_output <- suppressWarnings(system(
+    paste0("git show ", STAGE1_COMMIT, ":", CANDIDATE, " | sha256sum"),
+    intern = TRUE
+  ))
+  stage1_sha <- sub("[[:space:]].*$", "", stage1_sha_output[[1L]])
+  expect_identical(
+    length(stage1_lines), EXPECTED_STAGE1_LINES,
+    "Stage 1 checkpoint line count changed."
+  )
+  expect_identical(
+    stage1_sha, EXPECTED_STAGE1_SHA256,
+    "Stage 1 checkpoint SHA-256 changed."
+  )
 })
 
 run_test("candidate parses and sources without side effects", function() {

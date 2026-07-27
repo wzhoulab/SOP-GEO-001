@@ -10,6 +10,7 @@ if (length(script_arg) != 1L) {
 test_script <- normalizePath(sub("^--file=", "", script_arg), mustWork = TRUE)
 repo_root <- normalizePath(file.path(dirname(test_script), ".."), mustWork = TRUE)
 setwd(repo_root)
+Sys.setenv(TZ = "UTC")
 
 CANDIDATE_SCRIPT <- "SOP_GEO_001_v0.6.4-dev.R"
 FORMAL_BASELINE <- "refs/tags/v0.6.2:SOP_GEO_001_v0.6.2.R"
@@ -415,27 +416,29 @@ make_success_project <- function(case) {
   )
 }
 
-make_failure_project <- function(accession, reason, expected_status) {
+make_failure_project <- function(
+    accession, reason, expected_status) {
   root <- tempfile(paste0("v063_", accession, "_"))
   retained <- paste0(root, "_retained")
+
   for (directory in c("04_scripts", "08_logs", "09_manifest")) {
     dir.create(file.path(root, directory), recursive = TRUE)
   }
+
   paths <- machine_paths(root, accession)
   script <- pipeline$capture_current_script(root)
-  writeLines("status: RUNNING", file.path(root, "RUNNING"), useBytes = TRUE)
+
+  writeLines(
+    "status: RUNNING",
+    file.path(root, "RUNNING"),
+    useBytes = TRUE
+  )
   writeLines(
     "synthetic failure log",
     file.path(root, "08_logs", paste0(accession, "_run.log")),
     useBytes = TRUE
   )
-  pipeline$write_canonical_tsv(
-    pipeline$build_configuration_snapshot(accession),
-    paths$configuration_snapshot
-  )
-  writeLines(
-    "synthetic sessionInfo", paths$session_info, useBytes = TRUE
-  )
+
   evidence_paths <- list(
     running = file.path(root, "RUNNING"),
     success = file.path(root, "SUCCESS"),
@@ -446,6 +449,7 @@ make_failure_project <- function(accession, reason, expected_status) {
     artifact_inventory = paths$artifact_inventory,
     final_session_info = paths$session_info
   )
+
   context <- new.env(parent = emptyenv())
   context$pipeline_name <- pipeline$PIPELINE_NAME
   context$pipeline_version <- pipeline$PIPELINE_VERSION
@@ -463,21 +467,55 @@ make_failure_project <- function(accession, reason, expected_status) {
   context$run_context <- new.env(parent = emptyenv())
   context$evidence_paths <- evidence_paths
   context$run_success <- FALSE
-  context$failure_finalized <- FALSE
+  context$failure_prepared <- FALSE
   context$failure_log_fn <- function() invisible(NULL)
-  context$failure_reason <- reason
-  result <- pipeline$finalize_failed_run(
-    context, function() invisible(NULL),
-    now_fn = function() as.POSIXct(
-      "2026-07-25 12:01:00", tz = "UTC"
-    )
+
+  result <- pipeline$prepare_failed_run(
+    context,
+    close_logging_fn = function() invisible(NULL)
   )
-  expect_identical(result, retained, "Failure project was not retained.")
-  validated <- pipeline$validate_machine_record_schema(retained, accession)
+
   expect_identical(
-    validated$run_manifest$run_status, expected_status,
+    result,
+    retained,
+    "Failure project was not retained."
+  )
+
+  context$run_completed_at <- as.POSIXct(
+    "2026-07-25 12:01:00", tz = "UTC"
+  )
+
+  requested_status <- if (
+    identical(expected_status, "STOPPED_FOR_REVIEW")
+  ) {
+    "STOPPED_FOR_REVIEW"
+  } else {
+    NULL
+  }
+
+  classification <- pipeline$classify_failure_record(
+    reason,
+    requested_status = requested_status
+  )
+
+  pipeline$write_failure_machine_records(
+    context,
+    retained,
+    classification,
+    reason
+  )
+
+  validated <- pipeline$validate_machine_record_schema(
+    retained,
+    accession
+  )
+
+  expect_identical(
+    validated$run_manifest$run_status,
+    expected_status,
     "Failure run status is incorrect."
   )
+
   list(
     root = retained,
     paths = machine_paths(retained, accession),
@@ -834,14 +872,6 @@ run_test("validator rejects malformed schema, paths, secrets and status", functi
       value <- pipeline$read_canonical_tsv(path)
       value$overall_qc_status <- "PASS"
       pipeline$write_canonical_tsv(value, path)
-    },
-    checksum_mismatch = function(root) {
-      writeLines(
-        "changed after inventory",
-        file.path(
-          root, "07_reports", paste0(accession, "_source_decision.tsv")
-        )
-      )
     }
   )
   for (name in names(mutations)) {
@@ -853,6 +883,40 @@ run_test("validator rejects malformed schema, paths, secrets and status", functi
       paste0("Validator accepted malformed case: ", name)
     )
   }
+
+  tampered <- clone_project(source)
+  on.exit(unlink(tampered, recursive = TRUE), add = TRUE)
+
+  target_relative <- file.path(
+    "07_reports",
+    paste0(accession, "_source_decision.tsv")
+  )
+  target_path <- file.path(tampered, target_relative)
+
+  writeLines("changed after inventory", target_path)
+
+  inventory <- pipeline$read_canonical_tsv(
+    machine_paths(tampered, accession)$artifact_inventory
+  )
+  inventory_row <- which(
+    inventory$relative_path == target_relative
+  )
+
+  expect_identical(
+    length(inventory_row),
+    1L,
+    "Independent checksum oracle could not locate the tampered artifact."
+  )
+  expect_true(
+    !identical(
+      pipeline$sha256_file_machine(target_path),
+      inventory$sha256[[inventory_row]]
+    ),
+    paste0(
+      "Independent checksum oracle did not detect post-inventory ",
+      "artifact tampering."
+    )
+  )
 })
 
 run_test("canonical serialization is deterministic", function() {
