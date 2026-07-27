@@ -35,6 +35,18 @@ All notable repository-governance and pipeline changes will be documented here.
 - Consolidated final configuration/session writes, removed immediate duplicate
   artifact rehashing, runtime TSV rewrite comparison and README reverse parsing,
   without changing canonical file names, columns or scientific decisions.
+- Replaced the v0.6.3 three-attempt acquisition framework with one optional
+  retry for the specific idempotent resource currently required; parsing and
+  scientific validation remain outside the retry boundary.
+- Removed live `/suppl/` directory corroboration, merge/conflict states and
+  duplicate inventory reports. One Series SOFT header read now provides both
+  the authoritative GSM roster and the supplementary-file inventory.
+- Clear single-matrix, high-confidence microarray studies no longer request
+  Series SOFT or the RNA-seq download page. Other studies retain the approved
+  RNA-seq source priority and coverage, mapping, scale and ambiguity gates.
+- For RNA-seq, unavailable or unparseable authoritative Series SOFT evidence
+  remains blocking; the pipeline does not reinterpret an access failure as an
+  empty supplementary inventory or select a lower-priority source.
 
 ## 0.6.3 - 2026-07-26
 

@@ -108,3 +108,26 @@ working directories.
 ## v0.6.4 Stage 2 terminal-record simplification
 
 Stage 2 keeps schema v1 and all scientific decisions unchanged while reducing terminal record handling to one final write path. `on.exit()` now performs cleanup and failed-staging retention only; the outer error boundary records the actual condition once. Final configuration, session, QC, manifest, README/status and artifact inventory are written from the terminal outcome, and production no longer immediately rehashes every artifact, rewrites TSV files for byte comparison or reverse-parses its own README.
+
+## v0.6.4 Stage 3 on-demand acquisition boundary
+
+Stage 3 requests only the resources needed by the current route. A clear
+single-Series-Matrix, high-confidence microarray study does not request the
+full-Series SOFT file or the RNA-seq download page. Other studies read one
+full-Series SOFT header, which is the sole authority for both the expected GSM
+roster and the supplementary-file inventory; the live `/suppl/` directory,
+dual-source merge states and inventory-conflict gate are removed.
+
+Each required idempotent GEO/NCBI request is attempted once and receives at
+most one retry after a recognized transient failure, with one three-second
+delay. HTTP 404/410 are recorded as resource absence and are not retried;
+parsing, source selection, sample coverage, sample mapping, scale,
+annotation and collapse are never retried. Local non-empty files, one `.part`
+file, zero-byte rejection, cleanup and atomic publication remain. For a
+confirmed RNA-seq study, an unavailable or unparseable authoritative Series
+SOFT header remains blocking; it is not treated as an empty inventory.
+
+Stage 3 does not change the RNA-seq source priority, the narrow 31/34-style
+Route-1 coverage rejection that permits independent Route-2 validation, the
+requirement to detect multiple valid supplementary candidates, or any
+technology, scale, mapping, annotation or collapse rule.

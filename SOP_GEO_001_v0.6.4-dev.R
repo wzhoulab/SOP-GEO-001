@@ -395,9 +395,9 @@ parse_cli_args <- function(args) {
 # ============================================================================
 # BOUNDED GEO/NCBI NETWORK ACQUISITION
 # ============================================================================
-# Retry is limited to one idempotent network acquisition. Parsing, source
-# selection, sample mapping, scientific validation, annotation, collapse and
-# publication are deliberately outside this boundary.
+# A required idempotent request receives at most one retry after a transient
+# external failure. Parsing, source selection, sample mapping, scientific
+# validation, annotation, collapse and publication are never retried.
 
 approved_ncbi_geo_url <- function(url) {
   if (!is.character(url) || length(url) != 1L || is.na(url)) return(FALSE)
@@ -418,25 +418,25 @@ approved_ncbi_geo_url <- function(url) {
   ) && startsWith(path, "/geo/")
 }
 
-network_url_hostname <- function(url) {
-  if (!is.character(url) || length(url) != 1L || is.na(url)) {
-    return("unknown")
-  }
-  host <- sub(
-    "^https://([^/?#]+).*$", "\\1", trimws(url),
-    ignore.case = TRUE, perl = TRUE
-  )
-  if (identical(host, trimws(url))) "unknown" else tolower(host)
+network_condition_http_status <- function(error) {
+  candidates <- suppressWarnings(as.integer(c(
+    tryCatch(error$status, error = function(e) NA_integer_),
+    tryCatch(error$status_code, error = function(e) NA_integer_),
+    tryCatch(error$resp$status_code, error = function(e) NA_integer_)
+  )))
+  candidates <- candidates[
+    !is.na(candidates) & candidates >= 100L & candidates <= 599L
+  ]
+  if (length(candidates)) candidates[[1L]] else NA_integer_
 }
 
 network_condition_url <- function(error, fallback_url) {
-  candidates <- c(
+  candidates <- as.character(c(
     tryCatch(error$request$url, error = function(e) NULL),
     tryCatch(error$resp$url, error = function(e) NULL),
     tryCatch(error$url, error = function(e) NULL),
     fallback_url
-  )
-  candidates <- as.character(candidates)
+  ))
   candidates <- candidates[
     !is.na(candidates) & nzchar(candidates) &
       grepl("^https://", candidates, ignore.case = TRUE)
@@ -444,89 +444,46 @@ network_condition_url <- function(error, fallback_url) {
   if (length(candidates)) candidates[[1L]] else fallback_url
 }
 
-network_condition_http_status <- function(error) {
-  candidates <- suppressWarnings(as.integer(c(
-    tryCatch(error$status, error = function(e) NA_integer_),
-    tryCatch(error$status_code, error = function(e) NA_integer_),
-    tryCatch(error$resp$status_code, error = function(e) NA_integer_)
-  )))
-  candidates <- candidates[!is.na(candidates) & candidates >= 100L &
-                             candidates <= 599L]
-  if (length(candidates)) return(candidates[[1L]])
-  NA_integer_
-}
-
-classify_network_condition <- function(error, fallback_url) {
-  actual_url <- network_condition_url(error, fallback_url)
-  approved <- approved_ncbi_geo_url(actual_url)
+network_condition_info <- function(error, fallback_url) {
   status <- network_condition_http_status(error)
+  actual_url <- network_condition_url(error, fallback_url)
   detail <- tolower(conditionMessage(error))
-  transport_condition <- inherits(error, c(
-    "httr2_failure", "curl_error", "sop_geo_transport_error"
+  transport <- inherits(error, c(
+    "httr2_failure", "httr2_error", "curl_error",
+    "sop_geo_transport_error",
+    "sop_geo_zero_byte_transport"
   ))
-  category <- "non_network_error"
-  network_failure <- FALSE
-  retryable <- FALSE
-
-  if (!is.na(status)) {
-    network_failure <- TRUE
-    category <- paste0("http_", status)
-    retryable <- approved && status %in% c(
+  recognized_transport <- transport && grepl(
+    paste0(
+      "tls|ssl|unexpected eof|connect|connection|recv failure|reset by peer|",
+      "timed? out|timeout|could not resolve|couldn't resolve|",
+      "temporary failure in name resolution|name or service not known|",
+      "zero bytes"
+    ),
+    detail, perl = TRUE
+  )
+  network_failure <- !is.na(status) || recognized_transport
+  resource_absent <- !is.na(status) && status %in% c(404L, 410L)
+  retryable <- approved_ncbi_geo_url(actual_url) && (
+    (!is.na(status) && status %in% c(
       403L, 408L, 429L, 500L, 502L, 503L, 504L
-    )
-  } else if (inherits(error, "sop_geo_zero_byte_transport")) {
-    network_failure <- TRUE
-    category <- "zero_byte_transport"
-    retryable <- approved
-  } else if (transport_condition && grepl(
-    "tls.*(unexpected eof|non-properly terminated)|unexpected eof.*tls",
-    detail, perl = TRUE
-  )) {
-    network_failure <- TRUE
-    category <- "tls_unexpected_eof"
-    retryable <- approved
-  } else if (transport_condition && grepl(
-    "connection reset|recv failure|reset by peer", detail, perl = TRUE
-  )) {
-    network_failure <- TRUE
-    category <- "connection_reset"
-    retryable <- approved
-  } else if (transport_condition &&
-             grepl("timed? out|timeout", detail, perl = TRUE)) {
-    network_failure <- TRUE
-    category <- "timeout"
-    retryable <- approved
-  } else if (transport_condition && grepl(
-    "could not resolve|couldn't resolve|temporary failure in name resolution|name or service not known",
-    detail, perl = TRUE
-  )) {
-    network_failure <- TRUE
-    category <- "temporary_dns_failure"
-    retryable <- approved
-  }
-
-  if (network_failure && !approved) {
-    category <- "unapproved_hostname"
-    retryable <- FALSE
-  }
+    )) || recognized_transport
+  )
   list(
     network_failure = network_failure,
-    retryable = retryable,
-    category = category,
+    resource_absent = resource_absent,
+    retryable = retryable && !resource_absent,
     http_status = status,
-    url = actual_url,
-    hostname = network_url_hostname(actual_url),
-    resource_absent = !is.na(status) && status %in% c(404L, 410L)
+    url = actual_url
   )
 }
 
-new_network_failure_condition <- function(resource_role, info, detail) {
+new_network_access_condition <- function(resource_role, info, detail) {
   absent <- isTRUE(info$resource_absent)
   prefix <- if (absent) "RESOURCE_ABSENT" else "EXTERNAL_ACCESS_FAILURE"
   message <- paste0(
-    prefix, ": resource_role=", resource_role,
-    "; hostname=", info$hostname,
-    "; category=", info$category,
+    prefix,
+    ": resource_role=", resource_role,
     if (!is.na(info$http_status)) {
       paste0("; http_status=", info$http_status)
     } else {
@@ -536,9 +493,10 @@ new_network_failure_condition <- function(resource_role, info, detail) {
   )
   structure(
     list(
-      message = message, call = NULL, resource_role = resource_role,
-      hostname = info$hostname, category = info$category,
-      http_status = info$http_status, retryable = info$retryable,
+      message = message,
+      call = NULL,
+      resource_role = resource_role,
+      http_status = info$http_status,
       url = info$url
     ),
     class = c(
@@ -549,25 +507,20 @@ new_network_failure_condition <- function(resource_role, info, detail) {
   )
 }
 
-network_retry_log_line <- function(resource_role, attempt, max_attempts,
-                                   hostname, http_status, category,
-                                   retryable, final_status) {
+network_acquisition_log_line <- function(resource_role, attempt, result,
+                                         http_status = NA_integer_) {
   paste0(
     "NETWORK_ACQUISITION resource_role=", resource_role,
     " attempt=", attempt,
-    " max_attempts=", max_attempts,
-    " hostname=", hostname,
+    " max_attempts=2",
     " http_status=", if (is.na(http_status)) "NA" else http_status,
-    " error_category=", category,
-    " retryable=", if (isTRUE(retryable)) "TRUE" else "FALSE",
-    " final=", final_status
+    " result=", result
   )
 }
 
-with_bounded_network_retry <- function(
-    resource_role, url, operation_fn, max_attempts = 3L,
-    backoff_seconds = c(2, 5), sleep_fn = Sys.sleep,
-    logger_fn = NULL, zero_byte_check_fn = NULL, cleanup_fn = NULL) {
+retry_network_request <- function(
+    resource_role, url, operation_fn, sleep_fn = Sys.sleep,
+    logger_fn = NULL) {
   if (!approved_ncbi_geo_url(url)) {
     stop("Network acquisition URL is not an approved public NCBI/GEO HTTPS URL.")
   }
@@ -575,103 +528,62 @@ with_bounded_network_retry <- function(
       is.na(resource_role) || !nzchar(resource_role)) {
     stop("Network acquisition resource_role must be one non-empty value.")
   }
-  max_attempts <- as.integer(max_attempts)
-  if (length(max_attempts) != 1L || is.na(max_attempts) ||
-      max_attempts < 1L) {
-    stop("max_attempts must be a positive integer.")
-  }
   if (!is.function(operation_fn) || !is.function(sleep_fn)) {
     stop("Network acquisition operation and sleep dependencies must be functions.")
   }
   if (!is.null(logger_fn) && !is.function(logger_fn)) {
     stop("Network acquisition logger must be NULL or a function.")
   }
-  if (!is.null(zero_byte_check_fn) && !is.function(zero_byte_check_fn)) {
-    stop("zero_byte_check_fn must be NULL or a function.")
-  }
-  if (!is.null(cleanup_fn) && !is.function(cleanup_fn)) {
-    stop("cleanup_fn must be NULL or a function.")
-  }
-  if (max_attempts > 1L &&
-      length(backoff_seconds) < max_attempts - 1L) {
-    stop("backoff_seconds must cover every possible retry.")
-  }
-
   emit <- function(line) {
     if (!is.null(logger_fn)) logger_fn(line)
     invisible(line)
   }
-  last_error <- NULL
-  for (attempt in seq_len(max_attempts)) {
+
+  for (attempt in 1:2) {
     result <- tryCatch(operation_fn(attempt), error = identity)
-    zero_byte <- FALSE
-    if (!is.null(zero_byte_check_fn)) {
-      zero_byte <- isTRUE(tryCatch(
-        zero_byte_check_fn(result, attempt),
-        error = function(e) FALSE
-      ))
-    }
-    if (!inherits(result, "error") && !zero_byte) {
+    if (!inherits(result, "error")) {
       status <- attr(result, "network_http_status", exact = TRUE)
       if (is.null(status) || length(status) != 1L) status <- NA_integer_
-      emit(network_retry_log_line(
-        resource_role, attempt, max_attempts,
-        network_url_hostname(url), as.integer(status), "none", FALSE,
-        "success"
+      emit(network_acquisition_log_line(
+        resource_role, attempt, "success", as.integer(status)
       ))
       return(result)
     }
-    if (zero_byte) {
-      result <- structure(
-        list(message = "Expected non-empty network resource returned zero bytes.",
-             call = NULL),
-        class = c("sop_geo_zero_byte_transport", "error", "condition")
-      )
-    }
-    last_error <- result
-    info <- classify_network_condition(result, url)
-    will_retry <- isTRUE(info$retryable) && attempt < max_attempts
-    emit(network_retry_log_line(
-      resource_role, attempt, max_attempts, info$hostname,
-      info$http_status, info$category, info$retryable,
-      if (will_retry) "retrying" else "failure"
-    ))
-    if (!is.null(cleanup_fn)) {
-      try(cleanup_fn(attempt, result), silent = TRUE)
-    }
-    if (will_retry) {
-      sleep_fn(backoff_seconds[[attempt]])
+
+    info <- network_condition_info(result, url)
+    if (!isTRUE(info$network_failure)) stop(result)
+    if (isTRUE(info$retryable) && attempt == 1L) {
+      emit(network_acquisition_log_line(
+        resource_role, attempt, "retrying", info$http_status
+      ))
+      sleep_fn(3)
       next
     }
-    if (isTRUE(info$network_failure)) {
-      stop(new_network_failure_condition(
-        resource_role, info, conditionMessage(result)
-      ))
-    }
-    stop(result)
+    emit(network_acquisition_log_line(
+      resource_role, attempt, "failure", info$http_status
+    ))
+    stop(new_network_access_condition(
+      resource_role, info, conditionMessage(result)
+    ))
   }
-  stop(last_error)
+  stop("Unreachable network retry state.")
 }
 
 download_network_file <- function(
-    url, destination, resource_role, max_attempts = 3L,
-    backoff_seconds = c(2, 5), sleep_fn = Sys.sleep,
+    url, destination, resource_role, sleep_fn = Sys.sleep,
     logger_fn = NULL, perform_fn = NULL) {
   if (file.exists(destination) && !dir.exists(destination) &&
       isTRUE(file.info(destination)$size > 0)) {
     if (!is.null(logger_fn)) {
-      logger_fn(network_retry_log_line(
-        resource_role, 0L, max_attempts, network_url_hostname(url),
-        NA_integer_, "local_reuse", FALSE, "success"
+      logger_fn(network_acquisition_log_line(
+        resource_role, 0L, "local_reuse"
       ))
     }
     return(destination)
   }
-  if (file.exists(destination) && !dir.exists(destination) &&
-      identical(as.numeric(file.info(destination)$size), 0)) {
-    unlink(destination)
-  }
+  if (file.exists(destination) && !dir.exists(destination)) unlink(destination)
   dir.create(dirname(destination), recursive = TRUE, showWarnings = FALSE)
+
   if (is.null(perform_fn)) {
     perform_fn <- function(request_url, part_path, attempt) {
       timeout_seconds <- max(getOption("timeout"), 120)
@@ -686,22 +598,22 @@ download_network_file <- function(
   }
   if (!is.function(perform_fn)) stop("perform_fn must be a function.")
 
-  result <- with_bounded_network_retry(
+  part_path <- paste0(destination, ".part")
+  result <- retry_network_request(
     resource_role = resource_role,
     url = url,
-    max_attempts = max_attempts,
-    backoff_seconds = backoff_seconds,
     sleep_fn = sleep_fn,
     logger_fn = logger_fn,
     operation_fn = function(attempt) {
-      part_path <- paste0(destination, ".attempt-", attempt, ".part")
       if (file.exists(part_path)) unlink(part_path)
       completed <- FALSE
       on.exit({
         if (!completed && file.exists(part_path)) unlink(part_path)
       }, add = TRUE)
-      status <- perform_fn(url, part_path, attempt)
-      status <- suppressWarnings(as.integer(status))
+
+      status <- suppressWarnings(as.integer(
+        perform_fn(url, part_path, attempt)
+      ))
       if (length(status) != 1L || is.na(status)) {
         stop("Network performer did not return one HTTP status.")
       }
@@ -711,11 +623,10 @@ download_network_file <- function(
             message = paste0("HTTP ", status, " while downloading resource."),
             call = NULL, status = status, url = url
           ),
-          class = c(paste0("sop_geo_http_", status), "error", "condition")
+          class = c("sop_geo_http_error", "error", "condition")
         ))
       }
-      if (!file.exists(part_path) ||
-          !isTRUE(file.info(part_path)$size > 0)) {
+      if (!file.exists(part_path) || !isTRUE(file.info(part_path)$size > 0)) {
         stop(structure(
           list(
             message = "Expected non-empty network resource returned zero bytes.",
@@ -874,21 +785,6 @@ validate_series_soft_membership_header <- function(series_lines, header,
   )
 }
 
-parse_series_soft_membership <- function(lines, expected_series_accession) {
-  if (!is.character(lines)) stop("SOFT input must be a character vector.")
-  series_lines <- grep("^\\^SERIES[[:space:]]*=", lines, value = TRUE)
-  first_sample <- grep("^\\^SAMPLE[[:space:]]*=", lines)[1L]
-  header_end <- if (length(first_sample) && !is.na(first_sample)) {
-    first_sample - 1L
-  } else {
-    length(lines)
-  }
-  header <- if (header_end > 0L) lines[seq_len(header_end)] else character()
-  validate_series_soft_membership_header(
-    series_lines, header, expected_series_accession
-  )
-}
-
 empty_supplementary_inventory <- function() {
   data.frame(
     raw_url = character(), url = character(), file_name = character(),
@@ -928,7 +824,7 @@ geo_series_matrix_directory_url <- function(accession) {
   )
 }
 
-geo_supplementary_directory_url <- function(accession) {
+geo_supplementary_base_url <- function(accession) {
   accession <- toupper(trimws(as.character(accession)))
   paste0(
     "https://ftp.ncbi.nlm.nih.gov/geo/series/",
@@ -1014,8 +910,7 @@ get_gse_download_page_urls_once <- function(accession) {
   links
 }
 
-normalize_ncbi_geo_supplementary_url <- function(
-    raw_url, accession, provenance = "series_soft") {
+normalize_ncbi_geo_supplementary_url <- function(raw_url, accession) {
   if (!is.character(raw_url) || length(raw_url) != 1L || is.na(raw_url)) {
     return(list(
       valid = FALSE, ignored = FALSE, reason = "missing_url",
@@ -1063,9 +958,6 @@ normalize_ncbi_geo_supplementary_url <- function(
       raw_url = value, url = NA_character_, file_name = NA_character_
     ))
   }
-  if (identical(provenance, "directory")) {
-    path <- gsub("/+", "/", path)
-  }
   decoded_path <- utils::URLdecode(path)
   if (grepl("[?#]", decoded_path)) {
     return(list(
@@ -1083,7 +975,7 @@ normalize_ncbi_geo_supplementary_url <- function(
   }
   expected_prefix <- sub(
     "^https://ftp\\.ncbi\\.nlm\\.nih\\.gov", "",
-    geo_supplementary_directory_url(accession)
+    geo_supplementary_base_url(accession)
   )
   if (!startsWith(decoded_path, expected_prefix)) {
     return(list(
@@ -1109,64 +1001,50 @@ normalize_ncbi_geo_supplementary_url <- function(
   )
 }
 
-parse_series_soft_supplementary_inventory <- function(
-    lines, expected_series_accession) {
+parse_series_soft_header <- function(lines, expected_series_accession) {
   if (!is.character(lines)) stop("SOFT input must be a character vector.")
   accession <- toupper(trimws(as.character(expected_series_accession)))
   geo_series_stub(accession)
-  series_start <- grep("^\\^SERIES[[:space:]]*=", lines)[1L]
-  if (!length(series_start) || is.na(series_start)) {
-    stop("Series SOFT contains no ^SERIES block.")
-  }
+
   first_sample <- grep("^\\^SAMPLE[[:space:]]*=", lines)[1L]
-  block_end <- if (length(first_sample) && !is.na(first_sample)) {
+  header_end <- if (length(first_sample) && !is.na(first_sample)) {
     first_sample - 1L
   } else {
     length(lines)
   }
-  if (block_end < series_start) {
-    stop("Series SOFT has an invalid SERIES/SAMPLE block order.")
-  }
-  series_block <- lines[series_start:block_end]
-  series_lines <- grep(
-    "^\\^SERIES[[:space:]]*=", series_block, value = TRUE
+  header <- if (header_end > 0L) lines[seq_len(header_end)] else character()
+  series_lines <- grep("^\\^SERIES[[:space:]]*=", header, value = TRUE)
+  membership <- validate_series_soft_membership_header(
+    series_lines, header, accession
   )
   if (length(series_lines) != 1L) {
-    stop("Series SOFT inventory requires exactly one ^SERIES record.")
+    stop("Series SOFT header requires exactly one ^SERIES record.")
   }
-  recorded_accession <- sub(
-    "^\\^SERIES[[:space:]]*=[[:space:]]*\\\"?([^\\\"]+)\\\"?[[:space:]]*$",
-    "\\1", series_lines[[1L]], perl = TRUE
-  )
-  if (!identical(recorded_accession, accession)) {
+  if (!identical(membership$series_accession, accession)) {
     stop(
-      "SOFT Series accession ", recorded_accession,
+      "SOFT Series accession ", membership$series_accession,
       " does not match requested accession ", accession, "."
     )
   }
+
   supplementary_lines <- grep(
     "^!Series_supplementary_file[[:space:]]*=",
-    series_block, value = TRUE
+    header, value = TRUE
   )
   raw_values <- sub(
     "^!Series_supplementary_file[[:space:]]*=[[:space:]]*",
     "", supplementary_lines
   )
   parsed <- lapply(
-    raw_values,
-    normalize_ncbi_geo_supplementary_url,
-    accession = accession, provenance = "series_soft"
+    raw_values, normalize_ncbi_geo_supplementary_url,
+    accession = accession
   )
   audit <- data.frame(
     position = seq_along(raw_values),
     raw_value = raw_values,
-    normalized_url = vapply(
-      parsed, function(x) x$url, character(1)
-    ),
-    file_name = vapply(
-      parsed, function(x) x$file_name, character(1)
-    ),
-    parse_status = vapply(
+    url = vapply(parsed, function(x) x$url, character(1)),
+    file_name = vapply(parsed, function(x) x$file_name, character(1)),
+    validation_status = vapply(
       parsed,
       function(x) {
         if (isTRUE(x$valid)) "accepted" else if (isTRUE(x$ignored)) {
@@ -1178,7 +1056,6 @@ parse_series_soft_supplementary_inventory <- function(
       character(1)
     ),
     reason = vapply(parsed, `[[`, character(1), "reason"),
-    provenance = rep("series_soft", length(parsed)),
     stringsAsFactors = FALSE
   )
   accepted <- which(vapply(parsed, `[[`, logical(1), "valid"))
@@ -1186,9 +1063,7 @@ parse_series_soft_supplementary_inventory <- function(
     data.frame(
       raw_url = vapply(parsed[accepted], `[[`, character(1), "raw_url"),
       url = vapply(parsed[accepted], `[[`, character(1), "url"),
-      file_name = vapply(
-        parsed[accepted], `[[`, character(1), "file_name"
-      ),
+      file_name = vapply(parsed[accepted], `[[`, character(1), "file_name"),
       provenance = rep("series_soft", length(accepted)),
       stringsAsFactors = FALSE
     )
@@ -1198,29 +1073,25 @@ parse_series_soft_supplementary_inventory <- function(
   if (nrow(inventory)) {
     duplicate <- duplicated(inventory$url)
     if (any(duplicate)) {
-      duplicate_urls <- inventory$url[duplicate]
-      audit$parse_status[
-        audit$normalized_url %in% duplicate_urls &
-          duplicated(audit$normalized_url)
-      ] <- "accepted_duplicate"
-      audit$reason[
-        audit$normalized_url %in% duplicate_urls &
-          duplicated(audit$normalized_url)
-      ] <- "duplicate_url_deduplicated"
+      duplicate_positions <- accepted[duplicate]
+      audit$validation_status[duplicate_positions] <- "accepted_duplicate"
+      audit$reason[duplicate_positions] <- "duplicate_url_deduplicated"
       inventory <- inventory[!duplicate, , drop = FALSE]
       rownames(inventory) <- NULL
     }
   }
+
   list(
     accession = accession,
+    membership = membership,
     inventory = inventory,
     audit = audit,
-    status = if (nrow(inventory)) "available" else "not_available",
+    inventory_status = if (nrow(inventory)) "available" else "not_available",
     candidate_count = nrow(inventory)
   )
 }
 
-read_series_soft_supplementary_inventory <- function(
+read_series_soft_header <- function(
     path, expected_series_accession,
     connection_factory_fn = function(x) {
       if (grepl("\\.gz$", x, ignore.case = TRUE)) {
@@ -1231,7 +1102,7 @@ read_series_soft_supplementary_inventory <- function(
     },
     read_lines_fn = readLines, chunk_size = 10000L) {
   if (!is.function(connection_factory_fn) || !is.function(read_lines_fn)) {
-    stop("SOFT supplementary reader dependencies must be functions.")
+    stop("SOFT header-reader dependencies must be functions.")
   }
   con <- connection_factory_fn(path)
   on.exit(try(close(con), silent = TRUE), add = TRUE)
@@ -1248,202 +1119,14 @@ read_series_soft_supplementary_inventory <- function(
     }
     header <- c(header, chunk)
   }
-  parse_series_soft_supplementary_inventory(
-    header, expected_series_accession
-  )
+  parse_series_soft_header(header, expected_series_accession)
 }
 
-retrieve_directory_supplementary_inventory <- function(
-    accession, listing_fn) {
-  if (!is.function(listing_fn)) {
-    stop("Directory supplementary inventory requires a listing function.")
-  }
-  directory_url <- geo_supplementary_directory_url(accession)
-  response <- tryCatch(listing_fn(directory_url), error = identity)
-  if (inherits(response, "error")) {
-    detail <- gsub("[\t\r\n]+", " ", conditionMessage(response))
-    access_status <- if (inherits(
-      response, "sop_geo_external_access_failure"
-    )) {
-      "connection_failed"
-    } else if (grepl("403|Forbidden", detail, ignore.case = TRUE)) {
-      "http_403"
-    } else if (grepl("timed? out|timeout", detail, ignore.case = TRUE)) {
-      "timeout"
-    } else if (grepl(
-      "connect|resolve|network|SSL|TLS", detail, ignore.case = TRUE
-    )) {
-      "connection_failed"
-    } else {
-      "request_failed"
-    }
-    return(list(
-      inventory = empty_supplementary_inventory(),
-      audit = data.frame(
-        position = integer(), raw_value = character(),
-        normalized_url = character(), file_name = character(),
-        parse_status = character(), reason = character(),
-        provenance = character(), stringsAsFactors = FALSE
-      ),
-      request_status = "failed", response_status = "error",
-      access_status = access_status, parse_outcome = "not_parsed",
-      response_row_count = 0L, error_detail = detail,
-      directory_url = directory_url
-    ))
-  }
-  file_names <- trimws(as.character(unlist(response, use.names = FALSE)))
-  file_names <- file_names[!is.na(file_names) & nzchar(file_names)]
-  raw_urls <- paste0(directory_url, file_names)
-  parsed <- lapply(
-    raw_urls,
-    normalize_ncbi_geo_supplementary_url,
-    accession = accession, provenance = "directory"
-  )
-  audit <- data.frame(
-    position = seq_along(raw_urls),
-    raw_value = raw_urls,
-    normalized_url = vapply(
-      parsed, function(x) x$url, character(1)
-    ),
-    file_name = vapply(
-      parsed, function(x) x$file_name, character(1)
-    ),
-    parse_status = vapply(
-      parsed, function(x) if (isTRUE(x$valid)) "accepted" else "rejected",
-      character(1)
-    ),
-    reason = vapply(parsed, `[[`, character(1), "reason"),
-    provenance = rep("directory", length(parsed)),
-    stringsAsFactors = FALSE
-  )
-  accepted <- which(vapply(parsed, `[[`, logical(1), "valid"))
-  inventory <- if (length(accepted)) {
-    data.frame(
-      raw_url = vapply(parsed[accepted], `[[`, character(1), "raw_url"),
-      url = vapply(parsed[accepted], `[[`, character(1), "url"),
-      file_name = vapply(
-        parsed[accepted], `[[`, character(1), "file_name"
-      ),
-      provenance = rep("directory", length(accepted)),
-      stringsAsFactors = FALSE
-    )
-  } else {
-    empty_supplementary_inventory()
-  }
-  if (nrow(inventory)) {
-    inventory <- inventory[!duplicated(inventory$url), , drop = FALSE]
-    rownames(inventory) <- NULL
-  }
-  list(
-    inventory = inventory, audit = audit,
-    request_status = "completed", response_status = "received",
-    access_status = if (!length(file_names)) {
-      "empty_inventory"
-    } else if (nrow(inventory)) {
-      "available"
-    } else {
-      "parse_rejected"
-    },
-    parse_outcome = if (!length(file_names)) {
-      "empty"
-    } else if (nrow(inventory) == length(file_names)) {
-      "parsed"
-    } else {
-      "parsed_with_rejections"
-    },
-    response_row_count = length(file_names), error_detail = NA_character_,
-    directory_url = directory_url
-  )
-}
-
-merge_supplementary_inventories <- function(series_soft_result,
-                                             directory_result) {
-  if (!is.list(series_soft_result) ||
-      !is.data.frame(series_soft_result$inventory) ||
-      !is.list(directory_result) ||
-      !is.data.frame(directory_result$inventory)) {
-    stop("Supplementary merge requires SOFT and directory inventory results.")
-  }
-  soft <- series_soft_result$inventory
-  directory <- directory_result$inventory
-  soft_urls <- unique(soft$url)
-  directory_urls <- unique(directory$url)
-  soft_nonempty <- length(soft_urls) > 0L
-  directory_nonempty <- length(directory_urls) > 0L
-  soft_access_failed <- identical(
-    series_soft_result$status, "access_failed"
-  )
-  directory_access_failed <- identical(
-    directory_result$request_status, "failed"
-  )
-  merge_status <- if (soft_access_failed && directory_access_failed) {
-    "indeterminate_access_failure"
-  } else if (soft_nonempty && directory_nonempty &&
-                      setequal(soft_urls, directory_urls)) {
-    "corroborated"
-  } else if (soft_nonempty && !directory_nonempty) {
-    "series_soft_fallback"
-  } else if (!soft_nonempty && directory_nonempty) {
-    "directory_only"
-  } else if (soft_nonempty && directory_nonempty) {
-    "conflict"
-  } else {
-    "not_available"
-  }
-  if (identical(merge_status, "corroborated")) {
-    merged <- soft
-    merged$provenance <- "series_soft+directory"
-    inventory_source <- "series_soft+directory"
-  } else if (identical(merge_status, "series_soft_fallback")) {
-    merged <- soft
-    inventory_source <- "series_soft"
-  } else if (identical(merge_status, "directory_only")) {
-    merged <- directory
-    inventory_source <- "directory"
-  } else if (identical(merge_status, "conflict")) {
-    merged <- rbind(soft, directory)
-    all_urls <- unique(merged$url)
-    merged <- do.call(rbind, lapply(all_urls, function(url) {
-      rows <- merged[merged$url == url, , drop = FALSE]
-      rows <- rows[1L, , drop = FALSE]
-      rows$provenance <- paste(
-        sort(unique(merged$provenance[merged$url == url])),
-        collapse = "+"
-      )
-      rows
-    }))
-    rownames(merged) <- NULL
-    inventory_source <- "conflicting_sources"
-  } else if (identical(merge_status, "indeterminate_access_failure")) {
-    merged <- empty_supplementary_inventory()
-    inventory_source <- "indeterminate"
-  } else {
-    merged <- empty_supplementary_inventory()
-    inventory_source <- "none"
-  }
-  list(
-    inventory = merged,
-    inventory_status = merge_status,
-    inventory_source = inventory_source,
-    conflict_status = if (identical(merge_status, "conflict")) {
-      "conflict"
-    } else {
-      "none"
-    },
-    blocked = merge_status %in% c(
-      "conflict", "indeterminate_access_failure"
-    ),
-    series_soft_candidate_count = nrow(soft),
-    directory_candidate_count = nrow(directory),
-    series_soft_urls = soft_urls,
-    directory_urls = directory_urls
-  )
-}
-
-build_supplementary_inventory_evidence <- function(
-    merge_result, directory_result, selected_candidate = NA_character_) {
-  if (!is.list(merge_result) || !is.list(directory_result)) {
-    stop("Supplementary inventory evidence requires merge results.")
+build_series_soft_inventory_report <- function(
+    soft_header_result, selected_candidate = NA_character_) {
+  if (!is.list(soft_header_result) ||
+      !is.data.frame(soft_header_result$audit)) {
+    stop("Supplementary inventory report requires a Series SOFT header result.")
   }
   selected_candidate <- as.character(selected_candidate)
   if (length(selected_candidate) != 1L) {
@@ -1451,105 +1134,45 @@ build_supplementary_inventory_evidence <- function(
   }
   summary <- data.frame(
     record_type = "summary",
-    inventory_source = merge_result$inventory_source,
-    series_soft_candidate_count = merge_result$series_soft_candidate_count,
-    directory_candidate_count = merge_result$directory_candidate_count,
-    inventory_merge_status = merge_result$inventory_status,
-    inventory_conflict_status = merge_result$conflict_status,
-    directory_request_status = directory_result$request_status,
-    directory_response_status = directory_result$response_status,
-    directory_access_status = directory_result$access_status,
-    directory_parse_outcome = directory_result$parse_outcome,
-    file_name = NA_character_, raw_url = NA_character_,
-    normalized_url = NA_character_, candidate_provenance = NA_character_,
-    selected_candidate_provenance = NA_character_,
+    inventory_source = "Series_SOFT",
+    candidate_count = as.integer(soft_header_result$candidate_count),
+    file_name = NA_character_,
+    url = NA_character_,
+    validation_status = soft_header_result$inventory_status,
+    selected = FALSE,
+    reason = switch(
+      soft_header_result$inventory_status,
+      available = "Series SOFT lists one or more accepted supplementary files.",
+      not_available = "Series SOFT lists no accepted supplementary files.",
+      not_requested_confirmed_microarray = paste0(
+        "Series SOFT was not requested because the Series Matrix provided ",
+        "high-confidence microarray evidence without RNA-seq evidence."
+      ),
+      access_failed = "Series SOFT could not be accessed.",
+      parse_failed = "Series SOFT header could not be parsed.",
+      "Series SOFT inventory status was not recognized."
+    ),
     stringsAsFactors = FALSE
   )
-  inventory <- merge_result$inventory
-  if (!nrow(inventory)) return(summary)
-  selected_provenance <- rep(NA_character_, nrow(inventory))
-  if (!is.na(selected_candidate) && nzchar(selected_candidate)) {
-    selected_provenance[
-      inventory$file_name == selected_candidate
-    ] <- inventory$provenance[inventory$file_name == selected_candidate]
-  }
+  audit <- soft_header_result$audit
+  if (!nrow(audit)) return(summary)
   candidates <- data.frame(
     record_type = "candidate",
-    inventory_source = rep(merge_result$inventory_source, nrow(inventory)),
-    series_soft_candidate_count = rep(
-      merge_result$series_soft_candidate_count, nrow(inventory)
+    inventory_source = "Series_SOFT",
+    candidate_count = rep(
+      as.integer(soft_header_result$candidate_count), nrow(audit)
     ),
-    directory_candidate_count = rep(
-      merge_result$directory_candidate_count, nrow(inventory)
-    ),
-    inventory_merge_status = rep(
-      merge_result$inventory_status, nrow(inventory)
-    ),
-    inventory_conflict_status = rep(
-      merge_result$conflict_status, nrow(inventory)
-    ),
-    directory_request_status = rep(
-      directory_result$request_status, nrow(inventory)
-    ),
-    directory_response_status = rep(
-      directory_result$response_status, nrow(inventory)
-    ),
-    directory_access_status = rep(
-      directory_result$access_status, nrow(inventory)
-    ),
-    directory_parse_outcome = rep(
-      directory_result$parse_outcome, nrow(inventory)
-    ),
-    file_name = inventory$file_name,
-    raw_url = inventory$raw_url,
-    normalized_url = inventory$url,
-    candidate_provenance = inventory$provenance,
-    selected_candidate_provenance = selected_provenance,
+    file_name = audit$file_name,
+    url = audit$url,
+    validation_status = audit$validation_status,
+    selected = !is.na(audit$file_name) &
+      !is.na(selected_candidate) & nzchar(selected_candidate) &
+      audit$file_name == selected_candidate &
+      audit$validation_status == "accepted",
+    reason = audit$reason,
     stringsAsFactors = FALSE
   )
   rbind(summary, candidates)
-}
-
-read_series_soft_membership <- function(path, expected_series_accession,
-                                        connection_factory_fn = function(x) {
-                                          if (grepl("\\.gz$", x, ignore.case = TRUE)) {
-                                            gzfile(x, open = "rt")
-                                          } else {
-                                            file(x, open = "rt")
-                                          }
-                                        },
-                                        read_lines_fn = readLines,
-                                        chunk_size = 10000L) {
-  if (!is.function(connection_factory_fn) || !is.function(read_lines_fn)) {
-    stop("SOFT reader dependencies must be functions.")
-  }
-  con <- connection_factory_fn(path)
-  on.exit(try(close(con), silent = TRUE), add = TRUE)
-  series_lines <- character()
-  header <- character()
-  before_first_sample <- TRUE
-  repeat {
-    chunk <- read_lines_fn(con, n = chunk_size, warn = FALSE)
-    if (!length(chunk)) break
-    series_lines <- c(
-      series_lines,
-      grep("^\\^SERIES[[:space:]]*=", chunk, value = TRUE)
-    )
-    if (isTRUE(before_first_sample)) {
-      first_sample <- grep("^\\^SAMPLE[[:space:]]*=", chunk)[1L]
-      if (length(first_sample) && !is.na(first_sample)) {
-        if (first_sample > 1L) {
-          header <- c(header, chunk[seq_len(first_sample - 1L)])
-        }
-        before_first_sample <- FALSE
-      } else {
-        header <- c(header, chunk)
-      }
-    }
-  }
-  validate_series_soft_membership_header(
-    series_lines, header, expected_series_accession
-  )
 }
 
 read_series_soft_sample_metadata <- function(
@@ -4092,14 +3715,6 @@ evidence_paths <- list(
   supplementary_inventory = file.path(
     dirs$manifest, paste0(gse_id, "_supplementary_inventory.tsv")
   ),
-  series_soft_supplementary_audit = file.path(
-    dirs$manifest,
-    paste0(gse_id, "_Series_SOFT_supplementary_audit.tsv")
-  ),
-  directory_supplementary_audit = file.path(
-    dirs$manifest,
-    paste0(gse_id, "_directory_supplementary_audit.tsv")
-  ),
   gsematrix_roster_crosscheck = file.path(
     dirs$reports, paste0(gse_id, "_GSEMatrix_roster_crosscheck.tsv")
   ),
@@ -5163,7 +4778,7 @@ extract_geo_payload <- function(x, preferred_assay = NULL) {
 
 get_geo_series_objects <- function(accession, destination) {
   directory_url <- geo_series_matrix_directory_url(accession)
-  matrix_files <- with_bounded_network_retry(
+  matrix_files <- retry_network_request(
     resource_role = "series_matrix",
     url = directory_url,
     operation_fn = function(attempt) {
@@ -5604,6 +5219,21 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
   )
 }
 
+should_probe_ncbi_rnaseq_links <- function(
+    preliminary_classification, valid_series_matrix_count) {
+  if (!is.list(preliminary_classification) ||
+      length(valid_series_matrix_count) != 1L ||
+      is.na(valid_series_matrix_count)) {
+    return(TRUE)
+  }
+  clear_microarray <- valid_series_matrix_count == 1L &&
+    identical(preliminary_classification$technology, "microarray") &&
+    identical(preliminary_classification$confidence, "high") &&
+    identical(preliminary_classification$rnaseq_score, 0L) &&
+    !isTRUE(preliminary_classification$unsupported_assay_detected)
+  !clear_microarray
+}
+
 log2_metadata_pattern <- paste0(
   "(^|[^a-z0-9])log[[:space:]_-]*(base[[:space:]_-]*)?2([^a-z0-9]|$)|",
   "(^|[^a-z0-9])base[[:space:]_-]*2[[:space:]_-]*(log|logarithm)",
@@ -6012,9 +5642,10 @@ retrieve_gsm_value_descriptions <- function(
 # ============================================================================
 #
 # PURPOSE
-#   Begin study-specific investigation: retrieve Series Matrix objects, inspect
-#   the supplementary inventory, validate the preferred NCBI RNA-seq link route
-#   and apply the Section 4 technology classifier.
+#   Begin study-specific investigation with the Series Matrix. Clear microarray
+#   studies stop discovery there. Other studies read one Series SOFT header for
+#   sample membership and supplementary files, then inspect the preferred NCBI
+#   RNA-seq link route only when the technology evidence still requires it.
 #
 # DISCOVERY IS NOT SOURCE SELECTION
 #   Finding a Series Matrix, supplementary file or advisory does not mean it
@@ -6033,9 +5664,9 @@ retrieve_gsm_value_descriptions <- function(
 #     technology is assigned.
 #
 # OUTPUTS
-#   This section records the Series Matrix inventory, supplementary inventory,
-#   GPL mode, RNA-seq advisory, NCBI link audit, candidate primary object and
-#   technology/confidence evidence.
+#   This section records the Series Matrix inventory, the single-source Series
+#   SOFT supplementary inventory when requested, GPL mode, applicable RNA-seq
+#   advisory/link evidence, and technology/confidence evidence.
 #
 # SAFE STOP
 #   Processing stops when the assay is unsupported, direct technology evidence
@@ -6057,109 +5688,121 @@ geo_gpl_annotation_mode <- attr(gse_list, "sop_gpl_annotation_mode") %||%
   "SeriesMatrix_unavailable"
 log_message("INFO", "GEO GPL annotation mode: ", geo_gpl_annotation_mode)
 
-log_message("INFO", "Retrieving full-Series SOFT discovery evidence...")
-soft_path <- NA_character_
-series_soft_fetch_error <- NA_character_
-series_soft_access_failed <- FALSE
-soft_url <- geo_full_series_soft_url(gse_id)
-soft_file <- tryCatch(
-  download_network_file(
-    soft_url, file.path(dirs$source, paste0(gse_id, ".soft.gz")),
-    resource_role = "series_soft", logger_fn = network_log
+valid_geo_object_indices <- which(vapply(
+  gse_list, is_geo_expression_object, logical(1)
+))
+preliminary_geo_object <- if (length(valid_geo_object_indices) == 1L) {
+  gse_list[[valid_geo_object_indices[[1L]]]]
+} else {
+  NULL
+}
+initial_study_class <- tryCatch(
+  classify_study(
+    preliminary_geo_object,
+    supplementary_names = character(),
+    ncbi_counts_available = FALSE
   ),
-  error = identity
+  error = function(e) NULL
 )
-if (inherits(soft_file, "error")) {
-  series_soft_access_failed <- inherits(
-    soft_file, "sop_geo_external_access_failure"
-  )
-  series_soft_fetch_error <- gsub(
-    "[\t\r\n]+", " ", conditionMessage(soft_file)
-  )
-  log_message(
-    "WARNING", "Could not retrieve full-Series SOFT evidence: ",
-    series_soft_fetch_error
-  )
-} else {
-  soft_path <- as.character(soft_file)[1L]
-  if (is.na(soft_path) || !nzchar(soft_path) || !file.exists(soft_path)) {
-    series_soft_fetch_error <-
-      "Series SOFT acquisition did not return an existing local file."
-    soft_path <- NA_character_
-    log_message("WARNING", series_soft_fetch_error)
-  }
-}
+skip_rnaseq_discovery <- !should_probe_ncbi_rnaseq_links(
+  initial_study_class,
+  length(valid_geo_object_indices)
+)
 
-series_soft_supplementary_result <- if (
-  !is.na(soft_path) && file.exists(soft_path)
-) {
-  tryCatch(
-    read_series_soft_supplementary_inventory(soft_path, gse_id),
-    error = identity
-  )
-} else {
-  simpleError(series_soft_fetch_error %||% "Series SOFT is unavailable.")
-}
-if (inherits(series_soft_supplementary_result, "error")) {
-  series_soft_inventory_error <- gsub(
-    "[\t\r\n]+", " ",
-    conditionMessage(series_soft_supplementary_result)
-  )
-  series_soft_supplementary_result <- list(
+empty_series_soft_header_result <- function(status, error_detail = NULL) {
+  list(
     accession = gse_id,
+    membership = validate_series_soft_membership_header(
+      character(), character(), gse_id
+    ),
     inventory = empty_supplementary_inventory(),
     audit = data.frame(
       position = integer(), raw_value = character(),
-      normalized_url = character(), file_name = character(),
-      parse_status = character(), reason = character(),
-      provenance = character(), stringsAsFactors = FALSE
+      url = character(), file_name = character(),
+      validation_status = character(), reason = character(),
+      stringsAsFactors = FALSE
     ),
-    status = if (isTRUE(series_soft_access_failed)) {
-      "access_failed"
-    } else {
-      "parse_failed"
-    },
+    inventory_status = status,
     candidate_count = 0L,
-    error_detail = series_soft_inventory_error
-  )
-  log_message(
-    "WARNING", "Could not parse Series SOFT supplementary inventory: ",
-    series_soft_inventory_error
+    error_detail = error_detail
   )
 }
 
-log_message("INFO", "Inspecting live supplementary directory inventory...")
-directory_url <- geo_supplementary_directory_url(gse_id)
-directory_listing_fn <- function(url) {
-  with_bounded_network_retry(
-    resource_role = "supplementary_directory",
-    url = url,
-    operation_fn = function(attempt) read_geo_directory_listing_once(url),
-    logger_fn = network_log
+soft_path <- NA_character_
+series_soft_fetch_error <- NA_character_
+series_soft_access_failed <- FALSE
+if (isTRUE(skip_rnaseq_discovery)) {
+  log_message(
+    "INFO",
+    "Skipping full-Series SOFT and RNA-seq service discovery because one ",
+    "Series Matrix provides high-confidence microarray evidence with no ",
+    "RNA-seq evidence."
   )
-}
-directory_supplementary_result <-
-  retrieve_directory_supplementary_inventory(
-    gse_id, listing_fn = directory_listing_fn
+  series_soft_header_result <- empty_series_soft_header_result(
+    "not_requested_confirmed_microarray"
   )
-if (!identical(directory_supplementary_result$access_status, "available")) {
-  directory_detail <- directory_supplementary_result$error_detail
-  if (is.na(directory_detail) || !nzchar(directory_detail)) {
-    directory_detail <- paste0(
-      "rows=", directory_supplementary_result$response_row_count,
-      "; parse_outcome=", directory_supplementary_result$parse_outcome
+} else {
+  log_message("INFO", "Retrieving full-Series SOFT header evidence...")
+  soft_url <- geo_full_series_soft_url(gse_id)
+  soft_file <- tryCatch(
+    download_network_file(
+      soft_url, file.path(dirs$source, paste0(gse_id, ".soft.gz")),
+      resource_role = "series_soft", logger_fn = network_log
+    ),
+    error = identity
+  )
+  if (inherits(soft_file, "error")) {
+    series_soft_access_failed <- inherits(
+      soft_file,
+      c("sop_geo_external_access_failure", "sop_geo_resource_absent")
+    )
+    series_soft_fetch_error <- gsub(
+      "[\t\r\n]+", " ", conditionMessage(soft_file)
+    )
+    log_message(
+      "WARNING", "Could not retrieve full-Series SOFT evidence: ",
+      series_soft_fetch_error
+    )
+  } else {
+    soft_path <- as.character(soft_file)[1L]
+    if (is.na(soft_path) || !nzchar(soft_path) || !file.exists(soft_path)) {
+      series_soft_fetch_error <-
+        "Series SOFT acquisition did not return an existing local file."
+      soft_path <- NA_character_
+      log_message("WARNING", series_soft_fetch_error)
+    }
+  }
+
+  series_soft_header_result <- if (
+    !is.na(soft_path) && file.exists(soft_path)
+  ) {
+    tryCatch(
+      read_series_soft_header(soft_path, gse_id),
+      error = identity
+    )
+  } else {
+    simpleError(series_soft_fetch_error %||% "Series SOFT is unavailable.")
+  }
+  if (inherits(series_soft_header_result, "error")) {
+    series_soft_header_error <- gsub(
+      "[\t\r\n]+", " ", conditionMessage(series_soft_header_result)
+    )
+    series_soft_header_result <- empty_series_soft_header_result(
+      if (isTRUE(series_soft_access_failed)) {
+        "access_failed"
+      } else {
+        "parse_failed"
+      },
+      series_soft_header_error
+    )
+    log_message(
+      "WARNING", "Could not parse Series SOFT header evidence: ",
+      series_soft_header_error
     )
   }
-  log_message(
-    "WARNING", "Supplementary directory inventory status=",
-    directory_supplementary_result$access_status, "; ", directory_detail
-  )
 }
 
-supplementary_inventory_merge <- merge_supplementary_inventories(
-  series_soft_supplementary_result, directory_supplementary_result
-)
-supp_inventory <- supplementary_inventory_merge$inventory
+supp_inventory <- series_soft_header_result$inventory
 supp_names <- if (nrow(supp_inventory)) {
   supp_inventory$file_name
 } else {
@@ -6169,39 +5812,55 @@ selected_candidate_provenance <- NA_character_
 write_supplementary_inventory_report <- function(
     selected_candidate = NA_character_) {
   write_tsv(
-    build_supplementary_inventory_evidence(
-      supplementary_inventory_merge,
-      directory_supplementary_result,
+    build_series_soft_inventory_report(
+      series_soft_header_result,
       selected_candidate = selected_candidate
     ),
     evidence_paths$supplementary_inventory
   )
 }
-write_tsv(
-  series_soft_supplementary_result$audit,
-  evidence_paths$series_soft_supplementary_audit
-)
-write_tsv(
-  directory_supplementary_result$audit,
-  evidence_paths$directory_supplementary_audit
-)
 write_supplementary_inventory_report()
 log_message(
-  "INFO", "Supplementary inventory merge status=",
-  supplementary_inventory_merge$inventory_status,
-  "; Series_SOFT_candidates=",
-  supplementary_inventory_merge$series_soft_candidate_count,
-  "; directory_candidates=",
-  supplementary_inventory_merge$directory_candidate_count
+  "INFO", "Series SOFT supplementary inventory status=",
+  series_soft_header_result$inventory_status,
+  "; candidates=", series_soft_header_result$candidate_count
 )
+
+preliminary_study_class <- if (isTRUE(skip_rnaseq_discovery)) {
+  initial_study_class
+} else {
+  tryCatch(
+    classify_study(
+      preliminary_geo_object,
+      supp_names,
+      ncbi_counts_available = FALSE
+    ),
+    error = function(e) NULL
+  )
+}
+skip_ncbi_link_probe <- isTRUE(skip_rnaseq_discovery) ||
+  !should_probe_ncbi_rnaseq_links(
+    preliminary_study_class,
+    length(valid_geo_object_indices)
+  )
+if (!isTRUE(skip_rnaseq_discovery) && isTRUE(skip_ncbi_link_probe)) {
+  log_message(
+    "INFO",
+    "Skipping the RNA-seq download-page probe after Series SOFT because the ",
+    "study now has high-confidence microarray evidence with no RNA-seq evidence."
+  )
+}
 
 ncbi_counts_advisory_error <- NA_character_
 ncbi_counts_probe_error <- NA_character_
 ncbi_counts_probe_access_failure <- FALSE
-ncbi_download_links <- if (rnaseq_geoquery_api_available) {
+ncbi_counts_resource_absent <- FALSE
+ncbi_download_links <- if (
+  rnaseq_geoquery_api_available && !isTRUE(skip_ncbi_link_probe)
+) {
   tryCatch(
     {
-      links <- with_bounded_network_retry(
+      links <- retry_network_request(
         resource_role = "ncbi_link_inventory",
         url = ncbi_geo_download_page_url(gse_id),
         operation_fn = function(attempt) {
@@ -6212,11 +5871,16 @@ ncbi_download_links <- if (rnaseq_geoquery_api_available) {
       safe_character(unlist(links, use.names = FALSE))
     },
     error = function(e) {
-      ncbi_counts_probe_access_failure <<- inherits(
-        e, "sop_geo_external_access_failure"
-      )
-      ncbi_counts_probe_error <<- conditionMessage(e)
-      ncbi_counts_advisory_error <<- conditionMessage(e)
+      if (inherits(e, "sop_geo_resource_absent")) {
+        ncbi_counts_resource_absent <<- TRUE
+        ncbi_counts_advisory_error <<- conditionMessage(e)
+      } else {
+        ncbi_counts_probe_access_failure <<- inherits(
+          e, "sop_geo_external_access_failure"
+        )
+        ncbi_counts_probe_error <<- conditionMessage(e)
+        ncbi_counts_advisory_error <<- conditionMessage(e)
+      }
       character()
     }
   )
@@ -6225,6 +5889,7 @@ ncbi_download_links <- if (rnaseq_geoquery_api_available) {
 }
 ncbi_counts_geoquery_advisory <- if (
   rnaseq_advisory_geoquery_api_available &&
+  !isTRUE(skip_ncbi_link_probe) &&
   is.na(ncbi_counts_probe_error)
 ) {
   raw_link_getter <- get(
@@ -6241,7 +5906,11 @@ ncbi_link_validation <- audit_ncbi_rnaseq_links(ncbi_download_links)
 ncbi_counts_available <- isTRUE(ncbi_link_validation$available)
 ncbi_counts_raw_url_count <- length(ncbi_link_validation$raw_count_urls)
 ncbi_counts_annotation_url_count <- length(ncbi_link_validation$annotation_urls)
-ncbi_counts_probe_status <- if (!rnaseq_geoquery_api_available) {
+ncbi_counts_probe_status <- if (isTRUE(skip_ncbi_link_probe)) {
+  "not_probed_confirmed_microarray"
+} else if (isTRUE(ncbi_counts_resource_absent)) {
+  "not_available_resource_absent"
+} else if (!rnaseq_geoquery_api_available) {
   "not_probed_api_unavailable"
 } else if (!is.na(ncbi_counts_probe_error)) {
   if (isTRUE(ncbi_counts_probe_access_failure)) {
@@ -6262,9 +5931,9 @@ ncbi_link_audit_path <- file.path(
 )
 write_tsv(ncbi_link_validation$audit, ncbi_link_audit_path)
 
-# Persist run-specific environment/API/advisory evidence before any full SOFT
-# retrieval or raw-count header probe can cause an RNA-seq safe stop. These are
-# the canonical package/API files for both successful and failed runs.
+# Persist run-specific environment/API/advisory evidence before a raw-count
+# header probe can cause an RNA-seq safe stop. These are the canonical
+# package/API files for both successful and failed runs.
 rnaseq_advisory_report <- data.frame(
   field = c(
     "gse_id", "geoquery_rnaseq_quantification_advisory",
@@ -6382,6 +6051,28 @@ if (isTRUE(study_class$unsupported_assay_detected)) {
   )
 }
 failure_context$technology <- study_class$technology
+
+if (study_class$technology == "rnaseq" &&
+    series_soft_header_result$inventory_status %in% c(
+      "access_failed", "parse_failed"
+    )) {
+  series_soft_required_error <- series_soft_header_result$error_detail %||%
+    "Required full-Series SOFT evidence is unavailable."
+  write_blocked_rnaseq_failure(
+    "series_soft_unavailable", series_soft_required_error, evidence_paths,
+    write_tsv_fn = write_tsv,
+    ncbi_available = ncbi_counts_available,
+    ncbi_attempted = !isTRUE(skip_ncbi_link_probe),
+    supplementary_available = NA,
+    series_matrix_available = !is.null(primary_geo_object)
+  )
+  stop(
+    "RNA-seq was detected, but the authoritative full-Series SOFT header ",
+    "could not be obtained and parsed: ", series_soft_required_error,
+    ". Refusing to select a lower-priority source without the authoritative ",
+    "sample roster and supplementary inventory."
+  )
+}
 
 if (study_class$technology == "rnaseq" && !rnaseq_geoquery_api_available) {
   missing_api_detail <- paste0(
@@ -7348,17 +7039,10 @@ record_source_decision <- function(priority, source, available, attempted,
     status = status,
     selected = as.character(selected),
     detail = detail,
-    inventory_source = supplementary_inventory_merge$inventory_source,
-    series_soft_candidate_count =
-      supplementary_inventory_merge$series_soft_candidate_count,
-    directory_candidate_count =
-      supplementary_inventory_merge$directory_candidate_count,
-    inventory_merge_status =
-      supplementary_inventory_merge$inventory_status,
-    inventory_conflict_status =
-      supplementary_inventory_merge$conflict_status,
-    directory_access_status =
-      directory_supplementary_result$access_status,
+    inventory_source = "Series_SOFT",
+    supplementary_candidate_count =
+      as.integer(series_soft_header_result$candidate_count),
+    inventory_status = series_soft_header_result$inventory_status,
     selected_candidate_provenance = selected_candidate_provenance,
     stringsAsFactors = FALSE
   )
@@ -7429,18 +7113,13 @@ if (study_class$technology == "microarray") {
       "INFO",
       "Reading authoritative full-Series SOFT membership before NCBI counts."
     )
-    soft_membership <- tryCatch(
-      {
-        if (is.na(soft_path) || !nzchar(soft_path) || !file.exists(soft_path)) {
-          stop(
-            "Full-Series SOFT discovery evidence is unavailable: ",
-            series_soft_fetch_error
-          )
-        }
-        read_series_soft_membership(soft_path, gse_id)
-      },
-      error = identity
-    )
+    soft_membership <- if (!is.null(
+      series_soft_header_result$error_detail
+    )) {
+      simpleError(series_soft_header_result$error_detail)
+    } else {
+      series_soft_header_result$membership
+    }
     if (inherits(soft_membership, "error")) {
       ncbi_result <- make_route_result(
         "blocked", "coverage_probe_failed", conditionMessage(soft_membership)
@@ -7658,42 +7337,6 @@ if (study_class$technology == "microarray") {
     prepare_lower_routes()
     ranked <- lower_route_state$ranked
     series_payload <- lower_route_state$series_payload
-    if (isTRUE(supplementary_inventory_merge$blocked)) {
-      access_indeterminate <- identical(
-        supplementary_inventory_merge$inventory_status,
-        "indeterminate_access_failure"
-      )
-      detail <- if (access_indeterminate) {
-        paste0(
-          "EXTERNAL_ACCESS_FAILURE: both Series SOFT and live directory ",
-          "supplementary inventories were indeterminate after bounded ",
-          "network acquisition failures."
-        )
-      } else {
-        paste0(
-          "Series SOFT and live directory supplementary inventories conflict; ",
-          "Series_SOFT_urls=",
-          paste(
-            supplementary_inventory_merge$series_soft_urls, collapse = ";"
-          ),
-          "; directory_urls=",
-          paste(
-            supplementary_inventory_merge$directory_urls, collapse = ";"
-          ),
-          ". Automatic supplementary selection is blocked."
-        )
-      }
-      status <- if (access_indeterminate) {
-        "EXTERNAL_ACCESS_FAILURE"
-      } else {
-        "inventory_conflict"
-      }
-      record_source_decision(
-        2L, "Author supplementary expression table", TRUE, FALSE,
-        status, FALSE, detail
-      )
-      return(make_route_result("blocked", status, detail))
-    }
     fallback_from_incomplete_ncbi <-
       identical(ncbi_result$outcome, "rejected") &&
       identical(
@@ -7952,8 +7595,8 @@ if (study_class$technology == "microarray") {
         "accepted", TRUE,
         paste0(
           "Unique validated candidate: ", candidate,
-          "; inventory_merge_status=",
-          supplementary_inventory_merge$inventory_status,
+          "; inventory_status=",
+          series_soft_header_result$inventory_status,
           "; selected_candidate_provenance=",
           selected_candidate_provenance
         )

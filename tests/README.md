@@ -21,13 +21,13 @@ bash tests/run_all_offline_tests.sh
 ```
 
 The unified runner executes the Phase 1A suite first and stops if it fails. It
-then runs the Phase 1B historical v0.5.0 CLI suite, the Phase 0C historical
-v0.5.1 release suite, the v0.6.4 Stage 1 zero-scientific-change suite, the
-existing v0.6 annotation/reporting contract suite, the v0.6.3 bounded-
-acquisition suite and the schema-v1 machine-record suite. Historical suites
-continue to protect immutable release identities; the Stage 1 suite directly
-targets `SOP_GEO_001_v0.6.4-dev.R`. No phase performs a valid-GSE production
-run, accesses the network, installs packages, or creates `Lab_Project`.
+then runs the historical Phase 1B/Phase 0C suites, the v0.6.4 Stage 1 and Stage
+2 checkpoint suites, the Stage 3 current network/SOFT suite, the v0.6
+annotation/reporting contract suite and the schema-v1 machine-record suite.
+Historical suites continue to protect immutable release identities; current
+suites target `SOP_GEO_001_v0.6.4-dev.R`. No phase performs a valid-GSE
+production run, accesses the network, installs packages, or creates
+`Lab_Project`.
 
 ## v0.6.4 Stage 1 zero-scientific-change suite
 
@@ -47,15 +47,23 @@ scientific cases formerly run inside every production invocation are exercised
 with synthetic, non-network inputs. The suite does not claim real-GEO
 validation or release approval.
 
-The v0.6.3 bounded-acquisition suite can also be run directly:
+## v0.6.4 Stage 3 network/SOFT suite
+
+Run the current minimal acquisition checks alone from the repository root:
 
 ```sh
-bash tests/run_v0.6.3_network_retry_tests.sh
+bash tests/run_v0.6.4_stage3_network_soft_tests.sh
 ```
 
-It injects fake HTTP and transport conditions to verify retry classification,
-backoff, fresh calls, partial-file cleanup, local reuse, logging and unchanged
-GSE186775 coverage/fallback contracts without making a network request.
+The suite uses injected local operations only. It verifies one retry for a
+transient failure, no retry for resource absence or parsing/scientific errors,
+local-file reuse, one `.part` file with cleanup and atomic publication, and one
+Series SOFT header read that supplies both the authoritative GSM roster and the
+supplementary-file inventory. It also verifies that clear single-matrix
+microarray studies do not request Series SOFT or the RNA-seq download page. The
+removed v0.6.3 directory-corroboration and 23-case retry suites remain
+historical files until Stage 4 consolidation and are not part of the current
+default runner.
 
 ## Phase 1A offline regression entry point
 
@@ -174,7 +182,7 @@ bash tests/run_v0.6_annotation_contract_tests.sh
 
 This suite runs immediately before the v0.6.3 machine-record phase in
 `run_all_offline_tests.sh` and may also be run alone. It targets the current
-`SOP_GEO_001_v0.6.3.R` entry point and
+`SOP_GEO_001_v0.6.4-dev.R` entry point and
 uses only base R, Git, SHA-256 tooling, the frozen annotation contract and
 minimal synthetic reference fixtures. It does not contact GEO or Ensembl, load
 biomaRt, install packages or execute a production pipeline.
@@ -217,8 +225,9 @@ success/failure manifest schema, exact column and row order, status derivation,
 relative paths, secret rejection, SHA-256 recomputation, README consistency,
 configuration scope and artifact reality. Negative cases prove rejection of
 missing files, altered columns, duplicate identifiers, invalid vocabulary,
-absolute paths, credentials, invalid hashes, missing evidence, incorrect
-overall status and post-inventory artifact changes.
+absolute paths, credentials, invalid hashes, missing evidence and incorrect overall status. An independent
+test oracle checks post-inventory artifact changes without restoring a second
+production checksum pass.
 
 The suite also compares README human-rendering helpers and scientific helper
 bodies directly with the formal v0.6.2 executable. It asserts that no
