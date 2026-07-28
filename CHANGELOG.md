@@ -102,8 +102,15 @@ All notable repository-governance and pipeline changes will be documented here.
 - Retained three current contract suites with a 54-case default runner and one
   non-default historical identity gate covering seven annotated releases.
 - Preserved production, current-test, historical-runner, identity-manifest and
-  migration-map bytes. Real-GEO acceptance remains outstanding, and v0.6.4
-  remains unreleased.
+  migration-map bytes.
+- Completed Stage 5 real-GEO acceptance for GSE164073, GSE325374 and
+  GSE186775 across the direct NCBI RNA-seq, Microarray Series Matrix and
+  incomplete-NCBI supplementary-fallback workflows.
+- Confirmed byte-identical and parsed-exact scientific matrices and outputs
+  against the approved v0.6.3 development-candidate pre-promotion baselines,
+  with zero scientific differences and zero format-only differences.
+- Preserved the production candidate unchanged. Formal filename promotion,
+  PR, merge, annotated tag and v0.6.4 release remain pending.
 
 ## 0.6.3 - 2026-07-26
 
