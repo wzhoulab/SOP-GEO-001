@@ -5,40 +5,32 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-This working tree contains formal SOP-GEO-001 v0.6.3 release content. It carries
-Internal Stable Production Release identity only when obtained from the
-PI-approved annotated `v0.6.3` tag.
+This tree contains the SOP-GEO-001 v0.6.4 Internal Stable Production Release.
+Formal release identity belongs only to `SOP_GEO_001_v0.6.4.R` obtained from
+the PI-approved annotated `v0.6.4` tag.
 
-- The current version is `0.6.3`, recorded in `VERSION`.
-- The CLI entry point is
-  `Rscript SOP_GEO_001_v0.6.3.R <GSE_ACCESSION>`; `--help` and
-  `--version` are non-network informational actions.
-- The annotated `v0.6.3` tag identifies this approved release and must not be
-  moved or rebuilt.
-- The annotated `v0.6.2` tag and its formal executable identity remain
-  unmodified.
-- The annotated `v0.6.1` tag and its formal executable identity remain
-  unmodified.
-- The annotated `v0.6.0` tag and its historical executable identity remain
-  unmodified.
-- `SOP_GEO_expression_pipeline_v0.5.1.R` and its annotated tag remain an
-  unmodified historical release identity.
-- `SOP_GEO_expression_pipeline_v0.5.0.R` and its annotated tag also remain
-  unmodified historical release identities.
-- `SOP_GEO_expression_pipeline_v0.4.15.R` remains the immutable Frozen Internal
-  Development Baseline from which v0.5.0 was derived.
-- v0.4.15 remains an internal development baseline, not a Stable Production
-  Release or an approval for public distribution.
-- Routine users must not modify source selection, technology classification,
-  expression-scale assessment, sample mapping, annotation, gene-level rules,
-  or other scientific workflow logic.
-- Real-GEO validation and final scientific approval are performed by the
-  Principal Investigator (PI).
+- The release version is `0.6.4`, recorded in `VERSION`.
+- The formal CLI entry point is
+  `Rscript SOP_GEO_001_v0.6.4.R <GSE_ACCESSION>`; `--help` and `--version`
+  remain non-network informational actions.
+- Production was simplified from 12,809 to 11,196 executable lines without
+  changing the approved scientific contracts.
+- The default current-release runner passes 54/54 offline contracts. The
+  non-default historical gate passes 7/7 previously annotated releases.
+- GSE164073, GSE325374 and GSE186775 were all accepted against the approved
+  v0.6.3 development-candidate pre-promotion baselines, with zero scientific
+  differences and zero format-only differences.
+- Machine-record schema v1 remains the sole canonical run-manifest contract;
+  its four file names, columns, vocabularies and `schema_version=1` are
+  unchanged.
+- Source selection, technology/scale classification, sample mapping,
+  annotation, stable gene keys, collapse, README structure, failure/publication
+  lifecycle and bounded network behavior remain the approved contracts.
 
-The frozen baseline retains its approved `GSE325374` user input. Its approved
-checksum is recorded in `validation/v0.4.15.sha256`.
+Earlier annotated tags and formal executable identities remain immutable. The
+v0.4.15 frozen baseline and its approved checksum also remain unchanged.
 
-The v0.6.3 machine interface is defined in
+The machine interface is defined in
 [machine-record schema v1](docs/machine_record_schema_v1.md). Project READMEs
 remain concise human summaries; they do not duplicate the complete schema.
 
@@ -79,32 +71,30 @@ scale and bijection contracts.
 
 ## Network acquisition contract
 
-Required public GEO/NCBI HTTPS resources use at most three transport attempts
-with bounded backoff. Only approved transient access failures are retried;
-content parsing, source routing, sample mapping, scale validation, annotation
-and collapse are each evaluated once. Completed run-local files are reused,
-and an exhausted transient request remains an external-access failure rather
-than being reported as resource absence.
+Each required idempotent public GEO/NCBI HTTPS request is attempted once. A
+recognized transient failure receives at most one retry after one three-second
+wait, for at most two total attempts. HTTP 404/410 resource absence and
+parsing/scientific failures are not retried. Completed run-local files are
+reused, and an exhausted transient request remains an external-access failure
+rather than being reported as resource absence.
 
 ## Real-GEO validation scope
 
-- GSE164073 passed 32/32 annotation acceptance checks: source expression
-  39,376 x 18; gene-level expression 25,736 x 18.
-- GSE186775 passed 25/25: source expression 33,394 x 34; gene-level expression
-  32,122 x 34. All 23 Excel-date-like rows were flagged, and all 930 MSTRG
-  rows remained feature-level.
-- GSE325374 passed 26/26: source expression 70,523 x 20; gene-level expression
-  19,669 x 20. All 206 multi-probe stable-key groups used the audited max-mean
-  representative, and the already log-like input correctly omitted a redundant
-  visualization transform.
-- For all three datasets, source selection, source matrix dimensions, feature
-  order, sample columns, numeric values, sample mapping, annotation and
-  gene-level outputs remained invariant to the approved v0.6.2 release.
+- GSE164073: direct NCBI RNA-seq route; source expression 39,376 x 18;
+  gene-level expression 25,736 x 18.
+- GSE325374: Microarray Series Matrix route; source expression 70,523 x 20;
+  gene-level expression 19,669 x 20.
+- GSE186775: incomplete-NCBI to validated-supplementary fallback; source
+  expression 33,394 x 34; gene-level expression 32,122 x 34.
+- For all three datasets, selected source, sample mapping, annotation,
+  collapse, matrix dimensions, row/column order, NA pattern and numeric values
+  were exact relative to the approved v0.6.3 development-candidate
+  pre-promotion baselines.
 
 This evidence does not validate every GEO structure or establish that all
 RNA-seq supplementary matrices are supported. Broader route/accession coverage
-remains outside this release evidence. The sanitized v0.6.0 validation summary
-is under `validation/`; complete run outputs remain outside the repository.
+remains outside this release evidence. The v0.6.4 acceptance record is under
+`validation/`; complete run outputs remain outside the repository.
 
 ## Repository boundaries
 

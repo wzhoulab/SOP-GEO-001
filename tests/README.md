@@ -1,206 +1,92 @@
 # Tests
 
-Tests must default to non-network execution and must not create pipeline run
-directories for CLI help, version, or invalid-argument cases.
+All automated tests are offline. Fixtures must remain synthetic and sanitized:
+no real GEO expression data, credentials, personal data or copied production
+outputs.
 
-Sanitized, minimal fixtures may use CSV, TSV, TXT, log, `SUCCESS`, or `FAILED`
-files when needed to test schemas and controlled workflow states. Fixtures must
-not contain real GEO expression data, credentials, personal data, or copied
-production outputs.
+Real-GEO acceptance is outside offline-test authority and requires separate PI
+execution and approval.
 
-Executable behavior changes require corresponding tests. Real-GEO validation
-is outside automated-test authority and requires PI execution and approval.
+## Default current-release runner
 
-## Unified offline entry point
-
-Run every authorized Phase 1A, Phase 1B and Phase 0C offline check from the
-repository root:
+Run the current v0.6.4 contracts from the repository root:
 
 ```sh
 bash tests/run_all_offline_tests.sh
 ```
 
-The unified runner executes the Phase 1A suite first and stops if it fails. It
-then runs the Phase 1B historical v0.5.0 CLI suite, the Phase 0C historical
-v0.5.1 release suite, the current v0.6 annotation/reporting contract suite,
-the v0.6.3 bounded-acquisition suite and the schema-v1 machine-record suite.
-No phase performs a valid-GSE production run, accesses the network, installs
-packages, or creates `Lab_Project`.
+The default runner executes only these three suites, in order:
 
-The v0.6.3 bounded-acquisition suite can also be run directly:
+1. `run_current_scientific_reporting_tests.sh`;
+2. `run_current_engineering_contract_tests.sh`;
+3. `run_current_machine_record_tests.sh`.
 
-```sh
-bash tests/run_v0.6.3_network_retry_tests.sh
-```
+The runner targets `SOP_GEO_001_v0.6.4.R`. It does not validate historical
+release identity, access the network, install packages or run a real GEO
+accession.
 
-It injects fake HTTP and transport conditions to verify retry classification,
-backoff, fresh calls, partial-file cleanup, local reuse, logging and unchanged
-GSE186775 coverage/fallback contracts without making a network request.
-
-## Phase 1A offline regression entry point
-
-Run every currently authorized offline check from the repository root:
+## Current scientific and reporting contracts
 
 ```sh
-bash tests/run_offline_tests.sh
+bash tests/run_current_scientific_reporting_tests.sh
 ```
 
-The runner uses only shell utilities, Git, SHA-256 tooling, and base R. It does
-not access the network, install packages, create a pipeline run directory,
-source the frozen script, or execute any expression parsed from it. A failed
-check prints an `ERROR` message and the runner exits nonzero.
+This suite owns fixed annotation snapshots and stable gene keys, annotation
+resolution, expression collapse, technology and expression-scale
+classification, sample identity, authoritative GEO roster/source behavior and
+current human reporting contracts.
 
-The checks protect the following Phase 1A contracts:
-
-- the frozen file has its approved root-level filename, 5525 lines, and
-  SHA-256;
-- `validation/v0.4.15.sha256` contains and verifies the approved checksum;
-- neither the approved filename nor the approved file content is duplicated in
-  the repository;
-- base R `parse()` accepts the frozen script without sourcing or executing it;
-- the annotated `v0.4.15` tag ref, exact tag object and payload remain pinned to
-  the approved frozen commit; the frozen script blob in that commit, current
-  `HEAD`, and the index remain identical; the working file retains its approved
-  line count and SHA-256; and the frozen commit remains an ancestor of `HEAD`;
-- repository text files have LF-only content and an applicable Git
-  `text eol=lf` attribute (the policy files themselves are checked for LF bytes
-  but exempted from checking whether they apply an attribute to themselves); and
-- tracked paths and content do not match guarded GEO/raw-data, result,
-  credential, large-binary, or machine-local absolute-path signatures.
-
-The development-period freeze of `main` at v0.4.15 was enforced by the
-pre-release governance gate. The durable Phase 1A contract does not require
-`main` to remain equal to the frozen commit; it permanently pins the annotated
-`v0.4.15` tag, frozen commit and frozen script blob instead.
-
-These are static guardrails, not scientific validation. In particular, they
-cannot prove that arbitrary, deceptively named text is not real GEO data or a
-credential. PI-run real-GEO acceptance, CLI behavior, GSE argument handling,
-and all v0.5.0 executable behavior remain outside Phase 1A.
-
-## Phase 1B offline CLI entry point
-
-Run the Phase 1B checks alone from the repository root:
+## Current engineering contracts
 
 ```sh
-bash tests/run_phase1b_cli_tests.sh
+bash tests/run_current_engineering_contract_tests.sh
 ```
 
-The Phase 1B suite uses base R, shell utilities, and isolated temporary
-directories. It verifies the historical v0.5.0 release-content identity,
-including the conditional tag-based status, the `VERSION` stored in the v0.5.0
-tag, CLI identity and hard-coded full script SHA-256. It parses the derived
-script and proves that its complete
-`main()` source slice, golden SHA-256, and AST are identical to the frozen
-v0.4.15 `main()`. It also protects the 16
-unchanged maintainer settings, the internal GSE validator semantics, the original
-`run_context`/outer-error-handler expressions, and the explicit production
-binding from the direct-execution guard to `execute_pipeline`.
+This suite owns source-safe CLI behavior, repository hygiene, required-request
+and download behavior, Series SOFT inventory safety, clear-Microarray
+on-demand discovery, retained NCBI source files and the failure/publication
+lifecycle. GEOquery capability and RNA-seq advisory files remain supporting
+provenance rather than stable public contracts.
 
-CLI subprocess checks cover `--help`, `--version`, missing arguments, extra
-arguments, unknown options, and malformed/non-GSE accessions. Every case runs
-under a new temporary working directory and asserts exact stdout, stderr, exit
-status, and absence of filesystem side effects. Source-mode harnesses confirm
-that inherited host arguments do not execute the CLI or `main()`. A fake runner
-tests deterministic normalization of a legal GSE without entering the
-scientific workflow, while sentinel failures confirm runner errors propagate
-as workflow failures rather than CLI usage errors.
-
-The CLI AST denylist is a defense-in-depth check, not a syscall-level network
-or filesystem sandbox. The no-side-effect conclusion is supported jointly by
-the AST check, the injected-runner boundary, source-mode tests, and isolated
-temporary-working-directory checks.
-
-## Phase 0C RNA-seq coverage entry point
-
-Run the v0.5.1 expected-sample coverage and release checks alone from the
-repository root:
+## Current machine-record contracts
 
 ```sh
-bash tests/run_phase0c_rnaseq_coverage_tests.sh
+bash tests/run_current_machine_record_tests.sh
 ```
 
-The suite sources the formal historical
-`SOP_GEO_expression_pipeline_v0.5.1.R` script into an isolated environment. It
-verifies its filename, SHA-256, line count, `PIPELINE_VERSION`, CLI identity,
-source safety, historical v0.4.15/v0.5.0 identities and annotated v0.5.1 tag
-provenance. The repository-root `VERSION` may name a later release. To require
-the v0.5.1 tag gate explicitly:
+This suite owns schema-v1 columns, ordering and vocabularies; deterministic
+canonical serialization and relative-path safety; artifact inventory,
+checksums and required-artifact rules; and persisted success, review and
+failure outcomes.
+
+## Historical release identity
+
+Run the non-default historical identity gate when preparing a release or
+auditing formal release provenance:
 
 ```sh
-SOP_GEO_REQUIRE_V051_TAG=1 bash tests/run_all_offline_tests.sh
+bash tests/run_historical_release_identity_tests.sh
 ```
 
-The suite calls the top-level base-R control helpers and extracts the release's
-actual local
-table-parsing, scale, mapping, bijection and supplementary-validation functions
-from `main()` for offline execution. Synthetic SOFT headers, standardized-count
-headers, matrix payloads and 34-sample author tables exercise both coverage
-gates, exact rejection evidence, narrow route-2 fallback, unique-candidate
-selection, GSEMatrix cross-checks and injected route callbacks. A retained-
-failure test starts from an empty temporary staging root and executes the
-production early-provenance writer, gate, dispatcher, blocked-decision writer,
-outer error handler and failure coordinator. It verifies real staging-to-failed
-movement and retained evidence without loading Bioconductor or contacting
-GEO/NCBI.
+The table-driven gate pins annotated releases v0.4.15 through v0.6.3 by tag
+object, peeled commit, formal script path, script line count and script
+SHA-256. It reads Git objects but does not source or execute any historical
+production script or replay old CLI, scientific or failure behavior.
 
-## v0.6 annotation contract suite
+The former Phase 1A, Phase 1B and Phase 0C suites were replaced jointly by the
+three current suites and this historical identity gate. Git history and
+`validation/v0.6.4_stage4b1a_test_migration_map.tsv` preserve the migration
+evidence.
 
-Run the independent v0.6 annotation contract suite from the repository root:
+## Consolidation status
 
-```sh
-bash tests/run_v0.6_annotation_contract_tests.sh
-```
+Stage 4 test consolidation is complete. Checkpoint, legacy-current and
+behavior-heavy historical suites are retired; the migration map and Git
+history retain their migration evidence. The historical identity manifest
+permanently fixes annotated releases v0.4.15 through v0.6.3.
 
-This suite runs immediately before the v0.6.3 machine-record phase in
-`run_all_offline_tests.sh` and may also be run alone. It targets the current
-`SOP_GEO_001_v0.6.3.R` entry point and
-uses only base R, Git, SHA-256 tooling, the frozen annotation contract and
-minimal synthetic reference fixtures. It does not contact GEO or Ensembl, load
-biomaRt, install packages or execute a production pipeline.
-
-The first test group verifies the Ensembl 110 human/mouse fixture schemas,
-manifests, row counts, SHA-256 values, character Entrez IDs, official-symbol
-authorities and exact contract output columns. The second group loads selected
-annotation helpers directly from the immutable v0.5.1 tag tree in memory and
-records known differences from the v0.6 contract as
-`EXPECTED_CONTRACT_FAILURE`. Expected legacy findings are calibration evidence,
-not suite errors. The wrapper exits zero only when every fixture/contract check
-passes, all expected legacy defects are detected and unexpected failures are
-zero.
-
-The current-candidate checks also exercise deterministic Suggested Methods
-wording for NCBI raw counts, an author-supplied raw-count matrix, a microarray
-Series Matrix with max-mean probe selection, and feature-level-only output.
-The reporting checks cover stable success/failure README headings,
-human-readable Run Summary values, applicable Review Notes, conditional primary
-outputs, real Detailed Records paths, the project scope-and-limitations report,
-exact preservation of the v0.6.1 Methods contract, and the
-distinction between an unavailable approved annotation reference and a
-legitimate feature-level-only context. The identity gates reconstruct the
-formal v0.6.2 executable from the approved development commit using only the
-eight authorized release-identity replacements.
-
-## v0.6.3 machine-record schema suite
-
-Run the synthetic schema-v1 tests alone from the repository root:
-
-```sh
-bash tests/run_v0.6.3_machine_record_tests.sh
-```
-
-The suite covers NCBI raw counts with sum collapse, author raw counts without
-duplicate aggregation, microarray max-mean, legitimate feature-level-only,
-missing fixed reference, `STOPPED_FOR_REVIEW`, external-access failure and
-generic pipeline failure. It validates the four canonical files, shared
-success/failure manifest schema, exact column and row order, status derivation,
-relative paths, secret rejection, SHA-256 recomputation, README consistency,
-configuration scope and artifact reality. Negative cases prove rejection of
-missing files, altered columns, duplicate identifiers, invalid vocabulary,
-absolute paths, credentials, invalid hashes, missing evidence, incorrect
-overall status and post-inventory artifact changes.
-
-The suite also compares README human-rendering helpers and scientific helper
-bodies directly with the formal v0.6.2 executable. It asserts that no
-`warning_summary.tsv`, legacy failure/checksum manifest, structured event log
-or `--doctor` interface is produced.
+Stage 5 real-GEO acceptance is complete for the three representative release
+workflows. The historical manifest remains fixed at v0.4.15 through v0.6.3 in
+this tagged tree. The v0.6.4 identity row will be added on the next development
+line because its annotated tag object does not exist until this release tree
+has been tagged.

@@ -2,6 +2,127 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 0.6.4 - 2026-07-28
+
+- Promoted formal `SOP_GEO_001_v0.6.4.R` from the approved release-preparation
+  baseline commit `186197c9b126d22f37ed944c2ac60346ce9ed0a3`.
+- Changed only nine release-identity lines during executable promotion. The
+  formal executable is 11,196 lines with SHA-256
+  `d745be65358ee9b0df97352f16ac16874de3c526f17bfa59c042e05b4795191d`.
+- Passed 54/54 current-release offline contracts and 7/7 historical release
+  identities.
+- Accepted GSE164073, GSE325374 and GSE186775 at real-GEO Stage 5 with zero
+  scientific differences and zero format-only differences. The original
+  acceptance commit is `53c462d138e4fb80908980c37e0955af74b1e9bf`.
+
+- Began the PI-approved production-simplification and test-consolidation line
+  from annotated tag `v0.6.3`; no Stable Production Release status is claimed.
+- Established machine-record schema v1 as the sole canonical run-manifest
+  contract for v0.6.3 and later, and aligned the annotation contract's record
+  responsibility without adding or changing machine fields.
+- Removed production runtime synthetic contract checks and retained their
+  high-value scientific cases in an external, base-R Stage 1 test suite.
+- Removed the unused rich field/value `manifest`/`annotation_manifest` object
+  that was no longer written or consumed after schema v1.
+- Removed the derived NCBI RNA-seq object RDS write while retaining downloaded
+  raw-count and annotation source files and all accepted scientific outputs.
+- Removed the disable-able `STOP_WHEN_UNCERTAIN` setting and made every existing
+  technology, assay, source-availability, source-ambiguity and scale stop
+  unconditional. The schema-v1 configuration key remains fixed at `TRUE`.
+- Reused the source-safe CLI GSE validator inside `main()`, reused the existing
+  machine-record SHA-256 helper for annotation snapshots, and removed three
+  unreferenced helper/variable definitions.
+- Did not change source priority, coverage/fallback, sample mapping, technology
+  or scale classification, annotation, stable gene-key selection, collapse,
+  README/output schemas, failure/publication lifecycle or network retry
+  behavior.
+- Simplified Stage 2 terminal record handling so failed staging is retained by
+  `on.exit()` without provisional canonical records, and the outer error
+  boundary classifies the actual condition and writes the final failed-run
+  records once.
+- Retained actual error text in the chronological log, `FAILED` marker and
+  failed-run README while preserving schema-v1 failure stage/reason/action
+  vocabulary.
+- Consolidated final configuration/session writes, removed immediate duplicate
+  artifact rehashing, runtime TSV rewrite comparison and README reverse parsing,
+  without changing canonical file names, columns or scientific decisions.
+- Replaced the v0.6.3 three-attempt acquisition framework with one optional
+  retry for the specific idempotent resource currently required; parsing and
+  scientific validation remain outside the retry boundary.
+- Removed live `/suppl/` directory corroboration, merge/conflict states and
+  duplicate inventory reports. One Series SOFT header read now provides both
+  the authoritative GSM roster and the supplementary-file inventory.
+- Clear single-matrix, high-confidence microarray studies no longer request
+  Series SOFT or the RNA-seq download page. Other studies retain the approved
+  RNA-seq source priority and coverage, mapping, scale and ambiguity gates.
+- For RNA-seq, unavailable or unparseable authoritative Series SOFT evidence
+  remains blocking; the pipeline does not reinterpret an access failure as an
+  empty supplementary inventory or select a lower-priority source.
+
+- Consolidated Series SOFT acquisition and NCBI link inspection into one
+  run-local state object each, removing parallel status variables without
+  changing acquisition, classification or blocking behavior.
+- Replaced the callback RNA-seq route dispatcher with direct priority control,
+  retained lazy preparation of lower-priority inputs, and derived the narrow
+  incomplete-NCBI fallback fact once.
+- Removed a provenance-only writer wrapper, unused dependency variables and
+  routine computation of maintenance-only package snapshots. The same
+  package/API/advisory files and maintenance records remain.
+- Unified final selected-payload assignment for Microarray and RNA-seq while
+  preserving every route-specific scientific validation and output.
+- Derived successful-run dimensions, annotation manifest values and the
+  validated-supplementary fallback flag once after gene-level validation, then
+  reused those facts across README, QC, configuration, run-manifest and
+  artifact-metadata construction.
+- Defined one ordered Primary Outputs path vector for writers, README and
+  matrix metadata without changing output paths or README text.
+- Reduced the Primary Outputs and Detailed Records builders to validation and
+  formatting of already determined reporting inputs, and removed the
+  caller-side duplicate scope-report existence check while retaining the
+  writer-side check and final artifact/schema validation.
+- Established long-term current scientific/reporting, engineering and
+  machine-record suites, and changed the default offline runner to execute
+  only those current-candidate contracts.
+- Retained all historical and checkpoint test files as Stage 4B1a migration
+  comparisons for later Stage 4B1b/4B2 retirement or replacement.
+- Preserved the production script byte-for-byte while migrating the existing
+  scientific, engineering, failure-publication and schema-v1 contracts; no
+  real GEO run was performed.
+- Retired 18 superseded checkpoint and legacy-current test files after every
+  long-term contract had migrated to the three current suites.
+- Removed one-time token, AST, byte-identity and assignment-count checks, along
+  with tests for behavior no longer present in production; the current default
+  runner remains 54 cases.
+- Kept Phase 1A, Phase 1B and Phase 0C temporarily for Stage 4B2 historical
+  consolidation. The production script remains byte-identical, and no real GEO
+  validation was performed.
+- Added one non-default, table-driven historical release identity gate that
+  pins annotated releases v0.4.15 through v0.6.3 by tag object, peeled commit,
+  formal script path, line count and SHA-256.
+- Retired the behavior-heavy Phase 1A, Phase 1B and Phase 0C suites after
+  current behavior moved to the three current suites and formal release
+  identity moved to the historical gate. The default current runner remains 54
+  cases.
+- Preserved the production script and current suite logic byte-for-byte. No
+  real GEO validation was performed.
+- Completed Stage 4 test consolidation and added the final v0.6.4
+  simplification ledger.
+- Retained the Stage 0 decision record and 39-row migration map as durable
+  authorities, and retired 14 superseded audit, checkpoint and
+  function-comparison records.
+- Retained three current contract suites with a 54-case default runner and one
+  non-default historical identity gate covering seven annotated releases.
+- Preserved production, current-test, historical-runner, identity-manifest and
+  migration-map bytes.
+- Completed Stage 5 real-GEO acceptance for GSE164073, GSE325374 and
+  GSE186775 across the direct NCBI RNA-seq, Microarray Series Matrix and
+  incomplete-NCBI supplementary-fallback workflows.
+- Confirmed byte-identical and parsed-exact scientific matrices and outputs
+  against the approved v0.6.3 development-candidate pre-promotion baselines,
+  with zero scientific differences and zero format-only differences.
+- Preserved the accepted scientific production content while promoting the
+  formal executable through release-identity changes only.
+
 ## 0.6.3 - 2026-07-26
 
 - Promoted `SOP_GEO_001_v0.6.3.R` from approved development commit

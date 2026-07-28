@@ -1,0 +1,743 @@
+#!/usr/bin/env Rscript
+
+# Long-term current schema-v1 machine-record contracts.
+# Synthetic persisted projects only; no network, package installation or GEO.
+# Human reporting wording and historical helper bytes are tested elsewhere or
+# intentionally outside current authority.
+
+script_arg <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+if (length(script_arg) != 1L) {
+  stop("Could not resolve the current machine-record test path.", call. = FALSE)
+}
+test_script <- normalizePath(sub("^--file=", "", script_arg), mustWork = TRUE)
+repo_root <- normalizePath(file.path(dirname(test_script), ".."), mustWork = TRUE)
+old_wd <- setwd(repo_root)
+on.exit(setwd(old_wd), add = TRUE)
+Sys.setenv(TZ = "UTC")
+
+CANDIDATE <- "SOP_GEO_001_v0.6.4.R"
+pipeline <- new.env(parent = baseenv())
+sys.source(CANDIDATE, envir = pipeline)
+
+tests_run <- 0L
+tests_passed <- 0L
+fail <- function(...) stop(paste0(..., collapse = ""), call. = FALSE)
+expect_true <- function(value, message) {
+  if (!isTRUE(value)) fail(message)
+  invisible(TRUE)
+}
+expect_identical <- function(actual, expected, message) {
+  if (!identical(actual, expected)) {
+    fail(
+      message,
+      "\nExpected: ", paste(capture.output(str(expected)), collapse = " "),
+      "\nActual: ", paste(capture.output(str(actual)), collapse = " ")
+    )
+  }
+  invisible(TRUE)
+}
+expect_error <- function(fn, message) {
+  error <- tryCatch({
+    fn()
+    NULL
+  }, error = identity)
+  if (!inherits(error, "error")) fail(message)
+  invisible(error)
+}
+run_test <- function(description, fn) {
+  tests_run <<- tests_run + 1L
+  passed <- tryCatch({
+    fn()
+    TRUE
+  }, error = function(e) {
+    cat("[FAIL] ", description, ": ", conditionMessage(e), "\n", sep = "")
+    FALSE
+  })
+  if (passed) {
+    tests_passed <<- tests_passed + 1L
+    cat("[PASS] ", description, "\n", sep = "")
+  }
+  invisible(passed)
+}
+
+machine_paths <- function(root, accession) {
+  list(
+    run_manifest = file.path(
+      root, "09_manifest", paste0(accession, "_run_manifest.tsv")
+    ),
+    qc_summary = file.path(
+      root, "09_manifest", paste0(accession, "_qc_summary.tsv")
+    ),
+    configuration_snapshot = file.path(
+      root, "09_manifest", paste0(accession, "_configuration_snapshot.tsv")
+    ),
+    artifact_inventory = file.path(
+      root, "09_manifest", paste0(accession, "_artifact_inventory.tsv")
+    ),
+    session_info = file.path(
+      root, "09_manifest", paste0(accession, "_sessionInfo.txt")
+    )
+  )
+}
+
+write_minimal_readme <- function(root, accession, status, reason = NULL) {
+  lines <- c(
+    paste0("# ", accession), "",
+    "## Run Summary", "",
+    paste0("Run status: ", status),
+    if (!is.null(reason)) paste0("Reason: ", reason) else NULL,
+    "", "## Review Notes", "", "Synthetic machine-record fixture.",
+    "", "## Suggested Methods wording", "",
+    "Human wording is owned by the scientific/reporting suite.",
+    "", "## Primary Outputs", "", "Synthetic persisted files.",
+    "", "## Detailed Records", "",
+    "`07_reports/`, `08_logs/`, and `09_manifest/`.",
+    "", "## Applicable Limitations", "",
+    "Synthetic machine-record fixture only."
+  )
+  writeLines(lines, file.path(root, "README.md"), useBytes = TRUE)
+}
+
+make_directories <- function(root) {
+  for (directory in sprintf("%02d_%s", 0:9, c(
+    "source", "metadata", "annotation", "expression", "scripts",
+    "results", "figures", "reports", "logs", "manifest"
+  ))) {
+    dir.create(file.path(root, directory), recursive = TRUE)
+  }
+}
+
+success_cases <- list(
+  list(
+    name = "normal success with generated gene-level matrix",
+    accession = "GSE910001", technology = "rnaseq",
+    source_type = "ncbi_uniform_counts",
+    source_name = "GEOquery::getRNASeqData",
+    expression_scale = "rnaseq_raw_counts",
+    samples = 3L, feature_rows = 20L, gene_rows = 10L,
+    annotation_status = "AVAILABLE", gene_status = "GENERATED",
+    source_fallback = FALSE, excluded = 2L, duplicates = 3L,
+    expected_overall = "PASS_WITH_NOTE", expected_action = "REVIEW_NOTES"
+  ),
+  list(
+    name = "legitimate feature-level-only success",
+    accession = "GSE910002", technology = "rnaseq",
+    source_type = "series_matrix", source_name = "GPL910002",
+    expression_scale = "processed_log_like",
+    samples = 3L, feature_rows = 18L, gene_rows = NA_integer_,
+    annotation_status = "NOT_APPLICABLE", gene_status = "NOT_APPLICABLE",
+    source_fallback = FALSE, excluded = 0L, duplicates = 0L,
+    expected_overall = "PASS", expected_action = "NONE"
+  ),
+  list(
+    name = "missing required annotation reference requires manual review",
+    accession = "GSE910003", technology = "rnaseq",
+    source_type = "ncbi_uniform_counts",
+    source_name = "GEOquery::getRNASeqData",
+    expression_scale = "rnaseq_raw_counts",
+    samples = 3L, feature_rows = 20L, gene_rows = NA_integer_,
+    annotation_status = "MISSING_REQUIRED",
+    gene_status = "NOT_GENERATED_MISSING_REFERENCE",
+    source_fallback = FALSE, excluded = 20L, duplicates = 0L,
+    expected_overall = "REVIEW_REQUIRED",
+    expected_action = "MANUAL_SCIENTIFIC_REVIEW"
+  )
+)
+
+make_success_project <- function(case) {
+  root <- tempfile(paste0("current_machine_", case$accession, "_"))
+  make_directories(root)
+  paths <- machine_paths(root, case$accession)
+  script <- pipeline$capture_current_script(root)
+  writeLines("status: SUCCESS", file.path(root, "SUCCESS"), useBytes = TRUE)
+  writeLines(
+    "synthetic success log",
+    file.path(root, "08_logs", paste0(case$accession, "_run.log")),
+    useBytes = TRUE
+  )
+  evidence <- c(
+    file.path("07_reports", paste0(case$accession, "_data_type_report.tsv")),
+    file.path("07_reports", paste0(case$accession, "_source_decision.tsv")),
+    file.path(
+      "07_reports", paste0(case$accession, "_sample_bijection_report.tsv")
+    ),
+    file.path(
+      "02_annotation", paste0(case$accession, "_feature_annotation.tsv")
+    ),
+    file.path(
+      "03_expression",
+      paste0(case$accession, "_expression_as_downloaded.tsv")
+    )
+  )
+  if (identical(case$gene_status, "GENERATED")) {
+    evidence <- c(
+      evidence,
+      file.path(
+        "02_annotation", paste0(case$accession, "_gene_annotation.tsv")
+      ),
+      file.path(
+        "03_expression",
+        paste0(case$accession, "_expression_gene_level.tsv")
+      )
+    )
+  }
+  for (relative in evidence) {
+    writeLines("synthetic persisted artifact", file.path(root, relative))
+  }
+  package_path <- file.path(
+    root, "09_manifest", paste0(case$accession, "_package_versions.tsv")
+  )
+  pipeline$write_canonical_tsv(
+    data.frame(
+      package = c("GEOquery", "Biobase"),
+      version = c("2.74.0", "2.66.0"),
+      stringsAsFactors = FALSE
+    ),
+    package_path
+  )
+  writeLines("synthetic sessionInfo", paths$session_info)
+  write_minimal_readme(root, case$accession, "SUCCESS")
+
+  qc <- pipeline$build_success_qc_summary(
+    accession = case$accession,
+    technology = case$technology,
+    selected_source_type = case$source_type,
+    expression_scale = case$expression_scale,
+    sample_count = case$samples,
+    annotation_reference_status = case$annotation_status,
+    gene_level_status = case$gene_status,
+    feature_row_count = case$feature_rows,
+    gene_row_count = case$gene_rows,
+    source_fallback = case$source_fallback,
+    annotation_excluded_count = case$excluded,
+    duplicate_group_count = case$duplicates
+  )
+  overall <- pipeline$derive_overall_qc_status("SUCCESS", qc$status)
+  action <- if (identical(case$annotation_status, "MISSING_REQUIRED")) {
+    "MANUAL_SCIENTIFIC_REVIEW"
+  } else if (any(qc$status == "PASS_WITH_NOTE")) {
+    "REVIEW_NOTES"
+  } else {
+    "NONE"
+  }
+  pipeline$write_canonical_tsv(qc, paths$qc_summary)
+  reference_sha <- if (identical(case$annotation_status, "AVAILABLE")) {
+    paste(rep("a", 64L), collapse = "")
+  } else {
+    NA_character_
+  }
+  configuration <- pipeline$build_configuration_snapshot(
+    case$accession,
+    annotation_reference_filename = if (identical(
+      case$annotation_status, "NOT_APPLICABLE"
+    )) {
+      NA_character_
+    } else {
+      "ensembl110_human_gene_crosswalk.tsv"
+    },
+    annotation_reference_sha256 = reference_sha
+  )
+  pipeline$write_canonical_tsv(configuration, paths$configuration_snapshot)
+  manifest <- pipeline$build_run_manifest_record(
+    accession = case$accession,
+    run_id = paste0("synthetic_", tolower(case$accession)),
+    run_status = "SUCCESS",
+    overall_qc_status = overall,
+    action_required_code = action,
+    pipeline_name = pipeline$PIPELINE_NAME,
+    pipeline_version = pipeline$PIPELINE_VERSION,
+    script_filename = script$filename,
+    script_sha256 = script$sha256,
+    run_started_at = as.POSIXct("2026-07-27 12:00:00", tz = "UTC"),
+    run_completed_at = as.POSIXct("2026-07-27 12:01:00", tz = "UTC"),
+    technology = case$technology,
+    expression_scale = case$expression_scale,
+    selected_source_type = case$source_type,
+    selected_source_name = case$source_name,
+    sample_count = case$samples,
+    sample_mapping_status = "COMPLETE",
+    feature_row_count = case$feature_rows,
+    gene_row_count = case$gene_rows,
+    annotation_reference_status = case$annotation_status,
+    annotation_reference_id = if (identical(
+      case$annotation_status, "NOT_APPLICABLE"
+    )) {
+      NA_character_
+    } else {
+      pipeline$ANNOTATION_REFERENCE_ID
+    },
+    annotation_reference_release = if (identical(
+      case$annotation_status, "NOT_APPLICABLE"
+    )) {
+      NA_character_
+    } else {
+      pipeline$ANNOTATION_REFERENCE_RELEASE
+    },
+    gene_level_status = case$gene_status,
+    qc_summary_path = file.path("09_manifest", basename(paths$qc_summary)),
+    configuration_snapshot_path = file.path(
+      "09_manifest", basename(paths$configuration_snapshot)
+    ),
+    artifact_inventory_path = file.path(
+      "09_manifest", basename(paths$artifact_inventory)
+    ),
+    run_log_path = file.path(
+      "08_logs", paste0(case$accession, "_run.log")
+    )
+  )
+  pipeline$write_canonical_tsv(manifest, paths$run_manifest)
+  matrix_metadata <- data.frame(
+    relative_path = file.path(
+      "03_expression",
+      paste0(case$accession, "_expression_as_downloaded.tsv")
+    ),
+    rows = case$feature_rows, columns = case$samples,
+    data_level = "feature", expression_scale = case$expression_scale,
+    stringsAsFactors = FALSE
+  )
+  if (identical(case$gene_status, "GENERATED")) {
+    matrix_metadata <- rbind(
+      matrix_metadata,
+      data.frame(
+        relative_path = file.path(
+          "03_expression",
+          paste0(case$accession, "_expression_gene_level.tsv")
+        ),
+        rows = case$gene_rows, columns = case$samples,
+        data_level = "gene", expression_scale = case$expression_scale,
+        stringsAsFactors = FALSE
+      )
+    )
+  }
+  inventory <- pipeline$build_artifact_inventory(
+    root, case$accession, "SUCCESS", paths$artifact_inventory,
+    matrix_metadata
+  )
+  pipeline$write_canonical_tsv(inventory, paths$artifact_inventory)
+  validated <- pipeline$validate_machine_record_schema(root, case$accession)
+  list(
+    root = root, paths = paths,
+    manifest = validated$run_manifest,
+    qc = validated$qc_summary,
+    configuration = validated$configuration_snapshot,
+    inventory = validated$artifact_inventory,
+    expected_overall = case$expected_overall,
+    expected_action = case$expected_action
+  )
+}
+
+make_failure_project <- function(accession, reason, requested_status = NULL,
+                                 error = NULL) {
+  root <- tempfile(paste0("current_machine_failure_", accession, "_"))
+  retained <- paste0(root, "_retained")
+  final <- paste0(root, "_final")
+  for (directory in c("04_scripts", "08_logs", "09_manifest")) {
+    dir.create(file.path(root, directory), recursive = TRUE)
+  }
+  paths <- machine_paths(root, accession)
+  script <- pipeline$capture_current_script(root)
+  writeLines("status: RUNNING", file.path(root, "RUNNING"))
+  writeLines(
+    reason, file.path(root, "08_logs", paste0(accession, "_run.log"))
+  )
+  context <- new.env(parent = emptyenv())
+  context$pipeline_name <- pipeline$PIPELINE_NAME
+  context$pipeline_version <- pipeline$PIPELINE_VERSION
+  context$script_filename <- script$filename
+  context$script_sha256 <- script$sha256
+  context$gse_id <- accession
+  context$run_id <- paste0("synthetic_", accession)
+  context$run_started_at <- as.POSIXct("2026-07-27 12:00:00", tz = "UTC")
+  context$project_dir <- root
+  context$final_project_dir <- final
+  context$failed_dir <- retained
+  context$preserve_failed_runs <- TRUE
+  context$run_context <- new.env(parent = emptyenv())
+  context$evidence_paths <- list(
+    running = file.path(root, "RUNNING"),
+    success = file.path(root, "SUCCESS"),
+    failed = file.path(root, "FAILED"),
+    run_manifest = paths$run_manifest,
+    qc_summary = paths$qc_summary,
+    configuration_snapshot = paths$configuration_snapshot,
+    artifact_inventory = paths$artifact_inventory,
+    final_session_info = paths$session_info
+  )
+  context$run_success <- FALSE
+  context$failure_prepared <- FALSE
+  context$failure_log_fn <- function() invisible(NULL)
+  # Facts established before failure must survive finalization.
+  context$technology <- "rnaseq"
+  context$selected_source_type <- "ncbi_uniform_counts"
+  context$selected_source_name <- "GEOquery::getRNASeqData"
+  context$expression_scale <- "rnaseq_raw_counts"
+  context$sample_count <- 3L
+  context$sample_mapping_status <- "COMPLETE"
+  context$feature_row_count <- 20L
+  context$gene_row_count <- NA_integer_
+  context$annotation_reference_status <- "NOT_EVALUATED"
+  context$annotation_reference_id <- NA_character_
+  context$annotation_reference_release <- NA_character_
+  context$gene_level_status <- "NOT_EVALUATED"
+
+  retained_observed <- pipeline$prepare_failed_run(
+    context, close_logging_fn = function() invisible(NULL)
+  )
+  expect_identical(retained_observed, retained, "Failed staging was not retained.")
+  context$run_completed_at <- as.POSIXct("2026-07-27 12:01:00", tz = "UTC")
+  classification <- pipeline$classify_failure_record(
+    reason, requested_status = requested_status, error = error
+  )
+  pipeline$write_failure_machine_records(
+    context, retained, classification, reason
+  )
+  validated <- pipeline$validate_machine_record_schema(retained, accession)
+  expect_true(!dir.exists(final), "Failed project was published.")
+  list(
+    root = retained, original = root, final = final,
+    paths = machine_paths(retained, accession),
+    manifest = validated$run_manifest,
+    qc = validated$qc_summary,
+    configuration = validated$configuration_snapshot,
+    inventory = validated$artifact_inventory,
+    reason = reason
+  )
+}
+
+success_projects <- list()
+for (case in success_cases) {
+  run_test(case$name, function() {
+    project <- make_success_project(case)
+    success_projects[[case$accession]] <<- project
+    expect_identical(
+      project$manifest$overall_qc_status, project$expected_overall,
+      "Success overall-QC status changed."
+    )
+    expect_identical(
+      project$manifest$action_required_code, project$expected_action,
+      "Success action-required code changed."
+    )
+    expect_identical(
+      colnames(project$manifest), pipeline$RUN_MANIFEST_COLUMNS,
+      "Success manifest schema changed."
+    )
+  })
+}
+
+failure_cases <- list(
+  list(
+    accession = "GSE910011",
+    reason = "Manual scientific review is required.",
+    requested = "STOPPED_FOR_REVIEW",
+    error = NULL, status = "STOPPED_FOR_REVIEW",
+    code = "SCIENTIFIC_REVIEW_REQUIRED"
+  ),
+  list(
+    accession = "GSE910012",
+    reason = "Could not resolve host during external access.",
+    requested = NULL,
+    error = structure(
+      list(message = "Could not resolve host during external access.", call = NULL),
+      class = c("sop_geo_external_access_failure", "error", "condition")
+    ),
+    status = "FAILED", code = "EXTERNAL_ACCESS_FAILURE"
+  ),
+  list(
+    accession = "GSE910013",
+    reason = "Required package namespace is unavailable.",
+    requested = NULL, error = NULL,
+    status = "FAILED", code = "ENVIRONMENT_FAILURE"
+  ),
+  list(
+    accession = "GSE910014",
+    reason = "Required output artifact validation failed.",
+    requested = NULL, error = NULL,
+    status = "FAILED", code = "REQUIRED_OUTPUT_VALIDATION_FAILED"
+  ),
+  list(
+    accession = "GSE910015",
+    reason = "Synthetic arithmetic pipeline defect.",
+    requested = NULL, error = NULL,
+    status = "FAILED", code = "PIPELINE_ERROR"
+  )
+)
+
+failure_projects <- list()
+for (case in failure_cases) {
+  run_test(paste("failure machine record:", case$code), function() {
+    project <- make_failure_project(
+      case$accession, case$reason, case$requested, case$error
+    )
+    failure_projects[[case$accession]] <<- project
+    expect_identical(
+      project$manifest$run_status, case$status,
+      "Failure run-status vocabulary changed."
+    )
+    expect_identical(
+      project$manifest$failure_reason_code, case$code,
+      "Failure-reason vocabulary changed."
+    )
+    expect_identical(
+      project$manifest$technology, "rnaseq",
+      "Partial scientific technology fact was not retained."
+    )
+    expect_identical(
+      project$manifest$selected_source_type, "ncbi_uniform_counts",
+      "Partial source fact was not retained."
+    )
+    readme <- paste(readLines(file.path(project$root, "README.md")), collapse = "\n")
+    marker <- paste(readLines(file.path(project$root, "FAILED")), collapse = "\n")
+    expect_true(
+      grepl(case$reason, readme, fixed = TRUE) &&
+        grepl(case$reason, marker, fixed = TRUE),
+      "Actual failure reason was not persisted."
+    )
+  })
+}
+
+run_test("success and failure use one exact schema and controlled vocabularies", function() {
+  manifests <- lapply(
+    c(success_projects, failure_projects), `[[`, "manifest"
+  )
+  expect_true(
+    all(vapply(
+      manifests,
+      function(x) identical(colnames(x), pipeline$RUN_MANIFEST_COLUMNS),
+      logical(1)
+    )),
+    "Success/failure manifest schemas differ."
+  )
+  observed_status <- unique(vapply(
+    manifests, function(x) x$run_status[[1L]], character(1)
+  ))
+  expect_true(
+    all(observed_status %in% c("SUCCESS", "STOPPED_FOR_REVIEW", "FAILED")),
+    "Run-status vocabulary changed."
+  )
+  expect_true(
+    all(vapply(
+      manifests,
+      function(x) x$overall_qc_status[[1L]] %in%
+        c("PASS", "PASS_WITH_NOTE", "REVIEW_REQUIRED", "FAIL"),
+      logical(1)
+    )),
+    "Overall-QC vocabulary changed."
+  )
+})
+
+run_test("configuration snapshot has exact fixed effective keys", function() {
+  for (project in c(success_projects, failure_projects)) {
+    expect_identical(
+      project$configuration$key, pipeline$CONFIGURATION_SNAPSHOT_KEYS,
+      "Configuration snapshot keys/order changed."
+    )
+  }
+})
+
+run_test("artifact inventory paths, SHA-256, self row and required rules validate", function() {
+  for (project in c(success_projects, failure_projects)) {
+    inventory <- project$inventory
+    expect_identical(
+      inventory$relative_path,
+      sort(inventory$relative_path, method = "radix"),
+      "Artifact inventory paths are not deterministic."
+    )
+    self <- inventory$relative_path == file.path(
+      "09_manifest",
+      paste0(project$manifest$accession, "_artifact_inventory.tsv")
+    )
+    expect_identical(sum(self), 1L, "Artifact inventory self row is not unique.")
+    expect_true(is.na(inventory$sha256[self]), "Self row has a checksum.")
+    expect_identical(
+      inventory$validation_status[self], "SELF_NOT_CHECKSUMMED",
+      "Self-row validation status changed."
+    )
+    for (i in which(!self)) {
+      expect_identical(
+        pipeline$sha256_file_machine(
+          file.path(project$root, inventory$relative_path[[i]])
+        ),
+        inventory$sha256[[i]],
+        "Persisted artifact SHA-256 is incorrect."
+      )
+    }
+    required <- inventory[inventory$required == "TRUE", , drop = FALSE]
+    expect_true(
+      nrow(required) > 0L && all(required$exists == "TRUE"),
+      "Required-artifact rules produced a missing file."
+    )
+  }
+})
+
+run_test("package versions and sessionInfo remain indexed supporting records", function() {
+  for (project in success_projects) {
+    accession <- project$manifest$accession
+    relative <- project$inventory$relative_path
+    expect_true(
+      file.path(
+        "09_manifest", paste0(accession, "_package_versions.tsv")
+      ) %in% relative,
+      "Package versions are not indexed."
+    )
+    expect_true(
+      file.path(
+        "09_manifest", paste0(accession, "_sessionInfo.txt")
+      ) %in% relative,
+      "sessionInfo is not indexed."
+    )
+  }
+  for (project in failure_projects) {
+    expect_true(
+      file.exists(project$paths$session_info),
+      "Failure sessionInfo is absent."
+    )
+  }
+})
+
+run_test("canonical records reject absolute paths and credential-like values", function() {
+  for (project in c(success_projects, failure_projects)) {
+    expect_true(
+      all(vapply(
+        list(
+          project$manifest, project$qc,
+          project$configuration, project$inventory
+        ),
+        pipeline$machine_values_are_safe, logical(1)
+      )),
+      "A canonical record contains an unsafe value."
+    )
+  }
+  expect_true(
+    !pipeline$machine_values_are_safe(data.frame(
+      value = paste0("/", "tmp", "/outside"), stringsAsFactors = FALSE
+    )),
+    "Absolute path was accepted."
+  )
+  expect_true(
+    !pipeline$machine_values_are_safe(data.frame(
+      value = "token=synthetic-secret-value", stringsAsFactors = FALSE
+    )),
+    "Credential-like value was accepted."
+  )
+})
+
+clone_project <- function(source) {
+  destination <- tempfile("current_machine_clone_")
+  dir.create(destination)
+  directories <- list.dirs(source, recursive = TRUE, full.names = TRUE)
+  relative_directories <- substring(directories, nchar(source) + 2L)
+  for (relative in relative_directories[nzchar(relative_directories)]) {
+    dir.create(file.path(destination, relative), recursive = TRUE)
+  }
+  files <- list.files(
+    source, recursive = TRUE, full.names = TRUE, all.files = TRUE,
+    include.dirs = FALSE, no.. = TRUE
+  )
+  relative_files <- substring(files, nchar(source) + 2L)
+  copied <- file.copy(files, file.path(destination, relative_files))
+  expect_true(all(copied), "Could not clone a machine-record fixture.")
+  destination
+}
+
+run_test("validator rejects malformed or missing canonical records", function() {
+  source <- success_projects[["GSE910001"]]$root
+  accession <- "GSE910001"
+  mutations <- list(
+    missing_record = function(root) {
+      unlink(machine_paths(root, accession)$configuration_snapshot)
+    },
+    wrong_columns = function(root) {
+      path <- machine_paths(root, accession)$qc_summary
+      value <- pipeline$read_canonical_tsv(path)
+      value$unexpected <- "x"
+      pipeline$write_canonical_tsv(value, path)
+    },
+    bad_status = function(root) {
+      path <- machine_paths(root, accession)$run_manifest
+      value <- pipeline$read_canonical_tsv(path)
+      value$run_status <- "RUNNING"
+      pipeline$write_canonical_tsv(value, path)
+    },
+    missing_evidence = function(root) {
+      path <- machine_paths(root, accession)$qc_summary
+      value <- pipeline$read_canonical_tsv(path)
+      value$evidence_path[[2L]] <- "07_reports/missing.tsv"
+      pipeline$write_canonical_tsv(value, path)
+    },
+    absolute_path = function(root) {
+      path <- machine_paths(root, accession)$run_manifest
+      value <- pipeline$read_canonical_tsv(path)
+      value$run_log_path <- paste0("/", "tmp", "/outside.log")
+      pipeline$write_canonical_tsv(value, path)
+    },
+    secret = function(root) {
+      path <- machine_paths(root, accession)$configuration_snapshot
+      value <- pipeline$read_canonical_tsv(path)
+      value$value[[2L]] <- "token=synthetic-secret-value"
+      pipeline$write_canonical_tsv(value, path)
+    }
+  )
+  for (name in names(mutations)) {
+    root <- clone_project(source)
+    on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+    mutations[[name]](root)
+    expect_error(
+      function() pipeline$validate_machine_record_schema(root, accession),
+      paste0("Validator accepted malformed case: ", name)
+    )
+  }
+})
+
+run_test("canonical TSV serialization is deterministic", function() {
+  project <- success_projects[["GSE910001"]]
+  records <- list(
+    project$manifest, project$qc, project$configuration, project$inventory
+  )
+  for (record in records) {
+    first <- tempfile("canonical_first_")
+    second <- tempfile("canonical_second_")
+    on.exit(unlink(c(first, second), force = TRUE), add = TRUE)
+    pipeline$write_canonical_tsv(record, first)
+    pipeline$write_canonical_tsv(record, second)
+    expect_identical(
+      readBin(first, "raw", n = file.info(first)$size),
+      readBin(second, "raw", n = file.info(second)$size),
+      "Repeated canonical serialization changed bytes."
+    )
+  }
+})
+
+run_test("each final project persists exactly one canonical record of each type", function() {
+  for (project in c(success_projects, failure_projects)) {
+    accession <- project$manifest$accession
+    expected <- sort(c(
+      paste0(accession, "_run_manifest.tsv"),
+      paste0(accession, "_qc_summary.tsv"),
+      paste0(accession, "_configuration_snapshot.tsv"),
+      paste0(accession, "_artifact_inventory.tsv")
+    ))
+    observed <- sort(basename(list.files(
+      file.path(project$root, "09_manifest"),
+      pattern = paste0(
+        "^", accession,
+        "_(run_manifest|qc_summary|configuration_snapshot|artifact_inventory)\\.tsv$"
+      )
+    )))
+    expect_identical(observed, expected, "Canonical final record set changed.")
+  }
+})
+
+for (project in c(success_projects, failure_projects)) {
+  unlink(project$root, recursive = TRUE, force = TRUE)
+  if (!is.null(project$original)) {
+    unlink(c(project$original, project$final), recursive = TRUE, force = TRUE)
+  }
+}
+
+cat("\nCurrent machine-record summary\n")
+cat("tests_passed=", tests_passed, "/", tests_run, "\n", sep = "")
+if (tests_passed != tests_run) {
+  cat("CURRENT_MACHINE_RECORD_TESTS_FAILED\n")
+  quit(save = "no", status = 1L, runLast = FALSE)
+}
+cat("CURRENT_MACHINE_RECORD_TESTS_PASS\n")

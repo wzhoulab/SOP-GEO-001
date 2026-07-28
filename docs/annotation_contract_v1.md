@@ -238,8 +238,9 @@ automatic corrections.
    from the fixed snapshot. The raw date-like value remains preserved.
 6. A date-like symbol without unique stable-ID evidence is feature-level only.
 7. Collapse never groups by the date-like string; it groups by `gene_key`.
-8. README, manifest and annotation audit report detected, uniquely resolved,
-   unresolved and conflicting date-like counts.
+8. README and annotation reports/audits record detected, uniquely resolved,
+   unresolved and conflicting date-like counts. The canonical run manifest
+   records only the applicable schema-v1 summary fields.
 
 ## 6. Source/reference conflict policy
 
@@ -364,7 +365,8 @@ Requirements:
 
 ### Log2 visualization expression
 
-- The identifier contract is explicit in the manifest.
+- The identifier contract is defined by the applicable expression-output schema
+  and recorded through README and the artifact inventory.
 - Gene-level input uses the same first four columns as gene-level expression.
 - Feature-level input uses `feature_row_id` followed by sample columns.
 - A transformed/log-scale input is not transformed again.
@@ -415,61 +417,39 @@ generation must not semicolon-collapse identifiers.
 - `mapping_status` is `missing_snapshot` where reference resolution is needed.
 - Reference-dependent gene-level expression, gene annotation and collapse
   output are omitted.
-- README and manifest record the missing snapshot, affected species, expected
-  snapshot ID and omitted outputs.
+- The canonical run manifest records annotation-reference status, logical ID,
+  release and gene-level status. README and detailed annotation reports record
+  the missing snapshot, affected species, expected snapshot ID and omitted
+  outputs.
 - A missing or invalid snapshot must not cause source values, feature order,
   sample columns or source identifiers to change.
 
-## 13. README and manifest required fields
+## 13. README and machine-record responsibility
 
 The run README must give a human-readable summary of reference identity,
 annotation completeness, date-like symbols, conflicts, ambiguity, unmapped
 features, key namespaces, exclusions, collapse policy and every conditional
 output actually produced.
 
-The success manifest must contain unique field names for:
+From v0.6.3 onward, `docs/machine_record_schema_v1.md` is the sole canonical
+run-manifest contract. The deprecated v0.6.0-v0.6.2 rich success-manifest field
+list is superseded and must not be restored as a second manifest or added to
+schema v1.
 
-```text
-annotation_schema_version
-annotation_reference_mode
-annotation_reference_id
-annotation_reference_release
-annotation_reference_species
-annotation_reference_dataset
-annotation_reference_host
-annotation_reference_attributes
-annotation_reference_snapshot_file
-annotation_reference_snapshot_sha256
-annotation_reference_snapshot_rows
-annotation_reference_status
-annotation_source_symbol_nonempty
-annotation_official_symbol_nonempty
-annotation_ensembl_nonempty
-annotation_entrez_nonempty
-annotation_all_three_nonempty
-annotation_excel_date_like_count
-annotation_excel_date_resolved_count
-annotation_excel_date_unresolved_count
-annotation_conflict_count
-annotation_ambiguous_count
-annotation_unmapped_count
-gene_key_contract_version
-gene_key_namespace_counts
-gene_level_features_eligible
-gene_level_features_excluded
-gene_level_exclusion_reasons
-gene_level_duplicate_groups
-gene_level_identifier
-annotation_field_provenance_file
-visualization_output_status
-visualization_input_level
-visualization_identifier_column
-visualization_output_file
-```
+Annotation evidence is distributed by responsibility:
 
-`annotation_reference_host` records the Ensembl 110 archive identity embedded
-in the approved snapshot manifest. It does not authorize a run-time connection.
-Paths in README/manifest are output-relative or artifact-relative.
+| Record | Responsibility |
+|---|---|
+| `README.md` | Human-readable annotation status, limitations, exclusions, collapse facts and conditional outputs. |
+| `09_manifest/<GSE>_run_manifest.tsv` | Schema-v1 summary fields: annotation-reference status, logical ID/release and gene-level status. |
+| `09_manifest/<GSE>_qc_summary.tsv` | Annotation and gene-level QC disposition, action code and evidence pointers. |
+| `09_manifest/<GSE>_configuration_snapshot.tsv` | Effective fixed-reference mode, logical ID/release, resolved reference basename/SHA-256 and resolution method. |
+| `09_manifest/<GSE>_artifact_inventory.tsv` | Identity, size and SHA-256 of persisted annotation, provenance, collapse and expression artifacts. |
+| Annotation, provenance and collapse reports | Detailed species, snapshot identity, mapping completeness, date-like counts, conflicts, ambiguity, unmapped features, key namespaces, exclusions, contributors and aggregation method. |
+
+The snapshot's own manifest remains the integrity record defined in Section 11;
+it is not a run manifest. Paths in README and canonical machine records are
+project-relative or artifact-relative as required by schema v1.
 
 ## 14. Real-GEO acceptance gates
 
@@ -498,8 +478,10 @@ Every accession must pass:
     reverse-guessed.
 13. Microarray representative annotation matches the selected representative
     probe.
-14. README, manifest and checksums fully describe reference identity, field
-    provenance, completeness, exclusions and conditional outputs.
+14. README, canonical machine records, annotation/provenance reports,
+    collapse evidence and the artifact SHA-256 inventory collectively describe
+    reference identity, field provenance, completeness, exclusions and
+    conditional outputs.
 
 Required v0.6.0 validation risks include:
 

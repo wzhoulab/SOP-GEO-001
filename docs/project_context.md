@@ -6,31 +6,16 @@ SOP-GEO-001 is internal laboratory research software for retrieving and
 harmonizing processed bulk gene-expression data from NCBI GEO while preserving
 source evidence, sample identity, scientific uncertainty, and run provenance.
 
-## Current release content
+## Current v0.6.4 release context
 
-This tree contains formal v0.6.3 release content. It carries Internal Stable
-Production Release identity only when obtained from the PI-approved annotated
-`v0.6.3` tag. The current version is `0.6.3`; the CLI is
-`Rscript SOP_GEO_001_v0.6.3.R <GSE_ACCESSION>`, with `--help` and `--version`
-as non-network informational actions. The formal executable was promoted from
-approved development commit `3d0eb370d5251ce30a66000086fcefb5be4abb6f`
-using release-identity replacements only.
+This tree contains the SOP-GEO-001 v0.6.4 Internal Stable Production Release.
+The formal executable is `SOP_GEO_001_v0.6.4.R`, invoked as
+`Rscript SOP_GEO_001_v0.6.4.R <GSE_ACCESSION>`. Formal release identity belongs
+only to the executable obtained from the PI-approved annotated `v0.6.4` tag;
+`--help` and `--version` remain non-network informational actions.
 
-The formal v0.6.2 executable and annotated tag remain unmodified historical
-release identities.
-
-The `SOP_GEO_expression_pipeline_v0.5.1.R` and v0.5.0 scripts and annotated tags
-remain unmodified historical release identities. The v0.6.0 executable was
-promoted from the validated v0.6.0-dev candidate by changing only version
-identity and filename references.
-
-The v0.6.1 executable was promoted from functional baseline
-`0cdfcfd8d352d884d4deb3038ef50f612bd3321a` by changing only release identity
-and current executable filename references.
-
-The v0.6.2 executable was promoted from approved feature commit
-`7b4f666941032220aba6b21f1106128e61bcc4ec` by changing only release identity
-and current executable filename references.
+The annotated `v0.6.3` tag and all earlier formal tags remain immutable
+historical identities.
 
 ## v0.6.3 machine-record boundary
 
@@ -43,6 +28,23 @@ Scientific evidence stays in `07_reports/`, execution history stays in
 The complete interface is in `docs/machine_record_schema_v1.md`. It does not
 add structured event logging, doctor/preflight behavior, a maintenance CLI,
 new scientific QC or historical run-directory migration.
+
+## v0.6.4 Stage 1 boundary
+
+Stage 1 is a PI-authorized zero-scientific-change cleanup. It removes production
+runtime synthetic contract checks, the deprecated unused rich field/value
+manifest object, a derived NCBI `SummarizedExperiment` RDS cache and the
+`STOP_WHEN_UNCERTAIN` switch. The five existing uncertainty boundaries remain
+unconditional, and schema v1 continues to record `stop_when_uncertain=TRUE` as
+a fixed invariant. The main workflow now reuses the source-safe CLI accession
+validator and the existing machine-record SHA-256 helper; unreferenced helper
+stubs were removed without changing scientific outputs.
+
+The downloaded NCBI raw-count and annotation files remain in `00_source/` under
+existing `KEEP_SOURCE_FILES` behavior. Stage 1 does not change source routing,
+coverage gates, sample mapping, technology/scale rules, annotation resolution,
+stable gene keys, collapse, output schemas, README structure, failure handling,
+publication or bounded network acquisition.
 
 ## Retained RNA-seq source decision
 
@@ -102,3 +104,60 @@ and sanitized test fixtures. It must not contain real downloaded GEO data,
 expression matrices, routine run outputs, host-specific manifests, credentials,
 or secrets. Generated projects belong outside version control under ignored
 working directories.
+## v0.6.4 Stage 2 terminal-record simplification
+
+Stage 2 keeps schema v1 and all scientific decisions unchanged while reducing terminal record handling to one final write path. `on.exit()` now performs cleanup and failed-staging retention only; the outer error boundary records the actual condition once. Final configuration, session, QC, manifest, README/status and artifact inventory are written from the terminal outcome, and production no longer immediately rehashes every artifact, rewrites TSV files for byte comparison or reverse-parses its own README.
+
+## v0.6.4 Stage 3 on-demand acquisition boundary
+
+Stage 3 requests only the resources needed by the current route. A clear
+single-Series-Matrix, high-confidence microarray study does not request the
+full-Series SOFT file or the RNA-seq download page. Other studies read one
+full-Series SOFT header, which is the sole authority for both the expected GSM
+roster and the supplementary-file inventory; the live `/suppl/` directory,
+dual-source merge states and inventory-conflict gate are removed.
+
+Each required idempotent GEO/NCBI request is attempted once and receives at
+most one retry after a recognized transient failure, with one three-second
+delay. HTTP 404/410 are recorded as resource absence and are not retried;
+parsing, source selection, sample coverage, sample mapping, scale,
+annotation and collapse are never retried. Local non-empty files, one `.part`
+file, zero-byte rejection, cleanup and atomic publication remain. For a
+confirmed RNA-seq study, an unavailable or unparseable authoritative Series
+SOFT header remains blocking; it is not treated as an empty inventory.
+
+Stage 3 does not change the RNA-seq source priority, the narrow 31/34-style
+Route-1 coverage rejection that permits independent Route-2 validation, the
+requirement to detect multiple valid supplementary candidates, or any
+technology, scale, mapping, annotation or collapse rule.
+
+## v0.6.4 Stage 3.5A control-plane simplification
+
+Stage 3.5A changes only non-scientific control flow. Series SOFT acquisition and
+NCBI link inspection each use one run-local state object; the RNA-seq source
+priority is executed directly rather than through a callback dispatcher; the
+narrow incomplete-NCBI fallback fact is derived once; and Microarray/RNA-seq
+selected payloads share one final assignment. Lower-priority scientific inputs
+remain lazy and are not prepared after a blocked preferred route.
+
+The three early package/API/advisory TSV files are written directly,
+maintenance-only package snapshots are computed only in maintenance mode, and
+unused dependency variables are removed. Teaching comments, technology and
+scale classification, sample coverage and bijection, supplementary parsing,
+annotation, collapse, output files, schema v1, failure retention and atomic
+publication are unchanged.
+
+## v0.6.4 Stage 4 and Stage 5 completion
+
+Stage 4 test consolidation is complete. Three long-term current-release suites
+cover 54 offline scientific/reporting, engineering and machine-record
+contracts, while the non-default historical identity gate retains seven
+previously annotated releases.
+
+Stage 5 real-GEO acceptance is complete. GSE164073, GSE325374 and GSE186775
+cover the direct NCBI RNA-seq route, the Microarray Series Matrix route and the
+incomplete-NCBI supplementary fallback. Their accepted v0.6.4 scientific
+outputs were exact relative to the approved v0.6.3 development-candidate
+pre-promotion baselines, with zero scientific and zero format-only
+differences. These representative datasets do not claim coverage of every GEO
+layout.
