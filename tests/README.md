@@ -59,23 +59,26 @@ canonical serialization and relative-path safety; artifact inventory,
 checksums and required-artifact rules; and persisted success, review and
 failure outcomes.
 
-## Stage 4 transition
+## Historical release identity
 
-Stage 4B1b retired the superseded Stage 1, Stage 2, Stage 3, Stage 3.5A and
-Stage 3.5B checkpoint suites, the older v0.6.3 retry/SOFT suites and the
-replaced annotation/machine suites. Git history and
-`validation/v0.6.4_stage4b1a_test_migration_map.tsv` retain the migration
+Run the non-default historical identity gate when preparing a release or
+auditing formal release provenance:
+
+```sh
+bash tests/run_historical_release_identity_tests.sh
+```
+
+The table-driven gate pins annotated releases v0.4.15 through v0.6.3 by tag
+object, peeled commit, formal script path, script line count and script
+SHA-256. It reads Git objects but does not source or execute any historical
+production script or replay old CLI, scientific or failure behavior.
+
+The former Phase 1A, Phase 1B and Phase 0C suites were replaced jointly by the
+three current suites and this historical identity gate. Git history and
+`validation/v0.6.4_stage4b1a_test_migration_map.tsv` preserve the migration
 evidence.
 
-The Phase 1A, Phase 1B and Phase 0C files remain temporarily as non-default
-historical material:
-
-- `run_offline_tests.sh`;
-- `run_phase1b_cli_tests.R` and `run_phase1b_cli_tests.sh`;
-- `run_phase0c_rnaseq_coverage_tests.R` and
-  `run_phase0c_rnaseq_coverage_tests.sh`.
-
-Stage 4B2 will consolidate historical release identity behind one runner.
-Formal v0.6.4 release remains blocked until Stage 4B2 is complete.
-The retained historical files remain outside default current-candidate
-authority until that consolidation is complete.
+v0.6.4 is not released and is therefore absent from the historical manifest.
+Stage 4B2b must still consolidate the final simplification ledger and
+checkpoint validation records. Real-GEO acceptance also remains outstanding;
+v0.6.4 must not be released before Stage 4B2b and Stage 5 are complete.

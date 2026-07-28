@@ -85,6 +85,15 @@ All notable repository-governance and pipeline changes will be documented here.
 - Kept Phase 1A, Phase 1B and Phase 0C temporarily for Stage 4B2 historical
   consolidation. The production script remains byte-identical, and no real GEO
   validation was performed.
+- Added one non-default, table-driven historical release identity gate that
+  pins annotated releases v0.4.15 through v0.6.3 by tag object, peeled commit,
+  formal script path, line count and SHA-256.
+- Retired the behavior-heavy Phase 1A, Phase 1B and Phase 0C suites after
+  current behavior moved to the three current suites and formal release
+  identity moved to the historical gate. The default current runner remains 54
+  cases.
+- Preserved the production script and current suite logic byte-for-byte. No
+  real GEO validation was performed.
 
 ## 0.6.3 - 2026-07-26
 
