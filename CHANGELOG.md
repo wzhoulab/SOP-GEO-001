@@ -77,6 +77,14 @@ All notable repository-governance and pipeline changes will be documented here.
 - Preserved the production script byte-for-byte while migrating the existing
   scientific, engineering, failure-publication and schema-v1 contracts; no
   real GEO run was performed.
+- Retired 18 superseded checkpoint and legacy-current test files after every
+  long-term contract had migrated to the three current suites.
+- Removed one-time token, AST, byte-identity and assignment-count checks, along
+  with tests for behavior no longer present in production; the current default
+  runner remains 54 cases.
+- Kept Phase 1A, Phase 1B and Phase 0C temporarily for Stage 4B2 historical
+  consolidation. The production script remains byte-identical, and no real GEO
+  validation was performed.
 
 ## 0.6.3 - 2026-07-26
 
