@@ -23,8 +23,8 @@ bash tests/run_all_offline_tests.sh
 The unified runner executes the Phase 1A suite first and stops if it fails. It
 then runs the historical Phase 1B/Phase 0C suites, the v0.6.4 Stage 1 and Stage
 2 checkpoint suites, the Stage 3 network/SOFT suite, the Stage 3.5A current
-control-plane suite, the v0.6 annotation/reporting contract suite and the
-schema-v1 machine-record suite.
+control-plane suite, the temporary Stage 3.5B reporting suite, the v0.6
+annotation/reporting contract suite and the schema-v1 machine-record suite.
 Historical suites continue to protect immutable release identities; current
 suites target `SOP_GEO_001_v0.6.4-dev.R`. No phase performs a valid-GSE
 production run, accesses the network, installs packages, or creates
@@ -81,6 +81,25 @@ one derivation of the narrow incomplete-NCBI fallback, one shared selected
 payload assignment, three direct early-provenance TSV writes, and maintenance-
 only package snapshots. It performs no network request, package installation or
 production GEO run.
+
+## v0.6.4 Stage 3.5B reporting suite
+
+Run the temporary successful-reporting checkpoint alone from the repository
+root:
+
+```sh
+bash tests/run_v0.6.4_stage3_5b_reporting_tests.sh
+```
+
+The suite verifies one derivation of final successful-run scalars, reuse of the
+Stage 3.5A incomplete-NCBI fallback fact, one ordered Primary Outputs path
+vector, unchanged README output lines, parameterless Detailed Records
+formatting and removal of duplicate README-builder artifact existence checks.
+It also confirms byte-identical bodies for the same 18 high-risk scientific
+functions relative to the Stage 3.5A checkpoint. This small checkpoint suite
+must be retired or merged during Stage 4; it must not permanently constrain
+production helper names. It performs no network request, package installation
+or production GEO run.
 
 ## Phase 1A offline regression entry point
 

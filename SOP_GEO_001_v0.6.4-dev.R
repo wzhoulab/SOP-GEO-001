@@ -9610,20 +9610,6 @@ log_message(
   "; gene_rows=",
   if (is.null(collapsed$expr)) 0L else nrow(collapsed$expr)
 )
-gene_machine_status <- if (!is.null(collapsed$expr)) {
-  "GENERATED"
-} else if (identical(annotation_machine_status, "MISSING_REQUIRED")) {
-  "NOT_GENERATED_MISSING_REFERENCE"
-} else {
-  "NOT_APPLICABLE"
-}
-failure_context$gene_row_count <- if (is.null(collapsed$expr)) {
-  NA_integer_
-} else {
-  nrow(collapsed$expr)
-}
-failure_context$gene_level_status <- gene_machine_status
-
 gene_level_identifier <- "not_generated"
 if (!is.null(collapsed$expr)) {
   collapsed_keys <- safe_character(collapsed$annotation$gene_key)
@@ -9640,6 +9626,65 @@ if (!is.null(collapsed$expr)) {
   }
   gene_level_identifier <- "stable_gene_key_v1"
 }
+
+gene_level_generated <- !is.null(collapsed$expr)
+sample_count <- ncol(expr)
+feature_row_count <- nrow(expr)
+gene_row_count <- if (isTRUE(gene_level_generated)) {
+  nrow(collapsed$expr)
+} else {
+  NA_integer_
+}
+feature_dimensions <- c(feature_row_count, sample_count)
+gene_dimensions <- if (isTRUE(gene_level_generated)) {
+  c(gene_row_count, sample_count)
+} else {
+  NULL
+}
+approved_annotation_reference_missing <-
+  !is.null(annotation_snapshot_spec) &&
+  identical(annotation_snapshot_status, "missing")
+annotation_reference_filename <- if (is.null(annotation_snapshot_spec)) {
+  NA_character_
+} else {
+  basename(annotation_snapshot_spec$snapshot_path)
+}
+annotation_reference_sha256 <- if (
+  identical(annotation_snapshot_status, "available")
+) {
+  annotation_snapshot$manifest$file_sha256
+} else {
+  NA_character_
+}
+annotation_manifest_id <- if (
+  identical(annotation_machine_status, "NOT_APPLICABLE")
+) {
+  NA_character_
+} else {
+  ANNOTATION_REFERENCE_ID
+}
+annotation_manifest_release <- if (
+  identical(annotation_machine_status, "NOT_APPLICABLE")
+) {
+  NA_character_
+} else {
+  ANNOTATION_REFERENCE_RELEASE
+}
+source_fallback_from_incomplete_ncbi <- isTRUE(
+  exists("fallback_from_incomplete_ncbi", inherits = FALSE) &&
+    isTRUE(fallback_from_incomplete_ncbi) &&
+    identical(selected_source, "validated_supplementary_table")
+)
+
+gene_machine_status <- if (isTRUE(gene_level_generated)) {
+  "GENERATED"
+} else if (identical(annotation_machine_status, "MISSING_REQUIRED")) {
+  "NOT_GENERATED_MISSING_REFERENCE"
+} else {
+  "NOT_APPLICABLE"
+}
+failure_context$gene_row_count <- gene_row_count
+failure_context$gene_level_status <- gene_machine_status
 
 # ============================================================================
 # SECTION 11. OUTPUTS, PROVENANCE, AND FINAL PUBLICATION
@@ -10183,78 +10228,41 @@ build_run_summary <- function(
   )
 }
 
-build_primary_output_list <- function(
-    project_dir, gse_id, gene_level_generated,
-    visualization_output_status, visualization_output_file) {
-  project_dir <- reporting_scalar_text(project_dir, "project directory")
-  gse_id <- toupper(reporting_scalar_text(gse_id, "GSE accession"))
-  if (!grepl("^GSE[0-9]+$", gse_id)) {
-    stop("Primary Outputs received an invalid GSE accession.")
+build_primary_output_list <- function(primary_output_paths) {
+  if (!is.character(primary_output_paths) || !length(primary_output_paths) ||
+      is.null(names(primary_output_paths))) {
+    stop("Primary Outputs requires a non-empty named character vector.")
   }
-  if (!is.logical(gene_level_generated) ||
-      length(gene_level_generated) != 1L ||
-      is.na(gene_level_generated)) {
-    stop("Primary Outputs gene-level status must be one logical value.")
+  output_names <- names(primary_output_paths)
+  invalid_names <- is.na(output_names) | !nzchar(trimws(output_names))
+  invalid_paths <- is.na(primary_output_paths) |
+    !nzchar(trimws(primary_output_paths))
+  if (any(invalid_names) || any(invalid_paths) ||
+      anyDuplicated(output_names) || anyDuplicated(primary_output_paths)) {
+    stop("Primary Outputs requires unique non-empty names and paths.")
   }
-  candidates <- c(
-    "Sample metadata" =
-      file.path("01_metadata", paste0(gse_id, "_sample_metadata.tsv")),
-    "Sample mapping" =
-      file.path("01_metadata", paste0(gse_id, "_sample_mapping.tsv")),
-    "Expression as downloaded" =
-      file.path("03_expression", paste0(
-        gse_id, "_expression_as_downloaded.tsv"
-      )),
-    "Feature annotation" =
-      file.path("02_annotation", paste0(gse_id, "_feature_annotation.tsv"))
-  )
-  if (isTRUE(gene_level_generated)) {
-    candidates <- c(
-      candidates,
-      "Gene-level expression" =
-        file.path("03_expression", paste0(
-          gse_id, "_expression_gene_level.tsv"
-        )),
-      "Gene annotation" =
-        file.path("02_annotation", paste0(
-          gse_id, "_gene_annotation.tsv"
-        ))
-    )
+  if (!all(vapply(
+    primary_output_paths, is_relative_posix_path, logical(1)
+  ))) {
+    stop("Primary Outputs requires safe project-relative paths.")
   }
-  if (identical(visualization_output_status, "generated")) {
-    visualization_output_file <- reporting_scalar_text(
-      visualization_output_file, "visualization output file"
-    )
-    candidates <- c(
-      candidates, "Visualization matrix" = visualization_output_file
-    )
-  }
-  exists <- vapply(
-    candidates,
-    function(path) file.exists(file.path(project_dir, path)),
-    logical(1)
-  )
-  if (!all(exists)) {
-    stop(
-      "Primary Outputs cannot point to missing files: ",
-      paste(candidates[!exists], collapse = ", ")
-    )
-  }
-  if (length(candidates) > 7L) {
+  if (length(primary_output_paths) > 7L) {
     stop("Primary Outputs exceeded the seven-file reporting limit.")
   }
   list(
-    paths = unname(candidates),
+    paths = unname(primary_output_paths),
     readme_lines = c(
       "## Primary Outputs",
       "",
-      paste0("- ", names(candidates), ": `", candidates, "`")
+      paste0(
+        "- ", names(primary_output_paths), ": `",
+        primary_output_paths, "`"
+      )
     )
   )
 }
 
-build_detailed_records <- function(project_dir) {
-  project_dir <- reporting_scalar_text(project_dir, "project directory")
+build_detailed_records <- function() {
   records <- data.frame(
     location = c("07_reports/", "08_logs/", "09_manifest/"),
     contents = c(
@@ -10269,15 +10277,6 @@ build_detailed_records <- function(project_dir) {
     ),
     stringsAsFactors = FALSE
   )
-  exists <- vapply(
-    sub("/$", "", records$location),
-    function(path) dir.exists(file.path(project_dir, path)),
-    logical(1)
-  )
-  records <- records[exists, , drop = FALSE]
-  if (!nrow(records)) {
-    stop("Detailed Records found no existing record directories.")
-  }
   list(
     locations = records$location,
     readme_lines = c(
@@ -10488,18 +10487,43 @@ write_gene_expression <- function(expr_matrix, gene_annotation, path,
   write_tsv(out, path)
 }
 
+primary_output_paths <- c(
+  "Sample metadata" =
+    file.path("01_metadata", paste0(gse_id, "_sample_metadata.tsv")),
+  "Sample mapping" =
+    file.path("01_metadata", paste0(gse_id, "_sample_mapping.tsv")),
+  "Expression as downloaded" =
+    file.path(
+      "03_expression", paste0(gse_id, "_expression_as_downloaded.tsv")
+    ),
+  "Feature annotation" =
+    file.path("02_annotation", paste0(gse_id, "_feature_annotation.tsv"))
+)
+if (isTRUE(gene_level_generated)) {
+  primary_output_paths[c(
+    "Gene-level expression", "Gene annotation"
+  )] <- c(
+    file.path(
+      "03_expression", paste0(gse_id, "_expression_gene_level.tsv")
+    ),
+    file.path("02_annotation", paste0(gse_id, "_gene_annotation.tsv"))
+  )
+}
+
 expression_source_path <- file.path(
-  dirs$expression, paste0(gse_id, "_expression_as_downloaded.tsv")
+  project_dir, primary_output_paths[["Expression as downloaded"]]
 )
 write_feature_expression(
   expr, expression_source_path, output_expression_columns
 )
 
-if (!is.null(collapsed$expr)) {
+if (isTRUE(gene_level_generated)) {
   write_gene_expression(
     collapsed$expr,
     collapsed$annotation,
-    file.path(dirs$expression, paste0(gse_id, "_expression_gene_level.tsv")),
+    file.path(
+      project_dir, primary_output_paths[["Gene-level expression"]]
+    ),
     output_expression_columns
   )
 }
@@ -10520,7 +10544,7 @@ create_log2_copy <- function(expr_matrix, scale_type) {
   log2(expr_matrix + LOG2_PSEUDOCOUNT)
 }
 
-visualization_input_level <- if (!is.null(collapsed$expr)) {
+visualization_input_level <- if (isTRUE(gene_level_generated)) {
   "gene_level"
 } else {
   "feature_level"
@@ -10530,15 +10554,17 @@ visualization_output_status <- if (CREATE_LOG2_VISUALIZATION_COPY) {
 } else {
   "disabled"
 }
-visualization_output_file <- "Not generated"
 if (CREATE_LOG2_VISUALIZATION_COPY) {
-  log_input_is_gene_level <- !is.null(collapsed$expr)
+  log_input_is_gene_level <- gene_level_generated
   log_input <- if (log_input_is_gene_level) collapsed$expr else expr
   log_expr <- create_log2_copy(log_input, scale_class$type)
   if (!is.null(log_expr)) {
-    log_path <- file.path(
-      dirs$expression,
+    primary_output_paths[["Visualization matrix"]] <- file.path(
+      "03_expression",
       paste0(gse_id, "_expression_log2_for_visualization.tsv")
+    )
+    log_path <- file.path(
+      project_dir, primary_output_paths[["Visualization matrix"]]
     )
     if (log_input_is_gene_level) {
       write_gene_expression(
@@ -10550,9 +10576,6 @@ if (CREATE_LOG2_VISUALIZATION_COPY) {
       )
     }
     visualization_output_status <- "generated"
-    visualization_output_file <- file.path(
-      "03_expression", basename(log_path)
-    )
   } else if (grepl(
     "processed_log|vst|rlog|transformed", scale_class$type
   )) {
@@ -10562,17 +10585,25 @@ if (CREATE_LOG2_VISUALIZATION_COPY) {
   }
 }
 
-write_tsv(sample_metadata_out,
-          file.path(dirs$metadata, paste0(gse_id, "_sample_metadata.tsv")))
-write_tsv(sample_mapping,
-          file.path(dirs$metadata, paste0(gse_id, "_sample_mapping.tsv")))
+write_tsv(
+  sample_metadata_out,
+  file.path(project_dir, primary_output_paths[["Sample metadata"]])
+)
+write_tsv(
+  sample_mapping,
+  file.path(project_dir, primary_output_paths[["Sample mapping"]])
+)
 write_tsv(sample_bijection_report,
           file.path(dirs$reports, paste0(gse_id, "_sample_bijection_report.tsv")))
-write_tsv(annotation_std,
-          file.path(dirs$annotation, paste0(gse_id, "_feature_annotation.tsv")))
-if (!is.null(collapsed$annotation)) {
-  write_tsv(collapsed$annotation,
-            file.path(dirs$annotation, paste0(gse_id, "_gene_annotation.tsv")))
+write_tsv(
+  annotation_std,
+  file.path(project_dir, primary_output_paths[["Feature annotation"]])
+)
+if (isTRUE(gene_level_generated)) {
+  write_tsv(
+    collapsed$annotation,
+    file.path(project_dir, primary_output_paths[["Gene annotation"]])
+  )
 }
 if (!is.null(collapsed$provenance) && nrow(collapsed$provenance)) {
   annotation_field_provenance <- rbind(
@@ -10708,7 +10739,7 @@ write_tsv(type_report,
           file.path(dirs$reports, paste0(gse_id, "_data_type_report.tsv")))
 
 actual_collapse_methods <- if (
-  !is.null(collapsed$expr) &&
+  isTRUE(gene_level_generated) &&
   !is.null(collapsed$report) &&
   "collapse_method" %in% colnames(collapsed$report)
 ) {
@@ -10729,7 +10760,7 @@ methods_draft <- build_methods_draft(
   sample_mapping_complete = sample_bijection$valid,
   annotation_reference_status = annotation_snapshot_status,
   annotation_reference_release = ANNOTATION_REFERENCE_RELEASE,
-  gene_level_generated = !is.null(collapsed$expr),
+  gene_level_generated = gene_level_generated,
   collapse_methods = actual_collapse_methods
 )
 
@@ -10741,19 +10772,9 @@ methods_draft <- build_methods_draft(
 # success/failure evidence, so the successful path reuses those canonical files.
 
 # README
-source_fallback_from_incomplete_ncbi <- isTRUE(
-  identical(study_class$technology, "rnaseq") &&
-    exists("ncbi_result", inherits = FALSE) &&
-    identical(ncbi_result$outcome, "rejected") &&
-    identical(
-      ncbi_result$status,
-      "rejected_incomplete_authoritative_coverage"
-    ) &&
-    identical(selected_source, "validated_supplementary_table")
-)
 review_notes <- build_review_notes(
   technology = study_class$technology,
-  gene_level_generated = !is.null(collapsed$expr),
+  gene_level_generated = gene_level_generated,
   gene_level_features_excluded = gene_level_features_excluded,
   annotation_conflict_count = annotation_conflict_count,
   annotation_ambiguous_count = annotation_ambiguous_count,
@@ -10763,8 +10784,7 @@ review_notes <- build_review_notes(
   source_fallback_from_incomplete_ncbi =
     source_fallback_from_incomplete_ncbi,
   approved_annotation_reference_missing =
-    !is.null(annotation_snapshot_spec) &&
-    identical(annotation_snapshot_status, "missing")
+    approved_annotation_reference_missing
 )
 run_summary <- build_run_summary(
   pipeline_version = PIPELINE_VERSION,
@@ -10774,12 +10794,8 @@ run_summary <- build_run_summary(
   selected_source_name = selected_source_name,
   expression_scale = scale_class$type,
   sample_mapping_complete = sample_bijection$valid,
-  feature_dimensions = c(nrow(expr), ncol(expr)),
-  gene_dimensions = if (!is.null(collapsed$expr)) {
-    c(nrow(collapsed$expr), ncol(collapsed$expr))
-  } else {
-    NULL
-  },
+  feature_dimensions = feature_dimensions,
+  gene_dimensions = gene_dimensions,
   annotation_reference_status = annotation_snapshot_status,
   annotation_reference_release = ANNOTATION_REFERENCE_RELEASE,
   action_required = review_notes$action_required
@@ -10791,22 +10807,13 @@ scope_report_path <- file.path(project_dir, scope_report_relative_path)
 write_scope_and_limitations_report(
   PIPELINE_VERSION, scope_report_path
 )
-if (!file.exists(scope_report_path)) {
-  stop("The complete scope-and-limitations report is missing.")
-}
-primary_outputs <- build_primary_output_list(
-  project_dir = project_dir,
-  gse_id = gse_id,
-  gene_level_generated = !is.null(collapsed$expr),
-  visualization_output_status = visualization_output_status,
-  visualization_output_file = visualization_output_file
-)
-detailed_records <- build_detailed_records(project_dir)
+primary_outputs <- build_primary_output_list(primary_output_paths)
+detailed_records <- build_detailed_records()
 applicable_limitations <- build_applicable_limitations(
   technology = study_class$technology,
   selected_source = selected_source,
   expression_scale = scale_class$type,
-  gene_level_generated = !is.null(collapsed$expr),
+  gene_level_generated = gene_level_generated,
   gene_level_features_excluded = gene_level_features_excluded,
   scope_report_relative_path = scope_report_relative_path
 )
@@ -10832,8 +10839,8 @@ writeLines(readme, file.path(project_dir, "README.md"))
 run_completed_at <- Sys.time()
 # Canonical schema-v1 records are constructed below from the final run state.
 action_required_code <- if (
-  identical(annotation_machine_status, "MISSING_REQUIRED") &&
-    is.null(collapsed$expr)
+  isTRUE(approved_annotation_reference_missing) &&
+    !isTRUE(gene_level_generated)
 ) {
   "MANUAL_SCIENTIFIC_REVIEW"
 } else if (review_notes$note_count > 0L) {
@@ -10846,15 +10853,11 @@ qc_summary <- build_success_qc_summary(
   technology = study_class$technology,
   selected_source_type = selected_source,
   expression_scale = scale_class$type,
-  sample_count = ncol(expr),
+  sample_count = sample_count,
   annotation_reference_status = annotation_machine_status,
   gene_level_status = gene_machine_status,
-  feature_row_count = nrow(expr),
-  gene_row_count = if (is.null(collapsed$expr)) {
-    NA_integer_
-  } else {
-    nrow(collapsed$expr)
-  },
+  feature_row_count = feature_row_count,
+  gene_row_count = gene_row_count,
   source_fallback = source_fallback_from_incomplete_ncbi,
   annotation_excluded_count = gene_level_features_excluded,
   duplicate_group_count = gene_level_duplicate_groups
@@ -10862,18 +10865,8 @@ qc_summary <- build_success_qc_summary(
 overall_qc_status <- derive_overall_qc_status("SUCCESS", qc_summary$status)
 configuration_snapshot <- build_configuration_snapshot(
   accession = gse_id,
-  annotation_reference_filename = if (is.null(annotation_snapshot_spec)) {
-    NA_character_
-  } else {
-    basename(annotation_snapshot_spec$snapshot_path)
-  },
-  annotation_reference_sha256 = if (
-    identical(annotation_snapshot_status, "available")
-  ) {
-    annotation_snapshot$manifest$file_sha256
-  } else {
-    NA_character_
-  }
+  annotation_reference_filename = annotation_reference_filename,
+  annotation_reference_sha256 = annotation_reference_sha256
 )
 write_canonical_tsv(
   configuration_snapshot, evidence_paths$configuration_snapshot
@@ -10895,29 +10888,13 @@ run_manifest <- build_run_manifest_record(
   expression_scale = scale_class$type,
   selected_source_type = selected_source,
   selected_source_name = selected_source_name,
-  sample_count = ncol(expr),
+  sample_count = sample_count,
   sample_mapping_status = "COMPLETE",
-  feature_row_count = nrow(expr),
-  gene_row_count = if (is.null(collapsed$expr)) {
-    NA_integer_
-  } else {
-    nrow(collapsed$expr)
-  },
+  feature_row_count = feature_row_count,
+  gene_row_count = gene_row_count,
   annotation_reference_status = annotation_machine_status,
-  annotation_reference_id = if (
-    identical(annotation_machine_status, "NOT_APPLICABLE")
-  ) {
-    NA_character_
-  } else {
-    ANNOTATION_REFERENCE_ID
-  },
-  annotation_reference_release = if (
-    identical(annotation_machine_status, "NOT_APPLICABLE")
-  ) {
-    NA_character_
-  } else {
-    ANNOTATION_REFERENCE_RELEASE
-  },
+  annotation_reference_id = annotation_manifest_id,
+  annotation_reference_release = annotation_manifest_release,
   gene_level_status = gene_machine_status,
   qc_summary_path = file.path(
     "09_manifest", basename(evidence_paths$qc_summary)
@@ -10953,25 +10930,20 @@ write_status(
 # The inventory is the final staged file. It replaces the v0.6.2 MD5/mtime
 # checksum table with deterministic project-relative SHA-256 records.
 matrix_metadata <- data.frame(
-  relative_path = file.path(
-    "03_expression", basename(expression_source_path)
-  ),
-  rows = nrow(expr),
-  columns = ncol(expr),
+  relative_path = primary_output_paths[["Expression as downloaded"]],
+  rows = feature_row_count,
+  columns = sample_count,
   data_level = "feature",
   expression_scale = scale_class$type,
   stringsAsFactors = FALSE
 )
-if (!is.null(collapsed$expr)) {
+if (isTRUE(gene_level_generated)) {
   matrix_metadata <- rbind(
     matrix_metadata,
     data.frame(
-      relative_path = file.path(
-        "03_expression",
-        paste0(gse_id, "_expression_gene_level.tsv")
-      ),
-      rows = nrow(collapsed$expr),
-      columns = ncol(collapsed$expr),
+      relative_path = primary_output_paths[["Gene-level expression"]],
+      rows = gene_row_count,
+      columns = sample_count,
       data_level = "gene",
       expression_scale = scale_class$type,
       stringsAsFactors = FALSE
@@ -10979,17 +10951,17 @@ if (!is.null(collapsed$expr)) {
   )
 }
 if (identical(visualization_output_status, "generated")) {
-  visualization_rows <- if (is.null(collapsed$expr)) {
-    nrow(expr)
+  visualization_rows <- if (isTRUE(gene_level_generated)) {
+    gene_row_count
   } else {
-    nrow(collapsed$expr)
+    feature_row_count
   }
   matrix_metadata <- rbind(
     matrix_metadata,
     data.frame(
-      relative_path = visualization_output_file,
+      relative_path = primary_output_paths[["Visualization matrix"]],
       rows = visualization_rows,
-      columns = ncol(expr),
+      columns = sample_count,
       data_level = if (identical(
         visualization_input_level, "gene_level"
       )) {

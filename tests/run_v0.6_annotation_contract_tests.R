@@ -2001,17 +2001,22 @@ make_reporting_project <- function(gse_id, gene_level, visualization) {
   )) {
     dir.create(file.path(root, directory), recursive = TRUE)
   }
-  required <- c(
-    file.path("01_metadata", paste0(gse_id, "_sample_metadata.tsv")),
-    file.path("01_metadata", paste0(gse_id, "_sample_mapping.tsv")),
-    file.path("02_annotation", paste0(gse_id, "_feature_annotation.tsv")),
-    file.path(
-      "03_expression", paste0(gse_id, "_expression_as_downloaded.tsv")
-    )
+  primary_output_paths <- c(
+    "Sample metadata" =
+      file.path("01_metadata", paste0(gse_id, "_sample_metadata.tsv")),
+    "Sample mapping" =
+      file.path("01_metadata", paste0(gse_id, "_sample_mapping.tsv")),
+    "Expression as downloaded" =
+      file.path(
+        "03_expression", paste0(gse_id, "_expression_as_downloaded.tsv")
+      ),
+    "Feature annotation" =
+      file.path("02_annotation", paste0(gse_id, "_feature_annotation.tsv"))
   )
   if (isTRUE(gene_level)) {
-    required <- c(
-      required,
+    primary_output_paths[c(
+      "Gene-level expression", "Gene annotation"
+    )] <- c(
       file.path(
         "03_expression", paste0(gse_id, "_expression_gene_level.tsv")
       ),
@@ -2022,9 +2027,9 @@ make_reporting_project <- function(gse_id, gene_level, visualization) {
     "03_expression", paste0(gse_id, "_visualization.tsv")
   )
   if (isTRUE(visualization)) {
-    required <- c(required, visualization_path)
+    primary_output_paths[["Visualization matrix"]] <- visualization_path
   }
-  for (path in required) {
+  for (path in unname(primary_output_paths)) {
     writeLines("synthetic reporting fixture", file.path(root, path))
   }
   writeLines(
@@ -2041,7 +2046,7 @@ make_reporting_project <- function(gse_id, gene_level, visualization) {
   )
   list(
     root = root,
-    visualization_path = visualization_path
+    primary_output_paths = primary_output_paths
   )
 }
 
@@ -2101,17 +2106,9 @@ render_reporting_fixture <- function(
     "0.6.2", file.path(project$root, scope_relative)
   )
   primary <- candidate_env$build_primary_output_list(
-    project_dir = project$root,
-    gse_id = gse_id,
-    gene_level_generated = gene_level,
-    visualization_output_status = if (isTRUE(visualization)) {
-      "generated"
-    } else {
-      "not_generated"
-    },
-    visualization_output_file = project$visualization_path
+    project$primary_output_paths
   )
-  details <- candidate_env$build_detailed_records(project$root)
+  details <- candidate_env$build_detailed_records()
   limitations <- candidate_env$build_applicable_limitations(
     technology = technology,
     selected_source = selected_source,

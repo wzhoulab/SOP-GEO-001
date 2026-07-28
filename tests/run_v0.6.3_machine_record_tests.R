@@ -965,7 +965,7 @@ extract_main_local <- function(expressions, name) {
   hits[[1L]]
 }
 
-run_test("README human helpers are unchanged from v0.6.2", function() {
+run_test("unchanged README human helpers remain identical to v0.6.2", function() {
   current <- parse(CANDIDATE_SCRIPT, keep.source = FALSE)
   formal_lines <- suppressWarnings(system2(
     "git", c("show", FORMAL_BASELINE), stdout = TRUE, stderr = TRUE
@@ -974,9 +974,10 @@ run_test("README human helpers are unchanged from v0.6.2", function() {
     fail("Could not read formal v0.6.2 executable.")
   }
   formal <- parse(text = paste(formal_lines, collapse = "\n"))
+  # Stage 3.5B intentionally changes the Primary Outputs and Detailed Records
+  # inputs while their exact rendered text remains protected by reporting tests.
   helpers <- c(
     "build_methods_draft", "build_review_notes", "build_run_summary",
-    "build_primary_output_list", "build_detailed_records",
     "scope_and_limitations_report_lines",
     "write_scope_and_limitations_report", "build_applicable_limitations"
   )

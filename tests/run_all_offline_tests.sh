@@ -25,6 +25,7 @@ bash tests/run_v0.6.4_stage1_tests.sh || exit $?
 bash tests/run_v0.6.4_stage2_records_tests.sh || exit $?
 bash tests/run_v0.6.4_stage3_network_soft_tests.sh || exit $?
 bash tests/run_v0.6.4_stage3_5a_control_tests.sh || exit $?
+bash tests/run_v0.6.4_stage3_5b_reporting_tests.sh || exit $?
 bash tests/run_v0.6_annotation_contract_tests.sh || exit $?
 bash tests/run_v0.6.3_machine_record_tests.sh || exit $?
 

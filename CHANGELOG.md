@@ -59,6 +59,16 @@ All notable repository-governance and pipeline changes will be documented here.
   package/API/advisory files and maintenance records remain.
 - Unified final selected-payload assignment for Microarray and RNA-seq while
   preserving every route-specific scientific validation and output.
+- Derived successful-run dimensions, annotation manifest values and the
+  validated-supplementary fallback flag once after gene-level validation, then
+  reused those facts across README, QC, configuration, run-manifest and
+  artifact-metadata construction.
+- Defined one ordered Primary Outputs path vector for writers, README and
+  matrix metadata without changing output paths or README text.
+- Reduced the Primary Outputs and Detailed Records builders to validation and
+  formatting of already determined reporting inputs, and removed the
+  caller-side duplicate scope-report existence check while retaining the
+  writer-side check and final artifact/schema validation.
 
 ## 0.6.3 - 2026-07-26
 
