@@ -69,6 +69,14 @@ All notable repository-governance and pipeline changes will be documented here.
   formatting of already determined reporting inputs, and removed the
   caller-side duplicate scope-report existence check while retaining the
   writer-side check and final artifact/schema validation.
+- Established long-term current scientific/reporting, engineering and
+  machine-record suites, and changed the default offline runner to execute
+  only those current-candidate contracts.
+- Retained all historical and checkpoint test files as Stage 4B1a migration
+  comparisons for later Stage 4B1b/4B2 retirement or replacement.
+- Preserved the production script byte-for-byte while migrating the existing
+  scientific, engineering, failure-publication and schema-v1 contracts; no
+  real GEO run was performed.
 
 ## 0.6.3 - 2026-07-26
 

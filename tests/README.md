@@ -11,95 +11,96 @@ production outputs.
 Executable behavior changes require corresponding tests. Real-GEO validation
 is outside automated-test authority and requires PI execution and approval.
 
-## Unified offline entry point
+## Default current-candidate entry point
 
-Run every authorized Phase 1A, Phase 1B and Phase 0C offline check from the
-repository root:
+Run the current v0.6.4 candidate contracts from the repository root:
 
 ```sh
 bash tests/run_all_offline_tests.sh
 ```
 
-The unified runner executes the Phase 1A suite first and stops if it fails. It
-then runs the historical Phase 1B/Phase 0C suites, the v0.6.4 Stage 1 and Stage
-2 checkpoint suites, the Stage 3 network/SOFT suite, the Stage 3.5A current
-control-plane suite, the temporary Stage 3.5B reporting suite, the v0.6
-annotation/reporting contract suite and the schema-v1 machine-record suite.
-Historical suites continue to protect immutable release identities; current
-suites target `SOP_GEO_001_v0.6.4-dev.R`. No phase performs a valid-GSE
-production run, accesses the network, installs packages, or creates
-`Lab_Project`.
+The default runner is current-only. It runs exactly three long-term suites, in
+this order:
 
-## v0.6.4 Stage 1 zero-scientific-change suite
+1. `run_current_scientific_reporting_tests.sh`;
+2. `run_current_engineering_contract_tests.sh`;
+3. `run_current_machine_record_tests.sh`.
 
-Run the development cleanup checks alone from the repository root:
+These suites target `SOP_GEO_001_v0.6.4-dev.R`. They do not claim to validate
+historical release identity. Historical, migration-checkpoint and retired-
+behavior-candidate files remain in `tests/` during Stage 4B1a solely for
+migration comparison; they are excluded from the default runner and will be
+retired or replaced in Stage 4B1b/4B2.
 
-```sh
-bash tests/run_v0.6.4_stage1_tests.sh
-```
+Real-GEO acceptance is not part of offline test authority. These suites do not
+access the network, install packages or run a valid GEO accession.
 
-The suite targets `SOP_GEO_001_v0.6.4-dev.R`. It verifies development identity,
-source-safe CLI behavior, removal of runtime synthetic self-tests, removal of
-the deprecated rich-manifest object and NCBI object RDS, the fixed
-`stop_when_uncertain=TRUE` invariant, reuse of the single GSE validator and
-shared SHA-256 helper, preservation of local NCBI source files, and alignment
-of the annotation contract with machine-record schema v1. Representative
-scientific cases formerly run inside every production invocation are exercised
-with synthetic, non-network inputs. The suite does not claim real-GEO
-validation or release approval.
+## Current scientific and reporting contracts
 
-## v0.6.4 Stage 3 network/SOFT suite
-
-Run the current minimal acquisition checks alone from the repository root:
+Run:
 
 ```sh
-bash tests/run_v0.6.4_stage3_network_soft_tests.sh
+bash tests/run_current_scientific_reporting_tests.sh
 ```
 
-The suite uses injected local operations only. It verifies one retry for a
-transient failure, no retry for resource absence or parsing/scientific errors,
-local-file reuse, one `.part` file with cleanup and atomic publication, and one
-Series SOFT header read that supplies both the authoritative GSM roster and the
-supplementary-file inventory. It also verifies that clear single-matrix
-microarray studies do not request Series SOFT or the RNA-seq download page. The
-removed v0.6.3 directory-corroboration and 23-case retry suites remain
-historical files until Stage 4 consolidation and are not part of the current
-default runner.
+This suite owns current annotation snapshots and stable gene keys, annotation
+resolution, expression collapse, technology and expression-scale
+classification, sample identity, authoritative GEO roster/source gates and
+human reporting contracts. Its synthetic fixtures preserve the long-term
+behavior formerly spread across Phase 0C, Stage 1, Stage 3.5A and the v0.6
+annotation/reporting suite. It does not freeze checkpoint hashes, helper
+names, assignment counts or historical release bytes.
 
-## v0.6.4 Stage 3.5A control-plane suite
+## Current engineering contracts
 
-Run the non-scientific control-flow checks alone from the repository root:
+Run:
 
 ```sh
-bash tests/run_v0.6.4_stage3_5a_control_tests.sh
+bash tests/run_current_engineering_contract_tests.sh
 ```
 
-The wrapper first confirms byte-identical bodies for 18 high-risk scientific
-functions relative to the Stage 3 checkpoint. The R suite then verifies one
-Series SOFT state, one NCBI probe state, direct RNA-seq source-priority control,
-one derivation of the narrow incomplete-NCBI fallback, one shared selected
-payload assignment, three direct early-provenance TSV writes, and maintenance-
-only package snapshots. It performs no network request, package installation or
-production GEO run.
+This suite owns source-safe CLI behavior, repository hygiene, bounded required-
+request and download behavior, Series SOFT inventory safety, clear-Microarray
+on-demand discovery, retained NCBI source files and the failure/publication
+lifecycle. `GEOquery_API_capabilities.tsv` and `RNAseq_advisory.tsv` remain
+supporting provenance, not stable public contracts; the suite therefore does
+not freeze their writer count or implementation.
 
-## v0.6.4 Stage 3.5B reporting suite
+The clear-Microarray test uses the existing current main-local decision seam
+with input/output assertions only, pending Stage 5 real-Microarray acceptance
+review. No production API was added for testing.
 
-Run the temporary successful-reporting checkpoint alone from the repository
-root:
+## Current machine-record contracts
+
+Run:
 
 ```sh
-bash tests/run_v0.6.4_stage3_5b_reporting_tests.sh
+bash tests/run_current_machine_record_tests.sh
 ```
 
-The suite verifies one derivation of final successful-run scalars, reuse of the
-Stage 3.5A incomplete-NCBI fallback fact, one ordered Primary Outputs path
-vector, unchanged README output lines, parameterless Detailed Records
-formatting and removal of duplicate README-builder artifact existence checks.
-It also confirms byte-identical bodies for the same 18 high-risk scientific
-functions relative to the Stage 3.5A checkpoint. This small checkpoint suite
-must be retired or merged during Stage 4; it must not permanently constrain
-production helper names. It performs no network request, package installation
-or production GEO run.
+This suite owns schema-v1 columns, ordering and vocabularies; deterministic
+canonical serialization and path safety; artifact inventory, checksums and
+required-artifact rules; success/failure validation; supporting package and
+session records; and persisted `SUCCESS`, `STOPPED_FOR_REVIEW` and `FAILED`
+outcomes. It uses three representative success contexts and five failure
+classifications. Exact scientific/reporting prose remains owned by the current
+scientific/reporting suite.
+
+## Retained migration-comparison suites
+
+The following pre-Stage-4 suites remain directly runnable but are not invoked
+by `run_all_offline_tests.sh`:
+
+- `run_offline_tests.sh`;
+- `run_phase1b_cli_tests.sh`;
+- `run_phase0c_rnaseq_coverage_tests.sh`;
+- all v0.6.4 Stage 1, Stage 2, Stage 3, Stage 3.5A and Stage 3.5B suites;
+- `run_v0.6_annotation_contract_tests.sh`;
+- `run_v0.6.3_machine_record_tests.sh`.
+
+Their historical, checkpoint and retired-behavior responsibilities remain
+documented below for migration review. Stage 4B1a does not delete them or claim
+that Stage 4 is complete.
 
 ## Phase 1A offline regression entry point
 

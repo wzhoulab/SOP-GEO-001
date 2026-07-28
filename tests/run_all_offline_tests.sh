@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Unified non-network entry point for historical release and current development checks.
+# Current-candidate non-network contract entry point.
 
 set -uo pipefail
 
@@ -18,15 +18,8 @@ cd "$repo_root" || {
   exit 1
 }
 
-bash tests/run_offline_tests.sh || exit $?
-bash tests/run_phase1b_cli_tests.sh || exit $?
-bash tests/run_phase0c_rnaseq_coverage_tests.sh || exit $?
-bash tests/run_v0.6.4_stage1_tests.sh || exit $?
-bash tests/run_v0.6.4_stage2_records_tests.sh || exit $?
-bash tests/run_v0.6.4_stage3_network_soft_tests.sh || exit $?
-bash tests/run_v0.6.4_stage3_5a_control_tests.sh || exit $?
-bash tests/run_v0.6.4_stage3_5b_reporting_tests.sh || exit $?
-bash tests/run_v0.6_annotation_contract_tests.sh || exit $?
-bash tests/run_v0.6.3_machine_record_tests.sh || exit $?
+bash tests/run_current_scientific_reporting_tests.sh || exit $?
+bash tests/run_current_engineering_contract_tests.sh || exit $?
+bash tests/run_current_machine_record_tests.sh || exit $?
 
-printf '\nAll SOP-GEO-001 offline test phases passed.\n'
+printf '\nAll current SOP-GEO-001 offline contract suites passed.\n'
