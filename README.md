@@ -5,31 +5,30 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-This working tree is the SOP-GEO-001 v0.6.4 development line. It is derived
-from the PI-approved annotated `v0.6.3` release but is **not** a Stable
-Production Release.
+This tree contains the SOP-GEO-001 v0.6.4 Internal Stable Production Release.
+Formal release identity belongs only to `SOP_GEO_001_v0.6.4.R` obtained from
+the PI-approved annotated `v0.6.4` tag.
 
-- The development version is `0.6.4-dev`, recorded in `VERSION`.
-- The development CLI entry point is
-  `Rscript SOP_GEO_001_v0.6.4-dev.R <GSE_ACCESSION>`; `--help` and
-  `--version` remain non-network informational actions.
-- The stable production baseline remains the immutable annotated `v0.6.3` tag;
-  this development branch does not move or rebuild that tag.
-- Stage 1 removes runtime synthetic self-tests, an unused rich-manifest object,
-  a derived NCBI RDS cache and the disable-able uncertainty switch. Every
-  existing scientific uncertainty stop remains unconditional.
-- The main workflow reuses the source-safe accession validator and shared
-  SHA-256 implementation; unreferenced helper stubs were removed.
+- The release version is `0.6.4`, recorded in `VERSION`.
+- The formal CLI entry point is
+  `Rscript SOP_GEO_001_v0.6.4.R <GSE_ACCESSION>`; `--help` and `--version`
+  remain non-network informational actions.
+- Production was simplified from 12,809 to 11,196 executable lines without
+  changing the approved scientific contracts.
+- The default current-release runner passes 54/54 offline contracts. The
+  non-default historical gate passes 7/7 previously annotated releases.
+- GSE164073, GSE325374 and GSE186775 were all accepted against the approved
+  v0.6.3 development-candidate pre-promotion baselines, with zero scientific
+  differences and zero format-only differences.
 - Machine-record schema v1 remains the sole canonical run-manifest contract;
   its four file names, columns, vocabularies and `schema_version=1` are
   unchanged.
 - Source selection, technology/scale classification, sample mapping,
   annotation, stable gene keys, collapse, README structure, failure/publication
-  lifecycle and network retry semantics are outside the Stage 1 change scope.
-- Real-GEO validation and final scientific/release approval remain PI-only.
+  lifecycle and bounded network behavior remain the approved contracts.
 
-Historical annotated tags and formal executable identities remain unmodified.
-The v0.4.15 frozen baseline and its approved checksum also remain unchanged.
+Earlier annotated tags and formal executable identities remain immutable. The
+v0.4.15 frozen baseline and its approved checksum also remain unchanged.
 
 The machine interface is defined in
 [machine-record schema v1](docs/machine_record_schema_v1.md). Project READMEs
@@ -72,32 +71,30 @@ scale and bijection contracts.
 
 ## Network acquisition contract
 
-Required public GEO/NCBI HTTPS resources use at most three transport attempts
-with bounded backoff. Only approved transient access failures are retried;
-content parsing, source routing, sample mapping, scale validation, annotation
-and collapse are each evaluated once. Completed run-local files are reused,
-and an exhausted transient request remains an external-access failure rather
-than being reported as resource absence.
+Each required idempotent public GEO/NCBI HTTPS request is attempted once. A
+recognized transient failure receives at most one retry after one three-second
+wait, for at most two total attempts. HTTP 404/410 resource absence and
+parsing/scientific failures are not retried. Completed run-local files are
+reused, and an exhausted transient request remains an external-access failure
+rather than being reported as resource absence.
 
 ## Real-GEO validation scope
 
-- GSE164073 passed 32/32 annotation acceptance checks: source expression
-  39,376 x 18; gene-level expression 25,736 x 18.
-- GSE186775 passed 25/25: source expression 33,394 x 34; gene-level expression
-  32,122 x 34. All 23 Excel-date-like rows were flagged, and all 930 MSTRG
-  rows remained feature-level.
-- GSE325374 passed 26/26: source expression 70,523 x 20; gene-level expression
-  19,669 x 20. All 206 multi-probe stable-key groups used the audited max-mean
-  representative, and the already log-like input correctly omitted a redundant
-  visualization transform.
-- For all three datasets, source selection, source matrix dimensions, feature
-  order, sample columns, numeric values, sample mapping, annotation and
-  gene-level outputs remained invariant to the approved v0.6.2 release.
+- GSE164073: direct NCBI RNA-seq route; source expression 39,376 x 18;
+  gene-level expression 25,736 x 18.
+- GSE325374: Microarray Series Matrix route; source expression 70,523 x 20;
+  gene-level expression 19,669 x 20.
+- GSE186775: incomplete-NCBI to validated-supplementary fallback; source
+  expression 33,394 x 34; gene-level expression 32,122 x 34.
+- For all three datasets, selected source, sample mapping, annotation,
+  collapse, matrix dimensions, row/column order, NA pattern and numeric values
+  were exact relative to the approved v0.6.3 development-candidate
+  pre-promotion baselines.
 
 This evidence does not validate every GEO structure or establish that all
 RNA-seq supplementary matrices are supported. Broader route/accession coverage
-remains outside this release evidence. The sanitized v0.6.0 validation summary
-is under `validation/`; complete run outputs remain outside the repository.
+remains outside this release evidence. The v0.6.4 acceptance record is under
+`validation/`; complete run outputs remain outside the repository.
 
 ## Repository boundaries
 

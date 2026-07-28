@@ -2,7 +2,18 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
-## 0.6.4-dev - unreleased
+## 0.6.4 - 2026-07-28
+
+- Promoted formal `SOP_GEO_001_v0.6.4.R` from the approved release-preparation
+  baseline commit `186197c9b126d22f37ed944c2ac60346ce9ed0a3`.
+- Changed only nine release-identity lines during executable promotion. The
+  formal executable is 11,196 lines with SHA-256
+  `d745be65358ee9b0df97352f16ac16874de3c526f17bfa59c042e05b4795191d`.
+- Passed 54/54 current-release offline contracts and 7/7 historical release
+  identities.
+- Accepted GSE164073, GSE325374 and GSE186775 at real-GEO Stage 5 with zero
+  scientific differences and zero format-only differences. The original
+  acceptance commit is `53c462d138e4fb80908980c37e0955af74b1e9bf`.
 
 - Began the PI-approved production-simplification and test-consolidation line
   from annotated tag `v0.6.3`; no Stable Production Release status is claimed.
@@ -109,8 +120,8 @@ All notable repository-governance and pipeline changes will be documented here.
 - Confirmed byte-identical and parsed-exact scientific matrices and outputs
   against the approved v0.6.3 development-candidate pre-promotion baselines,
   with zero scientific differences and zero format-only differences.
-- Preserved the production candidate unchanged. Formal filename promotion,
-  PR, merge, annotated tag and v0.6.4 release remain pending.
+- Preserved the accepted scientific production content while promoting the
+  formal executable through release-identity changes only.
 
 ## 0.6.3 - 2026-07-26
 

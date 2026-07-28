@@ -1,8 +1,8 @@
 ###############################################################################
 # SOP-GEO-001: GEO Expression Acquisition and Harmonization Workflow
 #
-# Version: 0.6.4-dev
-# Status: Internal Development Candidate; not a stable production release
+# Version: 0.6.4
+# Status: Internal Stable Production Release only when obtained from the PI-approved annotated v0.6.4 tag
 # Intended use: Internal laboratory research
 #
 # =============================================================================
@@ -175,7 +175,7 @@
 # 7. ROUTINE USE AND OUTPUTS
 # =============================================================================
 #
-#   1. Run: Rscript SOP_GEO_001_v0.6.4-dev.R GSE31056
+#   1. Run: Rscript SOP_GEO_001_v0.6.4.R GSE31056
 #   2. Do not edit workflow logic or maintainer settings.
 #   3. Open: Lab_Project/Public_GEO/<GSE_ID>/
 #   4. Confirm SUCCESS and read README.md.
@@ -215,7 +215,7 @@
 ###############################################################################
 
 # ============================================================================
-# COMMAND-LINE ENTRY -- v0.6.4-dev
+# COMMAND-LINE ENTRY -- v0.6.4
 # ============================================================================
 # Supply exactly one GSE accession to Rscript. Help, version and invalid
 # invocations stop before main(), package handling, network access or directory
@@ -225,7 +225,7 @@
 # LABORATORY SETTINGS -- SOP MAINTAINERS ONLY
 # ============================================================================
 PIPELINE_NAME <- "SOP-GEO-001"
-PIPELINE_VERSION <- "0.6.4-dev"
+PIPELINE_VERSION <- "0.6.4"
 LAB_PROJECT_ROOT <- file.path(getwd(), "Lab_Project")
 DATA_CATEGORY <- "Public_GEO"
 KEEP_SOURCE_FILES <- TRUE
@@ -257,7 +257,7 @@ MAINTENANCE_TEST_GSE <- "GSE31056"
 # Stable machine-readable interface. These constants define serialization and
 # validation only; they do not add or change a scientific decision.
 MACHINE_RECORD_SCHEMA_VERSION <- "1"
-CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.6.4-dev.R"
+CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.6.4.R"
 RUN_MANIFEST_COLUMNS <- c(
   "record_type", "schema_version", "accession", "run_id", "run_status",
   "overall_qc_status", "action_required_code", "pipeline_name",
@@ -326,9 +326,9 @@ ARTIFACT_ROLE_VALUES <- c(
 # COMMAND-LINE PARSING -- NON-SCIENTIFIC ENTRY LAYER
 # ============================================================================
 CLI_USAGE <- c(
-  "Usage: Rscript SOP_GEO_001_v0.6.4-dev.R <GSE_ACCESSION>",
-  "       Rscript SOP_GEO_001_v0.6.4-dev.R --help",
-  "       Rscript SOP_GEO_001_v0.6.4-dev.R --version",
+  "Usage: Rscript SOP_GEO_001_v0.6.4.R <GSE_ACCESSION>",
+  "       Rscript SOP_GEO_001_v0.6.4.R --help",
+  "       Rscript SOP_GEO_001_v0.6.4.R --version",
   "",
   "Arguments:",
   "  GSE_ACCESSION  One GEO Series accession matching GSE followed by digits.",

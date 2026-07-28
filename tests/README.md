@@ -7,7 +7,7 @@ outputs.
 Real-GEO acceptance is outside offline-test authority and requires separate PI
 execution and approval.
 
-## Default current-candidate runner
+## Default current-release runner
 
 Run the current v0.6.4 contracts from the repository root:
 
@@ -21,7 +21,7 @@ The default runner executes only these three suites, in order:
 2. `run_current_engineering_contract_tests.sh`;
 3. `run_current_machine_record_tests.sh`.
 
-The runner targets `SOP_GEO_001_v0.6.4-dev.R`. It does not validate historical
+The runner targets `SOP_GEO_001_v0.6.4.R`. It does not validate historical
 release identity, access the network, install packages or run a real GEO
 accession.
 
@@ -85,6 +85,8 @@ behavior-heavy historical suites are retired; the migration map and Git
 history retain their migration evidence. The historical identity manifest
 permanently fixes annotated releases v0.4.15 through v0.6.3.
 
-v0.6.4 remains unreleased and is therefore absent from the historical
-manifest. Stage 5 real-GEO acceptance is outstanding and blocks formal
-v0.6.4 release.
+Stage 5 real-GEO acceptance is complete for the three representative release
+workflows. The historical manifest remains fixed at v0.4.15 through v0.6.3 in
+this tagged tree. The v0.6.4 identity row will be added on the next development
+line because its annotated tag object does not exist until this release tree
+has been tagged.

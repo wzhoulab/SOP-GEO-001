@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 
-# Long-term current-candidate CLI, repository, acquisition and failure contracts.
+# Long-term current-release CLI, repository, acquisition and failure contracts.
 # All external operations are injected local fakes. No real GEO or network call.
 
 script_arg <- grep("^--file=", commandArgs(FALSE), value = TRUE)
@@ -13,9 +13,9 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE_NAME <- "SOP_GEO_001_v0.6.4-dev.R"
+CANDIDATE_NAME <- "SOP_GEO_001_v0.6.4.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
-EXPECTED_VERSION <- "0.6.4-dev"
+EXPECTED_VERSION <- "0.6.4"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -110,7 +110,7 @@ run_retry <- function(sequence) {
   list(value = value, calls = calls, sleeps = sleeps)
 }
 
-run_test("current candidate parses and sources without side effects", function() {
+run_test("current release parses and sources without side effects", function() {
   expect_true(length(parse(CANDIDATE)) > 0L, "Candidate parsed to no expressions.")
   expect_identical(source_output, character(), "Sourcing wrote stdout.")
   expect_identical(source_messages, character(), "Sourcing wrote messages.")

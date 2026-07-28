@@ -6,17 +6,16 @@ SOP-GEO-001 is internal laboratory research software for retrieving and
 harmonizing processed bulk gene-expression data from NCBI GEO while preserving
 source evidence, sample identity, scientific uncertainty, and run provenance.
 
-## Current development content
+## Current v0.6.4 release context
 
-This tree contains the SOP-GEO-001 v0.6.4 development candidate. It is derived
-from the PI-approved annotated `v0.6.3` release and does not carry Stable
-Production Release status. The current development identity is `0.6.4-dev`; the
-CLI is `Rscript SOP_GEO_001_v0.6.4-dev.R <GSE_ACCESSION>`, with `--help` and
-`--version` as non-network informational actions.
+This tree contains the SOP-GEO-001 v0.6.4 Internal Stable Production Release.
+The formal executable is `SOP_GEO_001_v0.6.4.R`, invoked as
+`Rscript SOP_GEO_001_v0.6.4.R <GSE_ACCESSION>`. Formal release identity belongs
+only to the executable obtained from the PI-approved annotated `v0.6.4` tag;
+`--help` and `--version` remain non-network informational actions.
 
-The annotated `v0.6.3` tag, formal executable, merge commit and release tree
-remain the stable immutable baseline. All earlier formal tags and historical
-identities remain unmodified.
+The annotated `v0.6.3` tag and all earlier formal tags remain immutable
+historical identities.
 
 ## v0.6.3 machine-record boundary
 
@@ -147,3 +146,18 @@ unused dependency variables are removed. Teaching comments, technology and
 scale classification, sample coverage and bijection, supplementary parsing,
 annotation, collapse, output files, schema v1, failure retention and atomic
 publication are unchanged.
+
+## v0.6.4 Stage 4 and Stage 5 completion
+
+Stage 4 test consolidation is complete. Three long-term current-release suites
+cover 54 offline scientific/reporting, engineering and machine-record
+contracts, while the non-default historical identity gate retains seven
+previously annotated releases.
+
+Stage 5 real-GEO acceptance is complete. GSE164073, GSE325374 and GSE186775
+cover the direct NCBI RNA-seq route, the Microarray Series Matrix route and the
+incomplete-NCBI supplementary fallback. Their accepted v0.6.4 scientific
+outputs were exact relative to the approved v0.6.3 development-candidate
+pre-promotion baselines, with zero scientific and zero format-only
+differences. These representative datasets do not claim coverage of every GEO
+layout.
