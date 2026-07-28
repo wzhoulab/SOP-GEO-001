@@ -78,7 +78,13 @@ three current suites and this historical identity gate. Git history and
 `validation/v0.6.4_stage4b1a_test_migration_map.tsv` preserve the migration
 evidence.
 
-v0.6.4 is not released and is therefore absent from the historical manifest.
-Stage 4B2b must still consolidate the final simplification ledger and
-checkpoint validation records. Real-GEO acceptance also remains outstanding;
-v0.6.4 must not be released before Stage 4B2b and Stage 5 are complete.
+## Consolidation status
+
+Stage 4 test consolidation is complete. Checkpoint, legacy-current and
+behavior-heavy historical suites are retired; the migration map and Git
+history retain their migration evidence. The historical identity manifest
+permanently fixes annotated releases v0.4.15 through v0.6.3.
+
+v0.6.4 remains unreleased and is therefore absent from the historical
+manifest. Stage 5 real-GEO acceptance is outstanding and blocks formal
+v0.6.4 release.

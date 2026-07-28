@@ -94,6 +94,16 @@ All notable repository-governance and pipeline changes will be documented here.
   cases.
 - Preserved the production script and current suite logic byte-for-byte. No
   real GEO validation was performed.
+- Completed Stage 4 test consolidation and added the final v0.6.4
+  simplification ledger.
+- Retained the Stage 0 decision record and 39-row migration map as durable
+  authorities, and retired 14 superseded audit, checkpoint and
+  function-comparison records.
+- Retained three current contract suites with a 54-case default runner and one
+  non-default historical identity gate covering seven annotated releases.
+- Preserved production, current-test, historical-runner, identity-manifest and
+  migration-map bytes. Real-GEO acceptance remains outstanding, and v0.6.4
+  remains unreleased.
 
 ## 0.6.3 - 2026-07-26
 
