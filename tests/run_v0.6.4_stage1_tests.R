@@ -188,8 +188,8 @@ run_test("strict uncertainty is invariant and schema-v1 records fixed TRUE", fun
     'study_class$technology == "unknown"',
     'study_class$confidence == "low"',
     'isTRUE(study_class$unsupported_assay_detected)',
-    '!is.na(ncbi_counts_probe_error)',
-    'identical(ncbi_link_validation$status, "ambiguous_pair_rejected")',
+    '!is.na(ncbi_probe$error)',
+    'identical(ncbi_probe$validation$status, "ambiguous_pair_rejected")',
     'if (scale_class$confidence == "low")'
   )
   missing <- required_stop_fragments[!vapply(

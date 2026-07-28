@@ -246,10 +246,11 @@ soft_lines <- c(
 run_test("one Series SOFT header yields roster and supplementary inventory", function() {
   parsed <- api$parse_series_soft_header(soft_lines, "GSE900001")
   expect_true(parsed$membership$valid, "SOFT membership was rejected.")
+  expected_set <- api$extract_expected_gsm_set(parsed$membership)
   expect_identical(
-    parsed$membership$roster,
+    expected_set$canonical,
     c("GSM900001", "GSM900002", "GSM900003"),
-    "SOFT roster changed."
+    "SOFT canonical roster changed."
   )
   expect_identical(nrow(parsed$inventory), 1L, "SOFT URL deduplication failed.")
   expect_identical(
@@ -276,9 +277,9 @@ run_test("one Series SOFT header yields roster and supplementary inventory", fun
   writeLines(soft_lines, path)
   reread <- api$read_series_soft_header(path, "GSE900001")
   expect_identical(
-    reread$membership$roster,
-    parsed$membership$roster,
-    "One-pass SOFT reader changed the roster."
+    api$extract_expected_gsm_set(reread$membership)$canonical,
+    expected_set$canonical,
+    "One-pass SOFT reader changed the canonical roster."
   )
   expect_identical(
     reread$inventory$url,

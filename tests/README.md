@@ -22,8 +22,9 @@ bash tests/run_all_offline_tests.sh
 
 The unified runner executes the Phase 1A suite first and stops if it fails. It
 then runs the historical Phase 1B/Phase 0C suites, the v0.6.4 Stage 1 and Stage
-2 checkpoint suites, the Stage 3 current network/SOFT suite, the v0.6
-annotation/reporting contract suite and the schema-v1 machine-record suite.
+2 checkpoint suites, the Stage 3 network/SOFT suite, the Stage 3.5A current
+control-plane suite, the v0.6 annotation/reporting contract suite and the
+schema-v1 machine-record suite.
 Historical suites continue to protect immutable release identities; current
 suites target `SOP_GEO_001_v0.6.4-dev.R`. No phase performs a valid-GSE
 production run, accesses the network, installs packages, or creates
@@ -64,6 +65,22 @@ microarray studies do not request Series SOFT or the RNA-seq download page. The
 removed v0.6.3 directory-corroboration and 23-case retry suites remain
 historical files until Stage 4 consolidation and are not part of the current
 default runner.
+
+## v0.6.4 Stage 3.5A control-plane suite
+
+Run the non-scientific control-flow checks alone from the repository root:
+
+```sh
+bash tests/run_v0.6.4_stage3_5a_control_tests.sh
+```
+
+The wrapper first confirms byte-identical bodies for 18 high-risk scientific
+functions relative to the Stage 3 checkpoint. The R suite then verifies one
+Series SOFT state, one NCBI probe state, direct RNA-seq source-priority control,
+one derivation of the narrow incomplete-NCBI fallback, one shared selected
+payload assignment, three direct early-provenance TSV writes, and maintenance-
+only package snapshots. It performs no network request, package installation or
+production GEO run.
 
 ## Phase 1A offline regression entry point
 

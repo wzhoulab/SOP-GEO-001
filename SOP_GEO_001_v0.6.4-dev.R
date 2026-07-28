@@ -682,8 +682,6 @@ extract_expected_gsm_set <- function(series_membership) {
   }
   occurrences <- series_membership$occurrences
   list(
-    role = "expected",
-    source = "Series_SOFT_header",
     occurrences = occurrences,
     canonical = sort(unique(occurrences$canonical_gsm[!is.na(
       occurrences$canonical_gsm
@@ -696,8 +694,6 @@ extract_observed_gsm_set <- function(sample_names, stage = "observed") {
     sample_names, source = "NCBI_standardized_counts", stage = stage
   )
   list(
-    role = "observed",
-    source = "NCBI_standardized_counts",
     occurrences = occurrences,
     canonical = sort(unique(occurrences$canonical_gsm[!is.na(
       occurrences$canonical_gsm
@@ -719,7 +715,7 @@ validate_series_soft_membership_header <- function(series_lines, header,
       valid = FALSE, status = "coverage_probe_failed",
       detail = paste0("Expected exactly one ^SERIES record; found ",
                       length(series_lines), "."),
-      series_accession = NA_character_, roster = character(),
+      series_accession = NA_character_,
       occurrences = make_gsm_occurrences(
         character(), "Series_SOFT_header", "expected"
       )
@@ -736,7 +732,7 @@ validate_series_soft_membership_header <- function(series_lines, header,
       detail = paste0("SOFT Series accession ", series_accession,
                       " does not exactly match requested accession ",
                       expected_series_accession, "."),
-      series_accession = series_accession, roster = character(),
+      series_accession = series_accession,
       occurrences = make_gsm_occurrences(
         character(), "Series_SOFT_header", "expected"
       )
@@ -780,7 +776,6 @@ validate_series_soft_membership_header <- function(series_lines, header,
     status = if (valid) "accepted" else "coverage_probe_failed",
     detail = detail,
     series_accession = series_accession,
-    roster = occurrences$canonical_gsm,
     occurrences = occurrences
   )
 }
@@ -1536,7 +1531,6 @@ audit_mapped_expected_sample_coverage <- function(
     stringsAsFactors = FALSE
   )
   observed <- list(
-    role = "observed", source = "mapped_supplementary_expression",
     occurrences = occurrences,
     canonical = sort(unique(canonical[!is.na(canonical)]))
   )
@@ -1551,7 +1545,6 @@ build_series_membership_failure_audit <- function(series_membership) {
     )
   }
   expected <- list(
-    role = "expected", source = "Series_SOFT_header",
     occurrences = occurrences,
     canonical = sort(unique(occurrences$canonical_gsm[
       !is.na(occurrences$canonical_gsm)
@@ -1867,67 +1860,6 @@ write_blocked_rnaseq_failure <- function(status, detail, evidence_paths,
   invisible(decisions)
 }
 
-dispatch_rnaseq_source_routes <- function(ncbi_result,
-                                          accept_ncbi_fn,
-                                          supplementary_route_fn,
-                                          series_matrix_route_fn,
-                                          blocked_failure_fn) {
-  callbacks <- list(
-    accept_ncbi_fn, supplementary_route_fn, series_matrix_route_fn,
-    blocked_failure_fn
-  )
-  if (!all(vapply(callbacks, is.function, logical(1)))) {
-    stop("RNA-seq route dispatcher dependencies must be functions.")
-  }
-  if (identical(ncbi_result$outcome, "blocked")) {
-    blocked_failure_fn(ncbi_result)
-    return(ncbi_result)
-  }
-  if (identical(ncbi_result$outcome, "available")) {
-    accepted <- tryCatch(accept_ncbi_fn(ncbi_result), error = identity)
-    if (inherits(accepted, "error")) {
-      accepted <- make_route_result(
-        "blocked", "validation_failed", conditionMessage(accepted),
-        ncbi_object = ncbi_result$ncbi_object,
-        ncbi_payload = ncbi_result$ncbi_payload,
-        coverage_audits = ncbi_result$coverage_audits
-      )
-    }
-    if (identical(accepted$outcome, "blocked")) {
-      blocked_failure_fn(accepted)
-    }
-    return(accepted)
-  }
-  fallback_eligible_rejection <-
-    identical(ncbi_result$outcome, "rejected") &&
-    identical(
-      ncbi_result$status,
-      "rejected_incomplete_authoritative_coverage"
-    )
-  if (!identical(ncbi_result$outcome, "unavailable") &&
-      !isTRUE(fallback_eligible_rejection)) {
-    stop("RNA-seq dispatcher received an invalid NCBI route outcome.")
-  }
-  supplementary <- tryCatch(supplementary_route_fn(), error = identity)
-  if (inherits(supplementary, "error")) {
-    supplementary <- make_route_result(
-      "blocked", "supplementary_route_failed",
-      conditionMessage(supplementary)
-    )
-  }
-  if (identical(supplementary$outcome, "selected") ||
-      identical(supplementary$outcome, "blocked")) {
-    return(supplementary)
-  }
-  series <- tryCatch(series_matrix_route_fn(), error = identity)
-  if (inherits(series, "error")) {
-    series <- make_route_result(
-      "blocked", "series_matrix_route_failed", conditionMessage(series)
-    )
-  }
-  series
-}
-
 select_unique_validated_supplementary <- function(candidate_results) {
   if (!is.list(candidate_results)) {
     stop("Supplementary candidate results must be a list.")
@@ -1960,26 +1892,6 @@ select_unique_validated_supplementary <- function(candidate_results) {
     status = "validation_failed", selected_candidate = NA_character_,
     valid_candidates = character()
   )
-}
-
-write_rnaseq_early_provenance <- function(provenance, evidence_paths,
-                                          write_tsv_fn) {
-  required <- c("package_versions", "api_capabilities", "advisory")
-  if (!all(required %in% names(provenance))) {
-    stop("Early provenance object is incomplete.")
-  }
-  required_paths <- c(
-    "package_versions", "geoquery_api_capabilities", "rnaseq_advisory"
-  )
-  if (!all(required_paths %in% names(evidence_paths))) {
-    stop("Early provenance paths are incomplete.")
-  }
-  write_tsv_fn(provenance$package_versions, evidence_paths$package_versions)
-  write_tsv_fn(
-    provenance$api_capabilities, evidence_paths$geoquery_api_capabilities
-  )
-  write_tsv_fn(provenance$advisory, evidence_paths$rnaseq_advisory)
-  invisible(evidence_paths[required_paths])
 }
 
 machine_scalar <- function(value, field, allow_na = FALSE) {
@@ -4001,15 +3913,16 @@ update_pipeline_packages <- function(cran, bioc) {
 # Always make sure required packages exist first.
 install_missing_packages(cran_packages, bioc_packages)
 
-package_versions_before_update <- get_package_versions(version_tracked_packages)
-before_update_path <- file.path(
-  dirs$manifest, paste0(gse_id, "_package_versions_before_update.tsv")
-)
-after_update_path <- file.path(
-  dirs$manifest, paste0(gse_id, "_package_versions_after_update.tsv")
-)
-
 if (isTRUE(UPDATE_PIPELINE_PACKAGES)) {
+  package_versions_before_update <- get_package_versions(
+    version_tracked_packages
+  )
+  before_update_path <- file.path(
+    dirs$manifest, paste0(gse_id, "_package_versions_before_update.tsv")
+  )
+  after_update_path <- file.path(
+    dirs$manifest, paste0(gse_id, "_package_versions_after_update.tsv")
+  )
   # write.table is used here because write_tsv() is defined in Section 3.
   utils::write.table(
     package_versions_before_update,
@@ -4148,13 +4061,6 @@ geoquery_api_report <- data.frame(
   GEOquery_version = geoquery_version,
   stringsAsFactors = FALSE
 )
-bioconductor_version <- if (requireNamespace("BiocManager", quietly = TRUE)) {
-  as.character(BiocManager::version())
-} else {
-  "Not available"
-}
-package_versions_path <- evidence_paths$package_versions
-geoquery_api_path <- evidence_paths$geoquery_api_capabilities
 log_message("INFO", "Dependency check completed. All required packages are available.")
 
 # ============================================================================
@@ -5728,9 +5634,12 @@ empty_series_soft_header_result <- function(status, error_detail = NULL) {
   )
 }
 
-soft_path <- NA_character_
-series_soft_fetch_error <- NA_character_
-series_soft_access_failed <- FALSE
+series_soft <- list(
+  path = NA_character_,
+  header = empty_series_soft_header_result(
+    "not_requested_confirmed_microarray"
+  )
+)
 if (isTRUE(skip_rnaseq_discovery)) {
   log_message(
     "INFO",
@@ -5738,71 +5647,62 @@ if (isTRUE(skip_rnaseq_discovery)) {
     "Series Matrix provides high-confidence microarray evidence with no ",
     "RNA-seq evidence."
   )
-  series_soft_header_result <- empty_series_soft_header_result(
-    "not_requested_confirmed_microarray"
-  )
 } else {
   log_message("INFO", "Retrieving full-Series SOFT header evidence...")
-  soft_url <- geo_full_series_soft_url(gse_id)
   soft_file <- tryCatch(
     download_network_file(
-      soft_url, file.path(dirs$source, paste0(gse_id, ".soft.gz")),
+      geo_full_series_soft_url(gse_id),
+      file.path(dirs$source, paste0(gse_id, ".soft.gz")),
       resource_role = "series_soft", logger_fn = network_log
     ),
     error = identity
   )
   if (inherits(soft_file, "error")) {
-    series_soft_access_failed <- inherits(
-      soft_file,
-      c("sop_geo_external_access_failure", "sop_geo_resource_absent")
-    )
-    series_soft_fetch_error <- gsub(
-      "[\t\r\n]+", " ", conditionMessage(soft_file)
+    error_text <- gsub("[\t\r\n]+", " ", conditionMessage(soft_file))
+    series_soft$header <- empty_series_soft_header_result(
+      if (inherits(
+        soft_file,
+        c("sop_geo_external_access_failure", "sop_geo_resource_absent")
+      )) "access_failed" else "parse_failed",
+      error_text
     )
     log_message(
-      "WARNING", "Could not retrieve full-Series SOFT evidence: ",
-      series_soft_fetch_error
+      "WARNING", "Could not retrieve full-Series SOFT evidence: ", error_text
     )
   } else {
-    soft_path <- as.character(soft_file)[1L]
-    if (is.na(soft_path) || !nzchar(soft_path) || !file.exists(soft_path)) {
-      series_soft_fetch_error <-
+    series_soft$path <- as.character(soft_file)[1L]
+    if (is.na(series_soft$path) || !nzchar(series_soft$path) ||
+        !file.exists(series_soft$path)) {
+      error_text <-
         "Series SOFT acquisition did not return an existing local file."
-      soft_path <- NA_character_
-      log_message("WARNING", series_soft_fetch_error)
+      series_soft$path <- NA_character_
+      series_soft$header <- empty_series_soft_header_result(
+        "parse_failed", error_text
+      )
+      log_message("WARNING", error_text)
+    } else {
+      parsed_header <- tryCatch(
+        read_series_soft_header(series_soft$path, gse_id),
+        error = identity
+      )
+      if (inherits(parsed_header, "error")) {
+        error_text <- gsub(
+          "[\t\r\n]+", " ", conditionMessage(parsed_header)
+        )
+        series_soft$header <- empty_series_soft_header_result(
+          "parse_failed", error_text
+        )
+        log_message(
+          "WARNING", "Could not parse Series SOFT header evidence: ",
+          error_text
+        )
+      } else {
+        series_soft$header <- parsed_header
+      }
     }
   }
-
-  series_soft_header_result <- if (
-    !is.na(soft_path) && file.exists(soft_path)
-  ) {
-    tryCatch(
-      read_series_soft_header(soft_path, gse_id),
-      error = identity
-    )
-  } else {
-    simpleError(series_soft_fetch_error %||% "Series SOFT is unavailable.")
-  }
-  if (inherits(series_soft_header_result, "error")) {
-    series_soft_header_error <- gsub(
-      "[\t\r\n]+", " ", conditionMessage(series_soft_header_result)
-    )
-    series_soft_header_result <- empty_series_soft_header_result(
-      if (isTRUE(series_soft_access_failed)) {
-        "access_failed"
-      } else {
-        "parse_failed"
-      },
-      series_soft_header_error
-    )
-    log_message(
-      "WARNING", "Could not parse Series SOFT header evidence: ",
-      series_soft_header_error
-    )
-  }
 }
-
-supp_inventory <- series_soft_header_result$inventory
+supp_inventory <- series_soft$header$inventory
 supp_names <- if (nrow(supp_inventory)) {
   supp_inventory$file_name
 } else {
@@ -5813,7 +5713,7 @@ write_supplementary_inventory_report <- function(
     selected_candidate = NA_character_) {
   write_tsv(
     build_series_soft_inventory_report(
-      series_soft_header_result,
+      series_soft$header,
       selected_candidate = selected_candidate
     ),
     evidence_paths$supplementary_inventory
@@ -5822,8 +5722,8 @@ write_supplementary_inventory_report <- function(
 write_supplementary_inventory_report()
 log_message(
   "INFO", "Series SOFT supplementary inventory status=",
-  series_soft_header_result$inventory_status,
-  "; candidates=", series_soft_header_result$candidate_count
+  series_soft$header$inventory_status,
+  "; candidates=", series_soft$header$candidate_count
 )
 
 preliminary_study_class <- if (isTRUE(skip_rnaseq_discovery)) {
@@ -5851,85 +5751,90 @@ if (!isTRUE(skip_rnaseq_discovery) && isTRUE(skip_ncbi_link_probe)) {
   )
 }
 
-ncbi_counts_advisory_error <- NA_character_
-ncbi_counts_probe_error <- NA_character_
-ncbi_counts_probe_access_failure <- FALSE
-ncbi_counts_resource_absent <- FALSE
-ncbi_download_links <- if (
-  rnaseq_geoquery_api_available && !isTRUE(skip_ncbi_link_probe)
-) {
-  tryCatch(
-    {
-      links <- retry_network_request(
-        resource_role = "ncbi_link_inventory",
-        url = ncbi_geo_download_page_url(gse_id),
-        operation_fn = function(attempt) {
-          get_gse_download_page_urls_once(gse_id)
-        },
-        logger_fn = network_log
-      )
-      safe_character(unlist(links, use.names = FALSE))
-    },
-    error = function(e) {
-      if (inherits(e, "sop_geo_resource_absent")) {
-        ncbi_counts_resource_absent <<- TRUE
-        ncbi_counts_advisory_error <<- conditionMessage(e)
-      } else {
-        ncbi_counts_probe_access_failure <<- inherits(
-          e, "sop_geo_external_access_failure"
-        )
-        ncbi_counts_probe_error <<- conditionMessage(e)
-        ncbi_counts_advisory_error <<- conditionMessage(e)
-      }
-      character()
-    }
+ncbi_probe <- list(
+  links = character(),
+  validation = NULL,
+  advisory = NA,
+  advisory_error = NA_character_,
+  error = NA_character_,
+  external_failure = FALSE,
+  resource_absent = FALSE,
+  available = FALSE,
+  status = NA_character_,
+  raw_count_url_count = 0L,
+  annotation_url_count = 0L
+)
+if (rnaseq_geoquery_api_available && !isTRUE(skip_ncbi_link_probe)) {
+  link_result <- tryCatch(
+    retry_network_request(
+      resource_role = "ncbi_link_inventory",
+      url = ncbi_geo_download_page_url(gse_id),
+      operation_fn = function(attempt) {
+        get_gse_download_page_urls_once(gse_id)
+      },
+      logger_fn = network_log
+    ),
+    error = identity
   )
-} else {
-  character()
+  if (inherits(link_result, "error")) {
+    error_text <- conditionMessage(link_result)
+    ncbi_probe$resource_absent <- inherits(
+      link_result, "sop_geo_resource_absent"
+    )
+    ncbi_probe$external_failure <- inherits(
+      link_result, "sop_geo_external_access_failure"
+    )
+    ncbi_probe$advisory_error <- error_text
+    if (!isTRUE(ncbi_probe$resource_absent)) {
+      ncbi_probe$error <- error_text
+    }
+  } else {
+    ncbi_probe$links <- safe_character(unlist(link_result, use.names = FALSE))
+  }
 }
-ncbi_counts_geoquery_advisory <- if (
-  rnaseq_advisory_geoquery_api_available &&
-  !isTRUE(skip_ncbi_link_probe) &&
-  is.na(ncbi_counts_probe_error)
-) {
+if (rnaseq_advisory_geoquery_api_available &&
+    !isTRUE(skip_ncbi_link_probe) && is.na(ncbi_probe$error)) {
   raw_link_getter <- get(
     "getRNAQuantRawCountsURL", envir = asNamespace("GEOquery"),
     inherits = FALSE
   )
-  advisory_links <- ncbi_download_links
+  advisory_links <- ncbi_probe$links
   class(advisory_links) <- c("geoDownloadLinks", class(advisory_links))
-  length(raw_link_getter(advisory_links)) > 0L
-} else {
-  NA
+  ncbi_probe$advisory <- length(raw_link_getter(advisory_links)) > 0L
 }
-ncbi_link_validation <- audit_ncbi_rnaseq_links(ncbi_download_links)
-ncbi_counts_available <- isTRUE(ncbi_link_validation$available)
-ncbi_counts_raw_url_count <- length(ncbi_link_validation$raw_count_urls)
-ncbi_counts_annotation_url_count <- length(ncbi_link_validation$annotation_urls)
-ncbi_counts_probe_status <- if (isTRUE(skip_ncbi_link_probe)) {
+ncbi_probe$validation <- audit_ncbi_rnaseq_links(ncbi_probe$links)
+ncbi_probe$available <- isTRUE(ncbi_probe$validation$available)
+ncbi_probe$raw_count_url_count <- length(
+  ncbi_probe$validation$raw_count_urls
+)
+ncbi_probe$annotation_url_count <- length(
+  ncbi_probe$validation$annotation_urls
+)
+ncbi_probe$status <- if (isTRUE(skip_ncbi_link_probe)) {
   "not_probed_confirmed_microarray"
-} else if (isTRUE(ncbi_counts_resource_absent)) {
+} else if (isTRUE(ncbi_probe$resource_absent)) {
   "not_available_resource_absent"
 } else if (!rnaseq_geoquery_api_available) {
   "not_probed_api_unavailable"
-} else if (!is.na(ncbi_counts_probe_error)) {
-  if (isTRUE(ncbi_counts_probe_access_failure)) {
+} else if (!is.na(ncbi_probe$error)) {
+  if (isTRUE(ncbi_probe$external_failure)) {
     "EXTERNAL_ACCESS_FAILURE"
   } else {
     "link_inventory_failed"
   }
-} else if (isTRUE(ncbi_counts_geoquery_advisory) &&
-           ncbi_link_validation$status %in% c(
+} else if (isTRUE(ncbi_probe$advisory) &&
+           ncbi_probe$validation$status %in% c(
              "not_available_no_links", "not_available_no_genuine_links"
            )) {
   "geoquery_false_positive_rejected"
 } else {
-  ncbi_link_validation$status
+  ncbi_probe$validation$status
 }
+
 ncbi_link_audit_path <- file.path(
   dirs$reports, paste0(gse_id, "_NCBI_RNAseq_link_audit.tsv")
 )
-write_tsv(ncbi_link_validation$audit, ncbi_link_audit_path)
+write_tsv(ncbi_probe$validation$audit, ncbi_link_audit_path)
 
 # Persist run-specific environment/API/advisory evidence before a raw-count
 # header probe can cause an RNA-seq safe stop. These are the canonical
@@ -5941,35 +5846,29 @@ rnaseq_advisory_report <- data.frame(
     "ncbi_link_probe_error", "raw_count_url_count", "annotation_url_count"
   ),
   value = c(
-    gse_id, as.character(ncbi_counts_geoquery_advisory),
-    if (is.na(ncbi_counts_advisory_error)) "None" else
-      ncbi_counts_advisory_error,
-    ncbi_counts_probe_status,
-    if (is.na(ncbi_counts_probe_error)) "None" else ncbi_counts_probe_error,
-    as.character(ncbi_counts_raw_url_count),
-    as.character(ncbi_counts_annotation_url_count)
+    gse_id, as.character(ncbi_probe$advisory),
+    if (is.na(ncbi_probe$advisory_error)) "None" else
+      ncbi_probe$advisory_error,
+    ncbi_probe$status,
+    if (is.na(ncbi_probe$error)) "None" else ncbi_probe$error,
+    as.character(ncbi_probe$raw_count_url_count),
+    as.character(ncbi_probe$annotation_url_count)
   ),
   stringsAsFactors = FALSE
 )
-write_rnaseq_early_provenance(
-  provenance = list(
-    package_versions = package_versions,
-    api_capabilities = geoquery_api_report,
-    advisory = rnaseq_advisory_report
-  ),
-  evidence_paths = evidence_paths,
-  write_tsv_fn = write_tsv
-)
+write_tsv(package_versions, evidence_paths$package_versions)
+write_tsv(geoquery_api_report, evidence_paths$geoquery_api_capabilities)
+write_tsv(rnaseq_advisory_report, evidence_paths$rnaseq_advisory)
 
-if (ncbi_counts_available) {
+if (ncbi_probe$available) {
   log_message(
     "INFO",
     "Validated one genuine NCBI RNA-seq raw-count URL and one annotation URL."
   )
-} else if (!is.na(ncbi_counts_probe_error)) {
+} else if (!is.na(ncbi_probe$error)) {
   log_message(
     "WARNING", "Could not inspect NCBI RNA-seq download links: ",
-    ncbi_counts_probe_error
+    ncbi_probe$error
   )
   log_message(
     "WARNING",
@@ -5982,7 +5881,7 @@ if (ncbi_counts_available) {
     "NCBI RNA-seq links were not inspected because the installed GEOquery build ",
     "lacks the required RNA-seq APIs."
   )
-} else if (identical(ncbi_counts_probe_status, "geoquery_false_positive_rejected")) {
+} else if (identical(ncbi_probe$status, "geoquery_false_positive_rejected")) {
   log_message(
     "WARNING",
     "GEOquery reported RNA-seq quantifications, but no unique genuine NCBI ",
@@ -5992,7 +5891,7 @@ if (ncbi_counts_available) {
 } else {
   log_message(
     "INFO", "Validated NCBI RNA-seq count pair is unavailable (",
-    ncbi_counts_probe_status, ")."
+    ncbi_probe$status, ")."
   )
 }
 
@@ -6028,11 +5927,11 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
   gse_objects[[valid[1]]]
 }
 
-primary_geo_object <- choose_geo_object(gse_list, ncbi_counts_available)
+primary_geo_object <- choose_geo_object(gse_list, ncbi_probe$available)
 study_class <- classify_study(
   primary_geo_object,
   supp_names,
-  ncbi_counts_available = ncbi_counts_available
+  ncbi_counts_available = ncbi_probe$available
 )
 log_message("INFO", "Technology classification: ", study_class$technology,
             " (confidence: ", study_class$confidence, ")")
@@ -6053,15 +5952,15 @@ if (isTRUE(study_class$unsupported_assay_detected)) {
 failure_context$technology <- study_class$technology
 
 if (study_class$technology == "rnaseq" &&
-    series_soft_header_result$inventory_status %in% c(
+    series_soft$header$inventory_status %in% c(
       "access_failed", "parse_failed"
     )) {
-  series_soft_required_error <- series_soft_header_result$error_detail %||%
+  series_soft_required_error <- series_soft$header$error_detail %||%
     "Required full-Series SOFT evidence is unavailable."
   write_blocked_rnaseq_failure(
     "series_soft_unavailable", series_soft_required_error, evidence_paths,
     write_tsv_fn = write_tsv,
-    ncbi_available = ncbi_counts_available,
+    ncbi_available = ncbi_probe$available,
     ncbi_attempted = !isTRUE(skip_ncbi_link_probe),
     supplementary_available = NA,
     series_matrix_available = !is.null(primary_geo_object)
@@ -6101,9 +6000,9 @@ if (study_class$technology == "rnaseq" && !rnaseq_geoquery_api_available) {
   )
 }
 if (study_class$technology == "rnaseq" &&
-    !is.na(ncbi_counts_probe_error)) {
+    !is.na(ncbi_probe$error)) {
   write_blocked_rnaseq_failure(
-    "link_inventory_failed", ncbi_counts_probe_error, evidence_paths,
+    "link_inventory_failed", ncbi_probe$error, evidence_paths,
     write_tsv_fn = write_tsv, ncbi_available = NA,
     ncbi_attempted = TRUE,
     supplementary_available = length(supp_names) > 0L,
@@ -6111,12 +6010,12 @@ if (study_class$technology == "rnaseq" &&
   )
   stop(
     "RNA-seq was detected, but availability of the preferred NCBI standardized-count ",
-    "source could not be determined: ", ncbi_counts_probe_error,
+    "source could not be determined: ", ncbi_probe$error,
     ". Refusing to select a lower-priority source automatically."
   )
 }
 if (study_class$technology == "rnaseq" &&
-    identical(ncbi_link_validation$status, "ambiguous_pair_rejected")) {
+    identical(ncbi_probe$validation$status, "ambiguous_pair_rejected")) {
   write_blocked_rnaseq_failure(
     "ambiguous_pair_rejected",
     "Direct NCBI link audit did not identify a unique raw-count/annotation pair.",
@@ -7017,14 +6916,7 @@ validate_supplementary_candidate <- function(path, metadata, authoritative_text 
 #   audit. It stops when the required source fails, the priority chain remains
 #   unresolved or no unique validated expression matrix exists.
 # ----------------------------------------------------------------------------
-selected_source <- NULL
-selected_source_name <- NULL
-expr <- NULL
-feature_annotation <- NULL
-sample_metadata <- NULL
-platform_id <- NA_character_
-selected_object_type <- NA_character_
-selected_assay_name <- NA_character_
+route_result <- NULL
 source_decision_rows <- list()
 supplementary_metadata_field_audit_path <- NA_character_
 supplementary_ranking_path <- NA_character_
@@ -7041,8 +6933,8 @@ record_source_decision <- function(priority, source, available, attempted,
     detail = detail,
     inventory_source = "Series_SOFT",
     supplementary_candidate_count =
-      as.integer(series_soft_header_result$candidate_count),
-    inventory_status = series_soft_header_result$inventory_status,
+      as.integer(series_soft$header$candidate_count),
+    inventory_status = series_soft$header$inventory_status,
     selected_candidate_provenance = selected_candidate_provenance,
     stringsAsFactors = FALSE
   )
@@ -7068,14 +6960,14 @@ if (study_class$technology == "microarray") {
   if (!nrow(payload$expr) || !ncol(payload$expr)) {
     stop("Microarray Series Matrix contains no usable expression values.")
   }
-  expr <- payload$expr
-  sample_metadata <- payload$metadata
-  feature_annotation <- payload$annotation
-  platform_id <- payload$platform_id
-  selected_source <- "series_matrix"
-  selected_source_name <- platform_id
-  selected_object_type <- payload$object_type
-  selected_assay_name <- payload$assay_name
+  route_result <- make_route_result(
+    "selected", "accepted", selected = TRUE,
+    source = "series_matrix", source_name = payload$platform_id,
+    expr = payload$expr, sample_metadata = payload$metadata,
+    feature_annotation = payload$annotation,
+    platform_id = payload$platform_id, object_type = payload$object_type,
+    assay_name = payload$assay_name
+  )
   record_source_decision(
     1L, "GEO Series Matrix", TRUE, TRUE, "accepted", TRUE,
     paste0("Selected for microarray; object=", payload$object_type,
@@ -7085,21 +6977,22 @@ if (study_class$technology == "microarray") {
   # Priority 1: NCBI uniformly computed raw counts.
   # Lower-priority ranking/payload preparation is lazy. A blocked priority-1
   # route must not invoke any priority-2 or priority-3 scientific callback.
-  lower_route_state <- new.env(parent = emptyenv())
-  lower_route_state$prepared <- FALSE
+  lower_routes <- NULL
   prepare_lower_routes <- function() {
-    if (!isTRUE(lower_route_state$prepared)) {
-      lower_route_state$ranked <- rank_supplementary_files(supp_names, "rnaseq")
+    if (is.null(lower_routes)) {
+      ranked <- rank_supplementary_files(supp_names, "rnaseq")
       supplementary_ranking_path <<- file.path(
         dirs$manifest, paste0(gse_id, "_supplementary_ranking.tsv")
       )
-      write_tsv(lower_route_state$ranked, supplementary_ranking_path)
-      lower_route_state$series_payload <- if (!is.null(primary_geo_object)) {
-        extract_geo_payload(primary_geo_object)
-      } else NULL
-      lower_route_state$prepared <- TRUE
+      write_tsv(ranked, supplementary_ranking_path)
+      lower_routes <<- list(
+        ranked = ranked,
+        series_payload = if (!is.null(primary_geo_object)) {
+          extract_geo_payload(primary_geo_object)
+        } else NULL
+      )
     }
-    invisible(lower_route_state)
+    lower_routes
   }
 
   gsematrix_metadata_by_object <- lapply(gse_list, function(x) {
@@ -7108,17 +7001,17 @@ if (study_class$technology == "microarray") {
   })
   expected_gsm <- NULL
 
-  if (ncbi_counts_available) {
+  if (ncbi_probe$available) {
     log_message(
       "INFO",
       "Reading authoritative full-Series SOFT membership before NCBI counts."
     )
     soft_membership <- if (!is.null(
-      series_soft_header_result$error_detail
+      series_soft$header$error_detail
     )) {
-      simpleError(series_soft_header_result$error_detail)
+      simpleError(series_soft$header$error_detail)
     } else {
-      series_soft_header_result$membership
+      series_soft$header$membership
     }
     if (inherits(soft_membership, "error")) {
       ncbi_result <- make_route_result(
@@ -7138,8 +7031,8 @@ if (study_class$technology == "microarray") {
         build_gsematrix_roster_crosscheck_report(expected_gsm, gsematrix_gsm),
         evidence_paths$gsematrix_roster_crosscheck
       )
-      raw_count_url <- ncbi_link_validation$raw_count_urls[[1L]]
-      annotation_url <- ncbi_link_validation$annotation_urls[[1L]]
+      raw_count_url <- ncbi_probe$validation$raw_count_urls[[1L]]
+      annotation_url <- ncbi_probe$validation$annotation_urls[[1L]]
       raw_count_path <- NA_character_
       series_metadata_objects <- Filter(
         is_geo_expression_object, gse_list
@@ -7219,19 +7112,26 @@ if (study_class$technology == "microarray") {
   } else {
     record_source_decision(
       1L, "NCBI uniformly computed raw counts", FALSE, FALSE,
-      ncbi_counts_probe_status, FALSE,
+      ncbi_probe$status, FALSE,
       paste0(
         "Validated link gate did not establish exactly one NCBI raw-count/annotation pair; ",
-        "GEOquery advisory=", ncbi_counts_geoquery_advisory,
-        ", raw_count_urls=", ncbi_counts_raw_url_count,
-        ", annotation_urls=", ncbi_counts_annotation_url_count
+        "GEOquery advisory=", ncbi_probe$advisory,
+        ", raw_count_urls=", ncbi_probe$raw_count_url_count,
+        ", annotation_urls=", ncbi_probe$annotation_url_count
       )
     )
     ncbi_result <- make_route_result(
-      "unavailable", ncbi_counts_probe_status,
+      "unavailable", ncbi_probe$status,
       "The direct link audit did not establish a unique NCBI count pair."
     )
   }
+
+  fallback_from_incomplete_ncbi <-
+    identical(ncbi_result$outcome, "rejected") &&
+    identical(
+      ncbi_result$status,
+      "rejected_incomplete_authoritative_coverage"
+    )
 
   accept_ncbi_route <- function(gate_result) {
     ncbi_payload <- gate_result$ncbi_payload
@@ -7334,26 +7234,14 @@ if (study_class$technology == "microarray") {
   # Priority 2 callback retains the v0.5.0 scientific ranking, parsing and
   # validation rules. It returns the payload instead of assigning main locals.
   supplementary_route <- function() {
-    prepare_lower_routes()
-    ranked <- lower_route_state$ranked
-    series_payload <- lower_route_state$series_payload
-    fallback_from_incomplete_ncbi <-
-      identical(ncbi_result$outcome, "rejected") &&
-      identical(
-        ncbi_result$status,
-        "rejected_incomplete_authoritative_coverage"
-      )
+    lower_route_inputs <- prepare_lower_routes()
+    ranked <- lower_route_inputs$ranked
+    series_payload <- lower_route_inputs$series_payload
     supplementary_metadata <- if (isTRUE(fallback_from_incomplete_ncbi)) {
-      if (!exists(
-            "series_soft_metadata_result", envir = lower_route_state,
-            inherits = FALSE
-          )) {
-        lower_route_state$series_soft_metadata_result <- tryCatch(
-          read_series_soft_sample_metadata(soft_path, expected_gsm),
-          error = identity
-        )
-      }
-      metadata_result <- lower_route_state$series_soft_metadata_result
+      metadata_result <- tryCatch(
+        read_series_soft_sample_metadata(series_soft$path, expected_gsm),
+        error = identity
+      )
       if (inherits(metadata_result, "error")) {
         record_source_decision(
           2L, "Author supplementary expression table",
@@ -7596,7 +7484,7 @@ if (study_class$technology == "microarray") {
         paste0(
           "Unique validated candidate: ", candidate,
           "; inventory_status=",
-          series_soft_header_result$inventory_status,
+          series_soft$header$inventory_status,
           "; selected_candidate_provenance=",
           selected_candidate_provenance
         )
@@ -7634,16 +7522,9 @@ if (study_class$technology == "microarray") {
   # and priority 1 is unavailable or was narrowly rejected for incomplete Gate
   # 1 coverage. The latter case retains the authoritative-roster requirement.
   series_matrix_route <- function() {
-    prepare_lower_routes()
-    series_payload <- lower_route_state$series_payload
+    series_payload <- prepare_lower_routes()$series_payload
     if (!is.null(series_payload) &&
       nrow(series_payload$expr) > 0L && ncol(series_payload$expr) > 0L) {
-      fallback_from_incomplete_ncbi <-
-        identical(ncbi_result$outcome, "rejected") &&
-        identical(
-          ncbi_result$status,
-          "rejected_incomplete_authoritative_coverage"
-        )
       if (isTRUE(fallback_from_incomplete_ncbi)) {
         series_observed <- extract_observed_gsm_set(
           colnames(series_payload$expr), stage = "route3_series_matrix"
@@ -7697,24 +7578,59 @@ if (study_class$technology == "microarray") {
     )
   }
 
-  blocked_failure <- function(blocked_result) {
+  if (identical(ncbi_result$outcome, "blocked")) {
     write_blocked_rnaseq_failure(
-      blocked_result$status, blocked_result$detail, evidence_paths,
-      coverage_audits = blocked_result$coverage_audits,
+      ncbi_result$status, ncbi_result$detail, evidence_paths,
+      coverage_audits = ncbi_result$coverage_audits,
       write_tsv_fn = write_tsv,
       ncbi_available = TRUE, ncbi_attempted = TRUE,
       supplementary_available = length(supp_names) > 0L,
       series_matrix_available = !is.null(primary_geo_object)
     )
+    route_result <- ncbi_result
+  } else if (identical(ncbi_result$outcome, "available")) {
+    route_result <- tryCatch(accept_ncbi_route(ncbi_result), error = identity)
+    if (inherits(route_result, "error")) {
+      route_result <- make_route_result(
+        "blocked", "validation_failed", conditionMessage(route_result),
+        ncbi_object = ncbi_result$ncbi_object,
+        ncbi_payload = ncbi_result$ncbi_payload,
+        coverage_audits = ncbi_result$coverage_audits
+      )
+    }
+    if (identical(route_result$outcome, "blocked")) {
+      write_blocked_rnaseq_failure(
+        route_result$status, route_result$detail, evidence_paths,
+        coverage_audits = route_result$coverage_audits,
+        write_tsv_fn = write_tsv,
+        ncbi_available = TRUE, ncbi_attempted = TRUE,
+        supplementary_available = length(supp_names) > 0L,
+        series_matrix_available = !is.null(primary_geo_object)
+      )
+    }
+  } else {
+    if (!identical(ncbi_result$outcome, "unavailable") &&
+        !isTRUE(fallback_from_incomplete_ncbi)) {
+      stop("RNA-seq routing received an invalid NCBI route outcome.")
+    }
+    route_result <- tryCatch(supplementary_route(), error = identity)
+    if (inherits(route_result, "error")) {
+      route_result <- make_route_result(
+        "blocked", "supplementary_route_failed",
+        conditionMessage(route_result)
+      )
+    }
+    if (!identical(route_result$outcome, "selected") &&
+        !identical(route_result$outcome, "blocked")) {
+      route_result <- tryCatch(series_matrix_route(), error = identity)
+      if (inherits(route_result, "error")) {
+        route_result <- make_route_result(
+          "blocked", "series_matrix_route_failed",
+          conditionMessage(route_result)
+        )
+      }
+    }
   }
-
-  route_result <- dispatch_rnaseq_source_routes(
-    ncbi_result = ncbi_result,
-    accept_ncbi_fn = accept_ncbi_route,
-    supplementary_route_fn = supplementary_route,
-    series_matrix_route_fn = series_matrix_route,
-    blocked_failure_fn = blocked_failure
-  )
   if (identical(route_result$outcome, "blocked")) {
     if (!identical(ncbi_result$outcome, "blocked")) {
       write_source_decision_report()
@@ -7722,19 +7638,20 @@ if (study_class$technology == "microarray") {
     stop(route_result$detail)
   }
   if (!isTRUE(route_result$selected)) {
-    stop("RNA-seq route dispatcher did not return one selected source.")
+    stop("RNA-seq routing did not return one selected source.")
   }
-  expr <- route_result$expr
-  sample_metadata <- route_result$sample_metadata
-  feature_annotation <- route_result$feature_annotation
-  platform_id <- route_result$platform_id
-  selected_source <- route_result$source
-  selected_source_name <- route_result$source_name
-  selected_object_type <- route_result$object_type
-  selected_assay_name <- route_result$assay_name
-  if (!is.null(route_result$study_class)) {
-    study_class <- route_result$study_class
-  }
+}
+
+expr <- route_result$expr
+sample_metadata <- route_result$sample_metadata
+feature_annotation <- route_result$feature_annotation
+platform_id <- route_result$platform_id
+selected_source <- route_result$source
+selected_source_name <- route_result$source_name
+selected_object_type <- route_result$object_type
+selected_assay_name <- route_result$assay_name
+if (!is.null(route_result$study_class)) {
+  study_class <- route_result$study_class
 }
 
 write_source_decision_report()
@@ -10743,14 +10660,14 @@ type_report <- data.frame(
   selected_object_type = selected_object_type,
   selected_assay_name = selected_assay_name,
   geo_gpl_annotation_mode = geo_gpl_annotation_mode,
-  ncbi_uniform_counts_available = ncbi_counts_available,
-  ncbi_uniform_counts_probe_status = ncbi_counts_probe_status,
-  ncbi_rnaseq_link_validation_status = ncbi_link_validation$status,
-  ncbi_rnaseq_link_probe_error = ncbi_counts_probe_error %||% "None",
-  geoquery_rnaseq_quantification_advisory = ncbi_counts_geoquery_advisory,
-  geoquery_rnaseq_advisory_error = ncbi_counts_advisory_error %||% "None",
-  ncbi_rnaseq_raw_count_url_count = ncbi_counts_raw_url_count,
-  ncbi_rnaseq_annotation_url_count = ncbi_counts_annotation_url_count,
+  ncbi_uniform_counts_available = ncbi_probe$available,
+  ncbi_uniform_counts_probe_status = ncbi_probe$status,
+  ncbi_rnaseq_link_validation_status = ncbi_probe$validation$status,
+  ncbi_rnaseq_link_probe_error = ncbi_probe$error %||% "None",
+  geoquery_rnaseq_quantification_advisory = ncbi_probe$advisory,
+  geoquery_rnaseq_advisory_error = ncbi_probe$advisory_error %||% "None",
+  ncbi_rnaseq_raw_count_url_count = ncbi_probe$raw_count_url_count,
+  ncbi_rnaseq_annotation_url_count = ncbi_probe$annotation_url_count,
   ncbi_rnaseq_link_audit_file = file.path(
     "07_reports", basename(ncbi_link_audit_path)
   ),

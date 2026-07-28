@@ -131,3 +131,19 @@ Stage 3 does not change the RNA-seq source priority, the narrow 31/34-style
 Route-1 coverage rejection that permits independent Route-2 validation, the
 requirement to detect multiple valid supplementary candidates, or any
 technology, scale, mapping, annotation or collapse rule.
+
+## v0.6.4 Stage 3.5A control-plane simplification
+
+Stage 3.5A changes only non-scientific control flow. Series SOFT acquisition and
+NCBI link inspection each use one run-local state object; the RNA-seq source
+priority is executed directly rather than through a callback dispatcher; the
+narrow incomplete-NCBI fallback fact is derived once; and Microarray/RNA-seq
+selected payloads share one final assignment. Lower-priority scientific inputs
+remain lazy and are not prepared after a blocked preferred route.
+
+The three early package/API/advisory TSV files are written directly,
+maintenance-only package snapshots are computed only in maintenance mode, and
+unused dependency variables are removed. Teaching comments, technology and
+scale classification, sample coverage and bijection, supplementary parsing,
+annotation, collapse, output files, schema v1, failure retention and atomic
+publication are unchanged.

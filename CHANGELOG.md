@@ -48,6 +48,18 @@ All notable repository-governance and pipeline changes will be documented here.
   remains blocking; the pipeline does not reinterpret an access failure as an
   empty supplementary inventory or select a lower-priority source.
 
+- Consolidated Series SOFT acquisition and NCBI link inspection into one
+  run-local state object each, removing parallel status variables without
+  changing acquisition, classification or blocking behavior.
+- Replaced the callback RNA-seq route dispatcher with direct priority control,
+  retained lazy preparation of lower-priority inputs, and derived the narrow
+  incomplete-NCBI fallback fact once.
+- Removed a provenance-only writer wrapper, unused dependency variables and
+  routine computation of maintenance-only package snapshots. The same
+  package/API/advisory files and maintenance records remain.
+- Unified final selected-payload assignment for Microarray and RNA-seq while
+  preserving every route-specific scientific validation and output.
+
 ## 0.6.3 - 2026-07-26
 
 - Promoted `SOP_GEO_001_v0.6.3.R` from approved development commit

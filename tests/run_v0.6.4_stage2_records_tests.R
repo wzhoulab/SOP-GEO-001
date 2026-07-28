@@ -7,8 +7,8 @@ if (length(script_arg) != 1L) {
 test_script <- normalizePath(sub("^--file=", "", script_arg), mustWork = TRUE)
 repo_root <- normalizePath(file.path(dirname(test_script), ".."), mustWork = TRUE)
 old_wd <- setwd(repo_root)
-Sys.setenv(TZ = "UTC")
 on.exit(setwd(old_wd), add = TRUE)
+Sys.setenv(TZ = "UTC")
 
 candidate <- normalizePath("SOP_GEO_001_v0.6.4-dev.R", mustWork = TRUE)
 source_root <- tempfile("sop_geo_stage2_source_")
@@ -274,33 +274,26 @@ run_test("on.exit failure preparation retains staging without writing final reco
   )
 })
 
-run_test("RNA-seq early provenance does not write final sessionInfo", function() {
-  root <- tempfile("sop_geo_stage2_early_")
-  dir.create(root)
-  on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
-  paths <- list(
-    package_versions = file.path(root, "package.tsv"),
-    geoquery_api_capabilities = file.path(root, "api.tsv"),
-    rnaseq_advisory = file.path(root, "advisory.tsv")
-  )
-  writes <- character()
-  api$write_rnaseq_early_provenance(
-    provenance = list(
-      package_versions = data.frame(x = "1"),
-      api_capabilities = data.frame(x = "2"),
-      advisory = data.frame(x = "3")
+run_test("RNA-seq early provenance is three direct TSV writes", function() {
+  candidate_text <- paste(readLines(candidate, warn = FALSE), collapse = "\n")
+  required <- c(
+    "write_tsv(package_versions, evidence_paths$package_versions)",
+    paste0(
+      "write_tsv(geoquery_api_report, ",
+      "evidence_paths$geoquery_api_capabilities)"
     ),
-    evidence_paths = paths,
-    write_tsv_fn = function(data, path) {
-      writes <<- c(writes, path)
-      utils::write.table(data, path, sep = "\t", row.names = FALSE, quote = FALSE)
-    }
+    "write_tsv(rnaseq_advisory_report, evidence_paths$rnaseq_advisory)"
   )
-  expect_identical(sort(writes), sort(unname(unlist(paths))),
-                   "Early provenance wrote an unexpected file.")
+  missing <- required[!vapply(
+    required, function(x) grepl(x, candidate_text, fixed = TRUE), logical(1)
+  )]
+  expect_identical(
+    missing, character(),
+    "One canonical RNA-seq provenance TSV write is missing."
+  )
   expect_true(
-    !any(grepl("sessionInfo", list.files(root), fixed = TRUE)),
-    "Early provenance wrote a final sessionInfo file."
+    !grepl("write_rnaseq_early_provenance <-", candidate_text, fixed = TRUE),
+    "A provenance-only production wrapper remains."
   )
 })
 
@@ -317,24 +310,14 @@ run_test("production no longer performs duplicate self-validation", function() {
     "A superseded Stage 2 runtime helper remains in production."
   )
   matches <- gregexpr(
-    "capture.output(utils::sessionInfo())",
-    candidate_text,
-    fixed = TRUE
+    "capture.output(utils::sessionInfo())", candidate_text, fixed = TRUE
   )[[1L]]
   session_info_count <- if (
     length(matches) == 1L && identical(matches[[1L]], -1L)
-  ) {
-    0L
-  } else {
-    length(matches)
-  }
+  ) 0L else length(matches)
   expect_identical(
-    session_info_count,
-    2L,
-    paste0(
-      "Final sessionInfo should be written once per ",
-      "success/failure finalizer only."
-    )
+    session_info_count, 2L,
+    "Final sessionInfo should be written once per success/failure finalizer only."
   )
 })
 
