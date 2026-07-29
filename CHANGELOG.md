@@ -2,12 +2,30 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
-## 0.6.5 - release candidate
+## Unreleased
+
+- Corrected repository-level release-status wording after the formal v0.6.5
+  release.
+- The annotated v0.6.5 tag remains immutable; no executable, scientific
+  workflow, schema, test logic or release identity changed.
+
+## 0.6.5 - 2026-07-29
 
 - Added a read-only viewer for the most recent retained failed run.
 - The viewer displays the existing failure README, canonical run-manifest
   state, recorded error and retained support-file paths.
 - No scientific workflow, failure schema or normal-run behavior changed.
+- Released from main merge commit
+  `26ec9c23884fdc9f4b72159ad1119f88b32ee51b` under annotated tag `v0.6.5`
+  (tag object `dfdfb374cad7dcc152b62fb7409b543a3fa2bc46`, peeled to the same
+  commit).
+- The formal `SOP_GEO_001_v0.6.5.R` executable is 11,465 lines with SHA-256
+  `184daba8a1a46214eb29027fbe29135111682aa1c785fecb3a19c992ef0dc99d`.
+- Passed 59/59 post-merge current tests and 8/8 historical release-identity
+  checks
+  covering annotated releases through v0.6.4.
+- No real-GEO run was performed during the v0.6.5 release stage; broader
+  real-GEO validation is reserved for v0.6.6.
 
 ## 0.6.4 - 2026-07-28
 

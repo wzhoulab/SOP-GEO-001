@@ -8,17 +8,18 @@ source evidence, sample identity, scientific uncertainty, and run provenance.
 
 ## Current v0.6.5 release context
 
-This tree contains the SOP-GEO-001 v0.6.5 formal release candidate. Its
-executable is `SOP_GEO_001_v0.6.5.R`. The feature scope is limited to a
-read-only, post-failure `--doctor` viewer for the most recent retained failed
-run. It displays the existing failure README and a compact technical handoff
-from the canonical run manifest. It is not a preflight, new diagnosis engine
-or repair mode; it performs no network or current-environment inspection and
-creates no persistent record.
+The current PI-approved Internal Stable Production Release is the annotated
+`v0.6.5` tag. Its formal executable is `SOP_GEO_001_v0.6.5.R`. Its feature
+scope is limited to a read-only, post-failure `--doctor` viewer for the most
+recent retained failed run. It displays the existing failure README and a
+compact technical handoff from the canonical run manifest. It is not a
+preflight, new diagnosis engine or repair mode; it performs no network or
+current-environment inspection and creates no persistent record.
 
-The annotated `v0.6.4` tag and formal `SOP_GEO_001_v0.6.4.R` remain the current
-Stable Production Release. All formal tags remain immutable historical
-identities.
+The annotated `v0.6.4` tag and formal `SOP_GEO_001_v0.6.4.R` are the previous
+stable release and comparison baseline. All formal tags remain immutable historical
+identities. The current `main` branch may contain this post-tag documentation
+correction; it does not rewrite the immutable v0.6.5 tag history.
 
 ## v0.6.3 machine-record boundary
 
@@ -152,10 +153,10 @@ publication are unchanged.
 
 ## v0.6.4 Stage 4 and Stage 5 completion
 
-Stage 4 established three long-term suites with 54 offline
-scientific/reporting, engineering and machine-record contracts; v0.6.5 adds
-the doctor contracts to that current suite structure. The non-default
-historical identity gate now retains eight annotated releases through v0.6.4.
+Stage 4 established three long-term scientific/reporting, engineering and
+machine-record suites. With the v0.6.5 Doctor contracts, the post-merge current
+tests pass 59/59. The non-default historical identity gate retains eight
+annotated releases through v0.6.4.
 
 Stage 5 real-GEO acceptance is complete. GSE164073, GSE325374 and GSE186775
 cover the direct NCBI RNA-seq route, the Microarray Series Matrix route and the
@@ -164,3 +165,6 @@ outputs were exact relative to the approved v0.6.3 development-candidate
 pre-promotion baselines, with zero scientific and zero format-only
 differences. These representative datasets do not claim coverage of every GEO
 layout.
+
+No real-GEO run was performed during the v0.6.5 release stage; broader
+real-GEO validation is reserved for v0.6.6.
