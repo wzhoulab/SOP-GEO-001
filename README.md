@@ -5,26 +5,29 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-This tree is the SOP-GEO-001 v0.6.5 formal release candidate. Its `--doctor`
+The current PI-approved Internal Stable Production Release is the annotated
+`v0.6.5` tag. Its formal executable is `SOP_GEO_001_v0.6.5.R`. Its `--doctor`
 command is a read-only post-failure viewer for the most recent retained failed
 run. It displays the existing failure README and a compact technical handoff
 from the canonical run manifest. It is not a preflight, new diagnosis engine
 or repair mode; it performs no network or current-environment inspection and
-creates no persistent record.
-The PI-approved annotated `v0.6.4` tag and `SOP_GEO_001_v0.6.4.R` remain the
-current Stable Production Release.
+creates no persistent record. The annotated `v0.6.4` tag and formal
+`SOP_GEO_001_v0.6.4.R` are the previous stable release and comparison
+baseline.
 
-- The formal candidate version is `0.6.5`, recorded in `VERSION`.
-- The formal candidate CLI entry point is
+- The formal release version is `0.6.5`, recorded in `VERSION`.
+- The formal release CLI entry point is
   `Rscript SOP_GEO_001_v0.6.5.R <GSE_ACCESSION>`; `--help`, `--version`
   and `--doctor` remain non-network actions.
-- Production was simplified from 12,809 to 11,196 executable lines without
-  changing the approved scientific contracts.
-- The current offline suites cover the development executable. The non-default
-  historical gate fixes eight annotated releases through v0.6.4.
+- v0.6.4 simplified the production script from 12,809 to 11,196 lines; the
+  thin v0.6.5 Doctor added 269 lines, for a formal script of 11,465 lines.
+- The post-merge current tests pass 59/59. The non-default historical gate fixes
+  eight annotated releases through v0.6.4.
 - GSE164073, GSE325374 and GSE186775 were all accepted against the approved
   v0.6.3 development-candidate pre-promotion baselines, with zero scientific
   differences and zero format-only differences.
+- No real-GEO run was performed during the v0.6.5 release stage; broader
+  real-GEO validation is reserved for v0.6.6.
 - Machine-record schema v1 remains the sole canonical run-manifest contract;
   its four file names, columns, vocabularies and `schema_version=1` are
   unchanged.
@@ -34,6 +37,9 @@ current Stable Production Release.
 
 Earlier annotated tags and formal executable identities remain immutable. The
 v0.4.15 frozen baseline and its approved checksum also remain unchanged.
+The current `main` branch may contain documentation corrections made after the
+v0.6.5 tag; those corrections do not rewrite or replace the immutable tagged
+release tree.
 
 The machine interface is defined in
 [machine-record schema v1](docs/machine_record_schema_v1.md). Project READMEs
