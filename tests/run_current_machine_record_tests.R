@@ -15,7 +15,7 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE <- "SOP_GEO_001_v0.6.5.R"
+CANDIDATE <- "SOP_GEO_001_v0.6.6-dev.R"
 pipeline <- new.env(parent = baseenv())
 sys.source(CANDIDATE, envir = pipeline)
 
@@ -141,6 +141,17 @@ success_cases <- list(
     source_fallback = FALSE, excluded = 20L, duplicates = 0L,
     expected_overall = "REVIEW_REQUIRED",
     expected_action = "MANUAL_SCIENTIFIC_REVIEW"
+  ),
+  list(
+    name = "available reference with no stable gene key requires review notes",
+    accession = "GSE910004", technology = "microarray",
+    source_type = "series_matrix", source_name = "GPL910004",
+    expression_scale = "microarray_processed_log_like",
+    samples = 3L, feature_rows = 20L, gene_rows = NA_integer_,
+    annotation_status = "AVAILABLE", gene_status = "NOT_APPLICABLE",
+    source_fallback = FALSE, excluded = 20L, duplicates = 0L,
+    expected_overall = "PASS_WITH_NOTE",
+    expected_action = "REVIEW_NOTES"
   )
 )
 
@@ -213,9 +224,10 @@ make_success_project <- function(case) {
     duplicate_group_count = case$duplicates
   )
   overall <- pipeline$derive_overall_qc_status("SUCCESS", qc$status)
-  action <- if (identical(case$annotation_status, "MISSING_REQUIRED")) {
+  qc_actions <- unique(qc$action_required_code)
+  action <- if ("MANUAL_SCIENTIFIC_REVIEW" %in% qc_actions) {
     "MANUAL_SCIENTIFIC_REVIEW"
-  } else if (any(qc$status == "PASS_WITH_NOTE")) {
+  } else if ("REVIEW_NOTES" %in% qc_actions) {
     "REVIEW_NOTES"
   } else {
     "NONE"
@@ -423,6 +435,39 @@ for (case in success_cases) {
     )
   })
 }
+
+run_test(
+  "available reference feature exclusions validate as success with review notes",
+  function() {
+    project <- success_projects[["GSE910004"]]
+    expect_true(
+      project$manifest$run_status == "SUCCESS" &&
+        project$manifest$annotation_reference_status == "AVAILABLE" &&
+        project$manifest$gene_level_status == "NOT_APPLICABLE" &&
+        project$manifest$overall_qc_status == "PASS_WITH_NOTE" &&
+        project$manifest$action_required_code == "REVIEW_NOTES",
+      "Available-reference feature-only manifest semantics changed."
+    )
+    annotation_qc <- project$qc[
+      project$qc$check_id == "ANNOTATION_REFERENCE", , drop = FALSE
+    ]
+    expect_true(
+      nrow(annotation_qc) == 1L &&
+        annotation_qc$status == "PASS_WITH_NOTE" &&
+        annotation_qc$action_required_code == "REVIEW_NOTES" &&
+        grepl("20 feature rows", annotation_qc$note, fixed = TRUE),
+      "Annotation exclusions were not retained as a QC review note."
+    )
+    validated <- pipeline$validate_machine_record_schema(
+      project$root, "GSE910004"
+    )
+    expect_identical(
+      validated$run_manifest$action_required_code,
+      "REVIEW_NOTES",
+      "Validated manifest action did not derive from QC review notes."
+    )
+  }
+)
 
 failure_cases <- list(
   list(

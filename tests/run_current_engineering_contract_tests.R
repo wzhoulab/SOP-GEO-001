@@ -13,9 +13,9 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE_NAME <- "SOP_GEO_001_v0.6.5.R"
+CANDIDATE_NAME <- "SOP_GEO_001_v0.6.6-dev.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
-EXPECTED_VERSION <- "0.6.5"
+EXPECTED_VERSION <- "0.6.6-dev"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -617,6 +617,46 @@ run_test("HTTP 403/429/503, TLS, DNS and reset receive exactly one retry", funct
     expect_identical(result$calls, 2L, "Transient failure did not retry once.")
     expect_identical(result$sleeps, 3, "Transient retry delay changed.")
   }
+})
+
+run_test("partial-transfer transport failure retries once and recovers", function() {
+  partial_transfer <- structure(
+    list(
+      message = paste0(
+        "Transferred a partial file [ftp.ncbi.nlm.nih.gov]:\n",
+        "end of response with 4754556 bytes missing"
+      ),
+      call = NULL,
+      url = official_url
+    ),
+    class = c("httr2_failure", "curl_error", "error", "condition")
+  )
+  info <- api$network_condition_info(partial_transfer, official_url)
+  expect_true(
+    isTRUE(info$retryable),
+    "Partial-transfer condition was not recognized as retryable."
+  )
+
+  calls <- 0L
+  sleeps <- numeric()
+  logs <- character()
+  result <- api$retry_network_request(
+    "series_matrix", official_url,
+    operation_fn = function(attempt) {
+      calls <<- calls + 1L
+      if (attempt == 1L) stop(partial_transfer)
+      "recovered"
+    },
+    sleep_fn = function(seconds) sleeps <<- c(sleeps, seconds),
+    logger_fn = function(line) logs <<- c(logs, line)
+  )
+  expect_identical(result, "recovered", "Partial-transfer recovery changed.")
+  expect_identical(calls, 2L, "Partial-transfer failure did not retry once.")
+  expect_identical(sleeps, 3, "Partial-transfer retry delay changed.")
+  expect_identical(
+    sub(".*result=", "", logs), c("retrying", "success"),
+    "Partial-transfer retry log sequence changed."
+  )
 })
 
 run_test("exhausted transient failure becomes external-access failure", function() {

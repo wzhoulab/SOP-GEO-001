@@ -15,7 +15,7 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE <- normalizePath("SOP_GEO_001_v0.6.5.R", mustWork = TRUE)
+CANDIDATE <- normalizePath("SOP_GEO_001_v0.6.6-dev.R", mustWork = TRUE)
 FIXTURE_ROOT <- file.path("tests", "fixtures", "annotation_reference")
 HUMAN_FIXTURE <- file.path(
   FIXTURE_ROOT, "ensembl110_human_gene_crosswalk_fixture.tsv"
@@ -155,6 +155,7 @@ for (name in c(
   "audit_ncbi_rnaseq_links",
   "profile_matrix", "geo_object_metadata_entries", "extract_geo_payload",
   "classify_study", "log2_metadata_pattern",
+  "extract_complete_log2_description_consensus",
   "quantile_normalization_pattern", "explicit_log_transformation_pattern",
   "classify_expression_scale", "assess_quantile_linear_microarray",
   "rank_supplementary_files",
@@ -752,6 +753,97 @@ run_test(
 )
 
 run_test(
+  "complete sample description log2 consensus supplies narrow scale evidence",
+  function() {
+    expression <- matrix(
+      c(-2.5, -1.2, -0.4, 0.3, 1.1, 2.4),
+      nrow = 2L,
+      dimnames = list(c("feature1", "feature2"), c("GSM1", "GSM2", "GSM3"))
+    )
+    complete <- data.frame(
+      description.1 = rep("Normalized ratios", 3L),
+      description.2 = c(
+        "The ratios are log2 transformed.",
+        " the  RATIOS are LOG2 transformed. ",
+        "The ratios are\nlog2 transformed."
+      ),
+      check.names = FALSE,
+      stringsAsFactors = FALSE
+    )
+    consensus <- science$extract_complete_log2_description_consensus(complete)
+    expect_identical(
+      consensus$field, "description.2",
+      "The complete log2 description field was not selected narrowly."
+    )
+    expect_identical(
+      consensus$n_samples, 3L,
+      "Complete description consensus sample count changed."
+    )
+    scale <- science$classify_expression_scale(
+      expression,
+      authoritative_text = paste(consensus$text, collapse = " "),
+      source_type = "series_matrix",
+      technology = "microarray"
+    )
+    scale$evidence <- unique(c(scale$evidence, consensus$evidence))
+    expect_true(
+      scale$type == "processed_log_like" && scale$confidence == "high",
+      "Complete sample-description log2 consensus did not establish scale."
+    )
+    expect_true(
+      any(grepl(
+        "Complete sample-description log2 consensus across 3/3 mapped samples",
+        scale$evidence,
+        fixed = TRUE
+      )),
+      "Complete sample-description consensus evidence was not recorded."
+    )
+
+    incomplete <- complete
+    incomplete$description.2[[2L]] <- NA_character_
+    incomplete_consensus <-
+      science$extract_complete_log2_description_consensus(incomplete)
+    expect_identical(
+      nrow(incomplete_consensus), 0L,
+      "Partial sample-description evidence formed a consensus."
+    )
+    incomplete_scale <- science$classify_expression_scale(
+      expression,
+      authoritative_text = paste(incomplete_consensus$text, collapse = " "),
+      source_type = "series_matrix",
+      technology = "microarray"
+    )
+    expect_true(
+      incomplete_scale$type == "transformed_unknown" &&
+        incomplete_scale$confidence == "low",
+      "Incomplete description evidence changed the safe low-confidence result."
+    )
+
+    conflicting <- complete
+    conflicting$description.2 <- c(
+      "The ratios are log2 transformed.",
+      "The ratios are log2 transformed.",
+      "The ratios are log10 transformed."
+    )
+    expect_identical(
+      nrow(science$extract_complete_log2_description_consensus(conflicting)),
+      0L,
+      "Conflicting descriptions were accepted by majority."
+    )
+
+    biological <- data.frame(
+      description = rep("TPM2 knockdown breast tumor sample", 3L),
+      stringsAsFactors = FALSE
+    )
+    expect_identical(
+      nrow(science$extract_complete_log2_description_consensus(biological)),
+      0L,
+      "Non-scale biological descriptions produced log2 evidence."
+    )
+  }
+)
+
+run_test(
   "NCBI standardized-link audit and supplementary ranking preserve source eligibility",
   function() {
     genuine <- c(
@@ -1326,6 +1418,56 @@ run_test(
         ignore.case = TRUE
       ),
       "Missing-reference Review Note changed."
+    )
+    no_stable_key <- science$build_review_notes(
+      technology = "microarray", gene_level_generated = FALSE,
+      gene_level_features_excluded = 3L,
+      annotation_conflict_count = 0L, annotation_ambiguous_count = 0L,
+      annotation_unmapped_count = 3L, gene_level_duplicate_groups = 0L,
+      collapse_methods = character(),
+      source_fallback_from_incomplete_ncbi = FALSE,
+      approved_annotation_reference_missing = FALSE
+    )
+    no_stable_key_text <- paste(
+      no_stable_key$readme_lines, collapse = "\n"
+    )
+    expect_true(
+      grepl(
+        "No source features had an eligible stable gene key",
+        no_stable_key_text, fixed = TRUE
+      ) &&
+        grepl(
+          "feature-level outputs were retained",
+          no_stable_key_text, fixed = TRUE
+        ) &&
+        identical(no_stable_key$action_required, "Review notes below"),
+      "Available-reference feature-only Review Notes changed."
+    )
+    expect_true(
+      !grepl(
+        "reference was not available",
+        no_stable_key_text, fixed = TRUE
+      ),
+      "Available-reference Review Notes incorrectly claim a missing reference."
+    )
+    no_stable_key_summary <- science$build_run_summary(
+      pipeline_version = "0.6.6-dev", run_id = "synthetic_no_stable_key",
+      technology = "microarray", selected_source = "series_matrix",
+      selected_source_name = "GPL900105",
+      expression_scale = "microarray_processed_log_like",
+      sample_mapping_complete = TRUE,
+      feature_dimensions = c(3L, 3L), gene_dimensions = NULL,
+      annotation_reference_status = "available",
+      annotation_reference_release = "110",
+      action_required = no_stable_key$action_required
+    )
+    expect_true(
+      grepl(
+        "Action required | Review notes below",
+        paste(no_stable_key_summary$readme_lines, collapse = "\n"),
+        fixed = TRUE
+      ),
+      "Available-reference feature-only action did not point to Review Notes."
     )
     summary <- science$build_run_summary(
       pipeline_version = "0.6.5", run_id = "synthetic",
