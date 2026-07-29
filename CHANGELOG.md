@@ -2,16 +2,12 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
-## 0.6.5-dev - unreleased
+## 0.6.5 - release candidate
 
-- Began the v0.6.5 development line from annotated `v0.6.4`.
-- Replaced the provisional doctor diagnosis framework with a thin, read-only
-  viewer of the existing retained failure README and canonical run manifest.
-  The resulting technical handoff performs no preflight, repair, network or
-  current-environment inspection and creates no persistent record.
+- Added a read-only viewer for the most recent retained failed run.
+- The viewer displays the existing failure README, canonical run-manifest
+  state, recorded error and retained support-file paths.
 - No scientific workflow, failure schema or normal-run behavior changed.
-- Retained v0.6.4 as the Stable Production Release; no real GEO run or v0.6.5
-  release action is part of this stage.
 
 ## 0.6.4 - 2026-07-28
 

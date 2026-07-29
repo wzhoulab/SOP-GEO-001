@@ -15,7 +15,7 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE <- normalizePath("SOP_GEO_001_v0.6.5-dev.R", mustWork = TRUE)
+CANDIDATE <- normalizePath("SOP_GEO_001_v0.6.5.R", mustWork = TRUE)
 FIXTURE_ROOT <- file.path("tests", "fixtures", "annotation_reference")
 HUMAN_FIXTURE <- file.path(
   FIXTURE_ROOT, "ensembl110_human_gene_crosswalk_fixture.tsv"
@@ -1328,7 +1328,7 @@ run_test(
       "Missing-reference Review Note changed."
     )
     summary <- science$build_run_summary(
-      pipeline_version = "0.6.5-dev", run_id = "synthetic",
+      pipeline_version = "0.6.5", run_id = "synthetic",
       technology = "rnaseq", selected_source = "ncbi_uniform_counts",
       selected_source_name = "GEOquery::getRNASeqData",
       expression_scale = "rnaseq_raw_counts",
@@ -1384,7 +1384,7 @@ run_test(
     )
     readme <- c(
       science$build_run_summary(
-        "0.6.5-dev", "synthetic", "microarray", "series_matrix",
+        "0.6.5", "synthetic", "microarray", "series_matrix",
         "GPL900401", "microarray_processed_log_like", TRUE,
         c(20L, 3L), c(10L, 3L), "available", "110", FALSE
       )$readme_lines,

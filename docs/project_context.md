@@ -6,11 +6,11 @@ SOP-GEO-001 is internal laboratory research software for retrieving and
 harmonizing processed bulk gene-expression data from NCBI GEO while preserving
 source evidence, sample identity, scientific uncertainty, and run provenance.
 
-## Current v0.6.5 development context
+## Current v0.6.5 release context
 
-This tree contains the unreleased SOP-GEO-001 v0.6.5 development candidate.
-Its executable is `SOP_GEO_001_v0.6.5-dev.R`. The feature scope is limited to
-a read-only, post-failure `--doctor` viewer for the most recent retained failed
+This tree contains the SOP-GEO-001 v0.6.5 formal release candidate. Its
+executable is `SOP_GEO_001_v0.6.5.R`. The feature scope is limited to a
+read-only, post-failure `--doctor` viewer for the most recent retained failed
 run. It displays the existing failure README and a compact technical handoff
 from the canonical run manifest. It is not a preflight, new diagnosis engine
 or repair mode; it performs no network or current-environment inspection and

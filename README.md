@@ -5,18 +5,18 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-This tree is the unreleased SOP-GEO-001 v0.6.5 development line. Its only
-current feature target is a read-only, post-failure `--doctor` viewer for the
-most recent retained failed run. It displays the existing failure README and a
-compact technical handoff from the canonical run manifest. It is not a
-preflight, new diagnosis engine or repair mode; it performs no network or
-current-environment inspection and creates no persistent record.
+This tree is the SOP-GEO-001 v0.6.5 formal release candidate. Its `--doctor`
+command is a read-only post-failure viewer for the most recent retained failed
+run. It displays the existing failure README and a compact technical handoff
+from the canonical run manifest. It is not a preflight, new diagnosis engine
+or repair mode; it performs no network or current-environment inspection and
+creates no persistent record.
 The PI-approved annotated `v0.6.4` tag and `SOP_GEO_001_v0.6.4.R` remain the
 current Stable Production Release.
 
-- The development version is `0.6.5-dev`, recorded in `VERSION`.
-- The development CLI entry point is
-  `Rscript SOP_GEO_001_v0.6.5-dev.R <GSE_ACCESSION>`; `--help`, `--version`
+- The formal candidate version is `0.6.5`, recorded in `VERSION`.
+- The formal candidate CLI entry point is
+  `Rscript SOP_GEO_001_v0.6.5.R <GSE_ACCESSION>`; `--help`, `--version`
   and `--doctor` remain non-network actions.
 - Production was simplified from 12,809 to 11,196 executable lines without
   changing the approved scientific contracts.

@@ -7,9 +7,9 @@ outputs.
 Real-GEO acceptance is outside offline-test authority and requires separate PI
 execution and approval.
 
-## Default current-development runner
+## Default current-release-candidate runner
 
-Run the current v0.6.5 development contracts from the repository root:
+Run the current v0.6.5 release-candidate contracts from the repository root:
 
 ```sh
 bash tests/run_all_offline_tests.sh
@@ -21,7 +21,7 @@ The default runner executes only these three suites, in order:
 2. `run_current_engineering_contract_tests.sh`;
 3. `run_current_machine_record_tests.sh`.
 
-The runner targets `SOP_GEO_001_v0.6.5-dev.R`. It does not validate historical
+The runner targets `SOP_GEO_001_v0.6.5.R`. It does not validate historical
 release identity, access the network, install packages or run a real GEO
 accession.
 

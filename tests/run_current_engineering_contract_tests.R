@@ -13,9 +13,9 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE_NAME <- "SOP_GEO_001_v0.6.5-dev.R"
+CANDIDATE_NAME <- "SOP_GEO_001_v0.6.5.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
-EXPECTED_VERSION <- "0.6.5-dev"
+EXPECTED_VERSION <- "0.6.5"
 
 tests_run <- 0L
 tests_passed <- 0L
