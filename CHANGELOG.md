@@ -2,6 +2,13 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 0.6.5 - release candidate
+
+- Added a read-only viewer for the most recent retained failed run.
+- The viewer displays the existing failure README, canonical run-manifest
+  state, recorded error and retained support-file paths.
+- No scientific workflow, failure schema or normal-run behavior changed.
+
 ## 0.6.4 - 2026-07-28
 
 - Promoted formal `SOP_GEO_001_v0.6.4.R` from the approved release-preparation

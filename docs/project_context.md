@@ -6,16 +6,19 @@ SOP-GEO-001 is internal laboratory research software for retrieving and
 harmonizing processed bulk gene-expression data from NCBI GEO while preserving
 source evidence, sample identity, scientific uncertainty, and run provenance.
 
-## Current v0.6.4 release context
+## Current v0.6.5 release context
 
-This tree contains the SOP-GEO-001 v0.6.4 Internal Stable Production Release.
-The formal executable is `SOP_GEO_001_v0.6.4.R`, invoked as
-`Rscript SOP_GEO_001_v0.6.4.R <GSE_ACCESSION>`. Formal release identity belongs
-only to the executable obtained from the PI-approved annotated `v0.6.4` tag;
-`--help` and `--version` remain non-network informational actions.
+This tree contains the SOP-GEO-001 v0.6.5 formal release candidate. Its
+executable is `SOP_GEO_001_v0.6.5.R`. The feature scope is limited to a
+read-only, post-failure `--doctor` viewer for the most recent retained failed
+run. It displays the existing failure README and a compact technical handoff
+from the canonical run manifest. It is not a preflight, new diagnosis engine
+or repair mode; it performs no network or current-environment inspection and
+creates no persistent record.
 
-The annotated `v0.6.3` tag and all earlier formal tags remain immutable
-historical identities.
+The annotated `v0.6.4` tag and formal `SOP_GEO_001_v0.6.4.R` remain the current
+Stable Production Release. All formal tags remain immutable historical
+identities.
 
 ## v0.6.3 machine-record boundary
 
@@ -149,10 +152,10 @@ publication are unchanged.
 
 ## v0.6.4 Stage 4 and Stage 5 completion
 
-Stage 4 test consolidation is complete. Three long-term current-release suites
-cover 54 offline scientific/reporting, engineering and machine-record
-contracts, while the non-default historical identity gate retains seven
-previously annotated releases.
+Stage 4 established three long-term suites with 54 offline
+scientific/reporting, engineering and machine-record contracts; v0.6.5 adds
+the doctor contracts to that current suite structure. The non-default
+historical identity gate now retains eight annotated releases through v0.6.4.
 
 Stage 5 real-GEO acceptance is complete. GSE164073, GSE325374 and GSE186775
 cover the direct NCBI RNA-seq route, the Microarray Series Matrix route and the

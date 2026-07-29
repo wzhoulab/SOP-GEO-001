@@ -25,7 +25,7 @@ EXPECTED_COLUMNS <- c(
 )
 EXPECTED_VERSIONS <- c(
   "v0.4.15", "v0.5.0", "v0.5.1",
-  "v0.6.0", "v0.6.1", "v0.6.2", "v0.6.3"
+  "v0.6.0", "v0.6.1", "v0.6.2", "v0.6.3", "v0.6.4"
 )
 
 fail <- function(...) {
@@ -82,8 +82,8 @@ manifest <- read.delim(
 if (!identical(colnames(manifest), EXPECTED_COLUMNS)) {
   fail("Historical identity manifest columns do not match the fixed schema.")
 }
-if (nrow(manifest) != 7L) {
-  fail("Historical identity manifest must contain exactly seven releases.")
+if (nrow(manifest) != 8L) {
+  fail("Historical identity manifest must contain exactly eight releases.")
 }
 if (!identical(manifest$version, EXPECTED_VERSIONS) ||
     !identical(manifest$tag_name, EXPECTED_VERSIONS)) {
@@ -109,7 +109,7 @@ forbidden_scope <- paste(
   manifest$version, manifest$tag_name, manifest$script_path
 )
 if (any(grepl(
-  "dev|checkpoint|v0\\.6\\.4", forbidden_scope, ignore.case = TRUE
+  "dev|checkpoint|v0\\.6\\.5", forbidden_scope, ignore.case = TRUE
 ))) {
   fail("Historical identity manifest contains development/checkpoint scope.")
 }
