@@ -7,9 +7,9 @@ outputs.
 Real-GEO acceptance is outside offline-test authority and requires separate PI
 execution and approval.
 
-## Default current-release runner
+## Default current-development runner
 
-Run the current v0.6.4 contracts from the repository root:
+Run the current v0.6.5 development contracts from the repository root:
 
 ```sh
 bash tests/run_all_offline_tests.sh
@@ -21,9 +21,16 @@ The default runner executes only these three suites, in order:
 2. `run_current_engineering_contract_tests.sh`;
 3. `run_current_machine_record_tests.sh`.
 
-The runner targets `SOP_GEO_001_v0.6.4.R`. It does not validate historical
+The runner targets `SOP_GEO_001_v0.6.5-dev.R`. It does not validate historical
 release identity, access the network, install packages or run a real GEO
 accession.
+
+The v0.6.5 `--doctor` coverage treats the command as a read-only, post-failure
+viewer for the most recent retained failed run. It displays the existing
+failure README and a compact technical handoff from the canonical run
+manifest. It is not a preflight, new diagnosis engine or repair mode; it uses
+no network, performs no current-environment inspection and creates no
+persistent record.
 
 ## Current scientific and reporting contracts
 
@@ -68,7 +75,7 @@ auditing formal release provenance:
 bash tests/run_historical_release_identity_tests.sh
 ```
 
-The table-driven gate pins annotated releases v0.4.15 through v0.6.3 by tag
+The table-driven gate pins annotated releases v0.4.15 through v0.6.4 by tag
 object, peeled commit, formal script path, script line count and script
 SHA-256. It reads Git objects but does not source or execute any historical
 production script or replay old CLI, scientific or failure behavior.
@@ -83,10 +90,8 @@ evidence.
 Stage 4 test consolidation is complete. Checkpoint, legacy-current and
 behavior-heavy historical suites are retired; the migration map and Git
 history retain their migration evidence. The historical identity manifest
-permanently fixes annotated releases v0.4.15 through v0.6.3.
+permanently fixes annotated releases v0.4.15 through v0.6.4.
 
-Stage 5 real-GEO acceptance is complete for the three representative release
-workflows. The historical manifest remains fixed at v0.4.15 through v0.6.3 in
-this tagged tree. The v0.6.4 identity row will be added on the next development
-line because its annotated tag object does not exist until this release tree
-has been tagged.
+Stage 5 real-GEO acceptance for v0.6.4 is complete. The v0.6.5 Stage 1 scope
+adds only offline-tested, read-only diagnosis of the most recent retained
+failed run; no real-GEO acceptance belongs to this test runner.

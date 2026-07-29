@@ -13,9 +13,9 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE_NAME <- "SOP_GEO_001_v0.6.4.R"
+CANDIDATE_NAME <- "SOP_GEO_001_v0.6.5-dev.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
-EXPECTED_VERSION <- "0.6.4"
+EXPECTED_VERSION <- "0.6.5-dev"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -192,6 +192,343 @@ run_test("normalized valid accession reaches a fake runner once and errors propa
   expect_true(
     !dir.exists(file.path(run_root, "Lab_Project")),
     "Fake-runner error created Lab_Project."
+  )
+})
+
+make_doctor_fixture <- function(
+    root,
+    accession = "GSE900401",
+    run_id = "20260728T120000_pid401",
+    manifest_accession = accession,
+    manifest_run_id = run_id,
+    create_manifest = TRUE,
+    create_readme = TRUE,
+    create_failed = TRUE,
+    create_log = TRUE,
+    create_inventory = TRUE,
+    create_script = TRUE,
+    technology = "rnaseq",
+    expression_scale = "NOT_EVALUATED",
+    selected_source_type = "ncbi_uniform_counts",
+    sample_count = NA_integer_,
+    sample_mapping_status = "NOT_APPLICABLE",
+    annotation_reference_status = "MISSING_REQUIRED",
+    gene_level_status = "NOT_EVALUATED") {
+  run_dir <- file.path(
+    root, "Lab_Project", "Public_GEO", "_runs", "failed",
+    paste0(accession, "_", run_id)
+  )
+  manifest_path <- file.path(
+    run_dir, "09_manifest", paste0(accession, "_run_manifest.tsv")
+  )
+  log_path <- file.path(
+    run_dir, "08_logs", paste0(accession, "_run.log")
+  )
+  inventory_path <- file.path(
+    run_dir, "09_manifest", paste0(accession, "_artifact_inventory.tsv")
+  )
+  script_path <- file.path(run_dir, "04_scripts", CANDIDATE_NAME)
+  dir.create(dirname(manifest_path), recursive = TRUE)
+  dir.create(dirname(log_path), recursive = TRUE)
+  dir.create(dirname(script_path), recursive = TRUE)
+
+  actual_error <- "Required output artifact validation failed."
+  classification <- list(
+    run_status = "FAILED",
+    failure_stage = "output_validation",
+    failure_reason_code = "REQUIRED_OUTPUT_VALIDATION_FAILED",
+    action_required_code = "CONTACT_MAINTAINER",
+    note = "Required output validation did not complete."
+  )
+  script_sha <- paste(rep("a", 64L), collapse = "")
+  manifest <- api$build_run_manifest_record(
+    accession = manifest_accession,
+    run_id = manifest_run_id,
+    run_status = classification$run_status,
+    overall_qc_status = "NOT_COMPLETED",
+    action_required_code = classification$action_required_code,
+    pipeline_name = api$PIPELINE_NAME,
+    pipeline_version = EXPECTED_VERSION,
+    script_filename = CANDIDATE_NAME,
+    script_sha256 = script_sha,
+    run_started_at = "2026-07-28T12:00:00Z",
+    run_completed_at = "2026-07-28T12:01:00Z",
+    technology = technology,
+    expression_scale = expression_scale,
+    selected_source_type = selected_source_type,
+    sample_count = sample_count,
+    sample_mapping_status = sample_mapping_status,
+    annotation_reference_status = annotation_reference_status,
+    gene_level_status = gene_level_status,
+    failure_stage = classification$failure_stage,
+    failure_reason_code = classification$failure_reason_code,
+    qc_summary_path = file.path(
+      "09_manifest", paste0(accession, "_qc_summary.tsv")
+    ),
+    configuration_snapshot_path = file.path(
+      "09_manifest", paste0(accession, "_configuration_snapshot.tsv")
+    ),
+    artifact_inventory_path = file.path(
+      "09_manifest", paste0(accession, "_artifact_inventory.tsv")
+    ),
+    run_log_path = file.path("08_logs", paste0(accession, "_run.log"))
+  )
+  if (create_manifest) {
+    api$write_canonical_tsv(manifest, manifest_path)
+  }
+  if (create_log) writeLines("[ERROR] retained log", log_path)
+  if (create_inventory) writeLines("artifact_id\trole", inventory_path)
+  if (create_script) writeLines("# retained executable", script_path)
+  if (create_failed) {
+    writeLines(c(
+      "status: FAILED",
+      paste0("pipeline: SOP-GEO-001 v", EXPECTED_VERSION),
+      paste0("gse_id: ", accession),
+      paste0("run_id: ", run_id),
+      "time: 2026-07-28 12:01:00 UTC",
+      paste0(
+        "failure_reason_code: ", classification$failure_reason_code
+      ),
+      paste0("error_message: ", actual_error)
+    ), file.path(run_dir, "FAILED"))
+  }
+  readme <- api$build_failure_readme(
+    gse_id = accession,
+    pipeline_version = EXPECTED_VERSION,
+    run_id = run_id,
+    reason = actual_error,
+    project_dir = run_dir,
+    classification = classification,
+    failed_stage = classification$failure_stage,
+    run_status = classification$run_status,
+    action_required_code = classification$action_required_code
+  )
+  if (create_readme) writeLines(readme, file.path(run_dir, "README.md"))
+  list(
+    run_dir = run_dir, readme = readme, actual_error = actual_error,
+    manifest_path = manifest_path
+  )
+}
+
+with_test_wd <- function(path, fn) {
+  previous <- setwd(path)
+  on.exit(setwd(previous), add = TRUE)
+  fn()
+}
+
+doctor_tree_snapshot <- function(root) {
+  entries <- list.files(
+    root, recursive = TRUE, all.files = TRUE, no.. = TRUE,
+    full.names = TRUE, include.dirs = TRUE
+  )
+  files <- entries[!dir.exists(entries)]
+  list(
+    entries = substring(entries, nchar(root) + 2L),
+    hashes = if (length(files)) {
+      unname(vapply(files, api$sha256_file_machine, character(1)))
+    } else {
+      character()
+    }
+  )
+}
+
+run_test("doctor CLI is exclusive and extra arguments remain CLI errors", function() {
+  root <- tempfile("current_doctor_cli_")
+  dir.create(root)
+  on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+  make_doctor_fixture(root)
+  runner_calls <- 0L
+  result <- with_test_wd(root, function() {
+    output <- capture.output(status <- api$cli_entry(
+      "--doctor",
+      runner = function(...) runner_calls <<- runner_calls + 1L
+    ))
+    list(status = status, output = output)
+  })
+  expect_identical(result$status, 0L, "Doctor did not return success.")
+  expect_identical(runner_calls, 0L, "Doctor invoked the pipeline runner.")
+  expect_true(
+    any(result$output == "FAILURE REPORT") &&
+      any(result$output == "TECHNICAL HANDOFF"),
+    "Doctor omitted its retained-failure handoff structure."
+  )
+  diagnostic <- capture.output(
+    extra_status <- api$cli_entry(
+      c("--doctor", "GSE1"),
+      runner = function(...) fail("Invalid doctor CLI invoked runner.")
+    ),
+    type = "message"
+  )
+  expect_identical(extra_status, 2L, "Doctor extra argument did not exit 2.")
+  expect_true(length(diagnostic) > 0L, "Doctor CLI error emitted no message.")
+})
+
+run_test("doctor with no failed root exits one and creates nothing", function() {
+  root <- tempfile("current_doctor_absent_")
+  dir.create(root)
+  on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+  before <- doctor_tree_snapshot(root)
+  result <- with_test_wd(root, function() {
+    output <- capture.output(status <- api$doctor_run())
+    list(status = status, output = output)
+  })
+  expect_identical(result$status, 1L, "Missing failed root did not exit 1.")
+  expect_identical(
+    doctor_tree_snapshot(root), before,
+    "Doctor created a missing failed root or another file."
+  )
+  expect_true(
+    any(result$output == "No retained failed run was found."),
+    "Missing-root message changed."
+  )
+})
+
+run_test("doctor selects latest timestamp/PID and never falls back", function() {
+  root <- tempfile("current_doctor_latest_")
+  dir.create(root)
+  on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+  older <- make_doctor_fixture(
+    root, run_id = "20260728T130000_pid9"
+  )
+  newer <- make_doctor_fixture(
+    root, run_id = "20260728T130000_pid10",
+    manifest_run_id = "20260728T130000_pid999"
+  )
+  Sys.setFileTime(older$run_dir, Sys.time() + 3600)
+  Sys.setFileTime(newer$run_dir, Sys.time() - 3600)
+  result <- with_test_wd(root, function() {
+    output <- capture.output(status <- api$doctor_run())
+    list(status = status, output = output)
+  })
+  expect_identical(
+    result$status, 1L, "Latest identity conflict did not exit 1."
+  )
+  expect_true(
+    any(result$output == "Run: 20260728T130000_pid10"),
+    "Doctor did not select the latest numeric PID."
+  )
+  expect_true(
+    any(result$output ==
+      "Canonical run manifest is missing, unreadable or inconsistent."),
+    "Identity conflict was not reported."
+  )
+  expect_true(
+    !any(result$output == "Run: 20260728T130000_pid9"),
+    "Doctor fell back to an older retained run."
+  )
+})
+
+run_test("doctor displays canonical failure handoff and is strictly read-only", function() {
+  root <- tempfile("current_doctor_handoff_")
+  dir.create(root)
+  on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+  fixture <- make_doctor_fixture(root)
+  before <- doctor_tree_snapshot(root)
+  runner_calls <- 0L
+  result <- with_test_wd(root, function() {
+    output <- capture.output(status <- api$cli_entry(
+      "--doctor",
+      runner = function(...) runner_calls <<- runner_calls + 1L
+    ))
+    list(status = status, output = output)
+  })
+  expect_identical(result$status, 0L, "Canonical handoff did not exit 0.")
+  expect_identical(runner_calls, 0L, "Doctor invoked the pipeline runner.")
+  expect_identical(
+    doctor_tree_snapshot(root), before,
+    "Doctor changed the retained fixture tree or file SHA."
+  )
+  doctor_functions <- sort(ls(api, pattern = "^doctor_"))
+  expect_identical(
+    doctor_functions,
+    c("doctor_find_latest_failed_run", "doctor_run"),
+    "Doctor retained a top-level helper framework."
+  )
+  report_start <- which(result$output == "FAILURE REPORT")
+  handoff_start <- which(result$output == "TECHNICAL HANDOFF")
+  displayed_readme <- result$output[
+    (report_start + 2L):(handoff_start - 2L)
+  ]
+  expect_identical(
+    displayed_readme, fixture$readme,
+    "Doctor did not print the retained failure README verbatim."
+  )
+  required <- c(
+    "Run status: FAILED",
+    "Overall QC status: NOT_COMPLETED",
+    "Failure stage: output_validation",
+    "Failure code: REQUIRED_OUTPUT_VALIDATION_FAILED",
+    "Action required code: CONTACT_MAINTAINER",
+    paste0("Actual error: ", fixture$actual_error),
+    "- Technology: rnaseq",
+    "- Selected source: ncbi_uniform_counts",
+    "- Expression scale: Not reached before failure",
+    "- Sample count: Not recorded",
+    "- Sample mapping: Not applicable",
+    "- Annotation reference: MISSING_REQUIRED",
+    "- Gene-level output: Not reached before failure",
+    paste0("- Pipeline version: ", EXPECTED_VERSION),
+    paste0("- Script: ", CANDIDATE_NAME)
+  )
+  for (line in required) {
+    expect_true(
+      any(result$output == line),
+      paste0("Doctor omitted canonical handoff line: ", line)
+    )
+  }
+  support <- c(
+    paste0("- 09_manifest/GSE900401_run_manifest.tsv"),
+    paste0("- 08_logs/GSE900401_run.log"),
+    paste0("- 09_manifest/GSE900401_artifact_inventory.tsv"),
+    paste0("- 04_scripts/", CANDIDATE_NAME)
+  )
+  for (line in support) {
+    expect_true(any(result$output == line), paste0("Missing support file: ", line))
+  }
+  expect_true(
+    !any(grepl(root, result$output, fixed = TRUE)),
+    "Doctor exposed an absolute fixture path."
+  )
+})
+
+run_test("doctor tolerates absent README/FAILED and lists only existing support", function() {
+  root <- tempfile("current_doctor_optional_")
+  dir.create(root)
+  on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+  make_doctor_fixture(
+    root, create_readme = FALSE, create_failed = FALSE,
+    create_log = FALSE, create_inventory = FALSE, create_script = FALSE
+  )
+  result <- with_test_wd(root, function() {
+    output <- capture.output(status <- api$doctor_run())
+    list(status = status, output = output)
+  })
+  expect_identical(result$status, 0L, "Valid manifest did not complete handoff.")
+  expect_true(
+    any(result$output ==
+      "README.md was not retained for this failed run."),
+    "Missing README was not displayed."
+  )
+  expect_true(
+    any(result$output == "Actual error: Not recorded"),
+    "Missing FAILED error did not display as not recorded."
+  )
+  expect_true(
+    any(result$output ==
+      "- 09_manifest/GSE900401_run_manifest.tsv"),
+    "Existing manifest was not listed for support."
+  )
+  expect_true(
+    !any(grepl("GSE900401_run.log$", result$output)),
+    "Absent run log was listed for support."
+  )
+  expect_true(
+    !any(grepl("artifact_inventory.tsv$", result$output)),
+    "Absent artifact inventory was listed for support."
+  )
+  expect_true(
+    !any(grepl(paste0("04_scripts/", CANDIDATE_NAME), result$output)),
+    "Absent retained script was listed for support."
   )
 })
 

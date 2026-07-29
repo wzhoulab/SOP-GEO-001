@@ -5,18 +5,23 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-This tree contains the SOP-GEO-001 v0.6.4 Internal Stable Production Release.
-Formal release identity belongs only to `SOP_GEO_001_v0.6.4.R` obtained from
-the PI-approved annotated `v0.6.4` tag.
+This tree is the unreleased SOP-GEO-001 v0.6.5 development line. Its only
+current feature target is a read-only, post-failure `--doctor` viewer for the
+most recent retained failed run. It displays the existing failure README and a
+compact technical handoff from the canonical run manifest. It is not a
+preflight, new diagnosis engine or repair mode; it performs no network or
+current-environment inspection and creates no persistent record.
+The PI-approved annotated `v0.6.4` tag and `SOP_GEO_001_v0.6.4.R` remain the
+current Stable Production Release.
 
-- The release version is `0.6.4`, recorded in `VERSION`.
-- The formal CLI entry point is
-  `Rscript SOP_GEO_001_v0.6.4.R <GSE_ACCESSION>`; `--help` and `--version`
-  remain non-network informational actions.
+- The development version is `0.6.5-dev`, recorded in `VERSION`.
+- The development CLI entry point is
+  `Rscript SOP_GEO_001_v0.6.5-dev.R <GSE_ACCESSION>`; `--help`, `--version`
+  and `--doctor` remain non-network actions.
 - Production was simplified from 12,809 to 11,196 executable lines without
   changing the approved scientific contracts.
-- The default current-release runner passes 54/54 offline contracts. The
-  non-default historical gate passes 7/7 previously annotated releases.
+- The current offline suites cover the development executable. The non-default
+  historical gate fixes eight annotated releases through v0.6.4.
 - GSE164073, GSE325374 and GSE186775 were all accepted against the approved
   v0.6.3 development-candidate pre-promotion baselines, with zero scientific
   differences and zero format-only differences.

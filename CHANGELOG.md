@@ -2,6 +2,17 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 0.6.5-dev - unreleased
+
+- Began the v0.6.5 development line from annotated `v0.6.4`.
+- Replaced the provisional doctor diagnosis framework with a thin, read-only
+  viewer of the existing retained failure README and canonical run manifest.
+  The resulting technical handoff performs no preflight, repair, network or
+  current-environment inspection and creates no persistent record.
+- No scientific workflow, failure schema or normal-run behavior changed.
+- Retained v0.6.4 as the Stable Production Release; no real GEO run or v0.6.5
+  release action is part of this stage.
+
 ## 0.6.4 - 2026-07-28
 
 - Promoted formal `SOP_GEO_001_v0.6.4.R` from the approved release-preparation
