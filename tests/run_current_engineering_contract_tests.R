@@ -139,6 +139,38 @@ for (name in c(
 reference_api$run_id <- "synthetic_engineering_reference_install"
 reference_api$log_message <- function(...) invisible(NULL)
 
+selection_api <- new.env(parent = environment(api$main))
+extract_selection_local <- function(name) {
+  hits <- Filter(
+    function(expr) {
+      is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
+        identical(as.character(expr[[2L]]), name)
+    },
+    main_expressions
+  )
+  if (length(hits) != 1L) {
+    fail(
+      "Expected one current main-local selection helper ", name,
+      "; found ", length(hits), "."
+    )
+  }
+  eval(hits[[1L]], envir = selection_api)
+}
+for (name in c(
+  "%||%", "normalize_name", "safe_character",
+  "is_geo_expression_object", "geo_platform_id", "extract_geo_payload",
+  "classify_geo_object_assay_eligibility", "choose_geo_object",
+  "build_series_matrix_screening_source_decisions"
+)) {
+  extract_selection_local(name)
+}
+selection_api$is_geo_expression_object <- function(x) {
+  is.list(x) && !is.null(x$payload)
+}
+selection_api$geo_platform_id <- function(x) x$payload$platform_id
+selection_api$extract_geo_payload <- function(x) x$payload
+selection_api$log_message <- function(...) invisible(NULL)
+
 sha256_path <- function(path) {
   output <- system2(
     "sha256sum", shQuote(path), stdout = TRUE, stderr = TRUE
@@ -1458,6 +1490,153 @@ run_test("one Series SOFT header yields roster plus safe deduplicated inventory"
     parsed$audit$validation_status,
     c("accepted", "accepted_duplicate", "rejected", "ignored"),
     "Unsafe/duplicate URL audit changed."
+  )
+})
+
+run_test("multi-platform screening is order-independent and preserves the source-decision contract", function() {
+  make_object <- function(platform_id, metadata, features, samples) {
+    expression <- matrix(
+      seq_len(features * samples), nrow = features,
+      dimnames = list(
+        paste0("feature_", seq_len(features)),
+        paste0("GSM", seq_len(samples))
+      )
+    )
+    list(payload = list(
+      expr = expression,
+      metadata = metadata,
+      annotation = data.frame(
+        feature_id = rownames(expression), stringsAsFactors = FALSE
+      ),
+      platform_id = platform_id,
+      object_type = "ExpressionSet",
+      assay_name = "exprs"
+    ))
+  }
+  expression_metadata <- data.frame(
+    type = rep("RNA", 3L),
+    molecule_ch1 = rep("total RNA", 3L),
+    description = rep("Gene expression data from synthetic cells", 3L),
+    data_processing = rep(
+      "Microarray Suite 5.0 global scaling of expression values", 3L
+    ),
+    stringsAsFactors = FALSE
+  )
+  methylation_metadata <- data.frame(
+    type = rep("genomic", 2L),
+    molecule_ch1 = rep("genomic DNA", 2L),
+    molecule_ch2 = rep("genomic DNA", 2L),
+    description = rep("Differential methylation assay", 2L),
+    data_processing = rep(
+      "LOWESS normalized log2 Red signal/Green signal", 2L
+    ),
+    stringsAsFactors = FALSE
+  )
+  expression_object <- make_object(
+    "SYNTH_EXPR_ALPHA", expression_metadata, 4L, 3L
+  )
+  methylation_object <- make_object(
+    "SYNTH_METH_BETA", methylation_metadata, 9L, 2L
+  )
+  empty_root <- tempfile("selection_side_effect_")
+  dir.create(empty_root)
+  on.exit(unlink(empty_root, recursive = TRUE, force = TRUE), add = TRUE)
+  before <- list.files(empty_root, all.files = TRUE, no.. = TRUE)
+
+  forward <- selection_api$choose_geo_object(list(
+    expression_object, methylation_object
+  ))
+  reverse <- selection_api$choose_geo_object(list(
+    methylation_object, expression_object
+  ))
+  expect_identical(
+    forward$payload$platform_id, "SYNTH_EXPR_ALPHA",
+    "The unique expression object was not selected."
+  )
+  expect_identical(
+    reverse$payload$platform_id, "SYNTH_EXPR_ALPHA",
+    "Selection depended on platform order."
+  )
+  screening <- attr(forward, "sop_geo_object_screening", exact = TRUE)
+  expect_identical(
+    length(screening), 2L,
+    "The screening audit did not retain both synthetic objects."
+  )
+  statuses <- stats::setNames(
+    vapply(screening, `[[`, character(1), "status"),
+    vapply(screening, `[[`, character(1), "platform_id")
+  )
+  expect_identical(
+    unname(statuses[["SYNTH_EXPR_ALPHA"]]), "eligible_expression",
+    "Synthetic RNA-expression evidence was not eligible."
+  )
+  expect_identical(
+    unname(statuses[["SYNTH_METH_BETA"]]),
+    "explicitly_unsupported_nonexpression",
+    "Synthetic genomic methylation evidence was not excluded."
+  )
+  decisions <- selection_api$build_series_matrix_screening_source_decisions(
+    screening,
+    selected_platform_id = "SYNTH_EXPR_ALPHA",
+    selected_object_type = "ExpressionSet",
+    selected_assay_name = "exprs"
+  )
+  expect_identical(
+    colnames(decisions),
+    c(
+      "priority", "source", "available", "attempted", "status",
+      "selected", "detail"
+    ),
+    "Screening changed the existing source-decision input columns."
+  )
+  expect_identical(
+    decisions$status,
+    c("accepted", "excluded_unsupported_assay"),
+    "Accepted/excluded source-decision statuses changed."
+  )
+  expect_identical(
+    decisions$selected, c(TRUE, FALSE),
+    "The excluded methylation platform entered expression identity."
+  )
+  expect_true(
+    grepl("genomic-DNA", decisions$detail[[2L]], fixed = TRUE) &&
+      grepl("methylation-assay", decisions$detail[[2L]], fixed = TRUE) &&
+      !grepl(
+        "invalid|empty|corrupt", decisions$detail[[2L]],
+        ignore.case = TRUE
+      ),
+    "The exclusion detail did not preserve valid-but-unsupported semantics."
+  )
+
+  second_expression <- make_object(
+    "SYNTH_EXPR_GAMMA", expression_metadata[1:2, , drop = FALSE],
+    2L, 2L
+  )
+  expect_error(
+    function() selection_api$choose_geo_object(list(
+      expression_object, second_expression
+    )),
+    "Two eligible expression objects were selected by size or order."
+  )
+  unresolved <- make_object(
+    "SYNTH_UNRESOLVED_DELTA",
+    data.frame(
+      type = c("sample", "sample"),
+      description = c("treated", "control"),
+      data_processing = c("normalized", "normalized"),
+      stringsAsFactors = FALSE
+    ),
+    3L, 2L
+  )
+  expect_error(
+    function() selection_api$choose_geo_object(list(
+      expression_object, unresolved
+    )),
+    "A class-valid unresolved object was silently filtered."
+  )
+  expect_identical(
+    list.files(empty_root, all.files = TRUE, no.. = TRUE), before,
+    "Platform screening created a directory, report or other side effect."
   )
 })
 

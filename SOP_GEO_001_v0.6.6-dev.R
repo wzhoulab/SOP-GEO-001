@@ -5322,6 +5322,213 @@ extract_geo_payload <- function(x, preferred_assay = NULL) {
   )
 }
 
+classify_geo_object_assay_eligibility <- function(x) {
+  if (!is_geo_expression_object(x)) {
+    stop("Assay eligibility requires a GEO expression object.")
+  }
+
+  payload <- extract_geo_payload(x)
+  metadata <- as.data.frame(payload$metadata, stringsAsFactors = FALSE)
+  sample_count <- ncol(payload$expr)
+  feature_count <- nrow(payload$expr)
+  platform_id <- payload$platform_id %||% "unknown_GPL"
+  unresolved <- function(detail, expression_evidence = character(),
+                         unsupported_evidence = character()) {
+    list(
+      platform_id = platform_id,
+      status = "unresolved",
+      expression_evidence = expression_evidence,
+      unsupported_evidence = unsupported_evidence,
+      sample_count = as.integer(sample_count),
+      feature_count = as.integer(feature_count),
+      detail = detail
+    )
+  }
+
+  if (!sample_count || !feature_count) {
+    return(unresolved(
+      "The platform object has no feature-by-sample assay structure."
+    ))
+  }
+  if (!nrow(metadata) || nrow(metadata) != sample_count) {
+    return(unresolved(
+      paste0(
+        "Platform-specific sample metadata rows (", nrow(metadata),
+        ") do not match assay columns (", sample_count, ")."
+      )
+    ))
+  }
+
+  field_names <- colnames(metadata)
+  normalized_fields <- normalize_name(field_names)
+  matching_fields <- function(pattern) {
+    field_names[grepl(pattern, normalized_fields, perl = TRUE)]
+  }
+  substrate_fields <- matching_fields(
+    "^(type|molecule(ch[0-9]+)?|moleculetype(ch[0-9]+)?)$"
+  )
+  direct_assay_fields <- unique(c(
+    matching_fields(
+      paste0(
+        "^(assay|technology|librarystrategy|librarysource)(ch[0-9]+)?$"
+      )
+    ),
+    matching_fields(
+      paste0(
+        "^(description[0-9]*|dataprocessing[0-9]*|",
+        "platform(title|technology|description)[0-9]*)$"
+      )
+    )
+  ))
+  row_text <- function(fields) {
+    if (!length(fields)) return(rep("", nrow(metadata)))
+    vapply(seq_len(nrow(metadata)), function(i) {
+      values <- safe_character(unlist(
+        metadata[i, fields, drop = FALSE], use.names = FALSE
+      ))
+      paste(values[!is.na(values)], collapse = " ")
+    }, character(1))
+  }
+
+  substrate_text <- tolower(row_text(substrate_fields))
+  direct_assay_text <- tolower(row_text(direct_assay_fields))
+  rna_pattern <- paste0(
+    "(^|[^a-z])(",
+    "rna|mrna|messenger[[:space:]]+rna|total[[:space:]]+rna",
+    ")([^a-z]|$)"
+  )
+  genomic_dna_pattern <- paste0(
+    "(^|[^a-z])(",
+    "genomic([[:space:]]+dna)?|genomicdna",
+    ")([^a-z]|$)"
+  )
+  expression_pattern <- paste0(
+    "gene[[:space:]_-]*expression|expression[[:space:]_-]*profiling|",
+    "transcript(ome)?[[:space:]_-]*expression|expression[[:space:]_-]*microarray"
+  )
+  unsupported_pattern <- paste0(
+    "methylation|differential[[:space:]_-]*methylation|",
+    "cpg([[:space:]_-]*(array|profil|probe))?|bisulfite"
+  )
+  microarray_pattern <- paste0(
+    "microarray|microarray[[:space:]]+suite|mas[ ._-]*5|",
+    "affymetrix|oligonucleotide[[:space:]_-]*array"
+  )
+
+  rna_rows <- grepl(rna_pattern, substrate_text, perl = TRUE)
+  genomic_rows <- grepl(genomic_dna_pattern, substrate_text, perl = TRUE)
+  expression_rows <- grepl(
+    expression_pattern, direct_assay_text, perl = TRUE
+  )
+  unsupported_rows <- grepl(
+    unsupported_pattern, direct_assay_text, perl = TRUE
+  )
+  microarray_rows <- grepl(
+    microarray_pattern, direct_assay_text, perl = TRUE
+  )
+  complete_rna <- length(rna_rows) == sample_count && all(rna_rows)
+  complete_genomic <- length(genomic_rows) == sample_count &&
+    all(genomic_rows)
+  complete_expression <- length(expression_rows) == sample_count &&
+    all(expression_rows)
+  complete_unsupported <- length(unsupported_rows) == sample_count &&
+    all(unsupported_rows)
+  expression_evidence <- character()
+  unsupported_evidence <- character()
+  if (complete_rna) {
+    expression_evidence <- c(
+      expression_evidence,
+      paste0(
+        "Complete platform-specific RNA substrate evidence across ",
+        sample_count, "/", sample_count, " samples (fields: ",
+        paste(substrate_fields, collapse = ", "), ")."
+      )
+    )
+  }
+  if (complete_expression) {
+    expression_evidence <- c(
+      expression_evidence,
+      paste0(
+        "Complete platform-specific gene-expression evidence across ",
+        sample_count, "/", sample_count, " samples (fields: ",
+        paste(direct_assay_fields, collapse = ", "), ")."
+      )
+    )
+  }
+  if (length(microarray_rows) == sample_count && all(microarray_rows)) {
+    expression_evidence <- c(
+      expression_evidence,
+      paste0(
+        "Complete platform-specific microarray-method corroboration across ",
+        sample_count, "/", sample_count, " samples."
+      )
+    )
+  }
+  if (complete_genomic) {
+    unsupported_evidence <- c(
+      unsupported_evidence,
+      paste0(
+        "Complete platform-specific genomic-DNA substrate evidence across ",
+        sample_count, "/", sample_count, " samples (fields: ",
+        paste(substrate_fields, collapse = ", "), ")."
+      )
+    )
+  }
+  if (complete_unsupported) {
+    unsupported_evidence <- c(
+      unsupported_evidence,
+      paste0(
+        "Complete platform-specific methylation-assay evidence across ",
+        sample_count, "/", sample_count, " samples (fields: ",
+        paste(direct_assay_fields, collapse = ", "), ")."
+      )
+    )
+  }
+
+  expression_conflict <- any(genomic_rows) || any(unsupported_rows)
+  unsupported_conflict <- any(rna_rows) || any(expression_rows)
+  if (complete_rna && complete_expression && !expression_conflict) {
+    detail <- paste(expression_evidence, collapse = " ")
+    return(list(
+      platform_id = platform_id,
+      status = "eligible_expression",
+      expression_evidence = expression_evidence,
+      unsupported_evidence = unsupported_evidence,
+      sample_count = as.integer(sample_count),
+      feature_count = as.integer(feature_count),
+      detail = detail
+    ))
+  }
+  if (complete_genomic && complete_unsupported &&
+      !unsupported_conflict) {
+    detail <- paste(
+      c(
+        unsupported_evidence,
+        "The assay matrix is valid but outside the bulk-expression SOP."
+      ),
+      collapse = " "
+    )
+    return(list(
+      platform_id = platform_id,
+      status = "explicitly_unsupported_nonexpression",
+      expression_evidence = expression_evidence,
+      unsupported_evidence = unsupported_evidence,
+      sample_count = as.integer(sample_count),
+      feature_count = as.integer(feature_count),
+      detail = detail
+    ))
+  }
+
+  unresolved(
+    paste0(
+      "Platform-specific evidence did not establish one conflict-free ",
+      "expression or explicitly unsupported non-expression identity."
+    ),
+    expression_evidence = expression_evidence,
+    unsupported_evidence = unsupported_evidence
+  )
+}
+
 get_geo_series_objects <- function(accession, destination) {
   directory_url <- geo_series_matrix_directory_url(accession)
   matrix_files <- retry_network_request(
@@ -5534,6 +5741,20 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
   direct_assay_metadata_text <- ""
   object_metadata_text <- ""
   matrix_profile <- NULL
+  selected_eligibility <- if (!is.null(expression_object)) {
+    attr(expression_object, "sop_geo_object_eligibility", exact = TRUE)
+  } else {
+    NULL
+  }
+  platform_screened_expression <- is.list(selected_eligibility) &&
+    identical(selected_eligibility$status, "eligible_expression")
+  platform_specific_eligibility_text <- if (
+      platform_screened_expression
+  ) {
+    paste(selected_eligibility$expression_evidence, collapse = " ")
+  } else {
+    ""
+  }
 
   if (!is.null(expression_object)) {
     payload <- extract_geo_payload(expression_object)
@@ -5588,7 +5809,12 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
       assay_metadata_text <- paste(unlist(pd[, assay_cols, drop = FALSE]), collapse = " ")
     }
     direct_assay_metadata_text <- paste(
-      assay_metadata_text, series_assay_metadata_text
+      assay_metadata_text,
+      if (platform_screened_expression) {
+        platform_specific_eligibility_text
+      } else {
+        series_assay_metadata_text
+      }
     )
     if (nrow(payload$expr) && ncol(payload$expr)) matrix_profile <- profile_matrix(payload$expr)
   }
@@ -5659,6 +5885,20 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
 
   evidence <- character()
   if (isTRUE(ncbi_counts_available)) evidence <- c(evidence, "NCBI uniformly computed RNA-seq counts are available")
+  if (platform_screened_expression) {
+    evidence <- c(
+      evidence,
+      paste0(
+        "Platform-specific screening selected ",
+        selected_eligibility$platform_id,
+        " as the unique eligible expression platform"
+      ),
+      paste0(
+        "Mixed SuperSeries assay fields were retained as context only; ",
+        "platform-specific sample evidence controlled the selected assay identity"
+      )
+    )
+  }
   if (microarray_direct_assay) evidence <- c(evidence, "Direct GEO assay metadata explicitly identifies expression profiling by array")
   if (rnaseq_direct_assay) evidence <- c(evidence, "Direct GEO assay metadata explicitly identifies expression profiling by sequencing")
   if (microarray_narrative_mention) {
@@ -6588,6 +6828,36 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
   valid <- which(vapply(gse_objects, is_geo_expression_object, logical(1)))
   if (!length(valid)) return(NULL)
   if (length(valid) > 1L) {
+    screening <- lapply(valid, function(index) {
+      tryCatch(
+        classify_geo_object_assay_eligibility(gse_objects[[index]]),
+        error = function(e) {
+          list(
+            platform_id =
+              geo_platform_id(gse_objects[[index]]) %||% "unknown_GPL",
+            status = "unresolved",
+            expression_evidence = character(),
+            unsupported_evidence = character(),
+            sample_count = NA_integer_,
+            feature_count = NA_integer_,
+            detail = paste0(
+              "Platform-specific eligibility could not be evaluated: ",
+              conditionMessage(e)
+            )
+          )
+        }
+      )
+    })
+    for (result in screening) {
+      log_message(
+        "INFO",
+        "Series Matrix platform screening: platform=", result$platform_id,
+        "; status=", result$status,
+        "; samples=", result$sample_count,
+        "; features=", result$feature_count,
+        "; detail=", result$detail
+      )
+    }
     if (isTRUE(standardized_counts_available)) {
       log_message(
         "INFO",
@@ -6596,22 +6866,94 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
       )
       return(NULL)
     }
-    object_names <- names(gse_objects)[valid]
-    if (is.null(object_names) || any(!nzchar(object_names))) {
-      object_names <- vapply(
-        gse_objects[valid],
-        function(x) geo_platform_id(x) %||% "unknown_GPL",
-        character(1)
+    statuses <- vapply(screening, `[[`, character(1), "status")
+    eligible <- which(statuses == "eligible_expression")
+    unresolved <- which(statuses == "unresolved")
+    unsupported <- which(
+      statuses == "explicitly_unsupported_nonexpression"
+    )
+    if (length(eligible) == 1L && !length(unresolved) &&
+        length(unsupported) == length(screening) - 1L) {
+      selected <- gse_objects[[valid[eligible[[1L]]]]]
+      attr(selected, "sop_geo_object_screening") <- screening
+      attr(selected, "sop_geo_object_eligibility") <-
+        screening[[eligible[[1L]]]]
+      log_message(
+        "INFO",
+        "Selected unique eligible expression platform ",
+        screening[[eligible[[1L]]]]$platform_id,
+        "; explicitly unsupported non-expression platforms were not ",
+        "treated as expression sources."
       )
+      return(selected)
     }
+    status_text <- vapply(screening, function(result) {
+      paste0(result$platform_id, "=", result$status)
+    }, character(1))
     stop(
-      "Multiple GEO platform matrices were detected: ",
-      paste(object_names, collapse = ", "),
-      ". This pipeline will not silently discard platforms or merge incompatible ",
-      "matrices. Process each platform with a platform-aware workflow."
+      "Multiple GEO platform matrices remained unresolved after ",
+      "platform-specific assay screening: ",
+      paste(status_text, collapse = ", "),
+      ". The pipeline will not select by object order, sample count, feature ",
+      "count or platform identifier, and will not merge incompatible matrices."
     )
   }
   gse_objects[[valid[1]]]
+}
+
+build_series_matrix_screening_source_decisions <- function(
+    screening, selected_platform_id, selected_object_type,
+    selected_assay_name) {
+  if (is.null(screening) || !length(screening)) {
+    return(data.frame(
+      priority = integer(), source = character(), available = logical(),
+      attempted = logical(), status = character(), selected = logical(),
+      detail = character(), stringsAsFactors = FALSE
+    ))
+  }
+  rows <- lapply(screening, function(result) {
+    selected <- identical(result$platform_id, selected_platform_id) &&
+      identical(result$status, "eligible_expression")
+    status <- if (selected) {
+      "accepted"
+    } else if (identical(
+      result$status, "explicitly_unsupported_nonexpression"
+    )) {
+      "excluded_unsupported_assay"
+    } else {
+      stop(
+        "Successful Series Matrix routing retained an unresolved platform: ",
+        result$platform_id
+      )
+    }
+    detail <- if (selected) {
+      paste0(
+        "Selected for microarray; object=", selected_object_type,
+        ", assay=", selected_assay_name,
+        "; platform=", result$platform_id,
+        "; eligibility=eligible_expression; ", result$detail
+      )
+    } else {
+      paste0(
+        "platform=", result$platform_id,
+        "; eligibility=explicitly_unsupported_nonexpression; ",
+        result$detail
+      )
+    }
+    data.frame(
+      priority = 1L,
+      source = "GEO Series Matrix",
+      available = TRUE,
+      attempted = TRUE,
+      status = status,
+      selected = selected,
+      detail = detail,
+      stringsAsFactors = FALSE
+    )
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
 }
 
 primary_geo_object <- choose_geo_object(gse_list, ncbi_probe$available)
@@ -7655,11 +7997,31 @@ if (study_class$technology == "microarray") {
     platform_id = payload$platform_id, object_type = payload$object_type,
     assay_name = payload$assay_name
   )
-  record_source_decision(
-    1L, "GEO Series Matrix", TRUE, TRUE, "accepted", TRUE,
-    paste0("Selected for microarray; object=", payload$object_type,
-           ", assay=", payload$assay_name)
+  screening_decisions <- build_series_matrix_screening_source_decisions(
+    attr(
+      primary_geo_object, "sop_geo_object_screening", exact = TRUE
+    ),
+    selected_platform_id = payload$platform_id,
+    selected_object_type = payload$object_type,
+    selected_assay_name = payload$assay_name
   )
+  if (nrow(screening_decisions)) {
+    for (i in seq_len(nrow(screening_decisions))) {
+      decision <- screening_decisions[i, , drop = FALSE]
+      record_source_decision(
+        decision$priority[[1L]], decision$source[[1L]],
+        decision$available[[1L]], decision$attempted[[1L]],
+        decision$status[[1L]], decision$selected[[1L]],
+        decision$detail[[1L]]
+      )
+    }
+  } else {
+    record_source_decision(
+      1L, "GEO Series Matrix", TRUE, TRUE, "accepted", TRUE,
+      paste0("Selected for microarray; object=", payload$object_type,
+             ", assay=", payload$assay_name)
+    )
+  }
 } else if (study_class$technology == "rnaseq") {
   # Priority 1: NCBI uniformly computed raw counts.
   # Lower-priority ranking/payload preparation is lazy. A blocked priority-1

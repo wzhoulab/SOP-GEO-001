@@ -166,11 +166,14 @@ extract_local <- function(name) {
 }
 for (name in c(
   "%||%", "write_tsv", "normalize_name", "find_column", "safe_character",
+  "is_geo_expression_object", "geo_platform_id",
   "strip_ensembl_version", "is_ensembl_gene", "is_valid_entrez_id",
   "unique_scalar", "extract_gsm", "get_url_query_parameter",
   "audit_ncbi_rnaseq_links",
   "profile_matrix", "geo_object_metadata_entries", "extract_geo_payload",
-  "classify_study", "log2_metadata_pattern",
+  "classify_geo_object_assay_eligibility", "classify_study",
+  "choose_geo_object", "build_series_matrix_screening_source_decisions",
+  "log2_metadata_pattern",
   "extract_complete_log2_description_consensus",
   "quantile_normalization_pattern", "explicit_log_transformation_pattern",
   "classify_expression_scale", "assess_quantile_linear_microarray",
@@ -800,6 +803,166 @@ make_expression_object <- function(
     entries = entries
   )
 }
+
+run_test(
+  "platform-specific assay eligibility isolates one expression Matrix without hiding ambiguity",
+  function() {
+    science$extract_geo_payload <- function(x) x$payload
+    science$geo_object_metadata_entries <- function(x) x$entries
+    science$is_geo_expression_object <- function(x) {
+      is.list(x) && !is.null(x$payload)
+    }
+    science$geo_platform_id <- function(x) x$payload$platform_id
+    science$log_message <- function(...) invisible(NULL)
+    mixed_series_entries <- data.frame(
+      field = c(
+        "experimentData.other.type",
+        "experimentData.other.type",
+        "experimentData.title"
+      ),
+      value = c(
+        "Methylation profiling by genome tiling array",
+        "Expression profiling by array",
+        "Synthetic mixed-assay SuperSeries"
+      ),
+      stringsAsFactors = FALSE
+    )
+    expression_matrix <- matrix(
+      c(2.25, 4.10, 6.35, 10.60, 15.75, 19.93), nrow = 2,
+      dimnames = list(c("expr_f1", "expr_f2"), c("GSM1", "GSM2", "GSM3"))
+    )
+    expression_metadata <- data.frame(
+      geo_accession = colnames(expression_matrix),
+      type = "RNA",
+      molecule_ch1 = "total RNA",
+      description = "Gene expression data from synthetic cells",
+      data_processing =
+        "Microarray Suite version 5.0 (MAS 5.0) global scaling.",
+      stringsAsFactors = FALSE
+    )
+    expression_object <- make_expression_object(
+      expression_matrix, expression_metadata, mixed_series_entries,
+      "PLATFORM_EXPR_A"
+    )
+    methylation_matrix <- matrix(
+      c(-1.1, 0.1, 1.2, -0.8, 0.2, 0.9), nrow = 2,
+      dimnames = list(c("meth_f1", "meth_f2"), c("GSM4", "GSM5", "GSM6"))
+    )
+    methylation_metadata <- data.frame(
+      geo_accession = colnames(methylation_matrix),
+      type = "genomic",
+      molecule_ch1 = "genomic DNA",
+      molecule_ch2 = "genomic DNA",
+      description = "Differential methylation hybridization",
+      data_processing =
+        "LOWESS normalized log2 processed Red signal/Green signal.",
+      stringsAsFactors = FALSE
+    )
+    methylation_object <- make_expression_object(
+      methylation_matrix, methylation_metadata, mixed_series_entries,
+      "PLATFORM_METH_B"
+    )
+    expression_status <-
+      science$classify_geo_object_assay_eligibility(expression_object)
+    methylation_status <-
+      science$classify_geo_object_assay_eligibility(methylation_object)
+    expect_identical(
+      expression_status$status, "eligible_expression",
+      "Complete platform-specific RNA/expression evidence was not eligible."
+    )
+    expect_identical(
+      methylation_status$status,
+      "explicitly_unsupported_nonexpression",
+      "Genomic-DNA methylation evidence was not excluded as unsupported."
+    )
+
+    selected_forward <- science$choose_geo_object(
+      list(expression_object, methylation_object)
+    )
+    selected_reverse <- science$choose_geo_object(
+      list(methylation_object, expression_object)
+    )
+    expect_identical(
+      selected_forward$payload$platform_id, "PLATFORM_EXPR_A",
+      "The unique expression platform was not selected."
+    )
+    expect_identical(
+      selected_reverse$payload$platform_id, "PLATFORM_EXPR_A",
+      "Platform selection changed with object order."
+    )
+    screening <- attr(
+      selected_forward, "sop_geo_object_screening", exact = TRUE
+    )
+    expect_identical(
+      sort(vapply(screening, `[[`, character(1), "status")),
+      sort(c(
+        "eligible_expression",
+        "explicitly_unsupported_nonexpression"
+      )),
+      "The selected object did not retain the complete screening audit."
+    )
+    selected_class <- science$classify_study(selected_forward)
+    expect_true(
+      identical(selected_class$technology, "microarray") &&
+        identical(selected_class$confidence, "high") &&
+        !selected_class$unsupported_assay_detected,
+      paste0(
+        "Mixed SuperSeries types contaminated the selected platform's ",
+        "technology classification."
+      )
+    )
+
+    second_expression <- expression_object
+    second_expression$payload$platform_id <- "PLATFORM_EXPR_C"
+    second_expression$payload$expr <- rbind(
+      expression_matrix, expr_f3 = c(3, 4, 5)
+    )
+    expect_error(
+      function() science$choose_geo_object(
+        list(expression_object, second_expression)
+      ),
+      "Two eligible expression objects were not stopped."
+    )
+    unresolved_object <- make_expression_object(
+      expression_matrix,
+      data.frame(
+        geo_accession = colnames(expression_matrix),
+        type = "sample",
+        description = "Synthetic treated cells",
+        data_processing = "Normalized values",
+        stringsAsFactors = FALSE
+      ),
+      mixed_series_entries,
+      "PLATFORM_UNRESOLVED_D"
+    )
+    expect_identical(
+      science$classify_geo_object_assay_eligibility(
+        unresolved_object
+      )$status,
+      "unresolved",
+      "Incomplete assay evidence was not kept unresolved."
+    )
+    expect_error(
+      function() science$choose_geo_object(
+        list(expression_object, unresolved_object)
+      ),
+      "An unresolved object was silently discarded."
+    )
+    second_methylation <- methylation_object
+    second_methylation$payload$platform_id <- "PLATFORM_METH_E"
+    expect_error(
+      function() science$choose_geo_object(
+        list(methylation_object, second_methylation)
+      ),
+      "Multiple unsupported objects produced an expression selection."
+    )
+    expect_identical(
+      science$choose_geo_object(list(expression_object)),
+      expression_object,
+      "The single-object route was changed by multi-platform screening."
+    )
+  }
+)
 
 run_test(
   "technology classifier separates structured assay evidence, narrative and unsupported assays",
