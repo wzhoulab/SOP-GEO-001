@@ -110,6 +110,151 @@ run_retry <- function(sequence) {
   list(value = value, calls = calls, sleeps = sleeps)
 }
 
+main_expressions <- as.list(body(api$main))[-1L]
+reference_api <- new.env(parent = environment(api$main))
+extract_reference_local <- function(name) {
+  hits <- Filter(
+    function(expr) {
+      is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
+        identical(as.character(expr[[2L]]), name)
+    },
+    main_expressions
+  )
+  if (length(hits) != 1L) {
+    fail(
+      "Expected one current main-local reference helper ", name,
+      "; found ", length(hits), "."
+    )
+  }
+  eval(hits[[1L]], envir = reference_api)
+}
+for (name in c(
+  "safe_character", "strip_ensembl_version", "is_valid_entrez_id",
+  "annotation_reference_spec", "validate_annotation_snapshot_manifest",
+  "build_annotation_reference_index", "load_annotation_snapshot",
+  "inspect_annotation_reference_installation", "ensure_annotation_snapshot"
+)) {
+  extract_reference_local(name)
+}
+reference_api$run_id <- "synthetic_engineering_reference_install"
+reference_api$log_message <- function(...) invisible(NULL)
+
+sha256_path <- function(path) {
+  output <- system2(
+    "sha256sum", shQuote(path), stdout = TRUE, stderr = TRUE
+  )
+  status <- attr(output, "status")
+  if (!is.null(status) && status != 0L) fail("sha256sum failed: ", path)
+  strsplit(output[[1L]], "[[:space:]]+")[[1L]][[1L]]
+}
+
+REFERENCE_CANONICAL <- api$ANNOTATION_REFERENCE_CANONICAL_FILES
+REFERENCE_FIXTURE_ROOT <- file.path(
+  "tests", "fixtures", "annotation_reference"
+)
+REFERENCE_FIXTURE_SOURCES <- c(
+  file.path(
+    REFERENCE_FIXTURE_ROOT,
+    "ensembl110_human_gene_crosswalk_fixture.tsv"
+  ),
+  file.path(
+    REFERENCE_FIXTURE_ROOT,
+    "ensembl110_human_gene_crosswalk_fixture.manifest.tsv"
+  ),
+  file.path(
+    REFERENCE_FIXTURE_ROOT,
+    "ensembl110_mouse_gene_crosswalk_fixture.tsv"
+  ),
+  file.path(
+    REFERENCE_FIXTURE_ROOT,
+    "ensembl110_mouse_gene_crosswalk_fixture.manifest.tsv"
+  )
+)
+
+read_reference_manifest <- function(path) {
+  utils::read.delim(
+    path, stringsAsFactors = FALSE, check.names = FALSE,
+    quote = "", comment.char = "", colClasses = "character",
+    na.strings = character()
+  )
+}
+
+make_reference_fixture <- function(modifier = NULL, members = NULL) {
+  source_root <- tempfile("engineering_reference_source_")
+  dir.create(source_root)
+  copied <- file.copy(
+    REFERENCE_FIXTURE_SOURCES, file.path(source_root, REFERENCE_CANONICAL)
+  )
+  expect_true(all(copied), "Could not copy synthetic reference artifacts.")
+  if (!is.null(modifier)) modifier(source_root)
+  if (is.null(members)) members <- REFERENCE_CANONICAL
+  bundle <- tempfile("engineering_reference_", fileext = ".tar.gz")
+  previous <- setwd(source_root)
+  on.exit(setwd(previous), add = TRUE)
+  utils::tar(bundle, files = members, compression = "gzip", tar = "tar")
+  manifests <- lapply(c("human", "mouse"), function(species) {
+    path <- file.path(
+      source_root,
+      paste0("ensembl110_", species, "_gene_crosswalk.manifest.tsv")
+    )
+    table <- read_reference_manifest(path)
+    value <- stats::setNames(table$value, table$field)
+    list(
+      snapshot_id = unname(value[["snapshot_id"]]),
+      schema_version = unname(value[["schema_version"]]),
+      ensembl_release = unname(value[["ensembl_release"]]),
+      species = unname(value[["species"]]),
+      dataset = unname(value[["dataset"]]),
+      official_symbol_attribute =
+        unname(value[["official_symbol_attribute"]]),
+      expected_row_count = as.integer(value[["row_count"]]),
+      expected_snapshot_sha256 = unname(value[["file_sha256"]]),
+      expected_manifest_sha256 = sha256_path(path)
+    )
+  })
+  names(manifests) <- c("human", "mouse")
+  list(
+    source_root = source_root,
+    bundle = bundle,
+    bundle_specs = manifests,
+    canonical_sha256 = stats::setNames(
+      vapply(
+        file.path(source_root, REFERENCE_CANONICAL),
+        sha256_path, character(1)
+      ),
+      REFERENCE_CANONICAL
+    )
+  )
+}
+
+reference_fixture_spec <- function(fixture, species, reference_root) {
+  selected <- fixture$bundle_specs[[species]]
+  stem <- paste0("ensembl110_", species, "_gene_crosswalk")
+  c(selected, list(
+    reference_id = api$ANNOTATION_REFERENCE_ID,
+    archive_host = api$ANNOTATION_REFERENCE_HOST,
+    snapshot_path = file.path(reference_root, paste0(stem, ".tsv")),
+    manifest_path = file.path(
+      reference_root, paste0(stem, ".manifest.tsv")
+    ),
+    bundle_specs = fixture$bundle_specs,
+    canonical_sha256 = fixture$canonical_sha256
+  ))
+}
+
+copy_bundle_downloader <- function(bundle_path, counter = NULL) {
+  force(bundle_path)
+  force(counter)
+  function(url, destination, resource_role, ...) {
+    if (!is.null(counter)) counter$calls <- counter$calls + 1L
+    dir.create(dirname(destination), recursive = TRUE, showWarnings = FALSE)
+    if (!file.copy(bundle_path, destination)) {
+      fail("Synthetic reference bundle copy failed.")
+    }
+    destination
+  }
+}
+
 run_test("current release parses and sources without side effects", function() {
   expect_true(length(parse(CANDIDATE)) > 0L, "Candidate parsed to no expressions.")
   expect_identical(source_output, character(), "Sourcing wrote stdout.")
@@ -789,6 +934,499 @@ run_test("failed download removes part and never publishes destination", functio
   expect_true(!file.exists(destination), "Failed download published destination.")
   expect_true(!file.exists(paste0(destination, ".part")), "Failed part remains.")
 })
+
+run_test(
+  "annotation reference installation is atomic, bounded, strict and reusable",
+  function() {
+    fixtures <- list()
+    parents <- character()
+    remember_fixture <- function(fixture) {
+      fixtures[[length(fixtures) + 1L]] <<- fixture
+      fixture
+    }
+    remember_parent <- function(prefix) {
+      parent <- tempfile(prefix)
+      dir.create(parent)
+      parents <<- c(parents, parent)
+      parent
+    }
+    on.exit({
+      for (fixture in fixtures) {
+        unlink(c(fixture$source_root, fixture$bundle),
+               recursive = TRUE, force = TRUE)
+      }
+      unlink(parents, recursive = TRUE, force = TRUE)
+    }, add = TRUE)
+    assert_clean_parent <- function(parent, reference_name = "annotation") {
+      entries <- list.files(parent, all.files = TRUE, no.. = TRUE)
+      expect_true(
+        all(entries %in% reference_name),
+        paste0(
+          "Reference installation residue remained: ",
+          paste(setdiff(entries, reference_name), collapse = ", ")
+        )
+      )
+      expect_true(
+        !any(grepl(
+          "backup|archive|[.]part$|^[.]annotation_reference_install_",
+          entries, ignore.case = TRUE, perl = TRUE
+        )),
+        "Reference installation retained backup/archive/part/temp state."
+      )
+    }
+
+    production_human <- reference_api$annotation_reference_spec(
+      "human", tempfile("production_human_reference_")
+    )
+    production_mouse <- reference_api$annotation_reference_spec(
+      "mouse", tempfile("production_mouse_reference_")
+    )
+    expect_identical(
+      c(
+        production_human$expected_row_count,
+        production_mouse$expected_row_count
+      ),
+      c(75739L, 57286L),
+      "Pinned annotation row-count identity changed."
+    )
+    observed_pinned_sha <- as.character(c(
+      production_human$expected_snapshot_sha256,
+      production_human$expected_manifest_sha256,
+      production_mouse$expected_snapshot_sha256,
+      production_mouse$expected_manifest_sha256
+    ))
+    expected_pinned_sha <- c(
+      "5b9de1572db5cfecedbee00295ab7736e2c313ce209a3b0d2ac2ae67017fc788",
+      "7bf6abdf3287b4a409b640a965dc54acbeb23ba7db443a522221fdbfbfd05904",
+      "b3b08ca0b51a66be658d4c93cd817426c50d3568eb0294914f1e41f5822d2d74",
+      "80599d106e4e747d38bab5710a02dbd774222c795f8f774ab1c2ed076f51cf97"
+    )
+    expect_true(
+      length(observed_pinned_sha) == 4L &&
+        all(unname(observed_pinned_sha) == expected_pinned_sha),
+      "Pinned annotation artifact SHA-256 identity changed."
+    )
+    release_asset_url <- paste0(
+      "https://release-assets.githubusercontent.com/",
+      "github-production-release-asset/1316741226/",
+      "0137c141-eb49-46d0-9982-d71bcfed7111",
+      "?signed=synthetic"
+    )
+    expect_true(
+      api$approved_annotation_reference_bundle_url(
+        api$ANNOTATION_REFERENCE_BUNDLE_URL
+      ),
+      "Canonical annotation bundle URL was rejected."
+    )
+    expect_true(
+      api$approved_annotation_reference_bundle_url(release_asset_url),
+      "Approved GitHub release-asset redirect was rejected."
+    )
+    rejected_bundle_urls <- c(
+      sub("^https:", "http:", release_asset_url),
+      sub(
+        "release-assets[.]githubusercontent[.]com",
+        "release-assets.githubusercontent.com.evil.example",
+        release_asset_url
+      ),
+      paste0(
+        "https://release-assets.githubusercontent.com/",
+        "github-production-release-asset/999/",
+        "0137c141-eb49-46d0-9982-d71bcfed7111"
+      ),
+      sub(
+        "release-assets[.]githubusercontent[.]com",
+        "raw.githubusercontent.com",
+        release_asset_url
+      ),
+      paste0(
+        "https://github.com/wzhoulab/other-repository/releases/download/",
+        "annotation-r110-v1/ensembl110_gene_crosswalk_bundle_v1.tar.gz"
+      ),
+      paste0(release_asset_url, "#fragment"),
+      paste0(
+        "https://user@release-assets.githubusercontent.com/",
+        "github-production-release-asset/1316741226/",
+        "0137c141-eb49-46d0-9982-d71bcfed7111"
+      )
+    )
+    expect_true(
+      all(!vapply(
+        rejected_bundle_urls,
+        api$approved_annotation_reference_bundle_url,
+        logical(1)
+      )),
+      "Unapproved annotation bundle URL or redirect was accepted."
+    )
+
+    valid <- remember_fixture(make_reference_fixture())
+    valid_sha <- sha256_path(valid$bundle)
+    redirect_parent <- remember_parent("engineering_reference_redirect_")
+    redirect_root <- file.path(redirect_parent, "annotation")
+    redirect_calls <- 0L
+    redirect_downloader <- function(
+        url, destination, resource_role, approved_url_fn, ...) {
+      api$download_network_file(
+        url, destination, resource_role,
+        approved_url_fn = approved_url_fn,
+        perform_fn = function(request_url, part_path, attempt) {
+          redirect_calls <<- redirect_calls + 1L
+          expect_identical(
+            request_url, api$ANNOTATION_REFERENCE_BUNDLE_URL,
+            "Annotation download did not request the canonical URL."
+          )
+          expect_true(
+            approved_url_fn(release_asset_url),
+            "Annotation download rejected its approved effective URL."
+          )
+          if (!file.copy(valid$bundle, part_path)) {
+            fail("Redirect fixture copy failed.")
+          }
+          200L
+        }
+      )
+    }
+    redirect_result <- reference_api$ensure_annotation_snapshot(
+      reference_fixture_spec(valid, "human", redirect_root),
+      redirect_root,
+      bundle_sha256 = valid_sha,
+      downloader = redirect_downloader
+    )
+    expect_identical(
+      redirect_result$status, "available",
+      "Approved release-asset redirect installation failed."
+    )
+    expect_identical(
+      redirect_calls, 1L,
+      "Approved release-asset redirect request count changed."
+    )
+    assert_clean_parent(redirect_parent)
+
+    missing_parent <- remember_parent("engineering_reference_missing_")
+    missing_root <- file.path(missing_parent, "annotation")
+    install_calls <- new.env(parent = emptyenv())
+    install_calls$calls <- 0L
+    installed <- reference_api$ensure_annotation_snapshot(
+      reference_fixture_spec(valid, "human", missing_root),
+      missing_root,
+      bundle_sha256 = valid_sha,
+      downloader = copy_bundle_downloader(valid$bundle, install_calls)
+    )
+    expect_identical(
+      installed$status, "available",
+      "Missing annotation reference did not install."
+    )
+    expect_identical(
+      install_calls$calls, 1L,
+      "Missing annotation reference download count changed."
+    )
+    expect_identical(
+      sort(list.files(missing_root)), sort(REFERENCE_CANONICAL),
+      "Installed reference file set changed."
+    )
+    fixed_time <- as.POSIXct("2001-01-01 00:00:00", tz = "UTC")
+    installed_paths <- file.path(missing_root, REFERENCE_CANONICAL)
+    Sys.setFileTime(installed_paths, fixed_time)
+    hashes_before <- vapply(installed_paths, sha256_path, character(1))
+    times_before <- file.info(installed_paths)$mtime
+    reused <- reference_api$ensure_annotation_snapshot(
+      reference_fixture_spec(valid, "human", missing_root),
+      missing_root,
+      bundle_sha256 = valid_sha,
+      downloader = function(...) fail("Local valid reference downloaded again.")
+    )
+    expect_identical(reused$status, "available", "Local valid reference failed.")
+    expect_identical(
+      vapply(installed_paths, sha256_path, character(1)), hashes_before,
+      "Local valid reference bytes changed."
+    )
+    expect_identical(
+      file.info(installed_paths)$mtime, times_before,
+      "Local valid reference files were rewritten."
+    )
+    assert_clean_parent(missing_parent)
+
+    incomplete_parent <- remember_parent("engineering_reference_incomplete_")
+    incomplete_root <- file.path(incomplete_parent, "annotation")
+    dir.create(incomplete_root)
+    file.copy(
+      file.path(valid$source_root, REFERENCE_CANONICAL[[1L]]),
+      file.path(incomplete_root, REFERENCE_CANONICAL[[1L]])
+    )
+    replaced_incomplete <- reference_api$ensure_annotation_snapshot(
+      reference_fixture_spec(valid, "human", incomplete_root),
+      incomplete_root,
+      bundle_sha256 = valid_sha,
+      downloader = copy_bundle_downloader(valid$bundle)
+    )
+    expect_identical(
+      replaced_incomplete$status, "available",
+      "Incomplete reference was not replaced."
+    )
+    expect_identical(
+      sort(list.files(incomplete_root)), sort(REFERENCE_CANONICAL),
+      "Incomplete reference replacement did not publish the canonical set."
+    )
+    assert_clean_parent(incomplete_parent)
+
+    corrupt_parent <- remember_parent("engineering_reference_corrupt_")
+    corrupt_root <- file.path(corrupt_parent, "annotation")
+    reference_api$ensure_annotation_snapshot(
+      reference_fixture_spec(valid, "human", corrupt_root),
+      corrupt_root,
+      bundle_sha256 = valid_sha,
+      downloader = copy_bundle_downloader(valid$bundle)
+    )
+    cat(
+      "\ncorrupt\n",
+      file = file.path(corrupt_root, REFERENCE_CANONICAL[[1L]]),
+      append = TRUE
+    )
+    replaced_corrupt <- reference_api$ensure_annotation_snapshot(
+      reference_fixture_spec(valid, "human", corrupt_root),
+      corrupt_root,
+      bundle_sha256 = valid_sha,
+      downloader = copy_bundle_downloader(valid$bundle)
+    )
+    expect_identical(
+      replaced_corrupt$status, "available",
+      "Corrupt reference was not replaced."
+    )
+    expect_identical(
+      sha256_path(file.path(corrupt_root, REFERENCE_CANONICAL[[1L]])),
+      valid$canonical_sha256[[REFERENCE_CANONICAL[[1L]]]],
+      "Corrupt reference bytes survived replacement."
+    )
+    assert_clean_parent(corrupt_parent)
+
+    partial_condition <- structure(
+      list(
+        message = paste0(
+          "Transferred a partial file:\n",
+          "end of response with 100 bytes missing"
+        ),
+        call = NULL, url = api$ANNOTATION_REFERENCE_BUNDLE_URL
+      ),
+      class = c("httr2_failure", "curl_error", "error", "condition")
+    )
+    retry_parent <- remember_parent("engineering_reference_retry_")
+    retry_root <- file.path(retry_parent, "annotation")
+    retry_calls <- 0L
+    retry_sleeps <- numeric()
+    retry_logs <- character()
+    retry_downloader <- function(
+        url, destination, resource_role, logger_fn, approved_url_fn, ...) {
+      api$download_network_file(
+        url, destination, resource_role,
+        approved_url_fn = approved_url_fn,
+        sleep_fn = function(seconds) {
+          retry_sleeps <<- c(retry_sleeps, seconds)
+        },
+        logger_fn = function(line) retry_logs <<- c(retry_logs, line),
+        perform_fn = function(request_url, part_path, attempt) {
+          retry_calls <<- retry_calls + 1L
+          if (attempt == 1L) stop(partial_condition)
+          if (!file.copy(valid$bundle, part_path)) {
+            fail("Retry fixture copy failed.")
+          }
+          200L
+        }
+      )
+    }
+    retry_result <- reference_api$ensure_annotation_snapshot(
+      reference_fixture_spec(valid, "human", retry_root),
+      retry_root,
+      bundle_sha256 = valid_sha,
+      downloader = retry_downloader
+    )
+    expect_identical(retry_result$status, "available", "Retry install failed.")
+    expect_identical(retry_calls, 2L, "Partial transfer did not retry once.")
+    expect_identical(retry_sleeps, 3, "Partial transfer wait changed.")
+    expect_identical(
+      sub(".*result=", "", retry_logs), c("retrying", "success"),
+      "Annotation retry log sequence changed."
+    )
+    assert_clean_parent(retry_parent)
+
+    exhausted_parent <- remember_parent("engineering_reference_exhausted_")
+    exhausted_root <- file.path(exhausted_parent, "annotation")
+    exhausted_calls <- 0L
+    exhausted_downloader <- function(
+        url, destination, resource_role, logger_fn, approved_url_fn, ...) {
+      api$download_network_file(
+        url, destination, resource_role,
+        approved_url_fn = approved_url_fn,
+        sleep_fn = function(seconds) invisible(NULL),
+        logger_fn = function(line) invisible(NULL),
+        perform_fn = function(request_url, part_path, attempt) {
+          exhausted_calls <<- exhausted_calls + 1L
+          stop(partial_condition)
+        }
+      )
+    }
+    exhausted <- expect_error(
+      function() reference_api$ensure_annotation_snapshot(
+        reference_fixture_spec(valid, "human", exhausted_root),
+        exhausted_root,
+        bundle_sha256 = valid_sha,
+        downloader = exhausted_downloader
+      ),
+      "Exhausted annotation transport failure was accepted."
+    )
+    expect_true(
+      inherits(exhausted, "sop_geo_external_access_failure"),
+      "Exhausted annotation failure lost external-access class."
+    )
+    expect_identical(exhausted_calls, 2L, "Exhausted request count changed.")
+    expect_true(
+      !dir.exists(exhausted_root),
+      "Exhausted annotation failure published a candidate."
+    )
+    assert_clean_parent(exhausted_parent, reference_name = character())
+
+    rejection_cases <- list(
+      wrong_bundle_sha = list(fixture = valid, sha = paste(rep("0", 64L), collapse = "")),
+      missing_entry = {
+        fixture <- remember_fixture(make_reference_fixture(
+          members = REFERENCE_CANONICAL[-4L]
+        ))
+        list(fixture = fixture, sha = sha256_path(fixture$bundle))
+      },
+      extra_entry = {
+        fixture <- remember_fixture(make_reference_fixture(
+          modifier = function(root) writeLines(
+            "extra", file.path(root, "extra.txt")
+          ),
+          members = c(REFERENCE_CANONICAL, "extra.txt")
+        ))
+        list(fixture = fixture, sha = sha256_path(fixture$bundle))
+      },
+      extracted_symlink = {
+        fixture <- remember_fixture(make_reference_fixture(
+          modifier = function(root) {
+            target <- file.path(root, REFERENCE_CANONICAL[[2L]])
+            link <- file.path(root, REFERENCE_CANONICAL[[4L]])
+            unlink(link)
+            if (!file.symlink(target, link)) fail("Could not create symlink fixture.")
+          }
+        ))
+        list(fixture = fixture, sha = sha256_path(fixture$bundle))
+      },
+      invalid_mouse = {
+        fixture <- remember_fixture(make_reference_fixture(
+          modifier = function(root) {
+            mouse_path <- file.path(root, REFERENCE_CANONICAL[[3L]])
+            mouse <- utils::read.delim(
+              mouse_path, stringsAsFactors = FALSE, check.names = FALSE
+            )
+            mouse$description <- NULL
+            utils::write.table(
+              mouse, mouse_path, sep = "\t", quote = FALSE,
+              row.names = FALSE, col.names = TRUE, na = "", eol = "\n"
+            )
+            manifest_path <- file.path(root, REFERENCE_CANONICAL[[4L]])
+            manifest <- read_reference_manifest(manifest_path)
+            manifest$value[manifest$field == "file_sha256"] <-
+              sha256_path(mouse_path)
+            utils::write.table(
+              manifest, manifest_path, sep = "\t", quote = FALSE,
+              row.names = FALSE, col.names = TRUE, eol = "\n"
+            )
+          }
+        ))
+        list(fixture = fixture, sha = sha256_path(fixture$bundle))
+      }
+    )
+
+    traversal <- remember_fixture(make_reference_fixture(
+      modifier = function(root) writeLines(
+        "escape", file.path(root, "escape.txt")
+      ),
+      members = c(REFERENCE_CANONICAL, "escape.txt")
+    ))
+    previous <- setwd(traversal$source_root)
+    traversal_status <- system2(
+      "tar",
+      c(
+        "-czf", shQuote(traversal$bundle),
+        shQuote("--transform=s|escape[.]txt|../escape.txt|"),
+        REFERENCE_CANONICAL, "escape.txt"
+      )
+    )
+    setwd(previous)
+    expect_identical(
+      traversal_status, 0L, "Could not create path-traversal archive fixture."
+    )
+    rejection_cases$path_traversal <- list(
+      fixture = traversal, sha = sha256_path(traversal$bundle)
+    )
+
+    for (case_name in names(rejection_cases)) {
+      case <- rejection_cases[[case_name]]
+      parent <- remember_parent(paste0("engineering_reference_", case_name, "_"))
+      root <- file.path(parent, "annotation")
+      error <- expect_error(
+        function() reference_api$ensure_annotation_snapshot(
+          reference_fixture_spec(case$fixture, "human", root),
+          root,
+          bundle_sha256 = case$sha,
+          downloader = copy_bundle_downloader(case$fixture$bundle)
+        ),
+        paste0("Invalid bundle was accepted: ", case_name)
+      )
+      expect_true(
+        !dir.exists(root),
+        paste0("Invalid bundle published a candidate: ", case_name)
+      )
+      assert_clean_parent(parent, reference_name = character())
+    }
+
+    unsafe_parent <- remember_parent("engineering_reference_unsafe_")
+    unsafe_root <- file.path(unsafe_parent, "annotation")
+    dir.create(unsafe_root)
+    unknown_path <- file.path(unsafe_root, "user_notes.txt")
+    writeLines("must remain", unknown_path)
+    unsafe_calls <- new.env(parent = emptyenv())
+    unsafe_calls$calls <- 0L
+    expect_error(
+      function() reference_api$ensure_annotation_snapshot(
+        reference_fixture_spec(valid, "human", unsafe_root),
+        unsafe_root,
+        bundle_sha256 = valid_sha,
+        downloader = copy_bundle_downloader(valid$bundle, unsafe_calls)
+      ),
+      "Unsafe extra reference entry was overwritten."
+    )
+    expect_identical(
+      unsafe_calls$calls, 0L,
+      "Unsafe extra reference entry reached the downloader."
+    )
+    expect_true(file.exists(unknown_path), "Unsafe user file was deleted.")
+
+    lock_parent <- remember_parent("engineering_reference_lock_")
+    lock_root <- file.path(lock_parent, "annotation")
+    lock_path <- file.path(
+      lock_parent, ".SOP_GEO_annotation_reference_install.lock"
+    )
+    dir.create(lock_path)
+    lock_calls <- new.env(parent = emptyenv())
+    lock_calls$calls <- 0L
+    expect_error(
+      function() reference_api$ensure_annotation_snapshot(
+        reference_fixture_spec(valid, "human", lock_root),
+        lock_root,
+        bundle_sha256 = valid_sha,
+        downloader = copy_bundle_downloader(valid$bundle, lock_calls)
+      ),
+      "Existing annotation install lock was ignored."
+    )
+    expect_identical(
+      lock_calls$calls, 0L,
+      "Existing annotation install lock reached the downloader."
+    )
+    expect_true(dir.exists(lock_path), "Pre-existing install lock was deleted.")
+  }
+)
 
 run_test("one Series SOFT header yields roster plus safe deduplicated inventory", function() {
   lines <- c(

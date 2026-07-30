@@ -241,6 +241,22 @@ ANNOTATION_REFERENCE_ROOT <- Sys.getenv(
   "SOP_GEO_ANNOTATION_REFERENCE_ROOT",
   unset = file.path(LAB_PROJECT_ROOT, "Reference_Data", "annotation")
 )
+ANNOTATION_REFERENCE_BUNDLE_URL <-
+  paste0(
+    "https://github.com/wzhoulab/annotation-reference-artifacts/",
+    "releases/download/annotation-r110-v1/",
+    "ensembl110_gene_crosswalk_bundle_v1.tar.gz"
+  )
+ANNOTATION_REFERENCE_BUNDLE_FILENAME <-
+  "ensembl110_gene_crosswalk_bundle_v1.tar.gz"
+ANNOTATION_REFERENCE_BUNDLE_SHA256 <-
+  "1ea3f03fc2c92bfaf38f0f9b966c7d438711b35ca69a4cc1fc69c05a3d441763"
+ANNOTATION_REFERENCE_CANONICAL_FILES <- c(
+  "ensembl110_human_gene_crosswalk.tsv",
+  "ensembl110_human_gene_crosswalk.manifest.tsv",
+  "ensembl110_mouse_gene_crosswalk.tsv",
+  "ensembl110_mouse_gene_crosswalk.manifest.tsv"
+)
 MAX_SUPPLEMENTARY_CANDIDATES <- 10L
 
 # Existing finalized results are protected by default. When a maintainer sets
@@ -684,6 +700,28 @@ approved_ncbi_geo_url <- function(url) {
   ) && startsWith(path, "/geo/")
 }
 
+approved_annotation_reference_bundle_url <- function(url) {
+  if (!is.character(url) || length(url) != 1L || is.na(url)) return(FALSE)
+  if (identical(url, ANNOTATION_REFERENCE_BUNDLE_URL)) return(TRUE)
+  match <- regexec(
+    "^https://([^/?#]+)(/[^?#]*)?(?:\\?[^#]*)?$",
+    url, perl = TRUE
+  )
+  fields <- regmatches(url, match)[[1L]]
+  if (length(fields) != 3L ||
+      !identical(fields[[2L]], "release-assets.githubusercontent.com")) {
+    return(FALSE)
+  }
+  grepl(
+    paste0(
+      "^/github-production-release-asset/1316741226/",
+      "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-",
+      "[0-9a-f]{4}-[0-9a-f]{12}$"
+    ),
+    fields[[3L]], perl = TRUE
+  )
+}
+
 network_condition_http_status <- function(error) {
   candidates <- suppressWarnings(as.integer(c(
     tryCatch(error$status, error = function(e) NA_integer_),
@@ -710,7 +748,11 @@ network_condition_url <- function(error, fallback_url) {
   if (length(candidates)) candidates[[1L]] else fallback_url
 }
 
-network_condition_info <- function(error, fallback_url) {
+network_condition_info <- function(
+    error, fallback_url, approved_url_fn = approved_ncbi_geo_url) {
+  if (!is.function(approved_url_fn)) {
+    stop("Network acquisition approved-URL predicate must be a function.")
+  }
   status <- network_condition_http_status(error)
   actual_url <- network_condition_url(error, fallback_url)
   detail <- tolower(conditionMessage(error))
@@ -730,7 +772,7 @@ network_condition_info <- function(error, fallback_url) {
   )
   network_failure <- !is.na(status) || recognized_transport
   resource_absent <- !is.na(status) && status %in% c(404L, 410L)
-  retryable <- approved_ncbi_geo_url(actual_url) && (
+  retryable <- approved_url_fn(actual_url) && (
     (!is.na(status) && status %in% c(
       403L, 408L, 429L, 500L, 502L, 503L, 504L
     )) || recognized_transport
@@ -786,9 +828,12 @@ network_acquisition_log_line <- function(resource_role, attempt, result,
 
 retry_network_request <- function(
     resource_role, url, operation_fn, sleep_fn = Sys.sleep,
-    logger_fn = NULL) {
-  if (!approved_ncbi_geo_url(url)) {
-    stop("Network acquisition URL is not an approved public NCBI/GEO HTTPS URL.")
+    logger_fn = NULL, approved_url_fn = approved_ncbi_geo_url) {
+  if (!is.function(approved_url_fn)) {
+    stop("Network acquisition approved-URL predicate must be a function.")
+  }
+  if (!approved_url_fn(url)) {
+    stop("Network acquisition URL is not approved for this resource.")
   }
   if (!is.character(resource_role) || length(resource_role) != 1L ||
       is.na(resource_role) || !nzchar(resource_role)) {
@@ -816,7 +861,7 @@ retry_network_request <- function(
       return(result)
     }
 
-    info <- network_condition_info(result, url)
+    info <- network_condition_info(result, url, approved_url_fn)
     if (!isTRUE(info$network_failure)) stop(result)
     if (isTRUE(info$retryable) && attempt == 1L) {
       emit(network_acquisition_log_line(
@@ -837,7 +882,11 @@ retry_network_request <- function(
 
 download_network_file <- function(
     url, destination, resource_role, sleep_fn = Sys.sleep,
-    logger_fn = NULL, perform_fn = NULL) {
+    logger_fn = NULL, perform_fn = NULL,
+    approved_url_fn = approved_ncbi_geo_url) {
+  if (!is.function(approved_url_fn)) {
+    stop("Network acquisition approved-URL predicate must be a function.")
+  }
   if (file.exists(destination) && !dir.exists(destination) &&
       isTRUE(file.info(destination)$size > 0)) {
     if (!is.null(logger_fn)) {
@@ -856,7 +905,7 @@ download_network_file <- function(
       request <- httr2::request(request_url)
       request <- httr2::req_timeout(request, timeout_seconds)
       response <- httr2::req_perform(request, path = part_path)
-      if (!approved_ncbi_geo_url(httr2::resp_url(response))) {
+      if (!approved_url_fn(httr2::resp_url(response))) {
         stop("Network acquisition redirected to an unapproved URL.")
       }
       httr2::resp_status(response)
@@ -870,6 +919,7 @@ download_network_file <- function(
     url = url,
     sleep_fn = sleep_fn,
     logger_fn = logger_fn,
+    approved_url_fn = approved_url_fn,
     operation_fn = function(attempt) {
       if (file.exists(part_path)) unlink(part_path)
       completed <- FALSE
@@ -4453,27 +4503,56 @@ annotation_reference_spec <- function(species,
       !species %in% c("human", "mouse")) {
     return(NULL)
   }
-  human <- identical(species, "human")
-  stem <- paste0("ensembl110_", species, "_gene_crosswalk")
-  list(
-    reference_id = ANNOTATION_REFERENCE_ID,
-    snapshot_id = paste0(
-      "ensembl-r110-", species, "-gene-crosswalk-v1"
+  bundle_specs <- list(
+    human = list(
+      snapshot_id = "ensembl-r110-human-gene-crosswalk-v1",
+      schema_version = ANNOTATION_REFERENCE_SCHEMA_VERSION,
+      ensembl_release = ANNOTATION_REFERENCE_RELEASE,
+      species = "human",
+      dataset = "hsapiens_gene_ensembl",
+      official_symbol_attribute = "hgnc_symbol",
+      official_symbol_authority = "HGNC",
+      expected_row_count = 75739L,
+      expected_snapshot_sha256 =
+        "5b9de1572db5cfecedbee00295ab7736e2c313ce209a3b0d2ac2ae67017fc788",
+      expected_manifest_sha256 =
+        "7bf6abdf3287b4a409b640a965dc54acbeb23ba7db443a522221fdbfbfd05904"
     ),
-    schema_version = ANNOTATION_REFERENCE_SCHEMA_VERSION,
-    ensembl_release = ANNOTATION_REFERENCE_RELEASE,
-    species = species,
-    dataset = if (human) {
-      "hsapiens_gene_ensembl"
-    } else {
-      "mmusculus_gene_ensembl"
-    },
-    official_symbol_attribute = if (human) "hgnc_symbol" else "mgi_symbol",
-    official_symbol_authority = if (human) "HGNC" else "MGI",
+    mouse = list(
+      snapshot_id = "ensembl-r110-mouse-gene-crosswalk-v1",
+      schema_version = ANNOTATION_REFERENCE_SCHEMA_VERSION,
+      ensembl_release = ANNOTATION_REFERENCE_RELEASE,
+      species = "mouse",
+      dataset = "mmusculus_gene_ensembl",
+      official_symbol_attribute = "mgi_symbol",
+      official_symbol_authority = "MGI",
+      expected_row_count = 57286L,
+      expected_snapshot_sha256 =
+        "b3b08ca0b51a66be658d4c93cd817426c50d3568eb0294914f1e41f5822d2d74",
+      expected_manifest_sha256 =
+        "80599d106e4e747d38bab5710a02dbd774222c795f8f774ab1c2ed076f51cf97"
+    )
+  )
+  canonical_sha256 <- c(
+    ensembl110_human_gene_crosswalk.tsv =
+      bundle_specs$human$expected_snapshot_sha256,
+    ensembl110_human_gene_crosswalk.manifest.tsv =
+      bundle_specs$human$expected_manifest_sha256,
+    ensembl110_mouse_gene_crosswalk.tsv =
+      bundle_specs$mouse$expected_snapshot_sha256,
+    ensembl110_mouse_gene_crosswalk.manifest.tsv =
+      bundle_specs$mouse$expected_manifest_sha256
+  )
+  spec <- bundle_specs[[species]]
+  stem <- paste0("ensembl110_", species, "_gene_crosswalk")
+  c(spec, list(
+    reference_id = ANNOTATION_REFERENCE_ID,
     archive_host = ANNOTATION_REFERENCE_HOST,
     snapshot_path = file.path(reference_root, paste0(stem, ".tsv")),
-    manifest_path = file.path(reference_root, paste0(stem, ".manifest.tsv"))
-  )
+    manifest_path = file.path(reference_root, paste0(stem, ".manifest.tsv")),
+    bundle_specs = bundle_specs,
+    canonical_sha256 = canonical_sha256
+  ))
 }
 
 validate_annotation_snapshot_manifest <- function(manifest_path, snapshot_path,
@@ -4496,6 +4575,16 @@ validate_annotation_snapshot_manifest <- function(manifest_path, snapshot_path,
       !identical(manifest$field, expected_fields) ||
       anyDuplicated(manifest$field)) {
     stop("Annotation snapshot manifest schema is invalid.")
+  }
+  observed_manifest_sha256 <- sha256_file_machine(manifest_path)
+  if (!identical(
+    observed_manifest_sha256, expected_spec$expected_manifest_sha256
+  )) {
+    stop(
+      "Annotation snapshot manifest SHA-256 mismatch: expected ",
+      expected_spec$expected_manifest_sha256,
+      "; observed ", observed_manifest_sha256
+    )
   }
   value <- function(field) manifest$value[match(field, manifest$field)]
   checks <- c(
@@ -4521,12 +4610,28 @@ validate_annotation_snapshot_manifest <- function(manifest_path, snapshot_path,
       !identical(as.character(row_count), value("row_count"))) {
     stop("Annotation snapshot manifest row_count is invalid.")
   }
+  if (!identical(row_count, as.integer(expected_spec$expected_row_count))) {
+    stop(
+      "Annotation snapshot manifest row_count mismatch: expected ",
+      expected_spec$expected_row_count, "; observed ", row_count
+    )
+  }
   expected_sha256 <- value("file_sha256")
   if (!grepl("^[0-9a-f]{64}$", expected_sha256)) {
     stop("Annotation snapshot manifest SHA-256 is invalid.")
   }
+  if (!identical(
+    expected_sha256, expected_spec$expected_snapshot_sha256
+  )) {
+    stop(
+      "Annotation snapshot manifest file SHA-256 mismatch: expected ",
+      expected_spec$expected_snapshot_sha256,
+      "; observed ", expected_sha256
+    )
+  }
   observed_sha256 <- sha256_file_machine(snapshot_path)
-  if (!identical(observed_sha256, expected_sha256)) {
+  if (!identical(observed_sha256, expected_sha256) ||
+      !identical(observed_sha256, expected_spec$expected_snapshot_sha256)) {
     stop(
       "Annotation snapshot SHA-256 mismatch: expected ", expected_sha256,
       "; observed ", observed_sha256
@@ -4536,7 +4641,8 @@ validate_annotation_snapshot_manifest <- function(manifest_path, snapshot_path,
     table = manifest,
     values = stats::setNames(manifest$value, manifest$field),
     row_count = row_count,
-    file_sha256 = observed_sha256
+    file_sha256 = observed_sha256,
+    manifest_sha256 = observed_manifest_sha256
   )
 }
 
@@ -4694,6 +4800,274 @@ load_annotation_snapshot <- function(snapshot_path, manifest_path,
     spec = expected_spec,
     detail = "Fixed annotation snapshot verified."
   )
+}
+
+inspect_annotation_reference_installation <- function(
+    reference_root, required_spec) {
+  canonical <- ANNOTATION_REFERENCE_CANONICAL_FILES
+  result <- list(
+    root_exists = file.exists(reference_root) || dir.exists(reference_root),
+    root_is_directory = dir.exists(reference_root),
+    canonical_present_count = 0L,
+    missing_canonical_files = canonical,
+    extra_entries = character(),
+    status = "missing",
+    validation_error = NA_character_,
+    loaded_snapshot = NULL
+  )
+  if (!result$root_exists) return(result)
+  if (!result$root_is_directory) {
+    result$status <- "invalid"
+    result$validation_error <- "Annotation reference root is not a directory."
+    return(result)
+  }
+
+  entries <- list.files(
+    reference_root, all.files = TRUE, no.. = TRUE, recursive = FALSE
+  )
+  result$extra_entries <- setdiff(entries, canonical)
+  present <- canonical[file.exists(file.path(reference_root, canonical))]
+  result$canonical_present_count <- as.integer(length(present))
+  result$missing_canonical_files <- setdiff(canonical, present)
+  if (length(result$extra_entries)) {
+    result$status <- "unsafe_extra_entries"
+    return(result)
+  }
+  if (!length(present)) return(result)
+  if (length(present) < length(canonical)) {
+    result$status <- "incomplete"
+    return(result)
+  }
+
+  validation <- tryCatch({
+    canonical_paths <- file.path(reference_root, canonical)
+    if (any(!file_test("-f", canonical_paths)) ||
+        any(nzchar(Sys.readlink(canonical_paths)))) {
+      stop("Annotation reference canonical artifacts must be ordinary files.")
+    }
+    expected_sha <- required_spec$canonical_sha256[canonical]
+    if (length(expected_sha) != length(canonical) ||
+        any(is.na(expected_sha)) ||
+        any(!grepl("^[0-9a-f]{64}$", expected_sha))) {
+      stop("Annotation reference canonical SHA-256 contract is incomplete.")
+    }
+    observed_sha <- vapply(
+      canonical_paths,
+      sha256_file_machine, character(1)
+    )
+    if (!identical(unname(observed_sha), unname(expected_sha))) {
+      stop("Annotation reference canonical artifact SHA-256 mismatch.")
+    }
+    installed_spec <- required_spec
+    installed_spec$snapshot_path <- file.path(
+      reference_root, basename(required_spec$snapshot_path)
+    )
+    installed_spec$manifest_path <- file.path(
+      reference_root, basename(required_spec$manifest_path)
+    )
+    loaded <- load_annotation_snapshot(
+      installed_spec$snapshot_path,
+      installed_spec$manifest_path,
+      installed_spec
+    )
+    if (!identical(loaded$status, "available")) {
+      stop("Required annotation snapshot did not validate as available.")
+    }
+    loaded
+  }, error = identity)
+  if (inherits(validation, "error")) {
+    result$status <- "invalid"
+    result$validation_error <- conditionMessage(validation)
+    return(result)
+  }
+  result$status <- "local_valid"
+  result$validation_error <- NA_character_
+  result$loaded_snapshot <- validation
+  result
+}
+
+ensure_annotation_snapshot <- function(
+    required_spec, reference_root,
+    bundle_url = ANNOTATION_REFERENCE_BUNDLE_URL,
+    bundle_sha256 = ANNOTATION_REFERENCE_BUNDLE_SHA256,
+    downloader = download_network_file) {
+  if (!is.list(required_spec) || !is.function(downloader)) {
+    stop("Annotation reference installer inputs are invalid.")
+  }
+  emit <- function(...) log_message("INFO", ...)
+  inspection <- inspect_annotation_reference_installation(
+    reference_root, required_spec
+  )
+  emit(
+    "Annotation reference check: species=", required_spec$species,
+    "; result=", inspection$status
+  )
+  if (identical(inspection$status, "local_valid")) {
+    return(inspection$loaded_snapshot)
+  }
+  if (identical(inspection$status, "unsafe_extra_entries")) {
+    stop(
+      "Annotation reference root contains unsafe extra entries: ",
+      paste(inspection$extra_entries, collapse = ", ")
+    )
+  }
+
+  reference_parent <- dirname(reference_root)
+  if (!dir.exists(reference_parent)) {
+    if (!dir.create(
+      reference_parent, recursive = TRUE, showWarnings = FALSE
+    )) {
+      stop("Could not create the annotation reference parent directory.")
+    }
+  }
+  if (file.access(reference_parent, 2L) != 0L) {
+    stop("Annotation reference parent directory is not writable.")
+  }
+
+  lock_path <- file.path(
+    reference_parent, ".SOP_GEO_annotation_reference_install.lock"
+  )
+  lock_acquired <- dir.create(lock_path, showWarnings = FALSE)
+  if (!isTRUE(lock_acquired)) {
+    stop("Annotation reference installation lock already exists: ",
+         basename(lock_path))
+  }
+  on.exit(unlink(lock_path, recursive = TRUE, force = TRUE), add = TRUE)
+
+  inspection <- inspect_annotation_reference_installation(
+    reference_root, required_spec
+  )
+  if (identical(inspection$status, "local_valid")) {
+    emit(
+      "Annotation reference check: species=", required_spec$species,
+      "; result=local_valid"
+    )
+    return(inspection$loaded_snapshot)
+  }
+  if (identical(inspection$status, "unsafe_extra_entries")) {
+    stop(
+      "Annotation reference root contains unsafe extra entries: ",
+      paste(inspection$extra_entries, collapse = ", ")
+    )
+  }
+
+  install_root <- file.path(
+    reference_parent,
+    paste0(
+      ".annotation_reference_install_",
+      gsub("[^A-Za-z0-9_.-]", "_", run_id), "_", Sys.getpid()
+    )
+  )
+  if (file.exists(install_root) || dir.exists(install_root)) {
+    stop("Annotation reference installation temporary directory exists.")
+  }
+  if (!dir.create(install_root, showWarnings = FALSE)) {
+    stop("Could not create annotation reference installation directory.")
+  }
+  on.exit(unlink(install_root, recursive = TRUE, force = TRUE), add = TRUE)
+  bundle_root <- file.path(install_root, "bundle")
+  candidate_root <- file.path(install_root, "candidate")
+  dir.create(bundle_root)
+  dir.create(candidate_root)
+  bundle_path <- file.path(
+    bundle_root, ANNOTATION_REFERENCE_BUNDLE_FILENAME
+  )
+
+  emit("Downloading approved Ensembl release 110 annotation bundle.")
+  downloader(
+    bundle_url, bundle_path, "annotation_reference_bundle",
+    logger_fn = function(line) emit(line),
+    approved_url_fn = approved_annotation_reference_bundle_url
+  )
+  observed_bundle_sha256 <- sha256_file_machine(bundle_path)
+  if (!identical(observed_bundle_sha256, bundle_sha256)) {
+    stop(
+      "Annotation reference bundle SHA-256 mismatch: expected ",
+      bundle_sha256, "; observed ", observed_bundle_sha256
+    )
+  }
+  emit("Annotation reference bundle SHA-256 validation passed.")
+
+  archive_entries <- utils::untar(bundle_path, list = TRUE)
+  unsafe_archive <- grepl("^/", archive_entries) |
+    grepl("(^|/)\\.\\.(/|$)", archive_entries) |
+    grepl("/", archive_entries) |
+    duplicated(archive_entries)
+  if (any(unsafe_archive) ||
+      !identical(
+        archive_entries, ANNOTATION_REFERENCE_CANONICAL_FILES
+      )) {
+    stop("Annotation reference bundle archive contents are invalid.")
+  }
+  utils::untar(bundle_path, exdir = candidate_root)
+  extracted <- list.files(
+    candidate_root, all.files = TRUE, no.. = TRUE, recursive = FALSE
+  )
+  extracted_paths <- file.path(candidate_root, extracted)
+  if (!identical(sort(extracted), sort(ANNOTATION_REFERENCE_CANONICAL_FILES)) ||
+      any(!file_test("-f", extracted_paths)) ||
+      any(nzchar(Sys.readlink(extracted_paths)))) {
+    stop("Extracted annotation reference candidate contents are invalid.")
+  }
+
+  candidate_spec <- function(species) {
+    spec <- required_spec$bundle_specs[[species]]
+    if (is.null(spec)) {
+      stop("Annotation reference bundle species contract is missing.")
+    }
+    stem <- paste0("ensembl110_", species, "_gene_crosswalk")
+    c(spec, list(
+      reference_id = required_spec$reference_id,
+      archive_host = required_spec$archive_host,
+      snapshot_path = file.path(candidate_root, paste0(stem, ".tsv")),
+      manifest_path = file.path(
+        candidate_root, paste0(stem, ".manifest.tsv")
+      ),
+      bundle_specs = required_spec$bundle_specs,
+      canonical_sha256 = required_spec$canonical_sha256
+    ))
+  }
+  candidate_snapshots <- lapply(c("human", "mouse"), function(species) {
+    spec <- candidate_spec(species)
+    loaded <- load_annotation_snapshot(
+      spec$snapshot_path, spec$manifest_path, spec
+    )
+    if (!identical(loaded$status, "available")) {
+      stop("Candidate annotation snapshot was not available: ", species)
+    }
+    loaded
+  })
+  names(candidate_snapshots) <- c("human", "mouse")
+  emit("Human and mouse annotation snapshot validation passed.")
+
+  root_link <- Sys.readlink(reference_root)
+  root_is_link <- length(root_link) == 1L && !is.na(root_link) &&
+    nzchar(root_link)
+  root_present <- file.exists(reference_root) || dir.exists(reference_root) ||
+    root_is_link
+  if (root_present) {
+    unlink(reference_root, recursive = TRUE, force = TRUE)
+  }
+  root_link <- Sys.readlink(reference_root)
+  root_is_link <- length(root_link) == 1L && !is.na(root_link) &&
+    nzchar(root_link)
+  if (file.exists(reference_root) || dir.exists(reference_root) ||
+      root_is_link) {
+    stop("Could not remove the invalid annotation reference root.")
+  }
+  if (!isTRUE(file.rename(candidate_root, reference_root))) {
+    stop("Could not atomically publish the annotation reference installation.")
+  }
+  emit("Annotation reference installation published successfully.")
+
+  published <- inspect_annotation_reference_installation(
+    reference_root, required_spec
+  )
+  if (!identical(published$status, "local_valid") ||
+      !identical(published$loaded_snapshot$status, "available")) {
+    stop("Published annotation reference installation failed validation.")
+  }
+  published$loaded_snapshot
 }
 
 extract_gsm <- function(x) {
@@ -9122,10 +9496,9 @@ annotation_snapshot <- if (is.null(annotation_snapshot_spec)) {
     detail = "Human or mouse species could not be established."
   )
 } else {
-  load_annotation_snapshot(
-    annotation_snapshot_spec$snapshot_path,
-    annotation_snapshot_spec$manifest_path,
-    annotation_snapshot_spec
+  ensure_annotation_snapshot(
+    required_spec = annotation_snapshot_spec,
+    reference_root = ANNOTATION_REFERENCE_ROOT
   )
 }
 annotation_resolution_started_at <- Sys.time()

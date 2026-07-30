@@ -104,7 +104,20 @@ manifest_value <- function(manifest, field) {
   expect_identical(length(index), 1L, paste0("Manifest field is not unique: ", field))
   manifest$value[[index]]
 }
-snapshot_spec <- function(manifest) {
+sha256_path <- function(path) {
+  output <- system2(
+    "sha256sum", shQuote(path), stdout = TRUE, stderr = TRUE
+  )
+  status <- attr(output, "status")
+  if (!is.null(status) && status != 0L) fail("sha256sum failed: ", path)
+  strsplit(output[[1L]], "[[:space:]]+")[[1L]][[1L]]
+}
+snapshot_spec <- function(manifest, manifest_path = NULL) {
+  if (is.null(manifest_path)) {
+    manifest_path <- if (identical(
+      manifest_value(manifest, "species"), "human"
+    )) HUMAN_MANIFEST else MOUSE_MANIFEST
+  }
   list(
     snapshot_id = manifest_value(manifest, "snapshot_id"),
     schema_version = manifest_value(manifest, "schema_version"),
@@ -113,7 +126,10 @@ snapshot_spec <- function(manifest) {
     species = manifest_value(manifest, "species"),
     dataset = manifest_value(manifest, "dataset"),
     official_symbol_attribute =
-      manifest_value(manifest, "official_symbol_attribute")
+      manifest_value(manifest, "official_symbol_attribute"),
+    expected_row_count = as.integer(manifest_value(manifest, "row_count")),
+    expected_snapshot_sha256 = manifest_value(manifest, "file_sha256"),
+    expected_manifest_sha256 = sha256_path(manifest_path)
   )
 }
 
@@ -166,6 +182,7 @@ for (name in c(
   "parse_expression_table", "validate_supplementary_candidate",
   "annotation_reference_spec", "validate_annotation_snapshot_manifest",
   "build_annotation_reference_index", "load_annotation_snapshot",
+  "inspect_annotation_reference_installation", "ensure_annotation_snapshot",
   "is_excel_date_like_symbol", "classify_feature_id_namespace",
   "parse_affymetrix_gene_assignment", "standardize_annotation",
   "complete_selected_annotation_provenance",
@@ -184,6 +201,8 @@ for (name in c(
 }
 science$MICROARRAY_GENE_COLLAPSE <- "max_mean"
 science$ANNOTATION_REFERENCE_ID <- "ensembl-r110-gene-crosswalk-v1"
+science$run_id <- "synthetic_scientific_reference_install"
+science$log_message <- function(...) invisible(NULL)
 
 human_manifest <- read_tsv_character(HUMAN_MANIFEST)
 mouse_manifest <- read_tsv_character(MOUSE_MANIFEST)
@@ -210,6 +229,51 @@ resolve_source <- function(
     standardized$annotation, standardized$provenance,
     snapshot, technology, species
   )
+}
+
+make_fixture_reference_bundle <- function() {
+  source_root <- tempfile("scientific_reference_bundle_")
+  dir.create(source_root)
+  canonical <- api$ANNOTATION_REFERENCE_CANONICAL_FILES
+  sources <- c(HUMAN_FIXTURE, HUMAN_MANIFEST, MOUSE_FIXTURE, MOUSE_MANIFEST)
+  copied <- file.copy(sources, file.path(source_root, canonical))
+  expect_true(all(copied), "Could not construct the synthetic reference bundle.")
+  bundle_path <- tempfile(
+    "scientific_reference_bundle_", fileext = ".tar.gz"
+  )
+  previous <- setwd(source_root)
+  on.exit(setwd(previous), add = TRUE)
+  utils::tar(
+    bundle_path, files = canonical, compression = "gzip", tar = "tar"
+  )
+  list(root = source_root, bundle = bundle_path)
+}
+
+fixture_install_spec <- function(species, reference_root) {
+  human <- snapshot_spec(human_manifest, HUMAN_MANIFEST)
+  mouse <- snapshot_spec(mouse_manifest, MOUSE_MANIFEST)
+  bundle_specs <- list(human = human, mouse = mouse)
+  selected <- bundle_specs[[species]]
+  stem <- paste0("ensembl110_", species, "_gene_crosswalk")
+  c(selected, list(
+    reference_id = science$ANNOTATION_REFERENCE_ID,
+    archive_host = manifest_value(
+      if (identical(species, "human")) human_manifest else mouse_manifest,
+      "archive_host"
+    ),
+    snapshot_path = file.path(reference_root, paste0(stem, ".tsv")),
+    manifest_path = file.path(
+      reference_root, paste0(stem, ".manifest.tsv")
+    ),
+    bundle_specs = bundle_specs,
+    canonical_sha256 = stats::setNames(
+      c(
+        sha256_path(HUMAN_FIXTURE), sha256_path(HUMAN_MANIFEST),
+        sha256_path(MOUSE_FIXTURE), sha256_path(MOUSE_MANIFEST)
+      ),
+      api$ANNOTATION_REFERENCE_CANONICAL_FILES
+    )
+  ))
 }
 
 run_test(
@@ -260,6 +324,149 @@ run_test(
         altered, HUMAN_MANIFEST, snapshot_spec(human_manifest)
       ),
       "Corrupt annotation snapshot was accepted."
+    )
+  }
+)
+
+run_test(
+  "missing human/mouse references install while unknown and failed download stop safely",
+  function() {
+    fixture <- make_fixture_reference_bundle()
+    on.exit(unlink(
+      c(fixture$root, fixture$bundle), recursive = TRUE, force = TRUE
+    ), add = TRUE)
+    bundle_sha <- sha256_path(fixture$bundle)
+    install_bundle <- function(url, destination, ...) {
+      dir.create(dirname(destination), recursive = TRUE, showWarnings = FALSE)
+      if (!file.copy(fixture$bundle, destination)) {
+        fail("Synthetic approved reference bundle was not copied.")
+      }
+      destination
+    }
+
+    installed <- list()
+    for (species in c("human", "mouse")) {
+      parent <- tempfile(paste0("scientific_", species, "_reference_"))
+      reference_root <- file.path(parent, "annotation")
+      on.exit(unlink(parent, recursive = TRUE, force = TRUE), add = TRUE)
+      spec <- fixture_install_spec(species, reference_root)
+      installed[[species]] <- science$ensure_annotation_snapshot(
+        required_spec = spec,
+        reference_root = reference_root,
+        bundle_sha256 = bundle_sha,
+        downloader = install_bundle
+      )
+      expect_identical(
+        installed[[species]]$status, "available",
+        paste0("Missing ", species, " reference did not install.")
+      )
+    }
+
+    human_source <- data.frame(
+      original_feature_id = "ENSG00000141510",
+      gene_symbol = "TP53",
+      ensembl_gene_id = "ENSG00000141510",
+      row.names = "human_tp53", stringsAsFactors = FALSE
+    )
+    human_resolved <- resolve_source(
+      standardize_source(human_source), installed$human,
+      species = "human"
+    )
+    expect_identical(
+      human_resolved$annotation$gene_key,
+      "ensembl_gene:ENSG00000141510",
+      "Installed human reference did not produce a stable gene key."
+    )
+
+    mouse_source <- data.frame(
+      original_feature_id = "ENSMUSG00000059552",
+      gene_symbol = "Trp53",
+      ensembl_gene_id = "ENSMUSG00000059552",
+      row.names = "mouse_trp53", stringsAsFactors = FALSE
+    )
+    mouse_resolved <- resolve_source(
+      standardize_source(mouse_source), installed$mouse,
+      species = "mouse"
+    )
+    expect_identical(
+      mouse_resolved$annotation$gene_key,
+      "ensembl_gene:ENSMUSG00000059552",
+      "Installed mouse reference did not produce a stable gene key."
+    )
+    notes <- science$build_review_notes(
+      technology = "rnaseq", gene_level_generated = TRUE,
+      gene_level_features_excluded = 0L,
+      annotation_conflict_count = 0L,
+      annotation_ambiguous_count = 0L,
+      annotation_unmapped_count = 0L,
+      gene_level_duplicate_groups = 0L,
+      approved_annotation_reference_missing = FALSE
+    )
+    expect_true(
+      !any(grepl("not available", notes$notes, fixed = TRUE)),
+      "Available installed reference produced a missing-reference note."
+    )
+
+    downloader_calls <- 0L
+    unknown_spec <- science$annotation_reference_spec(
+      "unknown", tempfile("unknown_reference_")
+    )
+    if (!is.null(unknown_spec)) {
+      downloader_calls <- downloader_calls + 1L
+    }
+    expect_identical(
+      unknown_spec, NULL,
+      "Unknown species unexpectedly received an annotation specification."
+    )
+    expect_identical(
+      downloader_calls, 0L,
+      "Unknown species reached the annotation downloader."
+    )
+    status_assignment <- Filter(
+      function(expr) {
+        is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
+          identical(
+            as.character(expr[[2L]]), "annotation_machine_status"
+          )
+      },
+      main_expressions
+    )
+    expect_identical(
+      length(status_assignment), 1L,
+      "Could not locate the final annotation machine-status assignment."
+    )
+    status_environment <- new.env(parent = science)
+    status_environment$annotation_snapshot_status <- "missing"
+    status_environment$annotation_snapshot_spec <- NULL
+    eval(status_assignment[[1L]], envir = status_environment)
+    expect_identical(
+      status_environment$annotation_machine_status, "NOT_APPLICABLE",
+      "Unknown species no longer retains NOT_APPLICABLE annotation status."
+    )
+
+    failed_parent <- tempfile("scientific_failed_reference_")
+    failed_root <- file.path(failed_parent, "annotation")
+    on.exit(unlink(failed_parent, recursive = TRUE, force = TRUE), add = TRUE)
+    external_failure <- structure(
+      list(message = "Synthetic external annotation access failure.", call = NULL),
+      class = c("sop_geo_external_access_failure", "error", "condition")
+    )
+    error <- expect_error(
+      function() science$ensure_annotation_snapshot(
+        required_spec = fixture_install_spec("human", failed_root),
+        reference_root = failed_root,
+        bundle_sha256 = bundle_sha,
+        downloader = function(...) stop(external_failure)
+      ),
+      "Failed annotation download degraded to a feature-only result."
+    )
+    expect_true(
+      inherits(error, "sop_geo_external_access_failure"),
+      "Annotation download failure lost its external-access class."
+    )
+    expect_true(
+      !dir.exists(failed_root),
+      "Failed annotation download published a reference root."
     )
   }
 )

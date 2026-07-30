@@ -234,7 +234,7 @@ make_success_project <- function(case) {
   }
   pipeline$write_canonical_tsv(qc, paths$qc_summary)
   reference_sha <- if (identical(case$annotation_status, "AVAILABLE")) {
-    paste(rep("a", 64L), collapse = "")
+    "5b9de1572db5cfecedbee00295ab7736e2c313ce209a3b0d2ac2ae67017fc788"
   } else {
     NA_character_
   }
@@ -465,6 +465,72 @@ run_test(
       validated$run_manifest$action_required_code,
       "REVIEW_NOTES",
       "Validated manifest action did not derive from QC review notes."
+    )
+  }
+)
+
+run_test(
+  "auto-installed reference identity remains schema-v1 without bundle provenance",
+  function() {
+    project <- success_projects[["GSE910001"]]
+    expect_true(
+      project$manifest$annotation_reference_status == "AVAILABLE" &&
+        project$manifest$annotation_reference_id ==
+          "ensembl-r110-gene-crosswalk-v1" &&
+        project$manifest$annotation_reference_release == "110",
+      "Available annotation reference identity changed after installation."
+    )
+    configuration_values <- stats::setNames(
+      project$configuration$value, project$configuration$key
+    )
+    expect_identical(
+      unname(configuration_values[["annotation_reference_filename"]]),
+      "ensembl110_human_gene_crosswalk.tsv",
+      "Installed annotation snapshot filename changed."
+    )
+    expect_identical(
+      unname(configuration_values[["annotation_reference_sha256"]]),
+      "5b9de1572db5cfecedbee00295ab7736e2c313ce209a3b0d2ac2ae67017fc788",
+      "Installed annotation snapshot SHA-256 changed."
+    )
+    records <- list(
+      project$manifest, project$qc,
+      project$configuration, project$inventory
+    )
+    expect_true(
+      all(vapply(
+        records,
+        function(record) all(record$schema_version == "1"),
+        logical(1)
+      )),
+      "Automatic reference installation changed machine schema version."
+    )
+    serialized <- paste(
+      unlist(records, use.names = FALSE), collapse = "\n"
+    )
+    prohibited <- c(
+      "github.com/wzhoulab/annotation-reference-artifacts",
+      "annotation-r110-v1",
+      "releases/download/annotation-r110-v1",
+      ".part",
+      ".annotation_reference_install_",
+      "/home/", "/tmp/"
+    )
+    for (pattern in prohibited) {
+      expect_true(
+        !grepl(pattern, serialized, fixed = TRUE),
+        paste0(
+          "Machine records leaked annotation installation provenance: ",
+          pattern
+        )
+      )
+    }
+    validated <- pipeline$validate_machine_record_schema(
+      project$root, "GSE910001"
+    )
+    expect_identical(
+      colnames(validated$run_manifest), pipeline$RUN_MANIFEST_COLUMNS,
+      "Automatic installation changed canonical manifest columns."
     )
   }
 )
