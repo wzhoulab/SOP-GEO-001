@@ -288,7 +288,8 @@ copy_bundle_downloader <- function(bundle_path, counter = NULL) {
 }
 
 run_test("current release parses and sources without side effects", function() {
-  expect_true(length(parse(CANDIDATE)) > 0L, "Candidate parsed to no expressions.")
+  parsed_candidate <- parse(CANDIDATE)
+  expect_true(length(parsed_candidate) > 0L, "Candidate parsed to no expressions.")
   expect_identical(source_output, character(), "Sourcing wrote stdout.")
   expect_identical(source_messages, character(), "Sourcing wrote messages.")
   expect_identical(source_files, character(), "Sourcing created files/directories.")
@@ -296,6 +297,68 @@ run_test("current release parses and sources without side effects", function() {
   expect_identical(
     api$CURRENT_SCRIPT_FILENAME, CANDIDATE_NAME,
     "Current script filename changed."
+  )
+  collect_paste0_calls <- function(node) {
+    if (!is.call(node) && !is.expression(node) && !is.pairlist(node)) {
+      return(list())
+    }
+    calls <- if (is.call(node) &&
+      identical(node[[1L]], as.name("paste0"))) list(node) else list()
+    for (i in seq_along(node)) {
+      calls <- c(calls, collect_paste0_calls(node[[i]]))
+    }
+    calls
+  }
+  paste0_values <- vapply(
+    collect_paste0_calls(body(api$main)),
+    function(call) tryCatch(
+      eval(call, envir = baseenv()),
+      error = function(e) NA_character_
+    ),
+    character(1)
+  )
+  boundary_message <- paste0_values[
+    !is.na(paste0_values) & startsWith(
+      paste0_values,
+      "RNA-seq study detected, but no validated expression matrix was found."
+    )
+  ]
+  expect_identical(
+    boundary_message,
+    paste0(
+      "RNA-seq study detected, but no validated expression matrix was found. ",
+      "Raw-read processing is outside this SOP, and processed files with ",
+      "unresolved source or expression-scale identity are not accepted automatically."
+    ),
+    "RNA-seq no-matrix support-boundary message changed."
+  )
+  expect_true(
+    grepl(
+      "no validated expression matrix was found",
+      boundary_message, fixed = TRUE
+    ),
+    "RNA-seq no-matrix message omitted the validated-matrix boundary."
+  )
+  expect_true(
+    grepl(
+      "Raw-read processing is outside this SOP",
+      boundary_message, fixed = TRUE
+    ),
+    "RNA-seq no-matrix message omitted the raw-read boundary."
+  )
+  expect_true(
+    grepl(
+      paste0(
+        "processed files with unresolved source or expression-scale identity ",
+        "are not accepted automatically"
+      ),
+      boundary_message, fixed = TRUE
+    ),
+    "RNA-seq no-matrix message omitted the unresolved processed-file boundary."
+  )
+  expect_true(
+    !grepl("FASTQ/SRA-only studies", boundary_message, fixed = TRUE),
+    "RNA-seq no-matrix message still claims the study is FASTQ/SRA-only."
   )
 })
 
@@ -1570,6 +1633,14 @@ run_test("multi-platform screening is order-independent and preserves the source
     unname(statuses[["SYNTH_EXPR_ALPHA"]]), "eligible_expression",
     "Synthetic RNA-expression evidence was not eligible."
   )
+  hints <- stats::setNames(
+    vapply(screening, `[[`, character(1), "technology_hint"),
+    vapply(screening, `[[`, character(1), "platform_id")
+  )
+  expect_identical(
+    unname(hints[["SYNTH_EXPR_ALPHA"]]), "microarray",
+    "The screening attribute did not carry the Microarray technology hint."
+  )
   expect_identical(
     unname(statuses[["SYNTH_METH_BETA"]]),
     "explicitly_unsupported_nonexpression",
@@ -1607,6 +1678,12 @@ run_test("multi-platform screening is order-independent and preserves the source
       ),
     "The exclusion detail did not preserve valid-but-unsupported semantics."
   )
+  expect_true(
+    grepl(
+      "technology_hint=microarray", decisions$detail[[1L]], fixed = TRUE
+    ),
+    "The existing source-decision detail did not retain the technology hint."
+  )
 
   second_expression <- make_object(
     "SYNTH_EXPR_GAMMA", expression_metadata[1:2, , drop = FALSE],
@@ -1633,6 +1710,32 @@ run_test("multi-platform screening is order-independent and preserves the source
       expression_object, unresolved
     )),
     "A class-valid unresolved object was silently filtered."
+  )
+  technology_unresolved <- make_object(
+    "SYNTH_EXPR_UNRESOLVED",
+    data.frame(
+      type = c("RNA", "RNA"),
+      molecule_ch1 = c("total RNA", "total RNA"),
+      description = c("Gene expression data", "Gene expression data"),
+      data_processing = c("Normalized values", "Normalized values"),
+      stringsAsFactors = FALSE
+    ),
+    3L, 2L
+  )
+  unresolved_selection <- selection_api$choose_geo_object(list(
+    technology_unresolved, methylation_object
+  ))
+  unresolved_hint <- attr(
+    unresolved_selection, "sop_geo_object_eligibility", exact = TRUE
+  )
+  expect_true(
+    identical(
+      unresolved_selection$payload$platform_id,
+      "SYNTH_EXPR_UNRESOLVED"
+    ) &&
+      identical(unresolved_hint$status, "eligible_expression") &&
+      identical(unresolved_hint$technology_hint, "unresolved"),
+    "Technology-unresolved expression evidence was silently upgraded."
   )
   expect_identical(
     list.files(empty_root, all.files = TRUE, no.. = TRUE), before,

@@ -5332,13 +5332,20 @@ classify_geo_object_assay_eligibility <- function(x) {
   sample_count <- ncol(payload$expr)
   feature_count <- nrow(payload$expr)
   platform_id <- payload$platform_id %||% "unknown_GPL"
-  unresolved <- function(detail, expression_evidence = character(),
-                         unsupported_evidence = character()) {
+  unresolved <- function(
+      detail, expression_evidence = character(),
+      unsupported_evidence = character(), microarray_evidence = character(),
+      rnaseq_evidence = character(), technology_conflict = FALSE,
+                         technology_detail = "") {
     list(
       platform_id = platform_id,
       status = "unresolved",
       expression_evidence = expression_evidence,
       unsupported_evidence = unsupported_evidence,
+      technology_hint = "unresolved", microarray_evidence = microarray_evidence,
+      rnaseq_evidence = rnaseq_evidence,
+      technology_conflict = isTRUE(technology_conflict),
+      technology_detail = technology_detail,
       sample_count = as.integer(sample_count),
       feature_count = as.integer(feature_count),
       detail = detail
@@ -5380,6 +5387,16 @@ classify_geo_object_assay_eligibility <- function(x) {
       )
     )
   ))
+  processing_fields <- matching_fields("^dataprocessing[0-9]*$")
+  label_protocol_fields <- matching_fields("^labelprotocol(ch[0-9]+)?[0-9]*$")
+  hybridization_protocol_fields <- matching_fields(
+    "^(hybprotocol|hybridizationprotocol)(ch[0-9]+)?[0-9]*$")
+  scan_protocol_fields <- matching_fields("^scanprotocol(ch[0-9]+)?[0-9]*$")
+  library_strategy_fields <- matching_fields("^librarystrategy(ch[0-9]+)?[0-9]*$")
+  library_source_fields <- matching_fields("^librarysource(ch[0-9]+)?[0-9]*$")
+  instrument_fields <- matching_fields("^instrumentmodel(ch[0-9]+)?[0-9]*$")
+  file_identity_fields <- matching_fields(
+    "^(relation|supplementaryfile)(ch[0-9]+)?[0-9]*$")
   row_text <- function(fields) {
     if (!length(fields)) return(rep("", nrow(metadata)))
     vapply(seq_len(nrow(metadata)), function(i) {
@@ -5388,6 +5405,18 @@ classify_geo_object_assay_eligibility <- function(x) {
       ))
       paste(values[!is.na(values)], collapse = " ")
     }, character(1))
+  }
+  complete_nonempty <- function(fields) {
+    if (!length(fields)) return(FALSE)
+    values <- trimws(row_text(fields))
+    normalized_values <- tolower(gsub("[[:space:]]+", " ", values, perl = TRUE))
+    length(values) == sample_count && all(nzchar(values)) &&
+      length(unique(normalized_values)) == 1L
+  }
+  complete_match <- function(fields, pattern) {
+    if (!length(fields)) return(FALSE)
+    values <- tolower(row_text(fields))
+    length(values) == sample_count && all(grepl(pattern, values, perl = TRUE))
   }
 
   substrate_text <- tolower(row_text(substrate_fields))
@@ -5426,6 +5455,100 @@ classify_geo_object_assay_eligibility <- function(x) {
   microarray_rows <- grepl(
     microarray_pattern, direct_assay_text, perl = TRUE
   )
+  array_protocol_class <- complete_nonempty(label_protocol_fields) &&
+    complete_nonempty(hybridization_protocol_fields) &&
+    complete_nonempty(scan_protocol_fields)
+  array_identity_pattern <- paste0(
+    "expression[[:space:]_-]*(beadchip|beadarray|array)|",
+    "transcript([[:space:]_-]*expression)?[[:space:]_-]*array|",
+    "microarray|oligonucleotide[[:space:]_-]*(beads?|array)|",
+    "in[[:space:]_-]*situ[[:space:]_-]*oligonucleotide"
+  )
+  array_identity_class <- complete_match(direct_assay_fields, array_identity_pattern)
+  processing_lower_rows <- tolower(row_text(processing_fields))
+  processing_concepts <- cbind(
+    expression_signal = grepl(
+      "expression[[:space:]_-]*(intensit|signal|values?)",
+      processing_lower_rows, perl = TRUE),
+    background = grepl(
+      "background[[:space:]_-]*(correct|adjust)",
+      processing_lower_rows, perl = TRUE),
+    normalization = grepl(
+      "quantile|normali[sz]|global[[:space:]_-]*scal",
+      processing_lower_rows, perl = TRUE),
+    array_software = grepl(
+      paste0(
+        "microarray[[:space:]]+suite|",
+        "(^|[^a-z0-9])(mas[ ._-]*5|rma|gcrma)([^a-z0-9]|$)"),
+      processing_lower_rows, perl = TRUE) | grepl(
+      "beadstudio|genomestudio|probe[[:space:]_-]*(summari[sz]|level)",
+      processing_lower_rows, perl = TRUE)
+  )
+  array_processing_class <- length(processing_lower_rows) == sample_count &&
+    all(rowSums(processing_concepts) >= 2L) &&
+    all(processing_concepts[, "expression_signal"] |
+          processing_concepts[, "array_software"])
+  feature_fields <- normalize_name(colnames(payload$annotation))
+  probe_feature_class <- sum(grepl(
+    "probe|sequence|arrayaddress|oligonucleotide", feature_fields,
+    perl = TRUE)) >= 2L
+  microarray_classes <- c(
+    array_experimental_protocol = array_protocol_class,
+    structured_array_identity = array_identity_class,
+    array_expression_processing = array_processing_class,
+    probe_feature_corroboration = probe_feature_class
+  )
+
+  rnaseq_identity_pattern <- paste0(
+    "rna[[:space:]_-]*seq|",
+    "expression[[:space:]_-]*profiling[[:space:]_-]*by[[:space:]_-]*",
+    "high[[:space:]_-]*throughput[[:space:]_-]*sequencing|",
+    "transcriptome[[:space:]_-]*sequencing|",
+    "sequencing[[:space:]_-]*based[[:space:]_-]*expression"
+  )
+  rnaseq_identity_class <- complete_match(
+    unique(c(direct_assay_fields, library_strategy_fields)),
+    rnaseq_identity_pattern)
+  transcriptomic_library_class <- complete_match(
+    library_source_fields, "(^|[^a-z])transcriptomic([^a-z]|$)")
+  sequencing_instrument_class <- complete_match(instrument_fields, "sequenc")
+  read_file_class <- complete_match(
+    file_identity_fields,
+    "([^a-z0-9]|^)(fastq|fq|bam|cram|sra)([^a-z0-9]|$)")
+  sequencing_processing_class <- complete_match(
+    processing_fields,
+    paste0(
+      "(^|[^a-z])(star|hisat|tophat|featurecounts|htseq|",
+      "salmon|kallisto)([^a-z]|$)")
+  )
+  sequencing_abundance_class <- complete_match(
+    unique(c(processing_fields, file_identity_fields)),
+    paste0(
+      "read[[:space:]_-]*counts?|gene[[:space:]_-]*counts?|",
+      "transcript[[:space:]_-]*counts?|raw[[:space:]_-]*counts?|",
+      "(^|[^a-z])(tpm|fpkm|rpkm|cpm)([^a-z]|$)")
+  )
+  rnaseq_classes <- c(
+    transcriptomic_library = transcriptomic_library_class,
+    sequencing_instrument = sequencing_instrument_class,
+    read_file_identity = read_file_class,
+    sequencing_processing = sequencing_processing_class,
+    sequencing_abundance = sequencing_abundance_class
+  )
+  core_array_classes <- c(
+    "array_experimental_protocol", "structured_array_identity",
+    "array_expression_processing")
+  qualified_microarray <- sum(microarray_classes) >= 2L &&
+    any(microarray_classes[core_array_classes])
+  qualified_rnaseq <- rnaseq_identity_class && any(rnaseq_classes)
+  technology_conflict <- qualified_microarray && qualified_rnaseq
+  microarray_evidence <- paste(
+    names(microarray_classes)[microarray_classes], collapse = " | ")
+  rnaseq_evidence <- paste(
+    c(
+      if (rnaseq_identity_class) "sequencing_identity",
+      names(rnaseq_classes)[rnaseq_classes]),
+    collapse = " | ")
   complete_rna <- length(rna_rows) == sample_count && all(rna_rows)
   complete_genomic <- length(genomic_rows) == sample_count &&
     all(genomic_rows)
@@ -5488,12 +5611,34 @@ classify_geo_object_assay_eligibility <- function(x) {
   expression_conflict <- any(genomic_rows) || any(unsupported_rows)
   unsupported_conflict <- any(rna_rows) || any(expression_rows)
   if (complete_rna && complete_expression && !expression_conflict) {
-    detail <- paste(expression_evidence, collapse = " ")
+    technology_hint <- if (technology_conflict) "unresolved" else
+      if (qualified_microarray) "microarray" else
+        if (qualified_rnaseq) "rnaseq" else "unresolved"
+    technology_detail <- if (technology_conflict) {
+      paste0(
+        "Conflicting platform-specific expression technology evidence: ",
+        "microarray={", microarray_evidence, "}; rnaseq={", rnaseq_evidence, "}.")
+    } else if (identical(technology_hint, "microarray")) {
+      paste0(
+        "Platform-specific expression technology hint=microarray; ",
+        "evidence_classes=", microarray_evidence, ".")
+    } else if (identical(technology_hint, "rnaseq")) {
+      paste0(
+        "Platform-specific expression technology hint=rnaseq; ",
+        "evidence_classes=", rnaseq_evidence, ".")
+    } else {
+      "Platform-specific expression technology remained unresolved."
+    }
+    detail <- paste(c(expression_evidence, technology_detail), collapse = " ")
     return(list(
       platform_id = platform_id,
       status = "eligible_expression",
       expression_evidence = expression_evidence,
       unsupported_evidence = unsupported_evidence,
+      technology_hint = technology_hint, microarray_evidence = microarray_evidence,
+      rnaseq_evidence = rnaseq_evidence,
+      technology_conflict = technology_conflict,
+      technology_detail = technology_detail,
       sample_count = as.integer(sample_count),
       feature_count = as.integer(feature_count),
       detail = detail
@@ -5513,6 +5658,9 @@ classify_geo_object_assay_eligibility <- function(x) {
       status = "explicitly_unsupported_nonexpression",
       expression_evidence = expression_evidence,
       unsupported_evidence = unsupported_evidence,
+      technology_hint = "unresolved", microarray_evidence = "",
+      rnaseq_evidence = "", technology_conflict = FALSE,
+      technology_detail = "Expression technology is not applicable to this unsupported assay.",
       sample_count = as.integer(sample_count),
       feature_count = as.integer(feature_count),
       detail = detail
@@ -5525,7 +5673,10 @@ classify_geo_object_assay_eligibility <- function(x) {
       "expression or explicitly unsupported non-expression identity."
     ),
     expression_evidence = expression_evidence,
-    unsupported_evidence = unsupported_evidence
+    unsupported_evidence = unsupported_evidence,
+    microarray_evidence = microarray_evidence, rnaseq_evidence = rnaseq_evidence,
+    technology_conflict = technology_conflict,
+    technology_detail = "Platform-specific expression technology remained unresolved."
   )
 }
 
@@ -5748,6 +5899,17 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
   }
   platform_screened_expression <- is.list(selected_eligibility) &&
     identical(selected_eligibility$status, "eligible_expression")
+  platform_technology_hint <- if (platform_screened_expression) {
+    selected_eligibility$technology_hint %||% "unresolved"
+  } else {
+    "unresolved"
+  }
+  platform_microarray_hint <- identical(platform_technology_hint, "microarray")
+  platform_rnaseq_hint <- identical(platform_technology_hint, "rnaseq")
+  platform_technology_conflict <- platform_screened_expression && isTRUE(
+    selected_eligibility$technology_conflict)
+  platform_technology_unresolved <- platform_screened_expression && identical(
+    platform_technology_hint, "unresolved")
   platform_specific_eligibility_text <- if (
       platform_screened_expression
   ) {
@@ -5825,14 +5987,17 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
   narrative_lower <- tolower(series_narrative_text)
   supplementary_lower <- tolower(paste(supplementary_names, collapse = " "))
 
-  microarray_direct_assay <- grepl(
+  microarray_text_direct_assay <- grepl(
     "expression profiling by array|microarray|oligonucleotide array|in situ oligonucleotide",
     direct_assay_lower
   )
-  rnaseq_direct_assay <- grepl(
+  rnaseq_text_direct_assay <- grepl(
     "expression profiling by high throughput sequencing|rna[- ]?seq|transcriptome sequencing",
     direct_assay_lower
   )
+  microarray_direct_assay <- microarray_text_direct_assay ||
+    platform_microarray_hint
+  rnaseq_direct_assay <- rnaseq_text_direct_assay || platform_rnaseq_hint
   microarray_narrative_mention <- grepl(
     "expression profiling by array|microarray|oligonucleotide array|in situ oligonucleotide",
     narrative_lower
@@ -5870,14 +6035,16 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
   rnaseq_metadata <- rnaseq_direct_assay || rnaseq_narrative_used
 
   microarray_categories <- c(
-    direct_assay_metadata = microarray_direct_assay,
+    platform_specific_screening_hint = platform_microarray_hint,
+    direct_assay_metadata = microarray_text_direct_assay,
     corroborated_series_narrative = microarray_narrative_used,
     platform_signature = microarray_platform,
     matrix_profile = matrix_microarray_like
   )
   rnaseq_categories <- c(
     ncbi_uniform_counts = isTRUE(ncbi_counts_available),
-    direct_assay_metadata = rnaseq_direct_assay,
+    platform_specific_screening_hint = platform_rnaseq_hint,
+    direct_assay_metadata = rnaseq_text_direct_assay,
     corroborated_series_narrative = rnaseq_narrative_used,
     quantification_context = rnaseq_quantification_context,
     matrix_profile = matrix_count_like
@@ -5898,9 +6065,28 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
         "platform-specific sample evidence controlled the selected assay identity"
       )
     )
+    if (!identical(platform_technology_hint, "unresolved")) {
+      evidence <- c(
+        evidence,
+        paste0(
+          "Selected platform-specific screening classified expression ",
+          "technology as ", platform_technology_hint, ": ",
+          selected_eligibility$technology_detail
+        )
+      )
+    }
+    if (platform_technology_conflict) evidence <- c(
+      evidence,
+      paste0(
+        "Selected platform-specific screening retained a technology ",
+        "conflict: ", selected_eligibility$technology_detail))
+    if (platform_technology_unresolved &&
+        !platform_technology_conflict) evidence <- c(
+      evidence,
+      "Selected platform-specific expression technology remained unresolved")
   }
-  if (microarray_direct_assay) evidence <- c(evidence, "Direct GEO assay metadata explicitly identifies expression profiling by array")
-  if (rnaseq_direct_assay) evidence <- c(evidence, "Direct GEO assay metadata explicitly identifies expression profiling by sequencing")
+  if (microarray_text_direct_assay) evidence <- c(evidence, "Direct GEO assay metadata explicitly identifies expression profiling by array")
+  if (rnaseq_text_direct_assay) evidence <- c(evidence, "Direct GEO assay metadata explicitly identifies expression profiling by sequencing")
   if (microarray_narrative_mention) {
     evidence <- c(
       evidence,
@@ -5928,17 +6114,20 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
 
   microarray_score <- sum(microarray_categories)
   rnaseq_score <- sum(rnaseq_categories)
-  metadata_conflict <- microarray_direct_assay && rnaseq_direct_assay
+  metadata_conflict <- platform_technology_conflict ||
+    (microarray_direct_assay && rnaseq_direct_assay)
 
-  if (!metadata_conflict && microarray_metadata && microarray_score > rnaseq_score) {
+  if (platform_technology_unresolved || metadata_conflict) {
+    technology <- "unknown"
+  } else if (microarray_metadata && microarray_score > rnaseq_score) {
     technology <- "microarray"
-  } else if (!metadata_conflict && (rnaseq_metadata || isTRUE(ncbi_counts_available)) &&
+  } else if ((rnaseq_metadata || isTRUE(ncbi_counts_available)) &&
              rnaseq_score > microarray_score) {
     technology <- "rnaseq"
-  } else if (!metadata_conflict && microarray_score >= 1L &&
+  } else if (microarray_score >= 1L &&
              matrix_microarray_like && rnaseq_score == 0L) {
     technology <- "microarray"
-  } else if (!metadata_conflict && rnaseq_score >= 2L && microarray_score == 0L) {
+  } else if (rnaseq_score >= 2L && microarray_score == 0L) {
     technology <- "rnaseq"
   } else {
     technology <- "unknown"
@@ -5947,8 +6136,13 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
   chosen_categories <- if (technology == "microarray") microarray_categories else rnaseq_categories
   chosen_metadata <- if (technology == "microarray") microarray_metadata else
     (rnaseq_metadata || isTRUE(ncbi_counts_available))
+  platform_hint_used <- (technology == "microarray" &&
+    platform_microarray_hint) || (technology == "rnaseq" &&
+    platform_rnaseq_hint)
   confidence <- if (technology == "unknown") {
     "low"
+  } else if (platform_hint_used && chosen_metadata) {
+    "high"
   } else if (chosen_metadata && sum(chosen_categories) >= 2L) {
     "high"
   } else if (chosen_metadata || sum(chosen_categories) >= 2L) {
@@ -5983,6 +6177,8 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
     microarray_score = microarray_score,
     rnaseq_score = rnaseq_score,
     direct_assay_metadata_conflict = metadata_conflict,
+    platform_technology_hint = platform_technology_hint,
+    platform_technology_conflict = platform_technology_conflict,
     microarray_direct_assay = microarray_direct_assay,
     rnaseq_direct_assay = rnaseq_direct_assay,
     microarray_narrative_mention = microarray_narrative_mention,
@@ -6838,6 +7034,9 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
             status = "unresolved",
             expression_evidence = character(),
             unsupported_evidence = character(),
+            technology_hint = "unresolved", microarray_evidence = "",
+            rnaseq_evidence = "", technology_conflict = FALSE,
+            technology_detail = "Platform-specific expression technology remained unresolved.",
             sample_count = NA_integer_,
             feature_count = NA_integer_,
             detail = paste0(
@@ -6852,7 +7051,8 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
       log_message(
         "INFO",
         "Series Matrix platform screening: platform=", result$platform_id,
-        "; status=", result$status,
+        "; eligibility=", result$status,
+        "; technology_hint=", result$technology_hint,
         "; samples=", result$sample_count,
         "; features=", result$feature_count,
         "; detail=", result$detail
@@ -6928,10 +7128,12 @@ build_series_matrix_screening_source_decisions <- function(
     }
     detail <- if (selected) {
       paste0(
-        "Selected for microarray; object=", selected_object_type,
+        "Selected as the eligible expression platform; object=",
+        selected_object_type,
         ", assay=", selected_assay_name,
         "; platform=", result$platform_id,
-        "; eligibility=eligible_expression; ", result$detail
+        "; eligibility=eligible_expression; technology_hint=",
+        result$technology_hint, "; ", result$detail
       )
     } else {
       paste0(
@@ -8622,7 +8824,8 @@ if (study_class$technology == "microarray") {
       "blocked", "not_usable",
       paste0(
         "RNA-seq study detected, but no validated expression matrix was found. ",
-        "FASTQ/SRA-only studies require a separate RNA-seq alignment and quantification SOP."
+        "Raw-read processing is outside this SOP, and processed files with ",
+        "unresolved source or expression-scale identity are not accepted automatically."
       )
     )
   }

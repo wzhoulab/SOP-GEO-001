@@ -871,6 +871,10 @@ run_test(
       "Complete platform-specific RNA/expression evidence was not eligible."
     )
     expect_identical(
+      expression_status$technology_hint, "microarray",
+      "The existing MAS5 expression case lost its Microarray technology hint."
+    )
+    expect_identical(
       methylation_status$status,
       "explicitly_unsupported_nonexpression",
       "Genomic-DNA methylation evidence was not excluded as unsupported."
@@ -960,6 +964,176 @@ run_test(
       science$choose_geo_object(list(expression_object)),
       expression_object,
       "The single-object route was changed by multi-platform screening."
+    )
+  }
+)
+
+run_test(
+  "platform-specific expression technology hints require independent evidence classes",
+  function() {
+    neutral_entries <- data.frame(
+      field = "experimentData.title",
+      value = "Synthetic multi-assay study",
+      stringsAsFactors = FALSE
+    )
+    expression <- matrix(
+      c(3.2, 4.8, 6.4, 7.1, 8.3, 9.6), nrow = 2,
+      dimnames = list(c("probe_a", "probe_b"), c("GSM1", "GSM2", "GSM3"))
+    )
+    array_metadata <- data.frame(
+      geo_accession = colnames(expression),
+      type = "RNA",
+      molecule_ch1 = "total RNA",
+      description = "Gene expression data from synthetic cells",
+      platform_description =
+        "Generic expression BeadChip with oligonucleotide probes",
+      label_protocol_ch1 = "Complete labeling protocol",
+      hyb_protocol = "Complete hybridization protocol",
+      scan_protocol = "Complete scan protocol",
+      data_processing = paste(
+        "Expression intensity values underwent background correction",
+        "and quantile normalization using BeadStudio."
+      ),
+      stringsAsFactors = FALSE
+    )
+    array_object <- make_expression_object(
+      expression, array_metadata, neutral_entries, "SYNTH_ARRAY_PLATFORM"
+    )
+    array_status <-
+      science$classify_geo_object_assay_eligibility(array_object)
+    expect_true(
+      identical(array_status$status, "eligible_expression") &&
+        identical(array_status$technology_hint, "microarray") &&
+        !array_status$technology_conflict &&
+        grepl(
+          "array_experimental_protocol", array_status$microarray_evidence,
+          fixed = TRUE
+        ) &&
+        grepl(
+          "array_expression_processing", array_status$microarray_evidence,
+          fixed = TRUE
+        ),
+      "Independent generic array evidence did not produce a Microarray hint."
+    )
+
+    methylation <- make_expression_object(
+      matrix(
+        c(0.1, 0.8, 0.2, 0.9), nrow = 2,
+        dimnames = list(c("site_a", "site_b"), c("GSM4", "GSM5"))
+      ),
+      data.frame(
+        geo_accession = c("GSM4", "GSM5"),
+        type = "genomic",
+        molecule_ch1 = "genomic DNA",
+        description = "Differential methylation assay",
+        data_processing = "Methylation beta values were normalized.",
+        stringsAsFactors = FALSE
+      ),
+      neutral_entries,
+      "SYNTH_NONEXPRESSION_PLATFORM"
+    )
+    selected_array <- science$choose_geo_object(list(
+      methylation, array_object
+    ))
+    array_class <- science$classify_study(selected_array)
+    expect_true(
+      identical(array_class$technology, "microarray") &&
+        identical(array_class$confidence, "high") &&
+        identical(array_class$platform_technology_hint, "microarray"),
+      "The selected platform-specific Microarray hint was not propagated."
+    )
+
+    rnaseq_metadata <- data.frame(
+      geo_accession = colnames(expression),
+      type = "RNA",
+      molecule_ch1 = "total RNA",
+      description = "Gene expression measurements",
+      library_strategy = "RNA-Seq",
+      library_source = "TRANSCRIPTOMIC",
+      data_processing =
+        "RNA-Seq reads were aligned with STAR and summarized as gene counts.",
+      stringsAsFactors = FALSE
+    )
+    rnaseq_object <- make_expression_object(
+      expression, rnaseq_metadata, neutral_entries, "SYNTH_SEQ_PLATFORM"
+    )
+    rnaseq_status <-
+      science$classify_geo_object_assay_eligibility(rnaseq_object)
+    expect_true(
+      identical(rnaseq_status$status, "eligible_expression") &&
+        identical(rnaseq_status$technology_hint, "rnaseq") &&
+        !rnaseq_status$technology_conflict,
+      "Strong sequencing identity plus an independent corroborator was unresolved."
+    )
+    selected_rnaseq <- science$choose_geo_object(list(
+      rnaseq_object, methylation
+    ))
+    rnaseq_class <- science$classify_study(selected_rnaseq)
+    expect_true(
+      identical(rnaseq_class$technology, "rnaseq") &&
+        identical(rnaseq_class$confidence, "high") &&
+        identical(rnaseq_class$platform_technology_hint, "rnaseq"),
+      "The selected platform-specific RNA-seq hint was not propagated."
+    )
+
+    unresolved_object <- make_expression_object(
+      expression,
+      data.frame(
+        geo_accession = colnames(expression),
+        type = "RNA",
+        molecule_ch1 = "total RNA",
+        description = "Gene expression measurements",
+        data_processing = "Normalized expression values",
+        stringsAsFactors = FALSE
+      ),
+      neutral_entries,
+      "SYNTH_TECH_UNRESOLVED"
+    )
+    unresolved_status <-
+      science$classify_geo_object_assay_eligibility(unresolved_object)
+    expect_identical(
+      unresolved_status$technology_hint, "unresolved",
+      "RNA/expression evidence was silently upgraded to a technology."
+    )
+    unresolved_selected <- science$choose_geo_object(list(
+      unresolved_object, methylation
+    ))
+    unresolved_class <- science$classify_study(unresolved_selected)
+    expect_true(
+      identical(unresolved_class$technology, "unknown") &&
+        identical(unresolved_class$confidence, "low"),
+      "An unresolved platform technology bypassed the safe stop."
+    )
+
+    conflict_metadata <- array_metadata
+    conflict_metadata$library_strategy <- "RNA-Seq"
+    conflict_metadata$library_source <- "TRANSCRIPTOMIC"
+    conflict_metadata$supplementary_file <- "synthetic_reads.fastq.gz"
+    conflict_metadata$data_processing <- paste(
+      array_metadata$data_processing,
+      "RNA-Seq reads were aligned with STAR and summarized as gene counts."
+    )
+    conflict_object <- make_expression_object(
+      expression, conflict_metadata, neutral_entries, "SYNTH_CONFLICT_PLATFORM"
+    )
+    conflict_status <-
+      science$classify_geo_object_assay_eligibility(conflict_object)
+    expect_true(
+      identical(conflict_status$technology_hint, "unresolved") &&
+        conflict_status$technology_conflict &&
+        nzchar(conflict_status$microarray_evidence) &&
+        nzchar(conflict_status$rnaseq_evidence),
+      "Strong array/RNA-seq conflict was resolved by evidence scoring."
+    )
+    conflict_selected <- science$choose_geo_object(list(
+      conflict_object, methylation
+    ))
+    conflict_class <- science$classify_study(conflict_selected)
+    expect_true(
+      identical(conflict_class$technology, "unknown") &&
+        identical(conflict_class$confidence, "low") &&
+        conflict_class$direct_assay_metadata_conflict,
+      "A platform-specific technology conflict did not remain a safe stop."
     )
   }
 )
