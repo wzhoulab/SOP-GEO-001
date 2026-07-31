@@ -160,7 +160,8 @@ for (name in c(
   "%||%", "normalize_name", "safe_character",
   "is_geo_expression_object", "geo_platform_id", "extract_geo_payload",
   "classify_geo_object_assay_eligibility", "choose_geo_object",
-  "build_series_matrix_screening_source_decisions"
+  "build_series_matrix_screening_source_decisions",
+  "build_ncbi_rnaseq_data_from_local_files"
 )) {
   extract_selection_local(name)
 }
@@ -1740,6 +1741,143 @@ run_test("multi-platform screening is order-independent and preserves the source
   expect_identical(
     list.files(empty_root, all.files = TRUE, no.. = TRUE), before,
     "Platform screening created a directory, report or other side effect."
+  )
+})
+
+run_test("eligible-expression roster is order-stable and builds an exact count-ordered metadata subset", function() {
+  make_fixture <- function(order = seq_len(7L)) {
+    gsm <- sprintf("GSM92%04d", seq_len(7L))
+    expression <- seq_len(4L)
+    metadata <- data.frame(
+      geo_accession = gsm,
+      platform_id = ifelse(
+        seq_along(gsm) %in% expression,
+        "SYNTHETIC_TRANSCRIPT_PLATFORM", "SYNTHETIC_BINDING_PLATFORM"
+      ),
+      title = ifelse(
+        seq_along(gsm) %in% expression,
+        "RNA-seq expression sample", "HITS-CLIP RNA-binding sample"
+      ),
+      characteristics_ch1 = ifelse(
+        seq_along(gsm) %in% expression,
+        "assay: transcript expression", "assay: RNA interactome"
+      ),
+      library_strategy = ifelse(
+        seq_along(gsm) %in% expression, "RNA-Seq", "OTHER"
+      ),
+      library_source = "TRANSCRIPTOMIC",
+      library_selection = ifelse(
+        seq_along(gsm) %in% expression, "cDNA", "other"
+      ),
+      data_processing = "Mixed Series context: RNA-seq plus HITS-CLIP",
+      stringsAsFactors = FALSE, check.names = FALSE
+    )
+    metadata <- metadata[order, , drop = FALSE]
+    full <- list(
+      role = "expected", source = "Series_SOFT_header",
+      occurrences = api$make_gsm_occurrences(
+        gsm[order], "Series_SOFT_header", "expected"
+      ),
+      canonical = sort(gsm)
+    )
+    list(metadata = metadata, full = full, gsm = gsm)
+  }
+
+  forward_fixture <- make_fixture()
+  reverse_fixture <- make_fixture(rev(seq_len(7L)))
+  forward <- api$classify_series_soft_sample_assay_roster(
+    forward_fixture$metadata, forward_fixture$full
+  )
+  reverse <- api$classify_series_soft_sample_assay_roster(
+    reverse_fixture$metadata, reverse_fixture$full
+  )
+  forward_status <- stats::setNames(
+    forward$audit$status, forward$audit$geo_accession
+  )
+  reverse_status <- stats::setNames(
+    reverse$audit$status, reverse$audit$geo_accession
+  )
+  expect_identical(
+    forward_status[sort(names(forward_status))],
+    reverse_status[sort(names(reverse_status))],
+    "GSM order changed assay-roster classification."
+  )
+  expect_identical(
+    forward$full_series_roster$occurrences$canonical_gsm,
+    forward_fixture$gsm,
+    "The full Series roster was not retained."
+  )
+  expect_identical(
+    forward$summary,
+    list(
+      full_series_samples = 7L,
+      eligible_expression_samples = 4L,
+      excluded_other_assay_samples = 3L,
+      unresolved_samples = 0L
+    ),
+    "Eligible/excluded roster counts changed."
+  )
+
+  count_order <- rev(forward_fixture$gsm[1:4])
+  ordered <- api$order_series_soft_metadata_for_count_columns(
+    forward_fixture$metadata,
+    forward$eligible_expression_roster,
+    count_order
+  )
+  expect_identical(
+    rownames(ordered), count_order,
+    "Eligible metadata were not reordered by exact NCBI GSM headers."
+  )
+  expect_true(
+    all(ordered$geo_accession == count_order) &&
+      !any(forward_fixture$gsm[5:7] %in% ordered$geo_accession),
+    "Excluded assay metadata entered the expression subset."
+  )
+  expect_error(
+    function() api$order_series_soft_metadata_for_count_columns(
+      forward_fixture$metadata,
+      forward$eligible_expression_roster,
+      c(count_order[-1L], forward_fixture$gsm[[5L]])
+    ),
+    "An excluded GSM replaced an eligible count column."
+  )
+  expect_error(
+    function() api$order_series_soft_metadata_for_count_columns(
+      forward_fixture$metadata,
+      forward$eligible_expression_roster,
+      count_order[-1L]
+    ),
+    "An incomplete eligible metadata subset was accepted."
+  )
+
+  roster_report <- api$build_series_soft_assay_roster_report(forward)
+  gate_report <- api$build_expected_sample_coverage_report(
+    api$audit_expected_sample_coverage(
+      forward$eligible_expression_roster,
+      api$extract_observed_gsm_set(
+        forward_fixture$gsm[1:4], "synthetic_gate"
+      ),
+      "synthetic_gate"
+    )
+  )
+  expect_identical(
+    colnames(roster_report), colnames(gate_report),
+    "Roster audit introduced a new coverage-report schema."
+  )
+  expect_identical(
+    colnames(api$build_blocked_source_decision("synthetic", "detail")),
+    c(
+      "priority", "source", "available", "attempted", "status",
+      "selected", "detail"
+    ),
+    "Eligible roster handling changed source-decision columns."
+  )
+  expect_true(
+    all(c("series_soft_metadata", "expected_gsm") %in%
+      names(formals(
+        selection_api$build_ncbi_rnaseq_data_from_local_files
+      ))),
+    "NCBI object construction cannot receive the eligible metadata subset."
   )
 })
 

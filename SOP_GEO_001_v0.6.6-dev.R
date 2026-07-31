@@ -1596,6 +1596,356 @@ read_series_soft_sample_metadata <- function(
   )
 }
 
+classify_series_soft_sample_assay_roster <- function(metadata, full_roster) {
+  if (!is.data.frame(metadata) || !nrow(metadata)) {
+    stop("Series SOFT assay-roster classification requires sample metadata.")
+  }
+  if (!is.list(full_roster) || !is.data.frame(full_roster$occurrences) ||
+      !length(full_roster$canonical)) {
+    stop("Series SOFT assay-roster classification requires a full GSM roster.")
+  }
+
+  normalize_field <- function(x) {
+    gsub("[^a-z0-9]", "", tolower(as.character(x)))
+  }
+  clean_value <- function(x) {
+    x <- trimws(as.character(x))
+    x[is.na(x) | x %in% c("", "---", "NA", "N/A", "null", "NULL")] <-
+      NA_character_
+    x
+  }
+  field_names <- colnames(metadata)
+  normalized_fields <- normalize_field(field_names)
+  find_fields <- function(pattern) {
+    field_names[grepl(pattern, normalized_fields, perl = TRUE)]
+  }
+  collapse_row <- function(i, fields) {
+    if (!length(fields)) return("")
+    values <- clean_value(unlist(
+      metadata[i, fields, drop = FALSE], use.names = FALSE
+    ))
+    paste(values[!is.na(values)], collapse = " | ")
+  }
+  exact_row_value <- function(i, fields) {
+    values <- clean_value(unlist(
+      metadata[i, fields, drop = FALSE], use.names = FALSE
+    ))
+    values <- unique(tolower(values[!is.na(values)]))
+    if (length(values) == 1L) values[[1L]] else ""
+  }
+
+  accession_fields <- field_names[normalized_fields == "geoaccession"]
+  if (length(accession_fields) != 1L) {
+    stop("Series SOFT assay-roster metadata requires one geo_accession field.")
+  }
+  gsm <- toupper(clean_value(metadata[[accession_fields[[1L]]]]))
+  full_order <- full_roster$occurrences$canonical_gsm
+  full_order <- full_order[!is.na(full_order)]
+  if (length(gsm) != length(full_order) || anyNA(gsm) ||
+      any(!grepl("^GSM[0-9]+$", gsm)) || anyDuplicated(gsm) ||
+      !identical(gsm, full_order)) {
+    stop(
+      "Series SOFT assay-roster metadata does not exactly match the full roster."
+    )
+  }
+
+  platform_fields <- find_fields("^platformid$")
+  title_fields <- find_fields("^(title|sampletitle)$")
+  description_fields <- find_fields("^description[0-9]*$")
+  characteristics_fields <- find_fields("^characteristics(ch[0-9]+)?[0-9]*$")
+  type_fields <- find_fields("^type(ch[0-9]+)?[0-9]*$")
+  molecule_fields <- find_fields("^molecule(ch[0-9]+)?[0-9]*$")
+  library_strategy_fields <- find_fields(
+    "^librarystrategy(ch[0-9]+)?[0-9]*$"
+  )
+  library_source_fields <- find_fields(
+    "^librarysource(ch[0-9]+)?[0-9]*$"
+  )
+  library_selection_fields <- find_fields(
+    "^libraryselection(ch[0-9]+)?[0-9]*$"
+  )
+  direct_fields <- unique(c(
+    title_fields, description_fields, characteristics_fields,
+    type_fields, molecule_fields
+  ))
+
+  bulk_expression_pattern <- paste0(
+    "(^|[^a-z0-9])rna[[:space:]_-]*seq([^a-z0-9]|$)|",
+    "expression[[:space:]_-]*profiling[[:space:]_-]*by[[:space:]_-]*",
+    "high[[:space:]_-]*throughput[[:space:]_-]*sequencing|",
+    "transcriptome[[:space:]_-]*sequencing|",
+    "sequencing[[:space:]_-]*based[[:space:]_-]*expression"
+  )
+  out_of_scope_pattern <- paste0(
+    "hits[[:space:]_-]*clip|clip[[:space:]_-]*seq|",
+    "(^|[^a-z])(eclip|iclip)([^a-z]|$)|par[[:space:]_-]*clip|",
+    "rna[[:space:]_-]*binding|rna[[:space:]_-]*interactome|",
+    "differential[[:space:]_-]*binding|",
+    "chip[[:space:]_-]*seq|chromatin[[:space:]_-]*immunoprecipitation|",
+    "atac[[:space:]_-]*seq|chromatin[[:space:]_-]*accessibility|",
+    "methylation|bisulfite|cpg[[:space:]_-]*(array|profil|probe)"
+  )
+
+  rows <- lapply(seq_len(nrow(metadata)), function(i) {
+    direct_text <- tolower(collapse_row(i, direct_fields))
+    strategy <- exact_row_value(i, library_strategy_fields)
+    library_source <- exact_row_value(i, library_source_fields)
+    library_selection <- exact_row_value(i, library_selection_fields)
+    platform_id <- collapse_row(i, platform_fields)
+    direct_bulk <- nzchar(direct_text) &&
+      grepl(bulk_expression_pattern, direct_text, perl = TRUE)
+    out_of_scope_text <- paste(direct_text, strategy)
+    direct_out_of_scope <- nzchar(out_of_scope_text) &&
+      grepl(out_of_scope_pattern, out_of_scope_text, perl = TRUE)
+    matched_term <- function(text, pattern) {
+      match <- regexpr(pattern, text, perl = TRUE)
+      if (match[[1L]] < 0L) "" else trimws(regmatches(text, match))
+    }
+    bulk_term <- if (direct_bulk) {
+      matched_term(direct_text, bulk_expression_pattern)
+    } else {
+      ""
+    }
+    out_of_scope_term <- if (direct_out_of_scope) {
+      matched_term(out_of_scope_text, out_of_scope_pattern)
+    } else {
+      ""
+    }
+    strategy_rnaseq <- identical(
+      gsub("[^a-z0-9]", "", strategy), "rnaseq"
+    )
+    transcriptomic_source <- identical(
+      gsub("[^a-z0-9]", "", library_source), "transcriptomic"
+    )
+    cdna_selection <- identical(
+      gsub("[^a-z0-9]", "", library_selection), "cdna"
+    )
+    structured_bulk <- strategy_rnaseq && transcriptomic_source &&
+      (cdna_selection || direct_bulk)
+    conflict <- (direct_bulk && direct_out_of_scope) ||
+      (strategy_rnaseq && direct_out_of_scope)
+
+    status <- if (
+      structured_bulk && !conflict
+    ) {
+      "eligible_bulk_expression"
+    } else if (
+      direct_out_of_scope && !direct_bulk && !strategy_rnaseq && !conflict
+    ) {
+      "explicitly_out_of_scope_assay"
+    } else {
+      "unresolved"
+    }
+    evidence <- c(
+      if (nzchar(strategy)) paste0("library_strategy=", strategy),
+      if (nzchar(library_source)) {
+        paste0("library_source=", library_source)
+      },
+      if (nzchar(library_selection)) {
+        paste0("library_selection=", library_selection)
+      },
+      if (direct_bulk) {
+        paste0("sample_expression_assay=", bulk_term)
+      },
+      if (direct_out_of_scope) {
+        paste0("sample_out_of_scope_assay=", out_of_scope_term)
+      }
+    )
+    detail <- if (identical(status, "eligible_bulk_expression")) {
+      "Direct GSM metadata establish transcriptomic RNA-seq expression."
+    } else if (identical(status, "explicitly_out_of_scope_assay")) {
+      paste0(
+        "Direct GSM metadata establish an assay outside bulk-expression ",
+        "abundance analysis."
+      )
+    } else if (conflict) {
+      "Direct GSM assay evidence is conflicting."
+    } else {
+      "Direct GSM metadata do not establish one supported assay identity."
+    }
+    data.frame(
+      geo_accession = gsm[[i]],
+      platform_id = if (nzchar(platform_id)) platform_id else NA_character_,
+      status = status,
+      direct_evidence = paste(evidence, collapse = " | "),
+      conflict = conflict,
+      detail = detail,
+      stringsAsFactors = FALSE
+    )
+  })
+  audit <- do.call(rbind, rows)
+  rownames(audit) <- NULL
+
+  eligible <- audit$geo_accession[
+    audit$status == "eligible_bulk_expression"
+  ]
+  excluded <- audit$geo_accession[
+    audit$status == "explicitly_out_of_scope_assay"
+  ]
+  unresolved <- audit$geo_accession[audit$status == "unresolved"]
+  make_roster <- function(values, source, stage) {
+    occurrences <- make_gsm_occurrences(values, source, stage)
+    list(
+      occurrences = occurrences,
+      canonical = sort(unique(occurrences$canonical_gsm[
+        !is.na(occurrences$canonical_gsm)
+      ]))
+    )
+  }
+  valid <- nrow(audit) == length(full_order) &&
+    length(eligible) >= 1L && !length(unresolved) &&
+    length(eligible) + length(excluded) == length(full_order)
+  summary <- list(
+    full_series_samples = as.integer(length(full_order)),
+    eligible_expression_samples = as.integer(length(eligible)),
+    excluded_other_assay_samples = as.integer(length(excluded)),
+    unresolved_samples = as.integer(length(unresolved))
+  )
+  detail <- paste0(
+    "full_series_samples=", summary$full_series_samples,
+    "; eligible_expression_samples=", summary$eligible_expression_samples,
+    "; excluded_other_assay_samples=",
+    summary$excluded_other_assay_samples,
+    "; unresolved_samples=", summary$unresolved_samples
+  )
+  list(
+    valid = valid,
+    status = if (valid) {
+      "accepted_eligible_expression_roster"
+    } else {
+      "unresolved_assay_roster"
+    },
+    detail = detail,
+    summary = summary,
+    audit = audit,
+    full_series_roster = full_roster,
+    eligible_expression_roster = make_roster(
+      eligible, "Series_SOFT_eligible_expression", "expected"
+    ),
+    excluded_other_assay_roster = make_roster(
+      excluded, "Series_SOFT_excluded_other_assay", "excluded"
+    ),
+    unresolved_roster = make_roster(
+      unresolved, "Series_SOFT_unresolved_assay", "unresolved"
+    )
+  )
+}
+
+subset_series_soft_metadata_by_roster <- function(metadata, roster) {
+  if (!is.data.frame(metadata) || !nrow(metadata) ||
+      !is.list(roster) || !is.data.frame(roster$occurrences)) {
+    stop("Eligible Series SOFT metadata subset inputs are invalid.")
+  }
+  normalized <- gsub("[^a-z0-9]", "", tolower(colnames(metadata)))
+  accession_field <- which(normalized == "geoaccession")
+  if (length(accession_field) != 1L) {
+    stop("Eligible Series SOFT metadata requires one geo_accession field.")
+  }
+  accession <- toupper(trimws(as.character(metadata[[accession_field]])))
+  expected <- roster$occurrences$canonical_gsm
+  expected <- expected[!is.na(expected)]
+  if (!length(expected) || anyDuplicated(expected) || anyNA(accession) ||
+      anyDuplicated(accession)) {
+    stop("Eligible Series SOFT metadata contains an invalid GSM identity.")
+  }
+  index <- match(expected, accession)
+  if (anyNA(index)) {
+    stop("Eligible Series SOFT metadata is missing one or more expected GSMs.")
+  }
+  out <- metadata[index, , drop = FALSE]
+  observed <- toupper(trimws(as.character(out[[accession_field]])))
+  if (!identical(observed, expected)) {
+    stop("Eligible Series SOFT metadata could not be ordered by GSM identity.")
+  }
+  rownames(out) <- expected
+  out
+}
+
+order_series_soft_metadata_for_count_columns <- function(
+    metadata, expected_roster, count_columns) {
+  metadata <- subset_series_soft_metadata_by_roster(
+    metadata, expected_roster
+  )
+  count_columns <- toupper(trimws(as.character(count_columns)))
+  if (!length(count_columns) || anyNA(count_columns) ||
+      any(!grepl("^GSM[0-9]+$", count_columns)) ||
+      anyDuplicated(count_columns)) {
+    stop("NCBI count columns do not contain unique canonical GSM accessions.")
+  }
+  expected <- expected_roster$occurrences$canonical_gsm
+  expected <- expected[!is.na(expected)]
+  if (!setequal(count_columns, expected) ||
+      length(count_columns) != length(expected)) {
+    stop("NCBI count columns do not exactly match the eligible expression roster.")
+  }
+  normalized <- gsub("[^a-z0-9]", "", tolower(colnames(metadata)))
+  accession_field <- which(normalized == "geoaccession")
+  accession <- toupper(trimws(as.character(metadata[[accession_field]])))
+  index <- match(count_columns, accession)
+  if (anyNA(index) || anyDuplicated(index)) {
+    stop("NCBI count columns do not map one-to-one to eligible metadata.")
+  }
+  out <- metadata[index, , drop = FALSE]
+  if (!identical(
+    toupper(trimws(as.character(out[[accession_field]]))), count_columns
+  )) {
+    stop("Eligible metadata ordering does not match NCBI count columns.")
+  }
+  rownames(out) <- count_columns
+  out
+}
+
+build_series_soft_assay_roster_report <- function(roster_result) {
+  if (!is.list(roster_result) || !is.data.frame(roster_result$audit) ||
+      is.null(roster_result$summary)) {
+    stop("Series SOFT assay-roster report requires a classifier result.")
+  }
+  summary_values <- roster_result$summary
+  summary <- build_coverage_probe_failure_report(
+    roster_result$status, roster_result$detail
+  )
+  summary$record_type <- "roster_summary"
+  summary$gate <- "series_soft_assay_roster"
+  summary$side <- "full_series"
+  summary$valid <- as.character(roster_result$valid)
+  summary$n_expected <- summary_values$full_series_samples
+  summary$n_observed <- nrow(roster_result$audit)
+  summary$n_matched <- summary_values$eligible_expression_samples
+  summary$n_unexpected <- summary_values$unresolved_samples
+  summary$n_duplicate_expected <- 0L
+  summary$n_duplicate_observed <- 0L
+  summary$n_unparseable_expected <- 0L
+  summary$n_unparseable_observed <- 0L
+  summary$unexpected_gsm <- paste(
+    roster_result$unresolved_roster$canonical, collapse = ";"
+  )
+  audit <- roster_result$audit
+  occurrences <- summary[rep(1L, nrow(audit)), , drop = FALSE]
+  occurrences$record_type <- "assay_roster"
+  occurrences$category <- audit$status
+  occurrences$position <- seq_len(nrow(audit))
+  occurrences$raw_value <- audit$geo_accession
+  occurrences$canonical_gsm <- audit$geo_accession
+  occurrences$detail <- paste0(
+    "platform=", ifelse(
+      is.na(audit$platform_id), "not_recorded", audit$platform_id
+    ),
+    "; conflict=", audit$conflict,
+    "; evidence=", audit$direct_evidence,
+    "; ", audit$detail
+  )
+  occurrences$valid <- as.character(audit$status != "unresolved")
+  occurrences$status <- audit$status
+  summary_fields <- c(
+    "n_expected", "n_observed", "n_matched", "n_missing", "n_unexpected",
+    "n_duplicate_expected", "n_duplicate_observed",
+    "n_unparseable_expected", "n_unparseable_observed", "missing_gsm",
+    "unexpected_gsm", "duplicate_expected_gsm", "duplicate_observed_gsm"
+  )
+  occurrences[, summary_fields] <- NA
+  rbind(summary, occurrences)
+}
+
 extract_gsematrix_gsm_set <- function(metadata_by_matrix) {
   if (is.null(metadata_by_matrix)) metadata_by_matrix <- list()
   if (!is.list(metadata_by_matrix)) {
@@ -1951,9 +2301,27 @@ build_expected_sample_coverage_report <- function(audit) {
   report
 }
 
-combine_expected_sample_coverage_reports <- function(audits) {
-  if (!length(audits)) return(data.frame())
-  reports <- lapply(audits, build_expected_sample_coverage_report)
+combine_expected_sample_coverage_reports <- function(
+    audits, additional_reports = list()) {
+  if (!is.list(audits) || !is.list(additional_reports)) {
+    stop("Coverage reports require audit and additional-report lists.")
+  }
+  reports <- c(
+    additional_reports,
+    lapply(audits, build_expected_sample_coverage_report)
+  )
+  reports <- Filter(
+    function(x) is.data.frame(x) && nrow(x) > 0L, reports
+  )
+  if (!length(reports)) return(data.frame())
+  expected_columns <- colnames(reports[[1L]])
+  if (any(vapply(
+    reports,
+    function(x) !identical(colnames(x), expected_columns),
+    logical(1)
+  ))) {
+    stop("Coverage report columns are inconsistent.")
+  }
   report <- do.call(rbind, reports)
   rownames(report) <- NULL
   report
@@ -2152,6 +2520,7 @@ build_blocked_source_decision <- function(status, detail,
 
 write_blocked_rnaseq_failure <- function(status, detail, evidence_paths,
                                          coverage_audits = list(),
+                                         additional_coverage_reports = list(),
                                          write_tsv_fn,
                                          ncbi_available = TRUE,
                                          ncbi_attempted = TRUE,
@@ -2159,7 +2528,16 @@ write_blocked_rnaseq_failure <- function(status, detail, evidence_paths,
                                          series_matrix_available = NA) {
   if (length(coverage_audits)) {
     write_tsv_fn(
-      combine_expected_sample_coverage_reports(coverage_audits),
+      combine_expected_sample_coverage_reports(
+        coverage_audits, additional_coverage_reports
+      ),
+      evidence_paths$ncbi_expected_sample_coverage
+    )
+  } else if (length(additional_coverage_reports)) {
+    write_tsv_fn(
+      combine_expected_sample_coverage_reports(
+        list(), additional_coverage_reports
+      ),
       evidence_paths$ncbi_expected_sample_coverage
     )
   } else {
@@ -5763,9 +6141,18 @@ get_geo_series_objects <- function(accession, destination) {
 }
 
 build_ncbi_rnaseq_data_from_local_files <- function(
-    raw_count_path, annotation_path, annotation_url, series_object) {
-  if (!is_geo_expression_object(series_object)) {
+    raw_count_path, annotation_path, annotation_url, series_object = NULL,
+    series_soft_metadata = NULL, expected_gsm = NULL) {
+  use_series_object <- is.null(series_soft_metadata)
+  if (use_series_object && !is_geo_expression_object(series_object)) {
     stop("NCBI count construction requires one locally retrieved GEO Series object.")
+  }
+  if (!use_series_object &&
+      (!is.data.frame(series_soft_metadata) || !nrow(series_soft_metadata) ||
+       !is.list(expected_gsm))) {
+    stop(
+      "NCBI count construction requires eligible Series SOFT metadata and roster."
+    )
   }
   read_counts <- get(
     "readRNAQuantRawCounts", envir = asNamespace("GEOquery"),
@@ -5783,14 +6170,26 @@ build_ncbi_rnaseq_data_from_local_files <- function(
     quants = read_counts(raw_count_path),
     annotation = read_annotation(annotation_path)
   )
-  series_se <- methods::as(series_object, "SummarizedExperiment")
-  object_metadata <- S4Vectors::metadata(series_se)
+  if (use_series_object) {
+    series_se <- methods::as(series_object, "SummarizedExperiment")
+    sample_metadata <- SummarizedExperiment::colData(series_se)
+    object_metadata <- S4Vectors::metadata(series_se)
+  } else {
+    ordered_metadata <- order_series_soft_metadata_for_count_columns(
+      series_soft_metadata, expected_gsm,
+      colnames(quantifications$quants)
+    )
+    sample_metadata <- S4Vectors::DataFrame(
+      ordered_metadata, row.names = rownames(ordered_metadata)
+    )
+    object_metadata <- list()
+  }
   object_metadata$genomeInfo <- extract_genome_info(annotation_url)
   object_metadata$created_at <- Sys.time()
   SummarizedExperiment::SummarizedExperiment(
     assays = list(counts = quantifications$quants),
     rowData = quantifications$annotation,
-    colData = SummarizedExperiment::colData(series_se),
+    colData = sample_metadata,
     metadata = object_metadata
   )
 }
@@ -8250,115 +8649,225 @@ if (study_class$technology == "microarray") {
     if (!is_geo_expression_object(x)) return(NULL)
     tryCatch(extract_geo_sample_metadata(x), error = function(e) NULL)
   })
+  full_expected_gsm <- NULL
   expected_gsm <- NULL
+  series_soft_metadata_result <- NULL
+  eligible_series_metadata <- NULL
+  assay_roster_result <- NULL
+  assay_roster_report <- data.frame()
+  roster_summary_detail <- "Series SOFT assay roster was not evaluated."
+  eligible_roster_is_full <- FALSE
+  eligible_expression_platform_id <- NA_character_
+  ncbi_route_attempted <- FALSE
 
-  if (ncbi_probe$available) {
-    log_message(
-      "INFO",
-      "Reading authoritative full-Series SOFT membership before NCBI counts."
+  soft_membership <- if (!is.null(
+    series_soft$header$error_detail
+  )) {
+    simpleError(series_soft$header$error_detail)
+  } else {
+    series_soft$header$membership
+  }
+  roster_error <- NULL
+  if (inherits(soft_membership, "error")) {
+    roster_error <- soft_membership
+  } else if (!isTRUE(soft_membership$valid)) {
+    roster_error <- simpleError(soft_membership$detail)
+  } else {
+    full_expected_gsm <- extract_expected_gsm_set(soft_membership)
+    gsematrix_gsm <- extract_gsematrix_gsm_set(gsematrix_metadata_by_object)
+    write_tsv(
+      build_gsematrix_roster_crosscheck_report(
+        full_expected_gsm, gsematrix_gsm
+      ),
+      evidence_paths$gsematrix_roster_crosscheck
     )
-    soft_membership <- if (!is.null(
-      series_soft$header$error_detail
-    )) {
-      simpleError(series_soft$header$error_detail)
+    series_soft_metadata_result <- tryCatch(
+      read_series_soft_sample_metadata(
+        series_soft$path, full_expected_gsm
+      ),
+      error = identity
+    )
+    if (inherits(series_soft_metadata_result, "error")) {
+      roster_error <- series_soft_metadata_result
     } else {
-      series_soft$header$membership
-    }
-    if (inherits(soft_membership, "error")) {
-      ncbi_result <- make_route_result(
-        "blocked", "coverage_probe_failed", conditionMessage(soft_membership)
+      assay_roster_result <- tryCatch(
+        classify_series_soft_sample_assay_roster(
+          series_soft_metadata_result$metadata, full_expected_gsm
+        ),
+        error = identity
       )
-    } else if (!isTRUE(soft_membership$valid)) {
-      ncbi_result <- make_route_result(
-        "blocked", "coverage_probe_failed", soft_membership$detail,
-        coverage_audits = list(
-          build_series_membership_failure_audit(soft_membership)
-        )
-      )
-    } else {
-      expected_gsm <- extract_expected_gsm_set(soft_membership)
-      gsematrix_gsm <- extract_gsematrix_gsm_set(gsematrix_metadata_by_object)
-      write_tsv(
-        build_gsematrix_roster_crosscheck_report(expected_gsm, gsematrix_gsm),
-        evidence_paths$gsematrix_roster_crosscheck
-      )
-      raw_count_url <- ncbi_probe$validation$raw_count_urls[[1L]]
-      annotation_url <- ncbi_probe$validation$annotation_urls[[1L]]
-      raw_count_path <- NA_character_
-      series_metadata_objects <- Filter(
-        is_geo_expression_object, gse_list
-      )
-      series_metadata_object <- if (length(series_metadata_objects)) {
-        series_metadata_objects[[1L]]
+      if (inherits(assay_roster_result, "error")) {
+        roster_error <- assay_roster_result
       } else {
-        NULL
-      }
-      log_message(
-        "INFO",
-        "Acquiring the standardized raw-count file before the coverage gate."
-      )
-      ncbi_result <- run_ncbi_expected_sample_gates(
-        expected_gsm = expected_gsm,
-        raw_count_url = raw_count_url,
-        read_header_fn = function(url) {
-          raw_count_path <<- download_network_file(
-            url,
-            file.path(dirs$source, ncbi_download_filename(url)),
-            resource_role = "ncbi_uniform_counts",
-            logger_fn = network_log
+        assay_roster_report <- build_series_soft_assay_roster_report(
+          assay_roster_result
+        )
+        roster_summary_detail <- assay_roster_result$detail
+        log_message(
+          "INFO", "Series SOFT eligible-expression roster: ",
+          roster_summary_detail
+        )
+        if (!isTRUE(assay_roster_result$valid)) {
+          roster_error <- simpleError(paste0(
+            "Series SOFT GSM assay classification did not establish one ",
+            "complete conflict-free eligible expression roster: ",
+            roster_summary_detail, "."
+          ))
+        } else {
+          expected_gsm <- assay_roster_result$eligible_expression_roster
+          eligible_series_metadata <-
+            subset_series_soft_metadata_by_roster(
+              series_soft_metadata_result$metadata, expected_gsm
+            )
+          eligible_platform_ids <- unique(
+            assay_roster_result$audit$platform_id[
+              assay_roster_result$audit$status ==
+                "eligible_bulk_expression"
+            ]
           )
-          read_ncbi_standardized_count_header(raw_count_path)
-        },
-        retrieve_ncbi_fn = function() {
-          log_message(
-            "INFO",
-            "Acquiring NCBI annotation and constructing the preferred ",
-            "uniformly computed RNA-seq count object from local files."
+          eligible_platform_ids <- eligible_platform_ids[
+            !is.na(eligible_platform_ids) & nzchar(eligible_platform_ids)
+          ]
+          if (length(eligible_platform_ids) == 1L) {
+            eligible_expression_platform_id <- eligible_platform_ids[[1L]]
+          }
+          full_order <- full_expected_gsm$occurrences$canonical_gsm
+          full_order <- full_order[!is.na(full_order)]
+          eligible_order <- expected_gsm$occurrences$canonical_gsm
+          eligible_order <- eligible_order[!is.na(eligible_order)]
+          eligible_roster_is_full <- identical(
+            full_order, eligible_order
           )
-          annotation_path <- download_network_file(
-            annotation_url,
-            file.path(
-              dirs$source, ncbi_download_filename(annotation_url)
-            ),
-            resource_role = "ncbi_annotation",
-            logger_fn = network_log
-          )
-          if (is.na(raw_count_path) || !file.exists(raw_count_path)) {
-            stop(
-              "The locally acquired raw-count file was not available for reuse."
+          if (!eligible_roster_is_full) {
+            write_tsv(
+              series_soft_metadata_result$metadata,
+              evidence_paths$series_soft_sample_metadata
+            )
+            write_tsv(
+              build_expected_sample_coverage_report(
+                series_soft_metadata_result$coverage_audit
+              ),
+              evidence_paths$series_soft_metadata_coverage
             )
           }
+          write_tsv(
+            assay_roster_report,
+            evidence_paths$ncbi_expected_sample_coverage
+          )
+        }
+      }
+    }
+  }
+
+  if (!is.null(roster_error)) {
+    ncbi_result <- make_route_result(
+      "blocked", "assay_roster_unresolved",
+      conditionMessage(roster_error),
+      coverage_audits = if (
+        inherits(soft_membership, "list") &&
+        !isTRUE(soft_membership$valid)
+      ) {
+        list(build_series_membership_failure_audit(soft_membership))
+      } else {
+        list()
+      }
+    )
+  } else if (ncbi_probe$available) {
+    log_message(
+      "INFO",
+      "Using the authoritative eligible-expression roster for NCBI counts."
+    )
+    raw_count_url <- ncbi_probe$validation$raw_count_urls[[1L]]
+    annotation_url <- ncbi_probe$validation$annotation_urls[[1L]]
+    raw_count_path <- NA_character_
+    series_metadata_objects <- Filter(
+      is_geo_expression_object, gse_list
+    )
+    series_metadata_object <- if (
+      eligible_roster_is_full && length(series_metadata_objects)
+    ) {
+      series_metadata_objects[[1L]]
+    } else {
+      NULL
+    }
+    log_message(
+      "INFO",
+      "Acquiring the standardized raw-count file before the coverage gate."
+    )
+    ncbi_route_attempted <- TRUE
+    ncbi_result <- run_ncbi_expected_sample_gates(
+      expected_gsm = expected_gsm,
+      raw_count_url = raw_count_url,
+      read_header_fn = function(url) {
+        raw_count_path <<- download_network_file(
+          url,
+          file.path(dirs$source, ncbi_download_filename(url)),
+          resource_role = "ncbi_uniform_counts",
+          logger_fn = network_log
+        )
+        read_ncbi_standardized_count_header(raw_count_path)
+      },
+      retrieve_ncbi_fn = function() {
+        log_message(
+          "INFO",
+          "Acquiring NCBI annotation and constructing the preferred ",
+          "uniformly computed RNA-seq count object from local files."
+        )
+        annotation_path <- download_network_file(
+          annotation_url,
+          file.path(
+            dirs$source, ncbi_download_filename(annotation_url)
+          ),
+          resource_role = "ncbi_annotation",
+          logger_fn = network_log
+        )
+        if (is.na(raw_count_path) || !file.exists(raw_count_path)) {
+          stop(
+            "The locally acquired raw-count file was not available for reuse."
+          )
+        }
+        if (eligible_roster_is_full) {
           build_ncbi_rnaseq_data_from_local_files(
             raw_count_path, annotation_path, annotation_url,
-            series_metadata_object
+            series_object = series_metadata_object
           )
-        },
-        extract_payload_fn = function(x) {
-          extract_geo_payload(x, preferred_assay = "counts")
+        } else {
+          build_ncbi_rnaseq_data_from_local_files(
+            raw_count_path, annotation_path, annotation_url,
+            series_soft_metadata = eligible_series_metadata,
+            expected_gsm = expected_gsm
+          )
         }
+      },
+      extract_payload_fn = function(x) {
+        extract_geo_payload(x, preferred_assay = "counts")
+      }
+    )
+    if (length(ncbi_result$coverage_audits)) {
+      write_tsv(
+        combine_expected_sample_coverage_reports(
+          ncbi_result$coverage_audits,
+          additional_reports = list(assay_roster_report)
+        ),
+        evidence_paths$ncbi_expected_sample_coverage
       )
-      if (length(ncbi_result$coverage_audits)) {
-        write_tsv(
-          combine_expected_sample_coverage_reports(
-            ncbi_result$coverage_audits
-          ),
-          evidence_paths$ncbi_expected_sample_coverage
-        )
-      }
-      if (identical(ncbi_result$outcome, "rejected") &&
-          identical(
-            ncbi_result$status,
-            "rejected_incomplete_authoritative_coverage"
-          )) {
-        record_source_decision(
-          1L, "NCBI uniformly computed raw counts", TRUE, TRUE,
-          ncbi_result$status, FALSE, ncbi_result$detail
-        )
-        log_message(
-          "WARNING", ncbi_result$detail,
-          " Continuing to independently validate route 2."
-        )
-      }
+    }
+    if (identical(ncbi_result$outcome, "rejected") &&
+        identical(
+          ncbi_result$status,
+          "rejected_incomplete_authoritative_coverage"
+        )) {
+      ncbi_result$detail <- paste(
+        ncbi_result$detail, roster_summary_detail
+      )
+      record_source_decision(
+        1L, "NCBI uniformly computed raw counts", TRUE, TRUE,
+        ncbi_result$status, FALSE, ncbi_result$detail
+      )
+      log_message(
+        "WARNING", ncbi_result$detail,
+        " Continuing to independently validate route 2."
+      )
     }
   } else {
     record_source_decision(
@@ -8368,7 +8877,8 @@ if (study_class$technology == "microarray") {
         "Validated link gate did not establish exactly one NCBI raw-count/annotation pair; ",
         "GEOquery advisory=", ncbi_probe$advisory,
         ", raw_count_urls=", ncbi_probe$raw_count_url_count,
-        ", annotation_urls=", ncbi_probe$annotation_url_count
+        ", annotation_urls=", ncbi_probe$annotation_url_count,
+        "; ", roster_summary_detail
       )
     )
     ncbi_result <- make_route_result(
@@ -8451,8 +8961,13 @@ if (study_class$technology == "microarray") {
       1L, "NCBI uniformly computed raw counts", TRUE, TRUE,
       "accepted", TRUE,
       paste0(
-        "Validated authoritative Series coverage and internal sample bijection; object=",
-        ncbi_payload$object_type, ", assay=", ncbi_payload$assay_name
+        "Validated eligible-expression Series coverage and internal sample ",
+        "bijection; ", roster_summary_detail,
+        "; NCBI eligible coverage=",
+        gate_result$coverage_audits[[2L]]$summary$n_matched, "/",
+        gate_result$coverage_audits[[2L]]$summary$n_expected,
+        "; object=", ncbi_payload$object_type,
+        ", assay=", ncbi_payload$assay_name
       )
     )
     record_source_decision(
@@ -8488,45 +9003,20 @@ if (study_class$technology == "microarray") {
     lower_route_inputs <- prepare_lower_routes()
     ranked <- lower_route_inputs$ranked
     series_payload <- lower_route_inputs$series_payload
-    supplementary_metadata <- if (isTRUE(fallback_from_incomplete_ncbi)) {
-      metadata_result <- tryCatch(
-        read_series_soft_sample_metadata(series_soft$path, expected_gsm),
-        error = identity
-      )
-      if (inherits(metadata_result, "error")) {
-        record_source_decision(
-          2L, "Author supplementary expression table",
-          length(supp_names) > 0L, TRUE, "metadata_unavailable", FALSE,
-          paste0(
-            "Complete Series SOFT sample metadata could not be constructed: ",
-            conditionMessage(metadata_result)
-          )
-        )
-        return(make_route_result(
-          "blocked", "metadata_unavailable",
-          paste0(
-            "RNA-seq supplementary tables cannot be validated against the ",
-            "authoritative Series SOFT roster: ",
-            conditionMessage(metadata_result)
-          )
-        ))
-      }
-      write_tsv(
-        metadata_result$metadata,
-        evidence_paths$series_soft_sample_metadata
-      )
-      write_tsv(
-        build_expected_sample_coverage_report(
-          metadata_result$coverage_audit
-        ),
-        evidence_paths$series_soft_metadata_coverage
-      )
-      metadata_result$metadata
+    supplementary_requires_eligible_roster <-
+      isTRUE(fallback_from_incomplete_ncbi) ||
+      !isTRUE(eligible_roster_is_full)
+    supplementary_metadata <- if (
+      isTRUE(supplementary_requires_eligible_roster)
+    ) {
+      eligible_series_metadata
     } else {
       series_payload$metadata
     }
-    supplementary_metadata_source <- if (isTRUE(fallback_from_incomplete_ncbi)) {
-      "complete Series SOFT GSM records"
+    supplementary_metadata_source <- if (
+      isTRUE(supplementary_requires_eligible_roster)
+    ) {
+      "eligible-expression Series SOFT GSM records"
     } else {
       "GEO Series Matrix"
     }
@@ -8604,7 +9094,7 @@ if (study_class$technology == "microarray") {
           candidate_results[[candidate]]$report$metadata_roster_source <-
             supplementary_metadata_source
           if (isTRUE(candidate_results[[candidate]]$valid) &&
-              isTRUE(fallback_from_incomplete_ncbi)) {
+              isTRUE(supplementary_requires_eligible_roster)) {
             candidate_mapping <- build_sample_mapping(
               colnames(candidate_results[[candidate]]$parsed$expr),
               supplementary_metadata
@@ -8751,7 +9241,11 @@ if (study_class$technology == "microarray") {
         source = "validated_supplementary_table", source_name = candidate,
         expr = parsed$expr, sample_metadata = supplementary_metadata,
         feature_annotation = parsed$annotation,
-        platform_id = series_payload$platform_id,
+        platform_id = if (!is.null(series_payload)) {
+          series_payload$platform_id
+        } else {
+          eligible_expression_platform_id
+        },
         object_type = "data.frame", assay_name = "author_supplied_expression"
       ))
     } else {
@@ -8834,8 +9328,14 @@ if (study_class$technology == "microarray") {
     write_blocked_rnaseq_failure(
       ncbi_result$status, ncbi_result$detail, evidence_paths,
       coverage_audits = ncbi_result$coverage_audits,
+      additional_coverage_reports = if (nrow(assay_roster_report)) {
+        list(assay_roster_report)
+      } else {
+        list()
+      },
       write_tsv_fn = write_tsv,
-      ncbi_available = TRUE, ncbi_attempted = TRUE,
+      ncbi_available = ncbi_probe$available,
+      ncbi_attempted = ncbi_route_attempted,
       supplementary_available = length(supp_names) > 0L,
       series_matrix_available = !is.null(primary_geo_object)
     )
@@ -8854,6 +9354,11 @@ if (study_class$technology == "microarray") {
       write_blocked_rnaseq_failure(
         route_result$status, route_result$detail, evidence_paths,
         coverage_audits = route_result$coverage_audits,
+        additional_coverage_reports = if (nrow(assay_roster_report)) {
+          list(assay_roster_report)
+        } else {
+          list()
+        },
         write_tsv_fn = write_tsv,
         ncbi_available = TRUE, ncbi_attempted = TRUE,
         supplementary_available = length(supp_names) > 0L,

@@ -1728,6 +1728,230 @@ run_test(
   }
 )
 
+mixed_assay_roster_fixture <- function(
+    eligible_count = 5L, excluded_count = 8L,
+    unresolved_index = integer(), all_expression = FALSE) {
+  gsm <- sprintf("GSM91%04d", seq_len(eligible_count + excluded_count))
+  eligible_index <- seq_len(eligible_count)
+  excluded_index <- setdiff(seq_along(gsm), eligible_index)
+  metadata <- data.frame(
+    geo_accession = gsm,
+    platform_id = ifelse(
+      seq_along(gsm) %in% eligible_index,
+      "GPL_SYNTHETIC_EXPRESSION", "GPL_SYNTHETIC_OTHER_ASSAY"
+    ),
+    title = ifelse(
+      seq_along(gsm) %in% eligible_index,
+      paste("RNA-seq expression sample", seq_along(gsm)),
+      paste("HITS-CLIP RNA-binding sample", seq_along(gsm))
+    ),
+    characteristics_ch1 = ifelse(
+      seq_along(gsm) %in% eligible_index,
+      "assay: bulk transcript expression",
+      "assay: HITS-CLIP RNA interactome"
+    ),
+    library_strategy = ifelse(
+      seq_along(gsm) %in% eligible_index, "RNA-Seq", "OTHER"
+    ),
+    library_source = "TRANSCRIPTOMIC",
+    library_selection = ifelse(
+      seq_along(gsm) %in% eligible_index, "cDNA", "other"
+    ),
+    data_processing = paste(
+      "Series context mentions both RNA-seq expression and HITS-CLIP."
+    ),
+    stringsAsFactors = FALSE, check.names = FALSE
+  )
+  if (isTRUE(all_expression)) {
+    metadata$title <- paste("RNA-seq expression sample", seq_along(gsm))
+    metadata$characteristics_ch1 <- "assay: bulk transcript expression"
+    metadata$library_strategy <- "RNA-Seq"
+    metadata$library_selection <- "cDNA"
+  }
+  if (length(unresolved_index)) {
+    metadata$title[unresolved_index] <- "study sample"
+    metadata$characteristics_ch1[unresolved_index] <- "tissue: synthetic"
+    metadata$library_strategy[unresolved_index] <- "OTHER"
+    metadata$library_selection[unresolved_index] <- "other"
+  }
+  rownames(metadata) <- gsm
+  full <- list(
+    role = "expected",
+    source = "Series_SOFT_header",
+    occurrences = api$make_gsm_occurrences(
+      gsm, "Series_SOFT_header", "expected"
+    ),
+    canonical = sort(gsm)
+  )
+  list(
+    metadata = metadata, full = full, gsm = gsm,
+    eligible = gsm[eligible_index], excluded = gsm[excluded_index]
+  )
+}
+
+run_roster_gate <- function(expected, header_samples,
+                            retrieved_samples = header_samples) {
+  api$run_ncbi_expected_sample_gates(
+    expected, "synthetic://eligible_counts",
+    read_header_fn = function(url) {
+      paste(c("GeneID", header_samples), collapse = "\t")
+    },
+    retrieve_ncbi_fn = function() {
+      list(payload = payload_fixture(retrieved_samples))
+    },
+    extract_payload_fn = function(x) x$payload
+  )
+}
+
+run_test(
+  "mixed-assay GSM metadata defines a complete eligible-expression roster for both NCBI gates",
+  function() {
+    fixture <- mixed_assay_roster_fixture()
+    roster <- api$classify_series_soft_sample_assay_roster(
+      fixture$metadata, fixture$full
+    )
+    expect_true(roster$valid, roster$detail)
+    expect_identical(
+      roster$summary,
+      list(
+        full_series_samples = 13L,
+        eligible_expression_samples = 5L,
+        excluded_other_assay_samples = 8L,
+        unresolved_samples = 0L
+      ),
+      "Mixed-assay roster counts changed."
+    )
+    expect_identical(
+      roster$eligible_expression_roster$occurrences$canonical_gsm,
+      fixture$eligible,
+      "Eligible bulk-expression GSMs changed."
+    )
+    expect_true(
+      all(roster$audit$status[roster$audit$geo_accession %in%
+        fixture$excluded] == "explicitly_out_of_scope_assay"),
+      "Explicit HITS-CLIP assays were not excluded."
+    )
+    expect_true(
+      all(!roster$audit$conflict),
+      "Series-level mixed processing created a GSM-level conflict."
+    )
+    accepted <- run_roster_gate(
+      roster$eligible_expression_roster, fixture$eligible
+    )
+    expect_identical(
+      accepted$outcome, "available",
+      "Complete eligible-expression NCBI coverage was rejected."
+    )
+    expect_true(
+      all(vapply(
+        accepted$coverage_audits,
+        function(x) {
+          identical(x$summary$n_expected, 5L) &&
+            identical(x$summary$n_matched, 5L)
+        },
+        logical(1)
+      )),
+      "Gate 1/Gate 2 did not use the five-sample eligible roster."
+    )
+
+    missing <- run_roster_gate(
+      roster$eligible_expression_roster, fixture$eligible[-5L]
+    )
+    expect_identical(
+      missing$outcome, "rejected",
+      "NCBI coverage missing an eligible GSM was accepted."
+    )
+    extra <- run_roster_gate(
+      roster$eligible_expression_roster,
+      c(fixture$eligible, fixture$excluded[[1L]])
+    )
+    expect_identical(
+      extra$outcome, "blocked",
+      "NCBI coverage containing an excluded GSM was accepted."
+    )
+    expect_identical(
+      extra$coverage_audits[[1L]]$summary$n_unexpected, 1L,
+      "Unexpected excluded GSM was not audited."
+    )
+  }
+)
+
+run_test(
+  "unresolved GSMs, multiple expression cohorts and nonexact author identities retain safe stops",
+  function() {
+    unresolved_fixture <- mixed_assay_roster_fixture(
+      unresolved_index = 7L
+    )
+    unresolved <- api$classify_series_soft_sample_assay_roster(
+      unresolved_fixture$metadata, unresolved_fixture$full
+    )
+    expect_true(
+      !unresolved$valid &&
+        identical(unresolved$summary$unresolved_samples, 1L),
+      "An unresolved GSM allowed the expected roster to shrink."
+    )
+
+    all_expression_fixture <- mixed_assay_roster_fixture(
+      all_expression = TRUE
+    )
+    all_expression <- api$classify_series_soft_sample_assay_roster(
+      all_expression_fixture$metadata, all_expression_fixture$full
+    )
+    expect_true(
+      all_expression$valid &&
+        identical(
+          all_expression$summary$eligible_expression_samples, 13L
+        ) &&
+        identical(
+          all_expression$eligible_expression_roster$occurrences$canonical_gsm,
+          all_expression_fixture$gsm
+        ),
+      "Two eligible bulk-expression cohorts were silently narrowed."
+    )
+    partial <- run_roster_gate(
+      all_expression$eligible_expression_roster,
+      all_expression_fixture$gsm[1:5]
+    )
+    expect_identical(
+      partial$outcome, "rejected",
+      "One of two eligible expression cohorts was silently selected."
+    )
+
+    pure_fixture <- mixed_assay_roster_fixture(
+      eligible_count = 6L, excluded_count = 0L, all_expression = TRUE
+    )
+    pure <- api$classify_series_soft_sample_assay_roster(
+      pure_fixture$metadata, pure_fixture$full
+    )
+    expect_true(
+      pure$valid &&
+        identical(
+          pure$eligible_expression_roster$occurrences$canonical_gsm,
+          pure_fixture$full$occurrences$canonical_gsm
+        ),
+      "A pure RNA-seq Series no longer retains its full roster."
+    )
+
+    eligible_metadata <- api$subset_series_soft_metadata_by_roster(
+      unresolved_fixture$metadata,
+      api$classify_series_soft_sample_assay_roster(
+        mixed_assay_roster_fixture()$metadata,
+        mixed_assay_roster_fixture()$full
+      )$eligible_expression_roster
+    )
+    internal_mapping <- science$build_sample_mapping(
+      paste0("internal_author_name_", seq_len(nrow(eligible_metadata))),
+      eligible_metadata
+    )
+    expect_true(
+      !science$validate_sample_bijection(
+        internal_mapping, eligible_metadata
+      )$valid,
+      "Nonexact author column identities were accepted."
+    )
+  }
+)
+
 write_supplementary_fixture <- function(path, sample_names) {
   table <- data.frame(
     gene_ID = seq_len(20L),
