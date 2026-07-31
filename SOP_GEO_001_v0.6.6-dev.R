@@ -2349,7 +2349,9 @@ make_route_result <- function(outcome, status, detail = "", selected = FALSE,
                               feature_annotation = NULL, platform_id = NA_character_,
                               object_type = NA_character_, assay_name = NA_character_,
                               ncbi_object = NULL, ncbi_payload = NULL,
-                              coverage_audits = list(), study_class = NULL) {
+                              coverage_audits = list(), study_class = NULL,
+                              scale_authoritative_text = "",
+                              scale_candidate_specific = FALSE) {
   list(
     outcome = outcome, status = status, detail = detail,
     selected = isTRUE(selected), source = source, source_name = source_name,
@@ -2357,7 +2359,9 @@ make_route_result <- function(outcome, status, detail = "", selected = FALSE,
     feature_annotation = feature_annotation, platform_id = platform_id,
     object_type = object_type, assay_name = assay_name,
     ncbi_object = ncbi_object, ncbi_payload = ncbi_payload,
-    coverage_audits = coverage_audits, study_class = study_class
+    coverage_audits = coverage_audits, study_class = study_class,
+    scale_authoritative_text = scale_authoritative_text,
+    scale_candidate_specific = isTRUE(scale_candidate_specific)
   )
 }
 
@@ -2554,13 +2558,15 @@ write_blocked_rnaseq_failure <- function(status, detail, evidence_paths,
   invisible(decisions)
 }
 
-select_unique_validated_supplementary <- function(candidate_results) {
+select_unique_validated_supplementary <- function(candidate_results,
+                                                   candidate_scores = NULL) {
   if (!is.list(candidate_results)) {
     stop("Supplementary candidate results must be a list.")
   }
   if (!length(candidate_results)) {
     return(list(status = "not_available", selected_candidate = NA_character_,
-                valid_candidates = character()))
+                valid_candidates = character(),
+                all_valid_candidates = character()))
   }
   candidate_names <- names(candidate_results)
   if (is.null(candidate_names) || any(!nzchar(candidate_names)) ||
@@ -2570,21 +2576,36 @@ select_unique_validated_supplementary <- function(candidate_results) {
   valid_candidates <- candidate_names[vapply(
     candidate_results, function(x) is.list(x) && isTRUE(x$valid), logical(1)
   )]
+  all_valid_candidates <- valid_candidates
+  if (!is.null(candidate_scores) && length(valid_candidates)) {
+    if (!is.numeric(candidate_scores) || is.null(names(candidate_scores)) ||
+        anyDuplicated(names(candidate_scores)) ||
+        !all(candidate_names %in% names(candidate_scores)) ||
+        anyNA(candidate_scores[candidate_names])) {
+      stop("Supplementary candidate scores must be complete named numeric values.")
+    }
+    valid_scores <- candidate_scores[valid_candidates]
+    valid_candidates <- valid_candidates[
+      valid_scores == max(valid_scores)
+    ]
+  }
   if (length(valid_candidates) > 1L) {
     return(list(
       status = "ambiguous", selected_candidate = NA_character_,
-      valid_candidates = valid_candidates
+      valid_candidates = valid_candidates,
+      all_valid_candidates = all_valid_candidates
     ))
   }
   if (length(valid_candidates) == 1L) {
     return(list(
       status = "accepted", selected_candidate = valid_candidates[[1L]],
-      valid_candidates = valid_candidates
+      valid_candidates = valid_candidates,
+      all_valid_candidates = all_valid_candidates
     ))
   }
   list(
     status = "validation_failed", selected_candidate = NA_character_,
-    valid_candidates = character()
+    valid_candidates = character(), all_valid_candidates = character()
   )
 }
 
@@ -6285,6 +6306,7 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
                            ncbi_counts_available = FALSE) {
   platform_text <- ""
   processing_text <- ""
+  processing_entries <- character()
   assay_metadata_text <- ""
   series_assay_metadata_text <- ""
   series_narrative_text <- ""
@@ -6356,7 +6378,13 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
       colnames(pd), ignore.case = TRUE, value = TRUE
     )
     if (length(processing_cols)) {
-      processing_text <- paste(unlist(pd[, processing_cols, drop = FALSE]), collapse = " ")
+      processing_entries <- unique(safe_character(
+        unlist(pd[, processing_cols, drop = FALSE], use.names = FALSE)
+      ))
+      processing_entries <- processing_entries[
+        !is.na(processing_entries) & nzchar(trimws(processing_entries))
+      ]
+      processing_text <- paste(processing_entries, collapse = " ")
     }
     normalized_sample_fields <- normalize_name(colnames(pd))
     assay_cols <- colnames(pd)[grepl(
@@ -6591,6 +6619,7 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
     evidence = unique(evidence),
     platform_text = platform_text,
     processing_text = processing_text,
+    processing_entries = processing_entries,
     assay_metadata_text = assay_metadata_text,
     series_assay_metadata_text = series_assay_metadata_text,
     direct_assay_metadata_text = direct_assay_metadata_text,
@@ -6692,15 +6721,21 @@ explicit_log_transformation_pattern <- paste0(
   "robust multi[- ]?array average"
 )
 
-classify_expression_scale <- function(expr, context_text = "", authoritative_text = "",
-                                      source_type = "", technology = "unknown") {
+classify_expression_scale <- function(
+    expr, context_text = "", authoritative_text = "",
+    source_type = "", technology = "unknown",
+    candidate_specific_authoritative = FALSE) {
   p <- profile_matrix(expr)
+  expr_numeric <- as.matrix(expr)
+  suppressWarnings(storage.mode(expr_numeric) <- "numeric")
   context <- tolower(context_text)
   authoritative <- tolower(authoritative_text)
   source_type <- tolower(source_type)
   evidence <- character()
   count_shape <- p$integer_fraction >= 0.999 && p$negative_fraction == 0
   nonnegative <- p$negative_fraction == 0
+  complete_finite_nonnegative <- all(is.finite(expr_numeric)) &&
+    p$missing_fraction == 0 && nonnegative
   processed_log_shape <- p$q99 <= 50 && p$maximum <= 100
   microarray_linear_shape <- nonnegative && p$q99 > 100 && p$maximum > 1000
   mas5_pattern <- paste0(
@@ -6740,6 +6775,41 @@ classify_expression_scale <- function(expr, context_text = "", authoritative_tex
       profile = p
     ))
   }
+  explicit_candidate_count_metric <- isTRUE(
+    candidate_specific_authoritative
+  ) && grepl(
+    paste0(
+      "(^|[^a-z0-9])(raw|estimated)[ _.-]*",
+      "(gene[ _.-]*|transcript[ _.-]*|isoform[ _.-]*)?counts?",
+      "([^a-z0-9]|$)"
+    ),
+    authoritative, perl = TRUE
+  )
+  estimated_count_quantifier <- grepl(
+    "(^|[^a-z0-9])(salmon|rsem|kallisto)([^a-z0-9]|$)",
+    authoritative, perl = TRUE
+  )
+  estimated_count_conflict <- grepl(
+    paste0(
+      "(^|[^a-z0-9])(tpm|fpkm|rpkm|cpm)([^a-z0-9]|$)|",
+      "normalized[ _.-]*(abundance|expression)|",
+      "log([ _.-]*2)?[ _.-]*(transform|scale)|",
+      "fold[ _.-]*change|differential[ _.-]*(expression|statistic)|",
+      "p[ _.-]*value|q[ _.-]*value|(^|[^a-z0-9])fdr([^a-z0-9]|$)"
+    ),
+    authoritative, perl = TRUE
+  )
+  if (explicit_candidate_count_metric && estimated_count_conflict) {
+    return(list(
+      type = "conflicting_scale_labels",
+      confidence = "low",
+      evidence = paste0(
+        "Candidate-specific count evidence conflicts with normalized, ",
+        "transformed, abundance or differential-statistic evidence."
+      ),
+      profile = p
+    ))
+  }
 
   if (source_type == "ncbi_uniform_counts" && count_shape) {
     type <- "rnaseq_raw_counts"; confidence <- "high"
@@ -6763,6 +6833,25 @@ classify_expression_scale <- function(expr, context_text = "", authoritative_tex
     type <- "rnaseq_raw_counts"
     confidence <- if (authoritative_hit["raw_counts"]) "high" else "medium"
     evidence <- c(evidence, "Raw-count label agrees with a non-negative integer-like matrix")
+  } else if (technology == "rnaseq" &&
+             explicit_candidate_count_metric &&
+             estimated_count_quantifier &&
+             complete_finite_nonnegative &&
+             p$integer_fraction < 0.999) {
+    type <- "rnaseq_estimated_counts"
+    confidence <- "high"
+    evidence <- c(
+      evidence,
+      "Candidate-specific metadata explicitly identifies count values",
+      paste0(
+        "Candidate-specific processing identifies transcript quantification ",
+        "that can yield fractional count estimates"
+      ),
+      paste0(
+        "Matrix is finite, non-negative and complete with integer fraction ",
+        format(p$integer_fraction, digits = 6)
+      )
+    )
   } else if ((authoritative_hit["tpm"] || context_hit["tpm"]) && nonnegative) {
     type <- "rnaseq_tpm"; confidence <- if (authoritative_hit["tpm"]) "high" else "medium"
     evidence <- c(evidence, "TPM label agrees with a non-negative matrix")
@@ -7834,6 +7923,66 @@ rank_supplementary_files <- function(file_names, technology) {
   )[order(-score, file_names), ]
 }
 
+bind_supplementary_candidate_evidence <- function(file_name,
+                                                   processing_entries) {
+  file_lower <- tolower(basename(file_name))
+  entries <- unique(safe_character(processing_entries))
+  entries <- entries[!is.na(entries) & nzchar(trimws(entries))]
+  role_patterns <- c(
+    gene_counts = "(^|[_. -])raw[_. -]*gene[_. -]*counts?([_. -]|$)",
+    isoform_counts = "(^|[_. -])raw[_. -]*isoform[_. -]*counts?([_. -]|$)",
+    exon_counts = "(^|[_. -])exon[_. -]*counts?([_. -]|$)",
+    intron_counts = "(^|[_. -])intron[_. -]*counts?([_. -]|$)",
+    known_splice_junction_counts =
+      "(^|[_. -])known[_. -]*(sj|splice[_. -]*junction)[_. -]*counts?([_. -]|$)",
+    novel_splice_junction_counts =
+      "(^|[_. -])novel[_. -]*(sj|splice[_. -]*junction)[_. -]*counts?([_. -]|$)"
+  )
+  evidence_patterns <- c(
+    gene_counts = "^[[:space:]]*raw[[:space:]]+gene[[:space:]]+counts?[[:space:]]*:",
+    isoform_counts =
+      "^[[:space:]]*raw[[:space:]]+isoform[[:space:]]+counts?[[:space:]]*:",
+    exon_counts = "^[[:space:]]*exon[[:space:]]+counts?[[:space:]]*:",
+    intron_counts = "^[[:space:]]*intron[[:space:]]+counts?[[:space:]]*:",
+    known_splice_junction_counts =
+      "^[[:space:]]*known[[:space:]]+splice[[:space:]]+junctions?[[:space:]]*:",
+    novel_splice_junction_counts =
+      "^[[:space:]]*novel[[:space:]]+splice[[:space:]]+junctions?[[:space:]]*:"
+  )
+  roles <- names(role_patterns)[vapply(
+    role_patterns, grepl, logical(1), x = file_lower, perl = TRUE
+  )]
+  if (length(roles) != 1L) {
+    return(list(
+      status = "unresolved", role = NA_character_, authoritative_text = "",
+      candidate_specific = FALSE,
+      detail = "Candidate filename did not identify one supported file role."
+    ))
+  }
+  role <- roles[[1L]]
+  matching_entries <- entries[grepl(
+    evidence_patterns[[role]], entries, ignore.case = TRUE, perl = TRUE
+  )]
+  if (!length(matching_entries)) {
+    return(list(
+      status = "unresolved", role = role, authoritative_text = "",
+      candidate_specific = FALSE,
+      detail = paste0(
+        "No candidate-specific processing entry was bound to role=", role, "."
+      )
+    ))
+  }
+  list(
+    status = "bound", role = role,
+    authoritative_text = paste(unique(matching_entries), collapse = " "),
+    candidate_specific = TRUE,
+    detail = paste0(
+      "Candidate-specific processing evidence bound to role=", role,
+      "; entries=", length(unique(matching_entries)), "."
+    )
+  )
+}
+
 read_tabular_file <- function(path) {
   lower <- tolower(path)
   if (grepl("\\.xlsx?$", lower)) {
@@ -7880,10 +8029,12 @@ audit_metadata_field_bijections <- function(expr_names, metadata) {
   candidate_fields <- metadata_identity_field_columns(metadata)
   if (!length(candidate_fields)) {
     return(data.frame(
+      identity_method = character(), projection = character(),
       metadata_field = character(), metadata_rows = integer(),
       complete_values = logical(), unique_values = logical(),
       exact_expression_matches = integer(), complete_exact_bijection = logical(),
-      mapping_signature = character(), decision = character(),
+      mapping_signature = character(), conflict = logical(),
+      decision = character(),
       stringsAsFactors = FALSE
     ))
   }
@@ -7899,11 +8050,15 @@ audit_metadata_field_bijections <- function(expr_names, metadata) {
     }
     expression_indices <- if (complete_values) match(values, expr_names) else integer()
     complete_bijection <- unique_values &&
+      length(expr_names) == nrow(metadata) &&
+      !anyDuplicated(expr_names) &&
       length(expression_indices) == nrow(metadata) &&
       !anyNA(expression_indices) &&
       all(expression_match_counts == 1L) &&
       !anyDuplicated(expression_indices)
     data.frame(
+      identity_method = "exact_metadata_field_bijection",
+      projection = "none",
       metadata_field = field,
       metadata_rows = nrow(metadata),
       complete_values = complete_values,
@@ -7919,11 +8074,115 @@ audit_metadata_field_bijections <- function(expr_names, metadata) {
       } else {
         NA_character_
       },
+      conflict = FALSE,
       decision = if (complete_bijection) "eligible" else "rejected",
       stringsAsFactors = FALSE
     )
   })
   do.call(rbind, rows)
+}
+
+project_metadata_title_prefix <- function(metadata) {
+  title_col <- find_column(
+    metadata, c("title", "sample_title", "sampletitle")
+  )
+  if (is.na(title_col)) {
+    return(list(
+      available = FALSE, title_field = NA_character_,
+      values = character(), reason = "title field unavailable"
+    ))
+  }
+  titles <- safe_character(metadata[[title_col]])
+  complete <- length(titles) == nrow(metadata) && !anyNA(titles)
+  pieces <- if (complete) {
+    strsplit(titles, ": ", fixed = TRUE)
+  } else {
+    list()
+  }
+  exact_delimiter <- complete &&
+    length(pieces) == nrow(metadata) &&
+    all(lengths(pieces) == 2L)
+  prefixes <- if (exact_delimiter) {
+    vapply(pieces, `[[`, character(1), 1L)
+  } else {
+    character()
+  }
+  suffixes <- if (exact_delimiter) {
+    vapply(pieces, `[[`, character(1), 2L)
+  } else {
+    character()
+  }
+  nonempty <- exact_delimiter &&
+    all(nzchar(trimws(prefixes))) &&
+    all(nzchar(trimws(suffixes)))
+  list(
+    available = isTRUE(nonempty),
+    title_field = title_col,
+    values = if (isTRUE(nonempty)) prefixes else character(),
+    reason = if (!complete) {
+      "title values are incomplete"
+    } else if (!exact_delimiter) {
+      "each title must contain exactly one literal ': ' delimiter"
+    } else if (!nonempty) {
+      "title prefix and suffix must both be non-empty"
+    } else {
+      "strict title-prefix projection available"
+    }
+  )
+}
+
+audit_metadata_title_prefix_bijection <- function(expr_names, metadata) {
+  projection <- project_metadata_title_prefix(metadata)
+  if (is.na(projection$title_field)) {
+    return(audit_metadata_field_bijections(expr_names, metadata)[0, ])
+  }
+  values <- projection$values
+  complete_values <- isTRUE(projection$available) &&
+    length(values) == nrow(metadata)
+  unique_values <- complete_values && !anyDuplicated(values)
+  expression_match_counts <- if (complete_values) {
+    vapply(values, function(value) sum(expr_names == value), integer(1))
+  } else {
+    integer()
+  }
+  expression_indices <- if (complete_values) {
+    match(values, expr_names)
+  } else {
+    integer()
+  }
+  complete_bijection <- unique_values &&
+    length(expr_names) == nrow(metadata) &&
+    !anyDuplicated(expr_names) &&
+    length(expression_indices) == nrow(metadata) &&
+    !anyNA(expression_indices) &&
+    all(expression_match_counts == 1L) &&
+    !anyDuplicated(expression_indices)
+  data.frame(
+    identity_method = "exact_metadata_title_prefix_bijection",
+    projection = "metadata_title_prefix_before_colon_space",
+    metadata_field = projection$title_field,
+    metadata_rows = nrow(metadata),
+    complete_values = complete_values,
+    unique_values = unique_values,
+    exact_expression_matches = if (complete_values) {
+      sum(expression_match_counts == 1L)
+    } else {
+      0L
+    },
+    complete_exact_bijection = complete_bijection,
+    mapping_signature = if (complete_bijection) {
+      paste(expression_indices, collapse = ",")
+    } else {
+      NA_character_
+    },
+    conflict = FALSE,
+    decision = if (complete_bijection) {
+      "eligible"
+    } else {
+      paste0("rejected: ", projection$reason)
+    },
+    stringsAsFactors = FALSE
+  )
 }
 
 # Build an exact, auditable mapping between expression-column names and GEO
@@ -7944,6 +8203,7 @@ build_sample_mapping <- function(expr_names, metadata) {
     attr(out, "metadata_field_audit") <- data.frame()
     attr(out, "metadata_field_mapping_status") <- "metadata_unavailable"
     attr(out, "metadata_field_used") <- NA_character_
+    attr(out, "metadata_projection_used") <- NA_character_
     return(out)
   }
 
@@ -8011,20 +8271,53 @@ build_sample_mapping <- function(expr_names, metadata) {
   canonical_complete <- nrow(out) == nrow(metadata) &&
     !anyNA(out$metadata_row) && !anyDuplicated(out$metadata_row) &&
     setequal(out$metadata_row, seq_len(nrow(metadata)))
-  if (canonical_complete) {
-    attr(out, "metadata_field_audit") <- data.frame()
-    attr(out, "metadata_field_mapping_status") <- "canonical_mapping_complete"
-    attr(out, "metadata_field_used") <- NA_character_
-    return(out)
+  field_audit <- audit_metadata_field_bijections(expr_names, metadata)
+  prefix_audit <- audit_metadata_title_prefix_bijection(expr_names, metadata)
+  mapping_audit <- rbind(field_audit, prefix_audit)
+  eligible <- which(mapping_audit$complete_exact_bijection)
+  eligible_signatures <- unique(mapping_audit$mapping_signature[eligible])
+  canonical_signature <- if (canonical_complete) {
+    paste(match(seq_len(nrow(metadata)), out$metadata_row), collapse = ",")
+  } else {
+    NA_character_
   }
 
-  field_audit <- audit_metadata_field_bijections(expr_names, metadata)
-  eligible <- which(field_audit$complete_exact_bijection)
-  eligible_signatures <- unique(field_audit$mapping_signature[eligible])
-  if (length(eligible) && length(eligible_signatures) == 1L) {
+  if (canonical_complete &&
+      (!length(eligible_signatures) ||
+       all(eligible_signatures == canonical_signature))) {
+    if (length(eligible)) {
+      mapping_audit$decision[eligible] <- "eligible_equivalent_to_canonical"
+    }
+    mapping_status <- "canonical_mapping_complete"
+    field_used <- NA_character_
+    projection_used <- NA_character_
+  } else if (canonical_complete) {
+    mapping_audit$conflict[eligible] <- TRUE
+    mapping_audit$decision[eligible] <-
+      "conflicting_complete_bijection_rejected"
+    out$geo_accession <- NA_character_
+    out$sample_title <- NA_character_
+    out$match_method <- "identity_conflict"
+    out$match_field <- NA_character_
+    out$metadata_row <- NA_integer_
+    mapping_status <- "conflicting_complete_identity_mappings_rejected"
+    field_used <- NA_character_
+    projection_used <- NA_character_
+  } else if (length(eligible) && length(eligible_signatures) == 1L) {
     chosen <- eligible[1]
-    chosen_field <- field_audit$metadata_field[chosen]
-    values <- safe_character(metadata[[chosen_field]])
+    chosen_field <- mapping_audit$metadata_field[chosen]
+    chosen_method <- mapping_audit$identity_method[chosen]
+    chosen_projection <- mapping_audit$projection[chosen]
+    values <- if (
+      identical(
+        chosen_projection,
+        "metadata_title_prefix_before_colon_space"
+      )
+    ) {
+      project_metadata_title_prefix(metadata)$values
+    } else {
+      safe_character(metadata[[chosen_field]])
+    }
     expression_indices <- match(values, expr_names)
 
     # Discard every partial canonical match. The fallback result comes from one
@@ -8036,29 +8329,38 @@ build_sample_mapping <- function(expr_names, metadata) {
     out$metadata_row <- NA_integer_
     out$geo_accession[expression_indices] <- gsm
     out$sample_title[expression_indices] <- title
-    out$match_method[expression_indices] <- "exact_metadata_field_bijection"
+    out$match_method[expression_indices] <- chosen_method
     out$match_field[expression_indices] <- chosen_field
     out$metadata_row[expression_indices] <- seq_len(nrow(metadata))
-    field_audit$decision[eligible] <- "eligible_equivalent"
-    field_audit$decision[chosen] <- "accepted"
+    mapping_audit$decision[eligible] <- "eligible_equivalent"
+    mapping_audit$decision[chosen] <- "accepted"
     mapping_status <- if (length(eligible) == 1L) {
-      "exact_metadata_field_bijection"
+      chosen_method
     } else {
-      "exact_metadata_field_bijection_equivalent_fields"
+      "exact_identity_bijection_equivalent_methods"
     }
     field_used <- chosen_field
+    projection_used <- if (identical(chosen_projection, "none")) {
+      NA_character_
+    } else {
+      chosen_projection
+    }
   } else {
     if (length(eligible)) {
-      field_audit$decision[eligible] <- "conflicting_complete_bijection_rejected"
-      mapping_status <- "conflicting_exact_metadata_fields_rejected"
+      mapping_audit$conflict[eligible] <- TRUE
+      mapping_audit$decision[eligible] <-
+        "conflicting_complete_bijection_rejected"
+      mapping_status <- "conflicting_exact_identity_mappings_rejected"
     } else {
-      mapping_status <- "no_exact_metadata_field_bijection"
+      mapping_status <- "no_exact_identity_bijection"
     }
     field_used <- NA_character_
+    projection_used <- NA_character_
   }
-  attr(out, "metadata_field_audit") <- field_audit
+  attr(out, "metadata_field_audit") <- mapping_audit
   attr(out, "metadata_field_mapping_status") <- mapping_status
   attr(out, "metadata_field_used") <- field_used
+  attr(out, "metadata_projection_used") <- projection_used
   out
 }
 
@@ -8290,6 +8592,31 @@ identify_expression_columns <- function(df, metadata = NULL, excluded_columns = 
   if (!is.null(metadata) && nrow(metadata)) {
     mapping <- build_sample_mapping(colnames(df)[available_idx], metadata)
     mapped <- which(!is.na(mapping$metadata_row))
+    if (!length(mapped)) {
+      title_projection <- project_metadata_title_prefix(metadata)
+      projected_values <- title_projection$values
+      projected_indices <- if (
+        isTRUE(title_projection$available) &&
+        !anyDuplicated(projected_values)
+      ) {
+        match(projected_values, colnames(df)[available_idx])
+      } else {
+        integer()
+      }
+      if (length(projected_indices) == nrow(metadata) &&
+          !anyNA(projected_indices) &&
+          !anyDuplicated(projected_indices)) {
+        mapped_idx <- available_idx[projected_indices]
+        if (any(numeric_fraction[mapped_idx] < 0.95)) {
+          bad <- colnames(df)[mapped_idx][numeric_fraction[mapped_idx] < 0.95]
+          stop(
+            "Title-prefix-mapped sample column(s) are not predominantly numeric: ",
+            paste(bad, collapse = ", ")
+          )
+        }
+        return(mapped_idx)
+      }
+    }
     if (length(mapped)) {
       mapped_idx <- available_idx[mapped]
       if (length(mapped_idx) < 2L) {
@@ -8416,7 +8743,10 @@ download_supplementary_file <- function(file_name) {
   candidate_path
 }
 
-validate_supplementary_candidate <- function(path, metadata, authoritative_text = "") {
+validate_supplementary_candidate <- function(
+    path, metadata, authoritative_text = "",
+    candidate_specific_authoritative = FALSE,
+    candidate_evidence_detail = "") {
   file_name <- basename(path)
   parsed <- tryCatch(
     parse_expression_table(path, metadata = metadata),
@@ -8434,7 +8764,10 @@ validate_supplementary_candidate <- function(path, metadata, authoritative_text 
         n_samples = NA_integer_, matched_samples = NA_integer_,
         unique_metadata_rows = NA_integer_, expression_scale = NA_character_,
         scale_confidence = NA_character_, metadata_mapping_status = NA_character_,
-        metadata_mapping_field = NA_character_, stringsAsFactors = FALSE
+        metadata_mapping_field = NA_character_,
+        metadata_mapping_projection = NA_character_,
+        candidate_evidence_detail = candidate_evidence_detail,
+        stringsAsFactors = FALSE
       )
     ))
   }
@@ -8446,6 +8779,9 @@ validate_supplementary_candidate <- function(path, metadata, authoritative_text 
   ) %||% "not_recorded"
   metadata_mapping_field <- attr(
     mapping, "metadata_field_used"
+  ) %||% "Not used"
+  metadata_mapping_projection <- attr(
+    mapping, "metadata_projection_used"
   ) %||% "Not used"
   mapping_audit <- attr(mapping, "metadata_field_audit")
   if (is.data.frame(mapping_audit) && nrow(mapping_audit)) {
@@ -8463,7 +8799,8 @@ validate_supplementary_candidate <- function(path, metadata, authoritative_text 
     context_text = paste(file_name, colnames(expr_candidate), collapse = " "),
     authoritative_text = authoritative_text,
     source_type = "supplementary_candidate",
-    technology = "rnaseq"
+    technology = "rnaseq",
+    candidate_specific_authoritative = candidate_specific_authoritative
   )
   bijection <- validate_sample_bijection(
     mapping, metadata, context = paste0("supplementary candidate ", file_name)
@@ -8498,8 +8835,12 @@ validate_supplementary_candidate <- function(path, metadata, authoritative_text 
       scale_confidence = scale$confidence,
       metadata_mapping_status = metadata_mapping_status,
       metadata_mapping_field = metadata_mapping_field,
+      metadata_mapping_projection = metadata_mapping_projection,
+      candidate_evidence_detail = candidate_evidence_detail,
       stringsAsFactors = FALSE
-    )
+    ),
+    scale_authoritative_text = authoritative_text,
+    scale_candidate_specific = isTRUE(candidate_specific_authoritative)
   )
 }
 
@@ -9055,6 +9396,9 @@ if (study_class$technology == "microarray") {
     if (length(candidate_names)) {
       for (candidate in candidate_names) {
         log_message("INFO", "Validating supplementary candidate: ", candidate)
+        candidate_evidence <- bind_supplementary_candidate_evidence(
+          candidate, study_class$processing_entries %||% character()
+        )
         candidate_path <- tryCatch(
           download_supplementary_file(candidate),
           error = function(e) e
@@ -9080,17 +9424,25 @@ if (study_class$technology == "microarray") {
               n_samples = NA_integer_, matched_samples = NA_integer_,
               unique_metadata_rows = NA_integer_, expression_scale = NA_character_,
               scale_confidence = NA_character_, metadata_mapping_status = NA_character_,
-              metadata_mapping_field = NA_character_, stringsAsFactors = FALSE
+              metadata_mapping_field = NA_character_,
+              metadata_mapping_projection = NA_character_,
+              candidate_evidence_detail = candidate_evidence$detail,
+              stringsAsFactors = FALSE
             )
           )
         } else {
           candidate_results[[candidate]] <- validate_supplementary_candidate(
             candidate_path,
             supplementary_metadata,
-            authoritative_text = paste(
-              study_class$processing_text, study_class$object_metadata_text
-            )
+            authoritative_text = candidate_evidence$authoritative_text,
+            candidate_specific_authoritative =
+              candidate_evidence$candidate_specific,
+            candidate_evidence_detail = candidate_evidence$detail
           )
+          candidate_results[[candidate]]$report$candidate_evidence_status <-
+            candidate_evidence$status
+          candidate_results[[candidate]]$report$candidate_evidence_role <-
+            candidate_evidence$role
           candidate_results[[candidate]]$report$metadata_roster_source <-
             supplementary_metadata_source
           if (isTRUE(candidate_results[[candidate]]$valid) &&
@@ -9194,7 +9546,8 @@ if (study_class$technology == "microarray") {
     }
 
     candidate_selection <- select_unique_validated_supplementary(
-      candidate_results
+      candidate_results,
+      candidate_scores = stats::setNames(ranked$score, ranked$file_name)
     )
     valid_candidates <- candidate_selection$valid_candidates
 
@@ -9223,7 +9576,15 @@ if (study_class$technology == "microarray") {
         2L, "Author supplementary expression table", TRUE, TRUE,
         "accepted", TRUE,
         paste0(
-          "Unique validated candidate: ", candidate,
+          "Unique highest-ranked validated candidate: ", candidate,
+          "; candidate_score=",
+          ranked$score[match(candidate, ranked$file_name)],
+          "; all_valid_candidates=",
+          paste(candidate_selection$all_valid_candidates, collapse = ","),
+          "; metadata_mapping=",
+          candidate_results[[candidate]]$report$metadata_mapping_status,
+          "; expression_scale=",
+          candidate_results[[candidate]]$report$expression_scale,
           "; inventory_status=",
           series_soft$header$inventory_status,
           "; selected_candidate_provenance=",
@@ -9246,7 +9607,11 @@ if (study_class$technology == "microarray") {
         } else {
           eligible_expression_platform_id
         },
-        object_type = "data.frame", assay_name = "author_supplied_expression"
+        object_type = "data.frame", assay_name = "author_supplied_expression",
+        scale_authoritative_text =
+          candidate_results[[candidate]]$scale_authoritative_text,
+        scale_candidate_specific =
+          candidate_results[[candidate]]$scale_candidate_specific
       ))
     } else {
       record_source_decision(
@@ -9407,6 +9772,10 @@ selected_source <- route_result$source
 selected_source_name <- route_result$source_name
 selected_object_type <- route_result$object_type
 selected_assay_name <- route_result$assay_name
+selected_scale_authoritative_text <-
+  route_result$scale_authoritative_text %||% ""
+selected_scale_candidate_specific <-
+  isTRUE(route_result$scale_candidate_specific)
 if (!is.null(route_result$study_class)) {
   study_class <- route_result$study_class
 }
@@ -10870,7 +11239,9 @@ collapse_expression <- function(
     } else if (technology == "microarray" && MICROARRAY_GENE_COLLAPSE == "none") {
       return(list(expr = NULL, annotation = NULL, provenance = NULL,
                   report = data.frame(note = "Gene-level collapse disabled")))
-    } else if (scale_type == "rnaseq_raw_counts") {
+    } else if (scale_type %in% c(
+      "rnaseq_raw_counts", "rnaseq_estimated_counts"
+    )) {
       out[j, ] <- colSums(sub, na.rm = TRUE)
       method[j] <- "rnaseq_duplicate_gene_sum"
       contribution_role[idx] <- "sum_contributor"
@@ -11167,6 +11538,11 @@ context_text <- paste(
 )
 authoritative_scale_text <- if (selected_source == "ncbi_uniform_counts") {
   "NCBI uniformly computed raw counts generated with featureCounts"
+} else if (
+  selected_source == "validated_supplementary_table" &&
+  selected_scale_candidate_specific
+) {
+  selected_scale_authoritative_text
 } else {
   paste(
     study_class$processing_text, study_class$assay_metadata_text,
@@ -11179,7 +11555,8 @@ scale_class <- classify_expression_scale(
   context_text = context_text,
   authoritative_text = authoritative_scale_text,
   source_type = selected_source,
-  technology = study_class$technology
+  technology = study_class$technology,
+  candidate_specific_authoritative = selected_scale_candidate_specific
 )
 sample_description_log2_consensus <-
   extract_complete_log2_description_consensus(sample_metadata_out)
@@ -11194,7 +11571,8 @@ if (nrow(sample_description_log2_consensus)) {
     context_text = context_text,
     authoritative_text = authoritative_scale_text,
     source_type = selected_source,
-    technology = study_class$technology
+    technology = study_class$technology,
+    candidate_specific_authoritative = selected_scale_candidate_specific
   )
   sample_description_helped <-
     scale_class$type == "processed_log_like" &&
@@ -11559,6 +11937,10 @@ build_methods_draft <- function(
       identical(expression_scale, "rnaseq_raw_counts")
     ) {
       "the author-supplied raw gene-count matrix"
+    } else if (identical(
+      expression_scale, "rnaseq_estimated_counts"
+    )) {
+      "the author-supplied estimated gene-count matrix"
     } else {
       "the author-supplied expression matrix"
     },
@@ -11568,6 +11950,10 @@ build_methods_draft <- function(
   scale_wording <- switch(
     expression_scale,
     rnaseq_raw_counts = "values were retained as raw counts",
+    rnaseq_estimated_counts = paste0(
+      "fractional estimated counts were retained without rounding, ",
+      "log transformation or normalization"
+    ),
     processed_log_like =
       "the deposited values were used on their processed log-like scale",
     microarray_processed_log_like =
@@ -11633,7 +12019,11 @@ build_methods_draft <- function(
     collapse_clause <- if (
       "rnaseq_duplicate_gene_sum" %in% collapse_methods
     ) {
-      "raw counts were summed within stable gene identifiers"
+      if (identical(expression_scale, "rnaseq_estimated_counts")) {
+        "estimated counts were summed within stable gene identifiers"
+      } else {
+        "raw counts were summed within stable gene identifiers"
+      }
     } else if ("duplicate_abundance_mean" %in% collapse_methods) {
       "abundance values were averaged within stable gene identifiers"
     } else if ("microarray_max_mean_probe" %in% collapse_methods) {
@@ -11737,6 +12127,7 @@ human_readable_expression_scale <- function(expression_scale) {
   switch(
     expression_scale,
     rnaseq_raw_counts = "Raw counts",
+    rnaseq_estimated_counts = "Estimated counts",
     microarray_processed_log_like =
       "Processed microarray values on a log-like scale",
     processed_log_like = "Processed values on a log-like scale",
@@ -11767,6 +12158,10 @@ human_readable_selected_source <- function(
     validated_supplementary_table = paste0(
       if (identical(expression_scale, "rnaseq_raw_counts")) {
         "Author-supplied raw gene-count matrix"
+      } else if (identical(
+        expression_scale, "rnaseq_estimated_counts"
+      )) {
+        "Author-supplied estimated gene-count matrix"
       } else {
         "Author-supplied expression matrix"
       },
@@ -12160,13 +12555,23 @@ build_applicable_limitations <- function(
     gene_level_features_excluded, "excluded feature"
   )
   limitations <- character()
-  if (identical(expression_scale, "rnaseq_raw_counts")) {
+  if (expression_scale %in% c(
+    "rnaseq_raw_counts", "rnaseq_estimated_counts"
+  )) {
     limitations <- c(
       limitations,
-      paste0(
-        "Deposited count values were used; raw-read alignment and raw-read ",
-        "preprocessing were not performed."
-      )
+      if (identical(expression_scale, "rnaseq_estimated_counts")) {
+        paste0(
+          "Deposited fractional estimated counts were retained without ",
+          "rounding, log transformation or normalization; raw-read alignment ",
+          "and raw-read preprocessing were not performed."
+        )
+      } else {
+        paste0(
+          "Deposited count values were used; raw-read alignment and raw-read ",
+          "preprocessing were not performed."
+        )
+      }
     )
   } else if (identical(technology, "microarray") &&
              identical(selected_source, "series_matrix")) {

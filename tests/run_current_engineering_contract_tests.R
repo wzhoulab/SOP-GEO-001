@@ -157,10 +157,16 @@ extract_selection_local <- function(name) {
   eval(hits[[1L]], envir = selection_api)
 }
 for (name in c(
-  "%||%", "normalize_name", "safe_character",
+  "%||%", "normalize_name", "find_column", "safe_character", "extract_gsm",
   "is_geo_expression_object", "geo_platform_id", "extract_geo_payload",
   "classify_geo_object_assay_eligibility", "choose_geo_object",
   "build_series_matrix_screening_source_decisions",
+  "metadata_identity_field_columns", "audit_metadata_field_bijections",
+  "project_metadata_title_prefix",
+  "audit_metadata_title_prefix_bijection", "build_sample_mapping",
+  "profile_matrix", "log2_metadata_pattern",
+  "explicit_log_transformation_pattern", "classify_expression_scale",
+  "rank_supplementary_files", "bind_supplementary_candidate_evidence",
   "build_ncbi_rnaseq_data_from_local_files"
 )) {
   extract_selection_local(name)
@@ -1880,6 +1886,117 @@ run_test("eligible-expression roster is order-stable and builds an exact count-o
     "NCBI object construction cannot receive the eligible metadata subset."
   )
 })
+
+run_test(
+  "strict supplementary title projection and estimated-count contracts are order-independent",
+  function() {
+    metadata <- data.frame(
+      geo_accession = c("GSM90001", "GSM90002", "GSM90003"),
+      title = c(
+        "sample_alpha: control",
+        "sample_beta: treated",
+        "sample_gamma: recovery"
+      ),
+      row.names = c("GSM90001", "GSM90002", "GSM90003"),
+      stringsAsFactors = FALSE
+    )
+    forward <- selection_api$build_sample_mapping(
+      c("sample_alpha", "sample_beta", "sample_gamma"), metadata
+    )
+    reverse <- selection_api$build_sample_mapping(
+      c("sample_gamma", "sample_beta", "sample_alpha"), metadata
+    )
+    expect_identical(
+      forward$geo_accession,
+      rev(reverse$geo_accession),
+      "Title-prefix mapping depended on sample order."
+    )
+    expect_true(
+      all(
+        forward$match_method ==
+          "exact_metadata_title_prefix_bijection"
+      ) &&
+        identical(
+          attr(forward, "metadata_projection_used"),
+          "metadata_title_prefix_before_colon_space"
+        ),
+      "Title-prefix mapping was not recorded through the existing audit."
+    )
+    nonexact <- selection_api$build_sample_mapping(
+      c("sample_alpha_extra", "sample_beta", "sample_gamma"), metadata
+    )
+    expect_true(
+      anyNA(nonexact$metadata_row),
+      "Substring-like title matching entered the strict projection route."
+    )
+
+    fractional <- matrix(
+      c(0, 0.5, 2.25, 3, 8.75, 13),
+      nrow = 2L
+    )
+    scale <- selection_api$classify_expression_scale(
+      fractional,
+      authoritative_text = paste(
+        "Raw gene counts for all genes.",
+        "Table created with Salmon."
+      ),
+      source_type = "supplementary_candidate",
+      technology = "rnaseq",
+      candidate_specific_authoritative = TRUE
+    )
+    expect_true(
+      scale$type == "rnaseq_estimated_counts" &&
+        scale$confidence == "high",
+      "Structured fractional count estimates did not retain their scale."
+    )
+    unresolved <- selection_api$classify_expression_scale(
+      fractional,
+      authoritative_text = "Expression estimates created with RSEM.",
+      source_type = "supplementary_candidate",
+      technology = "rnaseq",
+      candidate_specific_authoritative = TRUE
+    )
+    expect_identical(
+      unresolved$confidence, "low",
+      "Quantifier-only evidence bypassed the scale safe stop."
+    )
+
+    evidence <- selection_api$bind_supplementary_candidate_evidence(
+      "synthetic_raw_gene_counts.txt.gz",
+      c(
+        "Raw gene counts: Raw gene counts for all genes. Table created with Salmon.",
+        "Raw isoform counts: Transcript estimates created with RSEM."
+      )
+    )
+    expect_true(
+      evidence$candidate_specific &&
+        !grepl("isoform", evidence$authoritative_text, ignore.case = TRUE),
+      "Candidate-specific scale evidence leaked between file roles."
+    )
+
+    first <- api$select_unique_validated_supplementary(
+      list(platform_z = list(valid = TRUE), platform_a = list(valid = TRUE)),
+      candidate_scores = c(platform_z = 20, platform_a = 35)
+    )
+    reversed <- api$select_unique_validated_supplementary(
+      list(platform_a = list(valid = TRUE), platform_z = list(valid = TRUE)),
+      candidate_scores = c(platform_z = 20, platform_a = 35)
+    )
+    tied <- api$select_unique_validated_supplementary(
+      list(platform_z = list(valid = TRUE), platform_a = list(valid = TRUE)),
+      candidate_scores = c(platform_z = 35, platform_a = 35)
+    )
+    expect_true(
+      first$selected_candidate == "platform_a" &&
+        reversed$selected_candidate == "platform_a",
+      "Highest-ranked valid selection depended on candidate order or identity."
+    )
+    expect_identical(
+      tied$status, "ambiguous",
+      "Equal-ranked valid candidates no longer stop."
+    )
+  }
+)
 
 run_test("clear-Microarray discovery decision is retained through temporary local seam", function() {
   # Temporary internal seam pending Stage 5 real-microarray acceptance review.

@@ -177,8 +177,10 @@ for (name in c(
   "extract_complete_log2_description_consensus",
   "quantile_normalization_pattern", "explicit_log_transformation_pattern",
   "classify_expression_scale", "assess_quantile_linear_microarray",
-  "rank_supplementary_files",
+  "rank_supplementary_files", "bind_supplementary_candidate_evidence",
   "metadata_identity_field_columns", "audit_metadata_field_bijections",
+  "project_metadata_title_prefix",
+  "audit_metadata_title_prefix_bijection",
   "build_sample_mapping", "validate_sample_bijection",
   "sanitize_output_sample_label", "build_output_sample_labels",
   "read_tabular_file", "identify_expression_columns",
@@ -702,6 +704,17 @@ run_test(
         ] == "sum_contributor"
       ),
       "Raw-count contributor provenance changed."
+    )
+    estimated_expression <- expression + 0.25
+    estimated <- science$collapse_expression(
+      estimated_expression, resolved$annotation, "rnaseq",
+      "rnaseq_estimated_counts", "gene",
+      field_provenance = resolved$provenance
+    )
+    expect_identical(
+      unname(estimated$expr["ensembl_gene:ENSG00000146648", ]),
+      c(12.5, 14.5),
+      "Fractional estimated counts were rounded or not summed."
     )
     abundance <- science$collapse_expression(
       expression, resolved$annotation, "rnaseq", "rnaseq_tpm", "gene",
@@ -1265,6 +1278,74 @@ run_test(
       "Unlabeled integer matrix gained unsafe confidence."
     )
 
+    fractional <- matrix(
+      c(0, 0.25, 1.5, 3, 7.75, 20.125),
+      nrow = 2L
+    )
+    fractional_original <- fractional
+    estimated <- science$classify_expression_scale(
+      fractional,
+      authoritative_text = paste(
+        "Raw gene counts for all Ensembl genes.",
+        "Table created with Salmon transcript quantification."
+      ),
+      source_type = "supplementary_candidate",
+      technology = "rnaseq",
+      candidate_specific_authoritative = TRUE
+    )
+    expect_true(
+      estimated$type == "rnaseq_estimated_counts" &&
+        estimated$confidence == "high",
+      "Explicit candidate-bound fractional count estimates were not accepted."
+    )
+    expect_identical(
+      fractional, fractional_original,
+      "Estimated-count classification rounded or transformed source values."
+    )
+    unbound <- science$classify_expression_scale(
+      fractional,
+      authoritative_text = paste(
+        "Raw gene counts for all Ensembl genes.",
+        "Table created with Salmon transcript quantification."
+      ),
+      source_type = "supplementary_candidate",
+      technology = "rnaseq"
+    )
+    expect_identical(
+      unbound$confidence, "low",
+      "Unbound file/context evidence established estimated counts."
+    )
+    metric_unknown <- science$classify_expression_scale(
+      fractional,
+      context_text = "raw_gene_counts.tsv",
+      authoritative_text = "Expression estimates were created with RSEM.",
+      source_type = "supplementary_candidate",
+      technology = "rnaseq",
+      candidate_specific_authoritative = TRUE
+    )
+    expect_true(
+      metric_unknown$confidence == "low" &&
+        !metric_unknown$type %in% c(
+          "rnaseq_raw_counts", "rnaseq_estimated_counts"
+        ),
+      "Quantifier background without a bound count metric was accepted."
+    )
+    conflicting_estimate <- science$classify_expression_scale(
+      fractional,
+      authoritative_text = paste(
+        "Raw gene counts and TPM normalized abundance.",
+        "Table created with Salmon."
+      ),
+      source_type = "supplementary_candidate",
+      technology = "rnaseq",
+      candidate_specific_authoritative = TRUE
+    )
+    expect_true(
+      conflicting_estimate$type == "conflicting_scale_labels" &&
+        conflicting_estimate$confidence == "low",
+      "Count/TPM conflict did not preserve the scale safe stop."
+    )
+
     linear <- matrix(c(20, 45, 90, 200, 500, 1000, 5000, 20000), nrow = 2)
     mas5 <- science$classify_expression_scale(
       linear,
@@ -1548,6 +1629,115 @@ run_test(
     expect_true(
       !science$validate_sample_bijection(position_mapping, positional)$valid,
       "Positional sample matching was accepted."
+    )
+
+    prefix_metadata <- data.frame(
+      geo_accession = c("GSM11", "GSM12", "GSM13"),
+      title = c("S01: control", "S02: case", "S03: follow-up"),
+      row.names = c("GSM11", "GSM12", "GSM13"),
+      stringsAsFactors = FALSE
+    )
+    prefix_mapping <- science$build_sample_mapping(
+      c("S01", "S02", "S03"), prefix_metadata
+    )
+    expect_true(
+      science$validate_sample_bijection(
+        prefix_mapping, prefix_metadata
+      )$valid &&
+        identical(
+          attr(prefix_mapping, "metadata_projection_used"),
+          "metadata_title_prefix_before_colon_space"
+        ),
+      "Strict title-prefix bijection was not accepted or audited."
+    )
+    reordered_prefix <- science$build_sample_mapping(
+      c("S03", "S01", "S02"), prefix_metadata
+    )
+    expect_identical(
+      reordered_prefix$geo_accession,
+      c("GSM13", "GSM11", "GSM12"),
+      "Title-prefix mapping depended on expression-column order."
+    )
+
+    rejected_prefix_cases <- list(
+      duplicate = transform(
+        prefix_metadata,
+        title = c("S01: control", "S01: case", "S03: follow-up")
+      ),
+      missing_delimiter = transform(
+        prefix_metadata,
+        title = c("S01: control", "S02 case", "S03: follow-up")
+      ),
+      empty_prefix = transform(
+        prefix_metadata,
+        title = c(": control", "S02: case", "S03: follow-up")
+      ),
+      empty_suffix = transform(
+        prefix_metadata,
+        title = c("S01: ", "S02: case", "S03: follow-up")
+      )
+    )
+    for (case in rejected_prefix_cases) {
+      rejected <- science$build_sample_mapping(
+        c("S01", "S02", "S03"), case
+      )
+      expect_true(
+        !science$validate_sample_bijection(rejected, case)$valid,
+        "An invalid title-prefix projection passed."
+      )
+    }
+    for (columns in list(
+      c("S01", "S02"),
+      c("S01", "S02", "S03", "unexpected")
+    )) {
+      rejected <- science$build_sample_mapping(columns, prefix_metadata)
+      expect_true(
+        !science$validate_sample_bijection(
+          rejected, prefix_metadata
+        )$valid,
+        "Partial or unexpected title-prefix coverage passed."
+      )
+    }
+
+    conflicting_identity <- prefix_metadata
+    conflicting_identity$description <- c("S02", "S01", "S03")
+    conflicting_mapping <- science$build_sample_mapping(
+      c("S01", "S02", "S03"), conflicting_identity
+    )
+    expect_true(
+      !science$validate_sample_bijection(
+        conflicting_mapping, conflicting_identity
+      )$valid &&
+        identical(
+          attr(conflicting_mapping, "metadata_field_mapping_status"),
+          "conflicting_exact_identity_mappings_rejected"
+        ),
+      "Conflicting complete identity signatures did not stop."
+    )
+
+    large_metadata <- data.frame(
+      geo_accession = sprintf("GSM%07d", seq_len(246L)),
+      title = paste0(
+        sprintf("S%03d", seq_len(246L)), ": synthetic descriptor"
+      ),
+      stringsAsFactors = FALSE
+    )
+    rownames(large_metadata) <- large_metadata$geo_accession
+    large_columns <- sprintf("S%03d", seq_len(246L))
+    complete_large <- science$build_sample_mapping(
+      large_columns, large_metadata
+    )
+    incomplete_large <- science$build_sample_mapping(
+      large_columns[seq_len(240L)], large_metadata
+    )
+    expect_true(
+      science$validate_sample_bijection(
+        complete_large, large_metadata
+      )$valid &&
+        !science$validate_sample_bijection(
+          incomplete_large, large_metadata
+        )$valid,
+      "The 246-column complete/240-column incomplete title-prefix contract changed."
     )
   }
 )
@@ -2020,6 +2210,73 @@ run_test(
       multiple_result$status, "ambiguous",
       "Multiple valid supplementary tables did not stop."
     )
+    scored_result <- api$select_unique_validated_supplementary(
+      list(secondary = complete, primary = complete),
+      candidate_scores = c(secondary = 20, primary = 35)
+    )
+    tied_result <- api$select_unique_validated_supplementary(
+      list(first = complete, second = complete),
+      candidate_scores = c(first = 35, second = 35)
+    )
+    expect_true(
+      scored_result$status == "accepted" &&
+        scored_result$selected_candidate == "primary" &&
+        identical(
+          sort(scored_result$all_valid_candidates),
+          c("primary", "secondary")
+        ),
+      "A unique highest-ranked validated candidate was not selected."
+    )
+    expect_identical(
+      tied_result$status, "ambiguous",
+      "Equal-ranked validated candidates did not preserve the safe stop."
+    )
+
+    processing_entries <- c(
+      paste(
+        "Raw gene counts: Raw gene counts for all Ensembl genes.",
+        "Table created with Salmon."
+      ),
+      paste(
+        "Raw isoform counts: Raw transcript counts.",
+        "Table created with RSEM."
+      )
+    )
+    gene_evidence <- science$bind_supplementary_candidate_evidence(
+      "study_raw_gene_counts.txt.gz", processing_entries
+    )
+    isoform_evidence <- science$bind_supplementary_candidate_evidence(
+      "study_raw_isoform_counts.txt.gz", processing_entries
+    )
+    expect_true(
+      gene_evidence$candidate_specific &&
+        grepl("Salmon", gene_evidence$authoritative_text, fixed = TRUE) &&
+        !grepl("isoform", gene_evidence$authoritative_text, ignore.case = TRUE),
+      "Gene-count evidence was not bound narrowly to its candidate."
+    )
+    expect_true(
+      isoform_evidence$candidate_specific &&
+        grepl("RSEM", isoform_evidence$authoritative_text, fixed = TRUE) &&
+        !grepl("Raw gene counts", isoform_evidence$authoritative_text, fixed = TRUE),
+      "Candidate-specific metric evidence leaked across files."
+    )
+
+    ranked_roles <- science$rank_supplementary_files(
+      c(
+        "study_raw_gene_counts.txt.gz",
+        "study_raw_isoform_counts.txt.gz",
+        "study_exon_counts.txt.gz",
+        "study_intron_counts.txt.gz",
+        "study_known_SJ_counts.txt.gz",
+        "study_novel_SJ_counts.txt.gz"
+      ),
+      "rnaseq"
+    )
+    expect_identical(
+      ranked_roles$file_name[[1L]],
+      "study_raw_gene_counts.txt.gz",
+      "Raw gene counts were not the unique highest-ranked candidate."
+    )
 
     # The approved route contract is expressed over validated outcomes, not
     # callback/state/helper shape.
@@ -2322,6 +2579,45 @@ run_test(
       identical(limitations$readme_lines[[1L]], "## Applicable Limitations") &&
         length(limitations$readme_lines) > 3L,
       "Applicable Limitations section disappeared."
+    )
+    estimated_methods <- science$build_methods_draft(
+      "GSE900402", "rnaseq", "validated_supplementary_table",
+      "synthetic_raw_gene_counts.tsv.gz", "rnaseq_estimated_counts",
+      "2.74.0", TRUE, "available", "110", TRUE,
+      "rnaseq_duplicate_gene_sum"
+    )
+    estimated_limitations <- science$build_applicable_limitations(
+      technology = "rnaseq",
+      selected_source = "validated_supplementary_table",
+      expression_scale = "rnaseq_estimated_counts",
+      gene_level_generated = TRUE,
+      gene_level_features_excluded = 0L,
+      scope_report_relative_path =
+        "07_reports/SOP_GEO_001_scope_and_limitations.md"
+    )
+    estimated_text <- paste(
+      c(
+        estimated_methods$readme_lines,
+        estimated_limitations$readme_lines
+      ),
+      collapse = "\n"
+    )
+    expect_true(
+      all(vapply(
+        c(
+          "fractional estimated counts",
+          "without rounding, log transformation or normalization",
+          "estimated counts were summed"
+        ),
+        grepl, logical(1), x = estimated_text, fixed = TRUE
+      )) &&
+        identical(
+          science$human_readable_expression_scale(
+            "rnaseq_estimated_counts"
+          ),
+          "Estimated counts"
+        ),
+      "Estimated-count reporting did not preserve its scientific identity."
     )
   }
 )
