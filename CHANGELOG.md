@@ -2,12 +2,41 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
-## Unreleased
+## 0.6.6 - release candidate
 
-- Corrected repository-level release-status wording after the formal v0.6.5
-  release.
-- The annotated v0.6.5 tag remains immutable; no executable, scientific
-  workflow, schema, test logic or release identity changed.
+- Added controlled installation of the approved Ensembl release 110 human and
+  mouse annotation bundle, including bundle SHA-256 verification, safe archive
+  validation, complete snapshot validation and atomic publication.
+- Added platform-specific assay screening so one uniquely eligible expression
+  platform can be selected while explicitly unsupported assays are excluded;
+  unresolved or conflicting platforms remain scientific safe stops.
+- Propagated structured platform-specific technology evidence into final
+  Microarray/RNA-seq classification without coupling technology to expression
+  scale.
+- Added full, eligible-expression, excluded-assay and unresolved sample rosters
+  so NCBI RNA-seq coverage is evaluated against the supported expression cohort.
+- Added strict supplementary-matrix mapping through a complete, unique and exact
+  title-prefix projection; fuzzy, substring and positional matching remain
+  prohibited.
+- Added `rnaseq_estimated_counts` for explicitly identified fractional count
+  estimates. Fractional values are preserved, and the existing integer contract
+  for `rnaseq_raw_counts` is unchanged.
+- Corrected the no-validated-RNA-seq-matrix message so it covers unresolved
+  processed sources or scales without incorrectly asserting FASTQ/SRA-only data.
+- Passed 73/73 current offline contracts and 8/8 pre-promotion historical
+  release identities; the formal candidate gate passes 9/9 after pinning the
+  immutable v0.6.5 identity. Five final real-data regressions reproduced
+  approved scientific and canonical outputs exactly, and GSE25099 passed
+  controlled annotation auto-install acceptance with identical references.
+- The formal `SOP_GEO_001_v0.6.6.R` candidate is 13,402 lines with SHA-256
+  `4e15eaf98bc74d5dc8754e5bb0037d5698069e443eabc5936cdd0823eb1217f6`.
+- Across nine historical failure-enriched challenge studies, five completed
+  successfully and four retained the approved scientific safe stop; there were
+  no false successes.
+- Raw-read alignment/quantification, per-GSM processed-table aggregation and
+  PSI/splicing-event sources remain out of scope. Unresolved source, sample or
+  scale identity remains a safe stop, and no qualifying real-data case has yet
+  validated the positive RNA-seq Series Matrix route.
 
 ## 0.6.5 - 2026-07-29
 

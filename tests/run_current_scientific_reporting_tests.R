@@ -15,7 +15,7 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE <- normalizePath("SOP_GEO_001_v0.6.5.R", mustWork = TRUE)
+CANDIDATE <- normalizePath("SOP_GEO_001_v0.6.6.R", mustWork = TRUE)
 FIXTURE_ROOT <- file.path("tests", "fixtures", "annotation_reference")
 HUMAN_FIXTURE <- file.path(
   FIXTURE_ROOT, "ensembl110_human_gene_crosswalk_fixture.tsv"
@@ -104,7 +104,20 @@ manifest_value <- function(manifest, field) {
   expect_identical(length(index), 1L, paste0("Manifest field is not unique: ", field))
   manifest$value[[index]]
 }
-snapshot_spec <- function(manifest) {
+sha256_path <- function(path) {
+  output <- system2(
+    "sha256sum", shQuote(path), stdout = TRUE, stderr = TRUE
+  )
+  status <- attr(output, "status")
+  if (!is.null(status) && status != 0L) fail("sha256sum failed: ", path)
+  strsplit(output[[1L]], "[[:space:]]+")[[1L]][[1L]]
+}
+snapshot_spec <- function(manifest, manifest_path = NULL) {
+  if (is.null(manifest_path)) {
+    manifest_path <- if (identical(
+      manifest_value(manifest, "species"), "human"
+    )) HUMAN_MANIFEST else MOUSE_MANIFEST
+  }
   list(
     snapshot_id = manifest_value(manifest, "snapshot_id"),
     schema_version = manifest_value(manifest, "schema_version"),
@@ -113,7 +126,10 @@ snapshot_spec <- function(manifest) {
     species = manifest_value(manifest, "species"),
     dataset = manifest_value(manifest, "dataset"),
     official_symbol_attribute =
-      manifest_value(manifest, "official_symbol_attribute")
+      manifest_value(manifest, "official_symbol_attribute"),
+    expected_row_count = as.integer(manifest_value(manifest, "row_count")),
+    expected_snapshot_sha256 = manifest_value(manifest, "file_sha256"),
+    expected_manifest_sha256 = sha256_path(manifest_path)
   )
 }
 
@@ -150,21 +166,28 @@ extract_local <- function(name) {
 }
 for (name in c(
   "%||%", "write_tsv", "normalize_name", "find_column", "safe_character",
+  "is_geo_expression_object", "geo_platform_id",
   "strip_ensembl_version", "is_ensembl_gene", "is_valid_entrez_id",
   "unique_scalar", "extract_gsm", "get_url_query_parameter",
   "audit_ncbi_rnaseq_links",
   "profile_matrix", "geo_object_metadata_entries", "extract_geo_payload",
-  "classify_study", "log2_metadata_pattern",
+  "classify_geo_object_assay_eligibility", "classify_study",
+  "choose_geo_object", "build_series_matrix_screening_source_decisions",
+  "log2_metadata_pattern",
+  "extract_complete_log2_description_consensus",
   "quantile_normalization_pattern", "explicit_log_transformation_pattern",
   "classify_expression_scale", "assess_quantile_linear_microarray",
-  "rank_supplementary_files",
+  "rank_supplementary_files", "bind_supplementary_candidate_evidence",
   "metadata_identity_field_columns", "audit_metadata_field_bijections",
+  "project_metadata_title_prefix",
+  "audit_metadata_title_prefix_bijection",
   "build_sample_mapping", "validate_sample_bijection",
   "sanitize_output_sample_label", "build_output_sample_labels",
   "read_tabular_file", "identify_expression_columns",
   "parse_expression_table", "validate_supplementary_candidate",
   "annotation_reference_spec", "validate_annotation_snapshot_manifest",
   "build_annotation_reference_index", "load_annotation_snapshot",
+  "inspect_annotation_reference_installation", "ensure_annotation_snapshot",
   "is_excel_date_like_symbol", "classify_feature_id_namespace",
   "parse_affymetrix_gene_assignment", "standardize_annotation",
   "complete_selected_annotation_provenance",
@@ -183,6 +206,8 @@ for (name in c(
 }
 science$MICROARRAY_GENE_COLLAPSE <- "max_mean"
 science$ANNOTATION_REFERENCE_ID <- "ensembl-r110-gene-crosswalk-v1"
+science$run_id <- "synthetic_scientific_reference_install"
+science$log_message <- function(...) invisible(NULL)
 
 human_manifest <- read_tsv_character(HUMAN_MANIFEST)
 mouse_manifest <- read_tsv_character(MOUSE_MANIFEST)
@@ -209,6 +234,51 @@ resolve_source <- function(
     standardized$annotation, standardized$provenance,
     snapshot, technology, species
   )
+}
+
+make_fixture_reference_bundle <- function() {
+  source_root <- tempfile("scientific_reference_bundle_")
+  dir.create(source_root)
+  canonical <- api$ANNOTATION_REFERENCE_CANONICAL_FILES
+  sources <- c(HUMAN_FIXTURE, HUMAN_MANIFEST, MOUSE_FIXTURE, MOUSE_MANIFEST)
+  copied <- file.copy(sources, file.path(source_root, canonical))
+  expect_true(all(copied), "Could not construct the synthetic reference bundle.")
+  bundle_path <- tempfile(
+    "scientific_reference_bundle_", fileext = ".tar.gz"
+  )
+  previous <- setwd(source_root)
+  on.exit(setwd(previous), add = TRUE)
+  utils::tar(
+    bundle_path, files = canonical, compression = "gzip", tar = "tar"
+  )
+  list(root = source_root, bundle = bundle_path)
+}
+
+fixture_install_spec <- function(species, reference_root) {
+  human <- snapshot_spec(human_manifest, HUMAN_MANIFEST)
+  mouse <- snapshot_spec(mouse_manifest, MOUSE_MANIFEST)
+  bundle_specs <- list(human = human, mouse = mouse)
+  selected <- bundle_specs[[species]]
+  stem <- paste0("ensembl110_", species, "_gene_crosswalk")
+  c(selected, list(
+    reference_id = science$ANNOTATION_REFERENCE_ID,
+    archive_host = manifest_value(
+      if (identical(species, "human")) human_manifest else mouse_manifest,
+      "archive_host"
+    ),
+    snapshot_path = file.path(reference_root, paste0(stem, ".tsv")),
+    manifest_path = file.path(
+      reference_root, paste0(stem, ".manifest.tsv")
+    ),
+    bundle_specs = bundle_specs,
+    canonical_sha256 = stats::setNames(
+      c(
+        sha256_path(HUMAN_FIXTURE), sha256_path(HUMAN_MANIFEST),
+        sha256_path(MOUSE_FIXTURE), sha256_path(MOUSE_MANIFEST)
+      ),
+      api$ANNOTATION_REFERENCE_CANONICAL_FILES
+    )
+  ))
 }
 
 run_test(
@@ -259,6 +329,149 @@ run_test(
         altered, HUMAN_MANIFEST, snapshot_spec(human_manifest)
       ),
       "Corrupt annotation snapshot was accepted."
+    )
+  }
+)
+
+run_test(
+  "missing human/mouse references install while unknown and failed download stop safely",
+  function() {
+    fixture <- make_fixture_reference_bundle()
+    on.exit(unlink(
+      c(fixture$root, fixture$bundle), recursive = TRUE, force = TRUE
+    ), add = TRUE)
+    bundle_sha <- sha256_path(fixture$bundle)
+    install_bundle <- function(url, destination, ...) {
+      dir.create(dirname(destination), recursive = TRUE, showWarnings = FALSE)
+      if (!file.copy(fixture$bundle, destination)) {
+        fail("Synthetic approved reference bundle was not copied.")
+      }
+      destination
+    }
+
+    installed <- list()
+    for (species in c("human", "mouse")) {
+      parent <- tempfile(paste0("scientific_", species, "_reference_"))
+      reference_root <- file.path(parent, "annotation")
+      on.exit(unlink(parent, recursive = TRUE, force = TRUE), add = TRUE)
+      spec <- fixture_install_spec(species, reference_root)
+      installed[[species]] <- science$ensure_annotation_snapshot(
+        required_spec = spec,
+        reference_root = reference_root,
+        bundle_sha256 = bundle_sha,
+        downloader = install_bundle
+      )
+      expect_identical(
+        installed[[species]]$status, "available",
+        paste0("Missing ", species, " reference did not install.")
+      )
+    }
+
+    human_source <- data.frame(
+      original_feature_id = "ENSG00000141510",
+      gene_symbol = "TP53",
+      ensembl_gene_id = "ENSG00000141510",
+      row.names = "human_tp53", stringsAsFactors = FALSE
+    )
+    human_resolved <- resolve_source(
+      standardize_source(human_source), installed$human,
+      species = "human"
+    )
+    expect_identical(
+      human_resolved$annotation$gene_key,
+      "ensembl_gene:ENSG00000141510",
+      "Installed human reference did not produce a stable gene key."
+    )
+
+    mouse_source <- data.frame(
+      original_feature_id = "ENSMUSG00000059552",
+      gene_symbol = "Trp53",
+      ensembl_gene_id = "ENSMUSG00000059552",
+      row.names = "mouse_trp53", stringsAsFactors = FALSE
+    )
+    mouse_resolved <- resolve_source(
+      standardize_source(mouse_source), installed$mouse,
+      species = "mouse"
+    )
+    expect_identical(
+      mouse_resolved$annotation$gene_key,
+      "ensembl_gene:ENSMUSG00000059552",
+      "Installed mouse reference did not produce a stable gene key."
+    )
+    notes <- science$build_review_notes(
+      technology = "rnaseq", gene_level_generated = TRUE,
+      gene_level_features_excluded = 0L,
+      annotation_conflict_count = 0L,
+      annotation_ambiguous_count = 0L,
+      annotation_unmapped_count = 0L,
+      gene_level_duplicate_groups = 0L,
+      approved_annotation_reference_missing = FALSE
+    )
+    expect_true(
+      !any(grepl("not available", notes$notes, fixed = TRUE)),
+      "Available installed reference produced a missing-reference note."
+    )
+
+    downloader_calls <- 0L
+    unknown_spec <- science$annotation_reference_spec(
+      "unknown", tempfile("unknown_reference_")
+    )
+    if (!is.null(unknown_spec)) {
+      downloader_calls <- downloader_calls + 1L
+    }
+    expect_identical(
+      unknown_spec, NULL,
+      "Unknown species unexpectedly received an annotation specification."
+    )
+    expect_identical(
+      downloader_calls, 0L,
+      "Unknown species reached the annotation downloader."
+    )
+    status_assignment <- Filter(
+      function(expr) {
+        is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
+          identical(
+            as.character(expr[[2L]]), "annotation_machine_status"
+          )
+      },
+      main_expressions
+    )
+    expect_identical(
+      length(status_assignment), 1L,
+      "Could not locate the final annotation machine-status assignment."
+    )
+    status_environment <- new.env(parent = science)
+    status_environment$annotation_snapshot_status <- "missing"
+    status_environment$annotation_snapshot_spec <- NULL
+    eval(status_assignment[[1L]], envir = status_environment)
+    expect_identical(
+      status_environment$annotation_machine_status, "NOT_APPLICABLE",
+      "Unknown species no longer retains NOT_APPLICABLE annotation status."
+    )
+
+    failed_parent <- tempfile("scientific_failed_reference_")
+    failed_root <- file.path(failed_parent, "annotation")
+    on.exit(unlink(failed_parent, recursive = TRUE, force = TRUE), add = TRUE)
+    external_failure <- structure(
+      list(message = "Synthetic external annotation access failure.", call = NULL),
+      class = c("sop_geo_external_access_failure", "error", "condition")
+    )
+    error <- expect_error(
+      function() science$ensure_annotation_snapshot(
+        required_spec = fixture_install_spec("human", failed_root),
+        reference_root = failed_root,
+        bundle_sha256 = bundle_sha,
+        downloader = function(...) stop(external_failure)
+      ),
+      "Failed annotation download degraded to a feature-only result."
+    )
+    expect_true(
+      inherits(error, "sop_geo_external_access_failure"),
+      "Annotation download failure lost its external-access class."
+    )
+    expect_true(
+      !dir.exists(failed_root),
+      "Failed annotation download published a reference root."
     )
   }
 )
@@ -492,6 +705,17 @@ run_test(
       ),
       "Raw-count contributor provenance changed."
     )
+    estimated_expression <- expression + 0.25
+    estimated <- science$collapse_expression(
+      estimated_expression, resolved$annotation, "rnaseq",
+      "rnaseq_estimated_counts", "gene",
+      field_provenance = resolved$provenance
+    )
+    expect_identical(
+      unname(estimated$expr["ensembl_gene:ENSG00000146648", ]),
+      c(12.5, 14.5),
+      "Fractional estimated counts were rounded or not summed."
+    )
     abundance <- science$collapse_expression(
       expression, resolved$annotation, "rnaseq", "rnaseq_tpm", "gene",
       field_provenance = resolved$provenance
@@ -592,6 +816,340 @@ make_expression_object <- function(
     entries = entries
   )
 }
+
+run_test(
+  "platform-specific assay eligibility isolates one expression Matrix without hiding ambiguity",
+  function() {
+    science$extract_geo_payload <- function(x) x$payload
+    science$geo_object_metadata_entries <- function(x) x$entries
+    science$is_geo_expression_object <- function(x) {
+      is.list(x) && !is.null(x$payload)
+    }
+    science$geo_platform_id <- function(x) x$payload$platform_id
+    science$log_message <- function(...) invisible(NULL)
+    mixed_series_entries <- data.frame(
+      field = c(
+        "experimentData.other.type",
+        "experimentData.other.type",
+        "experimentData.title"
+      ),
+      value = c(
+        "Methylation profiling by genome tiling array",
+        "Expression profiling by array",
+        "Synthetic mixed-assay SuperSeries"
+      ),
+      stringsAsFactors = FALSE
+    )
+    expression_matrix <- matrix(
+      c(2.25, 4.10, 6.35, 10.60, 15.75, 19.93), nrow = 2,
+      dimnames = list(c("expr_f1", "expr_f2"), c("GSM1", "GSM2", "GSM3"))
+    )
+    expression_metadata <- data.frame(
+      geo_accession = colnames(expression_matrix),
+      type = "RNA",
+      molecule_ch1 = "total RNA",
+      description = "Gene expression data from synthetic cells",
+      data_processing =
+        "Microarray Suite version 5.0 (MAS 5.0) global scaling.",
+      stringsAsFactors = FALSE
+    )
+    expression_object <- make_expression_object(
+      expression_matrix, expression_metadata, mixed_series_entries,
+      "PLATFORM_EXPR_A"
+    )
+    methylation_matrix <- matrix(
+      c(-1.1, 0.1, 1.2, -0.8, 0.2, 0.9), nrow = 2,
+      dimnames = list(c("meth_f1", "meth_f2"), c("GSM4", "GSM5", "GSM6"))
+    )
+    methylation_metadata <- data.frame(
+      geo_accession = colnames(methylation_matrix),
+      type = "genomic",
+      molecule_ch1 = "genomic DNA",
+      molecule_ch2 = "genomic DNA",
+      description = "Differential methylation hybridization",
+      data_processing =
+        "LOWESS normalized log2 processed Red signal/Green signal.",
+      stringsAsFactors = FALSE
+    )
+    methylation_object <- make_expression_object(
+      methylation_matrix, methylation_metadata, mixed_series_entries,
+      "PLATFORM_METH_B"
+    )
+    expression_status <-
+      science$classify_geo_object_assay_eligibility(expression_object)
+    methylation_status <-
+      science$classify_geo_object_assay_eligibility(methylation_object)
+    expect_identical(
+      expression_status$status, "eligible_expression",
+      "Complete platform-specific RNA/expression evidence was not eligible."
+    )
+    expect_identical(
+      expression_status$technology_hint, "microarray",
+      "The existing MAS5 expression case lost its Microarray technology hint."
+    )
+    expect_identical(
+      methylation_status$status,
+      "explicitly_unsupported_nonexpression",
+      "Genomic-DNA methylation evidence was not excluded as unsupported."
+    )
+
+    selected_forward <- science$choose_geo_object(
+      list(expression_object, methylation_object)
+    )
+    selected_reverse <- science$choose_geo_object(
+      list(methylation_object, expression_object)
+    )
+    expect_identical(
+      selected_forward$payload$platform_id, "PLATFORM_EXPR_A",
+      "The unique expression platform was not selected."
+    )
+    expect_identical(
+      selected_reverse$payload$platform_id, "PLATFORM_EXPR_A",
+      "Platform selection changed with object order."
+    )
+    screening <- attr(
+      selected_forward, "sop_geo_object_screening", exact = TRUE
+    )
+    expect_identical(
+      sort(vapply(screening, `[[`, character(1), "status")),
+      sort(c(
+        "eligible_expression",
+        "explicitly_unsupported_nonexpression"
+      )),
+      "The selected object did not retain the complete screening audit."
+    )
+    selected_class <- science$classify_study(selected_forward)
+    expect_true(
+      identical(selected_class$technology, "microarray") &&
+        identical(selected_class$confidence, "high") &&
+        !selected_class$unsupported_assay_detected,
+      paste0(
+        "Mixed SuperSeries types contaminated the selected platform's ",
+        "technology classification."
+      )
+    )
+
+    second_expression <- expression_object
+    second_expression$payload$platform_id <- "PLATFORM_EXPR_C"
+    second_expression$payload$expr <- rbind(
+      expression_matrix, expr_f3 = c(3, 4, 5)
+    )
+    expect_error(
+      function() science$choose_geo_object(
+        list(expression_object, second_expression)
+      ),
+      "Two eligible expression objects were not stopped."
+    )
+    unresolved_object <- make_expression_object(
+      expression_matrix,
+      data.frame(
+        geo_accession = colnames(expression_matrix),
+        type = "sample",
+        description = "Synthetic treated cells",
+        data_processing = "Normalized values",
+        stringsAsFactors = FALSE
+      ),
+      mixed_series_entries,
+      "PLATFORM_UNRESOLVED_D"
+    )
+    expect_identical(
+      science$classify_geo_object_assay_eligibility(
+        unresolved_object
+      )$status,
+      "unresolved",
+      "Incomplete assay evidence was not kept unresolved."
+    )
+    expect_error(
+      function() science$choose_geo_object(
+        list(expression_object, unresolved_object)
+      ),
+      "An unresolved object was silently discarded."
+    )
+    second_methylation <- methylation_object
+    second_methylation$payload$platform_id <- "PLATFORM_METH_E"
+    expect_error(
+      function() science$choose_geo_object(
+        list(methylation_object, second_methylation)
+      ),
+      "Multiple unsupported objects produced an expression selection."
+    )
+    expect_identical(
+      science$choose_geo_object(list(expression_object)),
+      expression_object,
+      "The single-object route was changed by multi-platform screening."
+    )
+  }
+)
+
+run_test(
+  "platform-specific expression technology hints require independent evidence classes",
+  function() {
+    neutral_entries <- data.frame(
+      field = "experimentData.title",
+      value = "Synthetic multi-assay study",
+      stringsAsFactors = FALSE
+    )
+    expression <- matrix(
+      c(3.2, 4.8, 6.4, 7.1, 8.3, 9.6), nrow = 2,
+      dimnames = list(c("probe_a", "probe_b"), c("GSM1", "GSM2", "GSM3"))
+    )
+    array_metadata <- data.frame(
+      geo_accession = colnames(expression),
+      type = "RNA",
+      molecule_ch1 = "total RNA",
+      description = "Gene expression data from synthetic cells",
+      platform_description =
+        "Generic expression BeadChip with oligonucleotide probes",
+      label_protocol_ch1 = "Complete labeling protocol",
+      hyb_protocol = "Complete hybridization protocol",
+      scan_protocol = "Complete scan protocol",
+      data_processing = paste(
+        "Expression intensity values underwent background correction",
+        "and quantile normalization using BeadStudio."
+      ),
+      stringsAsFactors = FALSE
+    )
+    array_object <- make_expression_object(
+      expression, array_metadata, neutral_entries, "SYNTH_ARRAY_PLATFORM"
+    )
+    array_status <-
+      science$classify_geo_object_assay_eligibility(array_object)
+    expect_true(
+      identical(array_status$status, "eligible_expression") &&
+        identical(array_status$technology_hint, "microarray") &&
+        !array_status$technology_conflict &&
+        grepl(
+          "array_experimental_protocol", array_status$microarray_evidence,
+          fixed = TRUE
+        ) &&
+        grepl(
+          "array_expression_processing", array_status$microarray_evidence,
+          fixed = TRUE
+        ),
+      "Independent generic array evidence did not produce a Microarray hint."
+    )
+
+    methylation <- make_expression_object(
+      matrix(
+        c(0.1, 0.8, 0.2, 0.9), nrow = 2,
+        dimnames = list(c("site_a", "site_b"), c("GSM4", "GSM5"))
+      ),
+      data.frame(
+        geo_accession = c("GSM4", "GSM5"),
+        type = "genomic",
+        molecule_ch1 = "genomic DNA",
+        description = "Differential methylation assay",
+        data_processing = "Methylation beta values were normalized.",
+        stringsAsFactors = FALSE
+      ),
+      neutral_entries,
+      "SYNTH_NONEXPRESSION_PLATFORM"
+    )
+    selected_array <- science$choose_geo_object(list(
+      methylation, array_object
+    ))
+    array_class <- science$classify_study(selected_array)
+    expect_true(
+      identical(array_class$technology, "microarray") &&
+        identical(array_class$confidence, "high") &&
+        identical(array_class$platform_technology_hint, "microarray"),
+      "The selected platform-specific Microarray hint was not propagated."
+    )
+
+    rnaseq_metadata <- data.frame(
+      geo_accession = colnames(expression),
+      type = "RNA",
+      molecule_ch1 = "total RNA",
+      description = "Gene expression measurements",
+      library_strategy = "RNA-Seq",
+      library_source = "TRANSCRIPTOMIC",
+      data_processing =
+        "RNA-Seq reads were aligned with STAR and summarized as gene counts.",
+      stringsAsFactors = FALSE
+    )
+    rnaseq_object <- make_expression_object(
+      expression, rnaseq_metadata, neutral_entries, "SYNTH_SEQ_PLATFORM"
+    )
+    rnaseq_status <-
+      science$classify_geo_object_assay_eligibility(rnaseq_object)
+    expect_true(
+      identical(rnaseq_status$status, "eligible_expression") &&
+        identical(rnaseq_status$technology_hint, "rnaseq") &&
+        !rnaseq_status$technology_conflict,
+      "Strong sequencing identity plus an independent corroborator was unresolved."
+    )
+    selected_rnaseq <- science$choose_geo_object(list(
+      rnaseq_object, methylation
+    ))
+    rnaseq_class <- science$classify_study(selected_rnaseq)
+    expect_true(
+      identical(rnaseq_class$technology, "rnaseq") &&
+        identical(rnaseq_class$confidence, "high") &&
+        identical(rnaseq_class$platform_technology_hint, "rnaseq"),
+      "The selected platform-specific RNA-seq hint was not propagated."
+    )
+
+    unresolved_object <- make_expression_object(
+      expression,
+      data.frame(
+        geo_accession = colnames(expression),
+        type = "RNA",
+        molecule_ch1 = "total RNA",
+        description = "Gene expression measurements",
+        data_processing = "Normalized expression values",
+        stringsAsFactors = FALSE
+      ),
+      neutral_entries,
+      "SYNTH_TECH_UNRESOLVED"
+    )
+    unresolved_status <-
+      science$classify_geo_object_assay_eligibility(unresolved_object)
+    expect_identical(
+      unresolved_status$technology_hint, "unresolved",
+      "RNA/expression evidence was silently upgraded to a technology."
+    )
+    unresolved_selected <- science$choose_geo_object(list(
+      unresolved_object, methylation
+    ))
+    unresolved_class <- science$classify_study(unresolved_selected)
+    expect_true(
+      identical(unresolved_class$technology, "unknown") &&
+        identical(unresolved_class$confidence, "low"),
+      "An unresolved platform technology bypassed the safe stop."
+    )
+
+    conflict_metadata <- array_metadata
+    conflict_metadata$library_strategy <- "RNA-Seq"
+    conflict_metadata$library_source <- "TRANSCRIPTOMIC"
+    conflict_metadata$supplementary_file <- "synthetic_reads.fastq.gz"
+    conflict_metadata$data_processing <- paste(
+      array_metadata$data_processing,
+      "RNA-Seq reads were aligned with STAR and summarized as gene counts."
+    )
+    conflict_object <- make_expression_object(
+      expression, conflict_metadata, neutral_entries, "SYNTH_CONFLICT_PLATFORM"
+    )
+    conflict_status <-
+      science$classify_geo_object_assay_eligibility(conflict_object)
+    expect_true(
+      identical(conflict_status$technology_hint, "unresolved") &&
+        conflict_status$technology_conflict &&
+        nzchar(conflict_status$microarray_evidence) &&
+        nzchar(conflict_status$rnaseq_evidence),
+      "Strong array/RNA-seq conflict was resolved by evidence scoring."
+    )
+    conflict_selected <- science$choose_geo_object(list(
+      conflict_object, methylation
+    ))
+    conflict_class <- science$classify_study(conflict_selected)
+    expect_true(
+      identical(conflict_class$technology, "unknown") &&
+        identical(conflict_class$confidence, "low") &&
+        conflict_class$direct_assay_metadata_conflict,
+      "A platform-specific technology conflict did not remain a safe stop."
+    )
+  }
+)
 
 run_test(
   "technology classifier separates structured assay evidence, narrative and unsupported assays",
@@ -720,6 +1278,74 @@ run_test(
       "Unlabeled integer matrix gained unsafe confidence."
     )
 
+    fractional <- matrix(
+      c(0, 0.25, 1.5, 3, 7.75, 20.125),
+      nrow = 2L
+    )
+    fractional_original <- fractional
+    estimated <- science$classify_expression_scale(
+      fractional,
+      authoritative_text = paste(
+        "Raw gene counts for all Ensembl genes.",
+        "Table created with Salmon transcript quantification."
+      ),
+      source_type = "supplementary_candidate",
+      technology = "rnaseq",
+      candidate_specific_authoritative = TRUE
+    )
+    expect_true(
+      estimated$type == "rnaseq_estimated_counts" &&
+        estimated$confidence == "high",
+      "Explicit candidate-bound fractional count estimates were not accepted."
+    )
+    expect_identical(
+      fractional, fractional_original,
+      "Estimated-count classification rounded or transformed source values."
+    )
+    unbound <- science$classify_expression_scale(
+      fractional,
+      authoritative_text = paste(
+        "Raw gene counts for all Ensembl genes.",
+        "Table created with Salmon transcript quantification."
+      ),
+      source_type = "supplementary_candidate",
+      technology = "rnaseq"
+    )
+    expect_identical(
+      unbound$confidence, "low",
+      "Unbound file/context evidence established estimated counts."
+    )
+    metric_unknown <- science$classify_expression_scale(
+      fractional,
+      context_text = "raw_gene_counts.tsv",
+      authoritative_text = "Expression estimates were created with RSEM.",
+      source_type = "supplementary_candidate",
+      technology = "rnaseq",
+      candidate_specific_authoritative = TRUE
+    )
+    expect_true(
+      metric_unknown$confidence == "low" &&
+        !metric_unknown$type %in% c(
+          "rnaseq_raw_counts", "rnaseq_estimated_counts"
+        ),
+      "Quantifier background without a bound count metric was accepted."
+    )
+    conflicting_estimate <- science$classify_expression_scale(
+      fractional,
+      authoritative_text = paste(
+        "Raw gene counts and TPM normalized abundance.",
+        "Table created with Salmon."
+      ),
+      source_type = "supplementary_candidate",
+      technology = "rnaseq",
+      candidate_specific_authoritative = TRUE
+    )
+    expect_true(
+      conflicting_estimate$type == "conflicting_scale_labels" &&
+        conflicting_estimate$confidence == "low",
+      "Count/TPM conflict did not preserve the scale safe stop."
+    )
+
     linear <- matrix(c(20, 45, 90, 200, 500, 1000, 5000, 20000), nrow = 2)
     mas5 <- science$classify_expression_scale(
       linear,
@@ -747,6 +1373,97 @@ run_test(
     expect_true(
       !complete$explicit_log,
       "Quantile normalization was reinterpreted as log transformation."
+    )
+  }
+)
+
+run_test(
+  "complete sample description log2 consensus supplies narrow scale evidence",
+  function() {
+    expression <- matrix(
+      c(-2.5, -1.2, -0.4, 0.3, 1.1, 2.4),
+      nrow = 2L,
+      dimnames = list(c("feature1", "feature2"), c("GSM1", "GSM2", "GSM3"))
+    )
+    complete <- data.frame(
+      description.1 = rep("Normalized ratios", 3L),
+      description.2 = c(
+        "The ratios are log2 transformed.",
+        " the  RATIOS are LOG2 transformed. ",
+        "The ratios are\nlog2 transformed."
+      ),
+      check.names = FALSE,
+      stringsAsFactors = FALSE
+    )
+    consensus <- science$extract_complete_log2_description_consensus(complete)
+    expect_identical(
+      consensus$field, "description.2",
+      "The complete log2 description field was not selected narrowly."
+    )
+    expect_identical(
+      consensus$n_samples, 3L,
+      "Complete description consensus sample count changed."
+    )
+    scale <- science$classify_expression_scale(
+      expression,
+      authoritative_text = paste(consensus$text, collapse = " "),
+      source_type = "series_matrix",
+      technology = "microarray"
+    )
+    scale$evidence <- unique(c(scale$evidence, consensus$evidence))
+    expect_true(
+      scale$type == "processed_log_like" && scale$confidence == "high",
+      "Complete sample-description log2 consensus did not establish scale."
+    )
+    expect_true(
+      any(grepl(
+        "Complete sample-description log2 consensus across 3/3 mapped samples",
+        scale$evidence,
+        fixed = TRUE
+      )),
+      "Complete sample-description consensus evidence was not recorded."
+    )
+
+    incomplete <- complete
+    incomplete$description.2[[2L]] <- NA_character_
+    incomplete_consensus <-
+      science$extract_complete_log2_description_consensus(incomplete)
+    expect_identical(
+      nrow(incomplete_consensus), 0L,
+      "Partial sample-description evidence formed a consensus."
+    )
+    incomplete_scale <- science$classify_expression_scale(
+      expression,
+      authoritative_text = paste(incomplete_consensus$text, collapse = " "),
+      source_type = "series_matrix",
+      technology = "microarray"
+    )
+    expect_true(
+      incomplete_scale$type == "transformed_unknown" &&
+        incomplete_scale$confidence == "low",
+      "Incomplete description evidence changed the safe low-confidence result."
+    )
+
+    conflicting <- complete
+    conflicting$description.2 <- c(
+      "The ratios are log2 transformed.",
+      "The ratios are log2 transformed.",
+      "The ratios are log10 transformed."
+    )
+    expect_identical(
+      nrow(science$extract_complete_log2_description_consensus(conflicting)),
+      0L,
+      "Conflicting descriptions were accepted by majority."
+    )
+
+    biological <- data.frame(
+      description = rep("TPM2 knockdown breast tumor sample", 3L),
+      stringsAsFactors = FALSE
+    )
+    expect_identical(
+      nrow(science$extract_complete_log2_description_consensus(biological)),
+      0L,
+      "Non-scale biological descriptions produced log2 evidence."
     )
   }
 )
@@ -912,6 +1629,115 @@ run_test(
     expect_true(
       !science$validate_sample_bijection(position_mapping, positional)$valid,
       "Positional sample matching was accepted."
+    )
+
+    prefix_metadata <- data.frame(
+      geo_accession = c("GSM11", "GSM12", "GSM13"),
+      title = c("S01: control", "S02: case", "S03: follow-up"),
+      row.names = c("GSM11", "GSM12", "GSM13"),
+      stringsAsFactors = FALSE
+    )
+    prefix_mapping <- science$build_sample_mapping(
+      c("S01", "S02", "S03"), prefix_metadata
+    )
+    expect_true(
+      science$validate_sample_bijection(
+        prefix_mapping, prefix_metadata
+      )$valid &&
+        identical(
+          attr(prefix_mapping, "metadata_projection_used"),
+          "metadata_title_prefix_before_colon_space"
+        ),
+      "Strict title-prefix bijection was not accepted or audited."
+    )
+    reordered_prefix <- science$build_sample_mapping(
+      c("S03", "S01", "S02"), prefix_metadata
+    )
+    expect_identical(
+      reordered_prefix$geo_accession,
+      c("GSM13", "GSM11", "GSM12"),
+      "Title-prefix mapping depended on expression-column order."
+    )
+
+    rejected_prefix_cases <- list(
+      duplicate = transform(
+        prefix_metadata,
+        title = c("S01: control", "S01: case", "S03: follow-up")
+      ),
+      missing_delimiter = transform(
+        prefix_metadata,
+        title = c("S01: control", "S02 case", "S03: follow-up")
+      ),
+      empty_prefix = transform(
+        prefix_metadata,
+        title = c(": control", "S02: case", "S03: follow-up")
+      ),
+      empty_suffix = transform(
+        prefix_metadata,
+        title = c("S01: ", "S02: case", "S03: follow-up")
+      )
+    )
+    for (case in rejected_prefix_cases) {
+      rejected <- science$build_sample_mapping(
+        c("S01", "S02", "S03"), case
+      )
+      expect_true(
+        !science$validate_sample_bijection(rejected, case)$valid,
+        "An invalid title-prefix projection passed."
+      )
+    }
+    for (columns in list(
+      c("S01", "S02"),
+      c("S01", "S02", "S03", "unexpected")
+    )) {
+      rejected <- science$build_sample_mapping(columns, prefix_metadata)
+      expect_true(
+        !science$validate_sample_bijection(
+          rejected, prefix_metadata
+        )$valid,
+        "Partial or unexpected title-prefix coverage passed."
+      )
+    }
+
+    conflicting_identity <- prefix_metadata
+    conflicting_identity$description <- c("S02", "S01", "S03")
+    conflicting_mapping <- science$build_sample_mapping(
+      c("S01", "S02", "S03"), conflicting_identity
+    )
+    expect_true(
+      !science$validate_sample_bijection(
+        conflicting_mapping, conflicting_identity
+      )$valid &&
+        identical(
+          attr(conflicting_mapping, "metadata_field_mapping_status"),
+          "conflicting_exact_identity_mappings_rejected"
+        ),
+      "Conflicting complete identity signatures did not stop."
+    )
+
+    large_metadata <- data.frame(
+      geo_accession = sprintf("GSM%07d", seq_len(246L)),
+      title = paste0(
+        sprintf("S%03d", seq_len(246L)), ": synthetic descriptor"
+      ),
+      stringsAsFactors = FALSE
+    )
+    rownames(large_metadata) <- large_metadata$geo_accession
+    large_columns <- sprintf("S%03d", seq_len(246L))
+    complete_large <- science$build_sample_mapping(
+      large_columns, large_metadata
+    )
+    incomplete_large <- science$build_sample_mapping(
+      large_columns[seq_len(240L)], large_metadata
+    )
+    expect_true(
+      science$validate_sample_bijection(
+        complete_large, large_metadata
+      )$valid &&
+        !science$validate_sample_bijection(
+          incomplete_large, large_metadata
+        )$valid,
+      "The 246-column complete/240-column incomplete title-prefix contract changed."
     )
   }
 )
@@ -1092,6 +1918,230 @@ run_test(
   }
 )
 
+mixed_assay_roster_fixture <- function(
+    eligible_count = 5L, excluded_count = 8L,
+    unresolved_index = integer(), all_expression = FALSE) {
+  gsm <- sprintf("GSM91%04d", seq_len(eligible_count + excluded_count))
+  eligible_index <- seq_len(eligible_count)
+  excluded_index <- setdiff(seq_along(gsm), eligible_index)
+  metadata <- data.frame(
+    geo_accession = gsm,
+    platform_id = ifelse(
+      seq_along(gsm) %in% eligible_index,
+      "GPL_SYNTHETIC_EXPRESSION", "GPL_SYNTHETIC_OTHER_ASSAY"
+    ),
+    title = ifelse(
+      seq_along(gsm) %in% eligible_index,
+      paste("RNA-seq expression sample", seq_along(gsm)),
+      paste("HITS-CLIP RNA-binding sample", seq_along(gsm))
+    ),
+    characteristics_ch1 = ifelse(
+      seq_along(gsm) %in% eligible_index,
+      "assay: bulk transcript expression",
+      "assay: HITS-CLIP RNA interactome"
+    ),
+    library_strategy = ifelse(
+      seq_along(gsm) %in% eligible_index, "RNA-Seq", "OTHER"
+    ),
+    library_source = "TRANSCRIPTOMIC",
+    library_selection = ifelse(
+      seq_along(gsm) %in% eligible_index, "cDNA", "other"
+    ),
+    data_processing = paste(
+      "Series context mentions both RNA-seq expression and HITS-CLIP."
+    ),
+    stringsAsFactors = FALSE, check.names = FALSE
+  )
+  if (isTRUE(all_expression)) {
+    metadata$title <- paste("RNA-seq expression sample", seq_along(gsm))
+    metadata$characteristics_ch1 <- "assay: bulk transcript expression"
+    metadata$library_strategy <- "RNA-Seq"
+    metadata$library_selection <- "cDNA"
+  }
+  if (length(unresolved_index)) {
+    metadata$title[unresolved_index] <- "study sample"
+    metadata$characteristics_ch1[unresolved_index] <- "tissue: synthetic"
+    metadata$library_strategy[unresolved_index] <- "OTHER"
+    metadata$library_selection[unresolved_index] <- "other"
+  }
+  rownames(metadata) <- gsm
+  full <- list(
+    role = "expected",
+    source = "Series_SOFT_header",
+    occurrences = api$make_gsm_occurrences(
+      gsm, "Series_SOFT_header", "expected"
+    ),
+    canonical = sort(gsm)
+  )
+  list(
+    metadata = metadata, full = full, gsm = gsm,
+    eligible = gsm[eligible_index], excluded = gsm[excluded_index]
+  )
+}
+
+run_roster_gate <- function(expected, header_samples,
+                            retrieved_samples = header_samples) {
+  api$run_ncbi_expected_sample_gates(
+    expected, "synthetic://eligible_counts",
+    read_header_fn = function(url) {
+      paste(c("GeneID", header_samples), collapse = "\t")
+    },
+    retrieve_ncbi_fn = function() {
+      list(payload = payload_fixture(retrieved_samples))
+    },
+    extract_payload_fn = function(x) x$payload
+  )
+}
+
+run_test(
+  "mixed-assay GSM metadata defines a complete eligible-expression roster for both NCBI gates",
+  function() {
+    fixture <- mixed_assay_roster_fixture()
+    roster <- api$classify_series_soft_sample_assay_roster(
+      fixture$metadata, fixture$full
+    )
+    expect_true(roster$valid, roster$detail)
+    expect_identical(
+      roster$summary,
+      list(
+        full_series_samples = 13L,
+        eligible_expression_samples = 5L,
+        excluded_other_assay_samples = 8L,
+        unresolved_samples = 0L
+      ),
+      "Mixed-assay roster counts changed."
+    )
+    expect_identical(
+      roster$eligible_expression_roster$occurrences$canonical_gsm,
+      fixture$eligible,
+      "Eligible bulk-expression GSMs changed."
+    )
+    expect_true(
+      all(roster$audit$status[roster$audit$geo_accession %in%
+        fixture$excluded] == "explicitly_out_of_scope_assay"),
+      "Explicit HITS-CLIP assays were not excluded."
+    )
+    expect_true(
+      all(!roster$audit$conflict),
+      "Series-level mixed processing created a GSM-level conflict."
+    )
+    accepted <- run_roster_gate(
+      roster$eligible_expression_roster, fixture$eligible
+    )
+    expect_identical(
+      accepted$outcome, "available",
+      "Complete eligible-expression NCBI coverage was rejected."
+    )
+    expect_true(
+      all(vapply(
+        accepted$coverage_audits,
+        function(x) {
+          identical(x$summary$n_expected, 5L) &&
+            identical(x$summary$n_matched, 5L)
+        },
+        logical(1)
+      )),
+      "Gate 1/Gate 2 did not use the five-sample eligible roster."
+    )
+
+    missing <- run_roster_gate(
+      roster$eligible_expression_roster, fixture$eligible[-5L]
+    )
+    expect_identical(
+      missing$outcome, "rejected",
+      "NCBI coverage missing an eligible GSM was accepted."
+    )
+    extra <- run_roster_gate(
+      roster$eligible_expression_roster,
+      c(fixture$eligible, fixture$excluded[[1L]])
+    )
+    expect_identical(
+      extra$outcome, "blocked",
+      "NCBI coverage containing an excluded GSM was accepted."
+    )
+    expect_identical(
+      extra$coverage_audits[[1L]]$summary$n_unexpected, 1L,
+      "Unexpected excluded GSM was not audited."
+    )
+  }
+)
+
+run_test(
+  "unresolved GSMs, multiple expression cohorts and nonexact author identities retain safe stops",
+  function() {
+    unresolved_fixture <- mixed_assay_roster_fixture(
+      unresolved_index = 7L
+    )
+    unresolved <- api$classify_series_soft_sample_assay_roster(
+      unresolved_fixture$metadata, unresolved_fixture$full
+    )
+    expect_true(
+      !unresolved$valid &&
+        identical(unresolved$summary$unresolved_samples, 1L),
+      "An unresolved GSM allowed the expected roster to shrink."
+    )
+
+    all_expression_fixture <- mixed_assay_roster_fixture(
+      all_expression = TRUE
+    )
+    all_expression <- api$classify_series_soft_sample_assay_roster(
+      all_expression_fixture$metadata, all_expression_fixture$full
+    )
+    expect_true(
+      all_expression$valid &&
+        identical(
+          all_expression$summary$eligible_expression_samples, 13L
+        ) &&
+        identical(
+          all_expression$eligible_expression_roster$occurrences$canonical_gsm,
+          all_expression_fixture$gsm
+        ),
+      "Two eligible bulk-expression cohorts were silently narrowed."
+    )
+    partial <- run_roster_gate(
+      all_expression$eligible_expression_roster,
+      all_expression_fixture$gsm[1:5]
+    )
+    expect_identical(
+      partial$outcome, "rejected",
+      "One of two eligible expression cohorts was silently selected."
+    )
+
+    pure_fixture <- mixed_assay_roster_fixture(
+      eligible_count = 6L, excluded_count = 0L, all_expression = TRUE
+    )
+    pure <- api$classify_series_soft_sample_assay_roster(
+      pure_fixture$metadata, pure_fixture$full
+    )
+    expect_true(
+      pure$valid &&
+        identical(
+          pure$eligible_expression_roster$occurrences$canonical_gsm,
+          pure_fixture$full$occurrences$canonical_gsm
+        ),
+      "A pure RNA-seq Series no longer retains its full roster."
+    )
+
+    eligible_metadata <- api$subset_series_soft_metadata_by_roster(
+      unresolved_fixture$metadata,
+      api$classify_series_soft_sample_assay_roster(
+        mixed_assay_roster_fixture()$metadata,
+        mixed_assay_roster_fixture()$full
+      )$eligible_expression_roster
+    )
+    internal_mapping <- science$build_sample_mapping(
+      paste0("internal_author_name_", seq_len(nrow(eligible_metadata))),
+      eligible_metadata
+    )
+    expect_true(
+      !science$validate_sample_bijection(
+        internal_mapping, eligible_metadata
+      )$valid,
+      "Nonexact author column identities were accepted."
+    )
+  }
+)
+
 write_supplementary_fixture <- function(path, sample_names) {
   table <- data.frame(
     gene_ID = seq_len(20L),
@@ -1159,6 +2209,73 @@ run_test(
     expect_identical(
       multiple_result$status, "ambiguous",
       "Multiple valid supplementary tables did not stop."
+    )
+    scored_result <- api$select_unique_validated_supplementary(
+      list(secondary = complete, primary = complete),
+      candidate_scores = c(secondary = 20, primary = 35)
+    )
+    tied_result <- api$select_unique_validated_supplementary(
+      list(first = complete, second = complete),
+      candidate_scores = c(first = 35, second = 35)
+    )
+    expect_true(
+      scored_result$status == "accepted" &&
+        scored_result$selected_candidate == "primary" &&
+        identical(
+          sort(scored_result$all_valid_candidates),
+          c("primary", "secondary")
+        ),
+      "A unique highest-ranked validated candidate was not selected."
+    )
+    expect_identical(
+      tied_result$status, "ambiguous",
+      "Equal-ranked validated candidates did not preserve the safe stop."
+    )
+
+    processing_entries <- c(
+      paste(
+        "Raw gene counts: Raw gene counts for all Ensembl genes.",
+        "Table created with Salmon."
+      ),
+      paste(
+        "Raw isoform counts: Raw transcript counts.",
+        "Table created with RSEM."
+      )
+    )
+    gene_evidence <- science$bind_supplementary_candidate_evidence(
+      "study_raw_gene_counts.txt.gz", processing_entries
+    )
+    isoform_evidence <- science$bind_supplementary_candidate_evidence(
+      "study_raw_isoform_counts.txt.gz", processing_entries
+    )
+    expect_true(
+      gene_evidence$candidate_specific &&
+        grepl("Salmon", gene_evidence$authoritative_text, fixed = TRUE) &&
+        !grepl("isoform", gene_evidence$authoritative_text, ignore.case = TRUE),
+      "Gene-count evidence was not bound narrowly to its candidate."
+    )
+    expect_true(
+      isoform_evidence$candidate_specific &&
+        grepl("RSEM", isoform_evidence$authoritative_text, fixed = TRUE) &&
+        !grepl("Raw gene counts", isoform_evidence$authoritative_text, fixed = TRUE),
+      "Candidate-specific metric evidence leaked across files."
+    )
+
+    ranked_roles <- science$rank_supplementary_files(
+      c(
+        "study_raw_gene_counts.txt.gz",
+        "study_raw_isoform_counts.txt.gz",
+        "study_exon_counts.txt.gz",
+        "study_intron_counts.txt.gz",
+        "study_known_SJ_counts.txt.gz",
+        "study_novel_SJ_counts.txt.gz"
+      ),
+      "rnaseq"
+    )
+    expect_identical(
+      ranked_roles$file_name[[1L]],
+      "study_raw_gene_counts.txt.gz",
+      "Raw gene counts were not the unique highest-ranked candidate."
     )
 
     # The approved route contract is expressed over validated outcomes, not
@@ -1327,6 +2444,56 @@ run_test(
       ),
       "Missing-reference Review Note changed."
     )
+    no_stable_key <- science$build_review_notes(
+      technology = "microarray", gene_level_generated = FALSE,
+      gene_level_features_excluded = 3L,
+      annotation_conflict_count = 0L, annotation_ambiguous_count = 0L,
+      annotation_unmapped_count = 3L, gene_level_duplicate_groups = 0L,
+      collapse_methods = character(),
+      source_fallback_from_incomplete_ncbi = FALSE,
+      approved_annotation_reference_missing = FALSE
+    )
+    no_stable_key_text <- paste(
+      no_stable_key$readme_lines, collapse = "\n"
+    )
+    expect_true(
+      grepl(
+        "No source features had an eligible stable gene key",
+        no_stable_key_text, fixed = TRUE
+      ) &&
+        grepl(
+          "feature-level outputs were retained",
+          no_stable_key_text, fixed = TRUE
+        ) &&
+        identical(no_stable_key$action_required, "Review notes below"),
+      "Available-reference feature-only Review Notes changed."
+    )
+    expect_true(
+      !grepl(
+        "reference was not available",
+        no_stable_key_text, fixed = TRUE
+      ),
+      "Available-reference Review Notes incorrectly claim a missing reference."
+    )
+    no_stable_key_summary <- science$build_run_summary(
+      pipeline_version = "0.6.6", run_id = "synthetic_no_stable_key",
+      technology = "microarray", selected_source = "series_matrix",
+      selected_source_name = "GPL900105",
+      expression_scale = "microarray_processed_log_like",
+      sample_mapping_complete = TRUE,
+      feature_dimensions = c(3L, 3L), gene_dimensions = NULL,
+      annotation_reference_status = "available",
+      annotation_reference_release = "110",
+      action_required = no_stable_key$action_required
+    )
+    expect_true(
+      grepl(
+        "Action required | Review notes below",
+        paste(no_stable_key_summary$readme_lines, collapse = "\n"),
+        fixed = TRUE
+      ),
+      "Available-reference feature-only action did not point to Review Notes."
+    )
     summary <- science$build_run_summary(
       pipeline_version = "0.6.5", run_id = "synthetic",
       technology = "rnaseq", selected_source = "ncbi_uniform_counts",
@@ -1412,6 +2579,45 @@ run_test(
       identical(limitations$readme_lines[[1L]], "## Applicable Limitations") &&
         length(limitations$readme_lines) > 3L,
       "Applicable Limitations section disappeared."
+    )
+    estimated_methods <- science$build_methods_draft(
+      "GSE900402", "rnaseq", "validated_supplementary_table",
+      "synthetic_raw_gene_counts.tsv.gz", "rnaseq_estimated_counts",
+      "2.74.0", TRUE, "available", "110", TRUE,
+      "rnaseq_duplicate_gene_sum"
+    )
+    estimated_limitations <- science$build_applicable_limitations(
+      technology = "rnaseq",
+      selected_source = "validated_supplementary_table",
+      expression_scale = "rnaseq_estimated_counts",
+      gene_level_generated = TRUE,
+      gene_level_features_excluded = 0L,
+      scope_report_relative_path =
+        "07_reports/SOP_GEO_001_scope_and_limitations.md"
+    )
+    estimated_text <- paste(
+      c(
+        estimated_methods$readme_lines,
+        estimated_limitations$readme_lines
+      ),
+      collapse = "\n"
+    )
+    expect_true(
+      all(vapply(
+        c(
+          "fractional estimated counts",
+          "without rounding, log transformation or normalization",
+          "estimated counts were summed"
+        ),
+        grepl, logical(1), x = estimated_text, fixed = TRUE
+      )) &&
+        identical(
+          science$human_readable_expression_scale(
+            "rnaseq_estimated_counts"
+          ),
+          "Estimated counts"
+        ),
+      "Estimated-count reporting did not preserve its scientific identity."
     )
   }
 )
