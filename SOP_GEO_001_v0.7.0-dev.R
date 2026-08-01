@@ -219,8 +219,8 @@
 # ============================================================================
 # Supply exactly one GSE accession to Rscript. Help, version, doctor and invalid
 # invocations stop before main(), package handling, network access or directory
-# creation. Doctor reads only a retained failed run in the current working
-# directory. The frozen v0.4.15 baseline remains unchanged.
+# creation. Doctor reads only the latest retained failed run under the fixed
+# ~/Lab_Project root. The frozen v0.4.15 baseline remains unchanged.
 
 # ============================================================================
 # LABORATORY SETTINGS -- SOP MAINTAINERS ONLY
@@ -434,14 +434,14 @@ check_analysis_start_directory <- function(
 
 doctor_find_latest_failed_run <- function(
     failed_root = file.path(
-      getwd(), "Lab_Project", DATA_CATEGORY, "_runs", "failed"
+      LAB_PROJECT_ROOT, DATA_CATEGORY, "_runs", "failed"
     )) {
   if (!dir.exists(failed_root)) {
     return(list(
       target = NULL,
       message = paste0(
-        "No retained failed-run root exists in the current working ",
-        "directory."
+        "No retained failed-run root exists under ",
+        "~/Lab_Project/Public_GEO/_runs/failed."
       )
     ))
   }
@@ -487,7 +487,7 @@ doctor_find_latest_failed_run <- function(
 
 doctor_run <- function(
     failed_root = file.path(
-      getwd(), "Lab_Project", DATA_CATEGORY, "_runs", "failed"
+      LAB_PROJECT_ROOT, DATA_CATEGORY, "_runs", "failed"
     )) {
   selected <- doctor_find_latest_failed_run(failed_root)
   if (is.null(selected$target)) {

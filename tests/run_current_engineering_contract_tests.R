@@ -18,7 +18,7 @@ CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.7.0-dev"
 EXPECTED_LINE_COUNT <- 13430L
 EXPECTED_SHA256 <-
-  "a4db975cadffb71ff706433ffdc42b76fabf2b2a8d54a508073f477b3b708c4e"
+  "d825505fb090dc3833b3c4cd4a309d6f8df0c78f08be88d4d76a4def3d3ea1fe"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -648,9 +648,15 @@ make_doctor_fixture <- function(
   )
 }
 
-with_test_wd <- function(path, fn) {
-  previous <- setwd(path)
-  on.exit(setwd(previous), add = TRUE)
+with_doctor_failed_root <- function(failed_root, fn) {
+  original_doctor_run <- api$doctor_run
+  on.exit(
+    assign("doctor_run", original_doctor_run, envir = api),
+    add = TRUE
+  )
+  api$doctor_run <- function(...) {
+    original_doctor_run(failed_root = failed_root)
+  }
   fn()
 }
 
@@ -675,8 +681,11 @@ run_test("doctor CLI is exclusive and extra arguments remain CLI errors", functi
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
   make_doctor_fixture(root)
+  failed_root <- file.path(
+    root, "Lab_Project", "Public_GEO", "_runs", "failed"
+  )
   runner_calls <- 0L
-  result <- with_test_wd(root, function() {
+  result <- with_doctor_failed_root(failed_root, function() {
     output <- capture.output(status <- api$cli_entry(
       "--doctor",
       runner = function(...) runner_calls <<- runner_calls + 1L
@@ -705,11 +714,14 @@ run_test("doctor with no failed root exits one and creates nothing", function() 
   root <- tempfile("current_doctor_absent_")
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+  failed_root <- file.path(
+    root, "Lab_Project", "Public_GEO", "_runs", "failed"
+  )
   before <- doctor_tree_snapshot(root)
-  result <- with_test_wd(root, function() {
-    output <- capture.output(status <- api$doctor_run())
-    list(status = status, output = output)
-  })
+  output <- capture.output(
+    status <- api$doctor_run(failed_root = failed_root)
+  )
+  result <- list(status = status, output = output)
   expect_identical(result$status, 1L, "Missing failed root did not exit 1.")
   expect_identical(
     doctor_tree_snapshot(root), before,
@@ -732,12 +744,15 @@ run_test("doctor selects latest timestamp/PID and never falls back", function() 
     root, run_id = "20260728T130000_pid10",
     manifest_run_id = "20260728T130000_pid999"
   )
+  failed_root <- file.path(
+    root, "Lab_Project", "Public_GEO", "_runs", "failed"
+  )
   Sys.setFileTime(older$run_dir, Sys.time() + 3600)
   Sys.setFileTime(newer$run_dir, Sys.time() - 3600)
-  result <- with_test_wd(root, function() {
-    output <- capture.output(status <- api$doctor_run())
-    list(status = status, output = output)
-  })
+  output <- capture.output(
+    status <- api$doctor_run(failed_root = failed_root)
+  )
+  result <- list(status = status, output = output)
   expect_identical(
     result$status, 1L, "Latest identity conflict did not exit 1."
   )
@@ -761,9 +776,12 @@ run_test("doctor displays canonical failure handoff and is strictly read-only", 
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
   fixture <- make_doctor_fixture(root)
+  failed_root <- file.path(
+    root, "Lab_Project", "Public_GEO", "_runs", "failed"
+  )
   before <- doctor_tree_snapshot(root)
   runner_calls <- 0L
-  result <- with_test_wd(root, function() {
+  result <- with_doctor_failed_root(failed_root, function() {
     output <- capture.output(status <- api$cli_entry(
       "--doctor",
       runner = function(...) runner_calls <<- runner_calls + 1L
@@ -837,10 +855,13 @@ run_test("doctor tolerates absent README/FAILED and lists only existing support"
     root, create_readme = FALSE, create_failed = FALSE,
     create_log = FALSE, create_inventory = FALSE, create_script = FALSE
   )
-  result <- with_test_wd(root, function() {
-    output <- capture.output(status <- api$doctor_run())
-    list(status = status, output = output)
-  })
+  failed_root <- file.path(
+    root, "Lab_Project", "Public_GEO", "_runs", "failed"
+  )
+  output <- capture.output(
+    status <- api$doctor_run(failed_root = failed_root)
+  )
+  result <- list(status = status, output = output)
   expect_identical(result$status, 0L, "Valid manifest did not complete handoff.")
   expect_true(
     any(result$output ==
@@ -867,6 +888,164 @@ run_test("doctor tolerates absent README/FAILED and lists only existing support"
   expect_true(
     !any(grepl(paste0("04_scripts/", CANDIDATE_NAME), result$output)),
     "Absent retained script was listed for support."
+  )
+})
+
+run_test("fixed-home Doctor lookup is working-directory independent and read-only", function() {
+  original_wd <- getwd()
+  original_lab_project_root <- api$LAB_PROJECT_ROOT
+  fake_home <- tempfile("current_doctor_fake_home_")
+  launch_a <- tempfile("current_doctor_launch_a_")
+  launch_b <- tempfile("current_doctor_launch_b_")
+  missing_launch <- tempfile("current_doctor_missing_launch_")
+  cleanup_roots <- c(fake_home, launch_a, launch_b, missing_launch)
+  for (path in cleanup_roots) dir.create(path)
+  on.exit({
+    setwd(original_wd)
+    api$LAB_PROJECT_ROOT <- original_lab_project_root
+    for (path in cleanup_roots) {
+      unlink(path, recursive = TRUE, force = TRUE)
+    }
+  }, add = TRUE)
+
+  fake_home_normalized <- normalizePath(
+    fake_home, winslash = "/", mustWork = TRUE
+  )
+  real_home_normalized <- normalizePath(
+    path.expand("~"), winslash = "/", mustWork = TRUE
+  )
+  launch_directories <- vapply(
+    c(launch_a, launch_b), normalizePath, character(1),
+    winslash = "/", mustWork = TRUE
+  )
+  expect_true(
+    length(unique(launch_directories)) == 2L,
+    "Doctor launch directories are not independent."
+  )
+  expect_true(
+    all(!startsWith(
+      paste0(launch_directories, "/"),
+      paste0(fake_home_normalized, "/")
+    )),
+    "Doctor launch directory is inside the fake home."
+  )
+
+  api$LAB_PROJECT_ROOT <- file.path(fake_home, "Lab_Project")
+  make_doctor_fixture(
+    fake_home, run_id = "20260728T140000_pid9"
+  )
+  latest <- make_doctor_fixture(
+    fake_home, run_id = "20260728T140000_pid10"
+  )
+  fake_home_before <- doctor_tree_snapshot(fake_home)
+  launch_before <- lapply(
+    c(launch_a, launch_b), doctor_tree_snapshot
+  )
+  runner_calls <- 0L
+  run_default_doctor <- function(start_directory) {
+    previous <- setwd(start_directory)
+    on.exit(setwd(previous), add = TRUE)
+    output <- capture.output(status <- api$cli_entry(
+      c("--doctor"),
+      runner = function(...) runner_calls <<- runner_calls + 1L
+    ))
+    list(status = status, output = output)
+  }
+
+  first <- run_default_doctor(launch_a)
+  second <- run_default_doctor(launch_b)
+  expect_identical(first$status, 0L, "First off-home Doctor lookup did not return success.")
+  expect_identical(second$status, 0L, "Second off-home Doctor lookup did not return success.")
+  expect_identical(
+    second$status, first$status,
+    "Doctor status changed with the launch directory."
+  )
+  expect_identical(
+    second$output, first$output,
+    "Doctor output changed with the launch directory."
+  )
+  key_lines <- c(
+    "Dataset: GSE900401",
+    "Run: 20260728T140000_pid10",
+    "FAILURE REPORT",
+    "TECHNICAL HANDOFF",
+    paste0("Actual error: ", latest$actual_error)
+  )
+  for (line in key_lines) {
+    expect_true(
+      any(first$output == line) && any(second$output == line),
+      paste0("Working-directory-independent Doctor omitted: ", line)
+    )
+  }
+  expect_identical(runner_calls, 0L, "Default Doctor invoked the pipeline runner.")
+  expect_identical(
+    doctor_tree_snapshot(fake_home), fake_home_before,
+    "Default Doctor changed fake-home retained files or contents."
+  )
+  expect_identical(
+    lapply(c(launch_a, launch_b), doctor_tree_snapshot), launch_before,
+    "Default Doctor changed a launch-directory file tree."
+  )
+  for (path in c(launch_a, launch_b)) {
+    expect_true(
+      !dir.exists(file.path(path, "Lab_Project")),
+      "Default Doctor created Lab_Project under a launch directory."
+    )
+  }
+  for (absolute_path in c(fake_home_normalized, real_home_normalized)) {
+    expect_true(
+      !any(grepl(absolute_path, first$output, fixed = TRUE)) &&
+        !any(grepl(absolute_path, second$output, fixed = TRUE)),
+      "Default Doctor exposed a fake or real home absolute path."
+    )
+  }
+
+  missing_project_root <- file.path(
+    fake_home, "missing_project_root", "Lab_Project"
+  )
+  missing_failed_root <- file.path(
+    missing_project_root, "Public_GEO", "_runs", "failed"
+  )
+  api$LAB_PROJECT_ROOT <- missing_project_root
+  fake_home_before_missing <- doctor_tree_snapshot(fake_home)
+  missing_launch_before <- doctor_tree_snapshot(missing_launch)
+  missing_runner_calls_before <- runner_calls
+  missing <- run_default_doctor(missing_launch)
+  expected_missing_reason <- paste0(
+    "No retained failed-run root exists under ",
+    "~/Lab_Project/Public_GEO/_runs/failed."
+  )
+  expect_identical(missing$status, 1L, "Missing fixed-home Doctor root did not exit 1.")
+  expect_identical(
+    runner_calls, missing_runner_calls_before,
+    "Missing-root Doctor invoked the pipeline runner."
+  )
+  expect_true(
+    !dir.exists(missing_failed_root),
+    "Missing fixed-home Doctor root was created."
+  )
+  expect_identical(
+    doctor_tree_snapshot(fake_home), fake_home_before_missing,
+    "Missing-root Doctor changed the fake-home file tree."
+  )
+  expect_identical(
+    doctor_tree_snapshot(missing_launch), missing_launch_before,
+    "Missing-root Doctor changed the launch-directory file tree."
+  )
+  expect_identical(
+    missing$output,
+    c(
+      "SOP-GEO-001 Doctor",
+      "",
+      "No retained failed run was found.",
+      paste0("Reason: ", expected_missing_reason)
+    ),
+    "Missing fixed-home Doctor diagnostic changed."
+  )
+  expect_identical(
+    normalizePath(getwd(), winslash = "/", mustWork = TRUE),
+    normalizePath(original_wd, winslash = "/", mustWork = TRUE),
+    "Doctor tests did not restore the current working directory."
   )
 })
 
