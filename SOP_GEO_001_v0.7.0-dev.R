@@ -2819,6 +2819,13 @@ build_qc_summary <- function(status, observed_value, action_required_code,
   qc
 }
 
+new_scientific_review_condition <- function(...) {
+  structure(
+    list(message = paste0(..., collapse = ""), call = NULL),
+    class = c("sop_geo_scientific_review_stop", "error", "condition")
+  )
+}
+
 classify_failure_record <- function(reason, requested_status = NULL,
                                     error = NULL) {
   reason <- machine_scalar(reason, "failure reason")
@@ -2827,17 +2834,8 @@ classify_failure_record <- function(reason, requested_status = NULL,
   } else {
     machine_scalar(requested_status, "requested failure status")
   }
-  review <- identical(requested_status, "STOPPED_FOR_REVIEW") ||
-    grepl(
-      paste(
-        c(
-          "manual scientific review", "scientific review is required",
-          "stopped for review", "requires review before"
-        ),
-        collapse = "|"
-      ),
-      reason, ignore.case = TRUE
-    )
+  review <- inherits(error, "sop_geo_scientific_review_stop") ||
+    identical(requested_status, "STOPPED_FOR_REVIEW")
   external_condition <- !is.null(error) && inherits(
     error,
     c(
@@ -7596,13 +7594,15 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
     status_text <- vapply(screening, function(result) {
       paste0(result$platform_id, "=", result$status)
     }, character(1))
-    stop(
+    ambiguity_message <- paste0(
       "Multiple GEO platform matrices remained unresolved after ",
       "platform-specific assay screening: ",
       paste(status_text, collapse = ", "),
       ". The pipeline will not select by object order, sample count, feature ",
       "count or platform identifier, and will not merge incompatible matrices."
     )
+    if (length(unsupported) == length(screening)) stop(ambiguity_message)
+    stop(new_scientific_review_condition(ambiguity_message))
   }
   gse_objects[[valid[1]]]
 }
@@ -7675,16 +7675,18 @@ log_message("INFO", "Technology classification: ", study_class$technology,
 if (length(study_class$evidence)) {
   for (x in study_class$evidence) log_message("INFO", "Classification evidence: ", x)
 }
-if (study_class$technology == "unknown" ||
-    study_class$confidence == "low") {
-  stop("Could not distinguish microarray from RNA-seq with adequate confidence. ",
-       "Review the log and supplementary inventory; no expression output was created.")
-}
 if (isTRUE(study_class$unsupported_assay_detected)) {
   stop(
     "The GEO metadata indicate an unsupported non-expression assay. ",
     "No expression output was created."
   )
+}
+if (study_class$technology == "unknown" ||
+    study_class$confidence == "low") {
+  stop(new_scientific_review_condition(
+    "Could not distinguish microarray from RNA-seq with adequate confidence. ",
+    "Review the log and supplementary inventory; no expression output was created."
+  ))
 }
 failure_context$technology <- study_class$technology
 
@@ -7761,11 +7763,11 @@ if (study_class$technology == "rnaseq" &&
     supplementary_available = length(supp_names) > 0L,
     series_matrix_available = !is.null(primary_geo_object)
   )
-  stop(
+  stop(new_scientific_review_condition(
     "RNA-seq was detected, but direct NCBI link inspection found multiple ",
     "candidate standardized raw-count or annotation URLs. Manual source review ",
     "is required; the pipeline will not bypass an ambiguous preferred source."
-  )
+  ))
 }
 if (!isTRUE(study_class$expression_assay_confirmed)) {
   msg <- paste0(
@@ -9775,6 +9777,9 @@ if (study_class$technology == "microarray") {
     if (!identical(ncbi_result$outcome, "blocked")) {
       write_source_decision_report()
     }
+    if (route_result$status %in% c("manual_review_required", "ambiguous")) {
+      stop(new_scientific_review_condition(route_result$detail))
+    }
     stop(route_result$detail)
   }
   if (!isTRUE(route_result$selected)) {
@@ -9871,10 +9876,10 @@ sample_bijection <- validate_sample_bijection(
   sample_mapping, sample_metadata, context = "final selected expression matrix"
 )
 if (!isTRUE(sample_bijection$valid)) {
-  stop(
+  stop(new_scientific_review_condition(
     "Expression columns and GEO metadata do not form a complete one-to-one mapping: ",
     paste(sample_bijection$reasons, collapse = " | ")
-  )
+  ))
 }
 failure_context$sample_count <- ncol(expr)
 failure_context$sample_mapping_status <- "COMPLETE"
@@ -11747,10 +11752,11 @@ if (study_class$technology == "microarray" && scale_class$type == "linear_abunda
 }
 
 if (scale_class$confidence == "low") {
-  stop("Expression scale could not be classified with adequate confidence: ",
-       scale_class$type, ". GSM VALUE-description fallback status: ",
-       gsm_value_description_status,
-       ". No final expression files were written.")
+  stop(new_scientific_review_condition(
+    "Expression scale could not be classified with adequate confidence: ",
+    scale_class$type, ". GSM VALUE-description fallback status: ",
+    gsm_value_description_status, ". No final expression files were written."
+  ))
 }
 failure_context$expression_scale <- scale_class$type
 
@@ -13252,8 +13258,8 @@ invisible(final_project_dir)
 # The run_context environment allows main() to communicate the current final or
 # failed-run directory to this outer execution block.
 #
-# When main() completes successfully, the finalized project path is returned
-# and no failure handling is required.
+# When main() completes successfully, its finalized project path is returned in
+# a structured SUCCESS result and no failure handling is required.
 #
 # ----------------------------------------------------------------------------
 # FAILURE EXECUTION
@@ -13272,7 +13278,8 @@ invisible(final_project_dir)
 # - checks whether a failed-run directory was retained;
 # - writes the final failed-run records once from the retained facts;
 # - reports the failed-run location when available; and
-# - terminates Rscript with a non-zero exit status.
+# - returns a structured Review result only after its records finalize, or
+#   propagates the error.
 #
 # If the workflow failed before staging was created, no failed-run directory
 # exists. In that case, the fatal console message is the primary failure record.
@@ -13296,22 +13303,23 @@ invisible(final_project_dir)
 execute_pipeline <- function(gse_id) {
   run_context <- new.env(parent = emptyenv())
   tryCatch(
-    main(gse_id, run_context = run_context),
+    {
+      project_dir <- main(gse_id, run_context = run_context)
+      list(run_status = "SUCCESS", project_dir = project_dir)
+    },
     error = function(e) {
       error_text <- gsub("[\t\r\n]+", " ", conditionMessage(e))
       failed_dir <- run_context$failed_dir
       failed_run_retained <- FALSE
       finalization_error <- NULL
+      classification <- NULL
       if (!is.null(failed_dir) && dir.exists(failed_dir)) {
         retained_context <- run_context$failure_context
         if (is.environment(retained_context)) {
           retained_context$run_completed_at <- Sys.time()
           retained_context$actual_error <- error_text
-          requested_status <- failure_context_value(
-            retained_context, "requested_run_status", NULL
-          )
           classification <- classify_failure_record(
-            error_text, requested_status = requested_status, error = e
+            error_text, requested_status = NULL, error = e
           )
           run_log_path <- file.path(
             failed_dir, "08_logs", paste0(retained_context$gse_id, "_run.log")
@@ -13349,6 +13357,13 @@ execute_pipeline <- function(gse_id) {
               secondary
             )
           }
+        }
+        if (is.null(finalization_error) && identical(
+          classification$run_status, "STOPPED_FOR_REVIEW"
+        )) {
+          return(list(
+            run_status = "STOPPED_FOR_REVIEW", project_dir = failed_dir
+          ))
         }
         message("[FATAL] Failed run retained at: ", failed_dir)
         failed_run_retained <- TRUE

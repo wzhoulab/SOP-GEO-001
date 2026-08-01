@@ -47,11 +47,12 @@ current human reporting contracts.
 bash tests/run_current_engineering_contract_tests.sh
 ```
 
-This 31/31 suite owns source-safe CLI behavior, the fixed-home output root,
+This 32/32 suite owns source-safe CLI behavior, the fixed-home output root,
 off-home analysis preflight and working-directory-independent read-only
 fixed-home Doctor lookup; repository hygiene, required-request and download
 behavior; Series SOFT inventory safety, clear-Microarray on-demand discovery,
-retained NCBI source files and the failure/publication lifecycle. GEOquery
+retained NCBI source files, structured scientific-review finalization and the
+failure/publication lifecycle. GEOquery
 capability and RNA-seq advisory files remain supporting provenance rather than
 stable public contracts.
 
@@ -92,6 +93,6 @@ behavior-heavy historical suites are retired; the migration map and Git
 history retain their migration evidence. The historical identity manifest
 permanently fixes annotated releases v0.4.15 through v0.6.5.
 
-The v0.7.0-dev development candidate is covered by 75/75 current contracts. Real-GEO
+The v0.7.0-dev development candidate is covered by 76/76 current contracts. Real-GEO
 acceptance remains outside this runner; the approved v0.6.6 release evidence
 was reviewed separately and is not copied into synthetic fixtures.

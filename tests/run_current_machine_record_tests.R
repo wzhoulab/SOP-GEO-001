@@ -538,9 +538,9 @@ run_test(
 failure_cases <- list(
   list(
     accession = "GSE910011",
-    reason = "Manual scientific review is required.",
-    requested = "STOPPED_FOR_REVIEW",
-    error = NULL, status = "STOPPED_FOR_REVIEW",
+    reason = "Synthetic structured Review boundary.",
+    requested = NULL,
+    error = "structured_review", status = "STOPPED_FOR_REVIEW",
     code = "SCIENTIFIC_REVIEW_REQUIRED"
   ),
   list(
@@ -576,8 +576,13 @@ failure_cases <- list(
 failure_projects <- list()
 for (case in failure_cases) {
   run_test(paste("failure machine record:", case$code), function() {
+    case_error <- if (identical(case$error, "structured_review")) {
+      pipeline$new_scientific_review_condition(case$reason)
+    } else {
+      case$error
+    }
     project <- make_failure_project(
-      case$accession, case$reason, case$requested, case$error
+      case$accession, case$reason, case$requested, case_error
     )
     failure_projects[[case$accession]] <<- project
     expect_identical(

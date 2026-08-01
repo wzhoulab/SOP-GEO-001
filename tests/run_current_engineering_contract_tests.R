@@ -16,9 +16,9 @@ Sys.setenv(TZ = "UTC")
 CANDIDATE_NAME <- "SOP_GEO_001_v0.7.0-dev.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.7.0-dev"
-EXPECTED_LINE_COUNT <- 13430L
+EXPECTED_LINE_COUNT <- 13445L
 EXPECTED_SHA256 <-
-  "d825505fb090dc3833b3c4cd4a309d6f8df0c78f08be88d4d76a4def3d3ea1fe"
+  "96a5101fe1d331d1b1910533a83f5aacafe16c61104e5069f0b82e4ba2f21049"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -2424,6 +2424,161 @@ make_failure_fixture <- function(accession = "GSE900301") {
     context = context, log_path = log_path
   )
 }
+
+run_test(
+  paste0(
+    "structured scientific-review results are explicit, persisted, and ",
+    "nonfatal only after successful record finalization"
+  ),
+  function() {
+    reason <- "Manual scientific review is required."
+    review_error <- api$new_scientific_review_condition(reason)
+    expect_true(
+      inherits(review_error, "sop_geo_scientific_review_stop") &&
+        inherits(review_error, "error") && inherits(review_error, "condition"),
+      "Scientific Review condition classes changed."
+    )
+    expect_identical(
+      conditionMessage(review_error), reason,
+      "Scientific Review condition lost its reason."
+    )
+    classification <- api$classify_failure_record(
+      reason, requested_status = NULL, error = review_error
+    )
+    expect_identical(
+      unname(classification[c(
+        "run_status", "failure_stage", "failure_reason_code",
+        "action_required_code"
+      )]),
+      list(
+        "STOPPED_FOR_REVIEW", "SCIENTIFIC_REVIEW",
+        "SCIENTIFIC_REVIEW_REQUIRED", "MANUAL_SCIENTIFIC_REVIEW"
+      ),
+      "Structured Review classification changed."
+    )
+    expect_identical(
+      api$classify_failure_record(
+        reason, requested_status = NULL, error = simpleError(reason)
+      )$run_status,
+      "FAILED",
+      "Review was inferred from ordinary error text."
+    )
+
+    original_main <- api$main
+    original_writer <- api$write_failure_machine_records
+    on.exit({
+      assign("main", original_main, envir = api)
+      assign("write_failure_machine_records", original_writer, envir = api)
+    }, add = TRUE)
+
+    success_calls <- 0L
+    final_path <- tempfile("structured_success_final_")
+    assign("main", function(gse_id, run_context) {
+      success_calls <<- success_calls + 1L
+      final_path
+    }, envir = api)
+    success <- api$execute_pipeline("GSE900501")
+    expect_identical(success_calls, 1L, "Success main was not called once.")
+    expect_identical(
+      success,
+      list(run_status = "SUCCESS", project_dir = final_path),
+      "Success result is not the exact structured contract."
+    )
+    expect_true(!file.exists(final_path), "Success seam created failure records.")
+
+    run_review_main <- function(fixture, counter) {
+      function(gse_id, run_context) {
+        counter$calls <- counter$calls + 1L
+        fixture$context$run_context <- run_context
+        api$prepare_failed_run(
+          fixture$context, close_logging_fn = function() invisible(NULL)
+        )
+        stop(api$new_scientific_review_condition(reason))
+      }
+    }
+    review_fixture <- make_failure_fixture("GSE900502")
+    finalization_fixture <- make_failure_fixture("GSE900503")
+    cleanup <- c(
+      review_fixture$root, review_fixture$failed, review_fixture$final,
+      finalization_fixture$root, finalization_fixture$failed,
+      finalization_fixture$final
+    )
+    on.exit(unlink(cleanup, recursive = TRUE, force = TRUE), add = TRUE)
+
+    review_calls <- new.env(parent = emptyenv())
+    review_calls$calls <- 0L
+    assign("main", run_review_main(review_fixture, review_calls), envir = api)
+    review <- api$execute_pipeline("GSE900502")
+    expect_identical(review_calls$calls, 1L, "Review main was not called once.")
+    expect_identical(
+      review,
+      list(
+        run_status = "STOPPED_FOR_REVIEW",
+        project_dir = review_fixture$failed
+      ),
+      "Review did not return the exact retained-project contract."
+    )
+    validated <- api$validate_machine_record_schema(
+      review_fixture$failed, "GSE900502"
+    )
+    expect_identical(
+      validated$run_manifest$run_status, "STOPPED_FOR_REVIEW",
+      "Review manifest status changed."
+    )
+    expect_true(
+      any(validated$qc_summary$status == "REVIEW_REQUIRED"),
+      "Review QC omitted REVIEW_REQUIRED."
+    )
+    expect_identical(
+      validated$run_manifest$action_required_code,
+      "MANUAL_SCIENTIFIC_REVIEW",
+      "Review action code changed."
+    )
+    expect_true(
+      !dir.exists(review_fixture$final),
+      "Structured Review published a final project."
+    )
+
+    finalization_calls <- new.env(parent = emptyenv())
+    finalization_calls$calls <- 0L
+    assign(
+      "main", run_review_main(finalization_fixture, finalization_calls),
+      envir = api
+    )
+    assign(
+      "write_failure_machine_records",
+      function(...) stop("SYNTHETIC_REVIEW_FINALIZATION_FAILURE"),
+      envir = api
+    )
+    finalization_error <- tryCatch(
+      api$execute_pipeline("GSE900503"), error = identity
+    )
+    expect_identical(
+      finalization_calls$calls, 1L,
+      "Finalization-failure main was not called once."
+    )
+    expect_true(
+      inherits(finalization_error, "error"),
+      "Review finalization failure returned as nonfatal Review."
+    )
+
+    assign("write_failure_machine_records", original_writer, envir = api)
+    failure_calls <- 0L
+    assign("main", function(gse_id, run_context) {
+      failure_calls <<- failure_calls + 1L
+      stop("SYNTHETIC_ORDINARY_RUNNER_FAILURE")
+    }, envir = api)
+    ordinary_error <- tryCatch(
+      api$execute_pipeline("GSE900504"), error = identity
+    )
+    expect_identical(failure_calls, 1L, "Ordinary-failure main was not called once.")
+    expect_true(
+      inherits(ordinary_error, "error") &&
+        !inherits(ordinary_error, "sop_geo_scientific_review_stop"),
+      "Ordinary runner failure was converted to Review."
+    )
+  }
+)
 
 run_test("on-exit failure preparation closes logging once and retains only failed staging", function() {
   fixture <- make_failure_fixture()
