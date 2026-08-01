@@ -15,7 +15,7 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE <- normalizePath("SOP_GEO_001_v0.6.6.R", mustWork = TRUE)
+CANDIDATE <- normalizePath("SOP_GEO_001_v0.7.0-dev.R", mustWork = TRUE)
 FIXTURE_ROOT <- file.path("tests", "fixtures", "annotation_reference")
 HUMAN_FIXTURE <- file.path(
   FIXTURE_ROOT, "ensembl110_human_gene_crosswalk_fixture.tsv"

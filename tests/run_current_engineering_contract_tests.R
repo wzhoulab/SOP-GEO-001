@@ -13,12 +13,12 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE_NAME <- "SOP_GEO_001_v0.6.6.R"
+CANDIDATE_NAME <- "SOP_GEO_001_v0.7.0-dev.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
-EXPECTED_VERSION <- "0.6.6"
+EXPECTED_VERSION <- "0.7.0-dev"
 EXPECTED_LINE_COUNT <- 13402L
 EXPECTED_SHA256 <-
-  "4e15eaf98bc74d5dc8754e5bb0037d5698069e443eabc5936cdd0823eb1217f6"
+  "05afe097922a17f530c62e482fa475c91eea2bfe3123ad4c664da628a0497030"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -297,7 +297,7 @@ copy_bundle_downloader <- function(bundle_path, counter = NULL) {
   }
 }
 
-run_test("current release parses and sources without side effects", function() {
+run_test("current candidate parses and sources without side effects", function() {
   parsed_candidate <- parse(CANDIDATE)
   expect_true(length(parsed_candidate) > 0L, "Candidate parsed to no expressions.")
   expect_identical(source_output, character(), "Sourcing wrote stdout.")
@@ -310,20 +310,20 @@ run_test("current release parses and sources without side effects", function() {
   )
   expect_identical(
     length(readLines(CANDIDATE, warn = FALSE)), EXPECTED_LINE_COUNT,
-    "Formal candidate line count changed."
+    "Development candidate line count changed."
   )
   expect_identical(
     sha256_path(CANDIDATE), EXPECTED_SHA256,
-    "Formal candidate SHA-256 changed."
+    "Development candidate SHA-256 changed."
   )
   repository_version <- readLines("VERSION", warn = FALSE)
   expect_identical(
     repository_version, EXPECTED_VERSION,
-    "VERSION does not match the formal candidate."
+    "VERSION does not match the development candidate."
   )
   expect_true(
-    !grepl("-dev", api$PIPELINE_VERSION, fixed = TRUE),
-    "Formal candidate retains a development runtime identity."
+    grepl("-dev", api$PIPELINE_VERSION, fixed = TRUE),
+    "Development candidate lost its development runtime identity."
   )
   collect_paste0_calls <- function(node) {
     if (!is.call(node) && !is.expression(node) && !is.pairlist(node)) {
