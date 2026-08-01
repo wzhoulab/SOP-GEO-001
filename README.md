@@ -5,13 +5,11 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-This tree contains the SOP-GEO-001 v0.6.6 formal release candidate. Its
-executable is `SOP_GEO_001_v0.6.6.R`. Internal Stable Production Release
-identity remains conditional on a future PI-approved annotated `v0.6.6` tag;
-the immutable annotated `v0.6.5` tag remains the current stable release until
-that promotion occurs.
+This tree contains the formally released SOP-GEO-001 v0.6.6. Its executable is
+`SOP_GEO_001_v0.6.6.R`. The immutable annotated `v0.6.6` tag identifies the
+current Internal Stable Production Release.
 
-- The formal candidate version is `0.6.6`, recorded in `VERSION`.
+- The current stable version is `0.6.6`, recorded in `VERSION`.
 - Run one study with
   `Rscript SOP_GEO_001_v0.6.6.R <GSE_ACCESSION>`; `--help`, `--version` and
   the read-only retained-failure `--doctor` remain non-network CLI actions.
@@ -28,7 +26,7 @@ that promotion occurs.
 Earlier annotated tags and formal executable identities remain immutable. The
 v0.4.15 frozen baseline and its approved checksum also remain unchanged.
 The current `main` branch may contain documentation corrections made after the
-v0.6.5 tag; those corrections do not rewrite or replace the immutable tagged
+v0.6.6 tag; those corrections do not rewrite or replace the immutable tagged
 release tree.
 
 The machine interface is defined in
