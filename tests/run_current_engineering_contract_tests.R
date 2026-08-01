@@ -16,9 +16,9 @@ Sys.setenv(TZ = "UTC")
 CANDIDATE_NAME <- "SOP_GEO_001_v0.7.0-dev.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.7.0-dev"
-EXPECTED_LINE_COUNT <- 13402L
+EXPECTED_LINE_COUNT <- 13430L
 EXPECTED_SHA256 <-
-  "05afe097922a17f530c62e482fa475c91eea2bfe3123ad4c664da628a0497030"
+  "a4db975cadffb71ff706433ffdc42b76fabf2b2a8d54a508073f477b3b708c4e"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -389,6 +389,74 @@ run_test("current candidate parses and sources without side effects", function()
   )
 })
 
+run_test("fixed home output root and off-home analysis preflight are enforced", function() {
+  home_directory <- normalizePath(
+    path.expand("~"), winslash = "/", mustWork = TRUE
+  )
+  expect_identical(
+    api$LAB_PROJECT_ROOT, file.path(path.expand("~"), "Lab_Project"),
+    "LAB_PROJECT_ROOT is not fixed under the current user home."
+  )
+
+  off_home_root <- tempfile("current_cli_off_home_")
+  dir.create(off_home_root)
+  previous <- getwd()
+  on.exit({
+    setwd(previous)
+    unlink(off_home_root, recursive = TRUE, force = TRUE)
+  }, add = TRUE)
+  setwd(off_home_root)
+  off_home_directory <- normalizePath(
+    getwd(), winslash = "/", mustWork = TRUE
+  )
+  expect_true(
+    !identical(off_home_directory, home_directory),
+    "Off-home CLI fixture unexpectedly resolved to the user home."
+  )
+  tree_before <- list.files(
+    ".", all.files = TRUE, recursive = TRUE,
+    include.dirs = TRUE, no.. = TRUE
+  )
+  runner_calls <- 0L
+  diagnostic <- capture.output(
+    status <- api$cli_entry(
+      "GSE31056",
+      runner = function(...) runner_calls <<- runner_calls + 1L
+    ),
+    type = "message"
+  )
+  tree_after <- list.files(
+    ".", all.files = TRUE, recursive = TRUE,
+    include.dirs = TRUE, no.. = TRUE
+  )
+  setwd(previous)
+
+  expect_identical(status, 2L, "Off-home analysis status is not a CLI error.")
+  expect_identical(runner_calls, 0L, "Off-home analysis invoked the runner.")
+  expect_identical(
+    tree_after, tree_before,
+    "Off-home analysis changed the current-directory file tree."
+  )
+  expect_identical(
+    tree_after, character(),
+    "Off-home analysis created a lock, staging, retained failure or other file."
+  )
+  expect_true(
+    !dir.exists(file.path(off_home_root, "Lab_Project")),
+    "Off-home analysis created Lab_Project in the current directory."
+  )
+  expect_identical(
+    diagnostic,
+    c(
+      "ERROR: SOP-GEO-001 analysis runs must be started from the home directory.",
+      paste0("Current directory: ", off_home_directory),
+      paste0("Required directory: ", home_directory),
+      "Run 'cd ~' and retry."
+    ),
+    "Off-home analysis diagnostic changed."
+  )
+})
+
 run_test("current CLI help/version and invalid argument statuses are stable", function() {
   help_output <- capture.output(help_status <- api$cli_entry(
     "--help", runner = function(...) fail("Help called the runner.")
@@ -426,6 +494,14 @@ run_test("current CLI help/version and invalid argument statuses are stable", fu
 })
 
 run_test("normalized valid accession reaches a fake runner once and errors propagate", function() {
+  home_directory <- normalizePath(
+    path.expand("~"), winslash = "/", mustWork = TRUE
+  )
+  previous <- setwd(home_directory)
+  on.exit(setwd(previous), add = TRUE)
+  home_lab_project <- file.path(home_directory, "Lab_Project")
+  home_lab_project_existed <- dir.exists(home_lab_project)
+
   received <- character()
   status <- api$cli_entry(
     "  gSe31056  ",
@@ -434,10 +510,6 @@ run_test("normalized valid accession reaches a fake runner once and errors propa
   expect_identical(status, 0L, "Valid fake-runner status changed.")
   expect_identical(received, "GSE31056", "Valid accession normalization changed.")
 
-  run_root <- tempfile("current_cli_error_")
-  dir.create(run_root)
-  on.exit(unlink(run_root, recursive = TRUE, force = TRUE), add = TRUE)
-  previous <- setwd(run_root)
   error_calls <- 0L
   error <- tryCatch(
     api$cli_entry(
@@ -449,7 +521,6 @@ run_test("normalized valid accession reaches a fake runner once and errors propa
     ),
     error = identity
   )
-  setwd(previous)
   expect_true(inherits(error, "error"), "Fake-runner error was swallowed.")
   expect_identical(error_calls, 1L, "Fake runner was invoked more than once.")
   expect_true(
@@ -457,7 +528,7 @@ run_test("normalized valid accession reaches a fake runner once and errors propa
     "Fake-runner error message changed."
   )
   expect_true(
-    !dir.exists(file.path(run_root, "Lab_Project")),
+    identical(dir.exists(home_lab_project), home_lab_project_existed),
     "Fake-runner error created Lab_Project."
   )
 })

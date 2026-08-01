@@ -18,9 +18,8 @@ The standard reference directory is:
 <LAB_PROJECT_ROOT>/Reference_Data/annotation/
 ```
 
-With default settings, `LAB_PROJECT_ROOT` is `Lab_Project` under the process
-working directory. A centrally managed location may be selected before starting
-R with:
+With default settings, `LAB_PROJECT_ROOT` is `~/Lab_Project`. A centrally
+managed location may be selected before starting R with:
 
 ```sh
 export SOP_GEO_ANNOTATION_REFERENCE_ROOT="<REFERENCE_ROOT>"
@@ -86,7 +85,7 @@ TSVs and both manifests. From any repository checkout:
 
 ```sh
 repo_root="$(git rev-parse --show-toplevel)"
-reference_root="${SOP_GEO_ANNOTATION_REFERENCE_ROOT:-${PWD}/Lab_Project/Reference_Data/annotation}"
+reference_root="${SOP_GEO_ANNOTATION_REFERENCE_ROOT:-${HOME}/Lab_Project/Reference_Data/annotation}"
 (cd "$reference_root" && sha256sum -c \
   "${repo_root}/validation/ensembl110_annotation_snapshot_artifacts.sha256")
 ```

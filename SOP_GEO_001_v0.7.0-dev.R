@@ -177,7 +177,7 @@
 #
 #   1. Run: Rscript SOP_GEO_001_v0.7.0-dev.R GSE31056
 #   2. Do not edit workflow logic or maintainer settings.
-#   3. Open: Lab_Project/Public_GEO/<GSE_ID>/
+#   3. Open: ~/Lab_Project/Public_GEO/<GSE_ID>/
 #   4. Confirm SUCCESS and read README.md.
 #   5. Review source, data-type, sample-mapping and annotation reports before
 #      using the expression matrix.
@@ -227,7 +227,7 @@
 # ============================================================================
 PIPELINE_NAME <- "SOP-GEO-001"
 PIPELINE_VERSION <- "0.7.0-dev"
-LAB_PROJECT_ROOT <- file.path(getwd(), "Lab_Project")
+LAB_PROJECT_ROOT <- file.path(path.expand("~"), "Lab_Project")
 DATA_CATEGORY <- "Public_GEO"
 KEEP_SOURCE_FILES <- TRUE
 CREATE_LOG2_VISUALIZATION_COPY <- TRUE
@@ -412,6 +412,24 @@ parse_cli_args <- function(args) {
   }
 
   list(action = "run", status = 0L, gse_id = validation$gse_id)
+}
+
+check_analysis_start_directory <- function(
+    current_directory = getwd(),
+    home_directory = path.expand("~")) {
+
+  current_directory <- normalizePath(
+    current_directory, winslash = "/", mustWork = TRUE
+  )
+  home_directory <- normalizePath(
+    home_directory, winslash = "/", mustWork = TRUE
+  )
+
+  list(
+    allowed = identical(current_directory, home_directory),
+    current_directory = current_directory,
+    home_directory = home_directory
+  )
 }
 
 doctor_find_latest_failed_run <- function(
@@ -13380,6 +13398,16 @@ cli_entry <- function(args, runner = execute_pipeline) {
   }
   if (!is.function(runner)) {
     stop("Internal CLI error: runner must be a function.")
+  }
+  start_directory <- check_analysis_start_directory()
+  if (!isTRUE(start_directory$allowed)) {
+    writeLines(c(
+      "ERROR: SOP-GEO-001 analysis runs must be started from the home directory.",
+      paste0("Current directory: ", start_directory$current_directory),
+      paste0("Required directory: ", start_directory$home_directory),
+      "Run 'cd ~' and retry."
+    ), con = stderr())
+    return(invisible(2L))
   }
 
   # Deliberately do not catch runner errors. Workflow failures must retain the
