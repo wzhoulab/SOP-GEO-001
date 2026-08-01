@@ -15,7 +15,7 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE <- normalizePath("SOP_GEO_001_v0.6.6-dev.R", mustWork = TRUE)
+CANDIDATE <- normalizePath("SOP_GEO_001_v0.6.6.R", mustWork = TRUE)
 FIXTURE_ROOT <- file.path("tests", "fixtures", "annotation_reference")
 HUMAN_FIXTURE <- file.path(
   FIXTURE_ROOT, "ensembl110_human_gene_crosswalk_fixture.tsv"
@@ -2476,7 +2476,7 @@ run_test(
       "Available-reference Review Notes incorrectly claim a missing reference."
     )
     no_stable_key_summary <- science$build_run_summary(
-      pipeline_version = "0.6.6-dev", run_id = "synthetic_no_stable_key",
+      pipeline_version = "0.6.6", run_id = "synthetic_no_stable_key",
       technology = "microarray", selected_source = "series_matrix",
       selected_source_name = "GPL900105",
       expression_scale = "microarray_processed_log_like",

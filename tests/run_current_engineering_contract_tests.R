@@ -13,9 +13,12 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE_NAME <- "SOP_GEO_001_v0.6.6-dev.R"
+CANDIDATE_NAME <- "SOP_GEO_001_v0.6.6.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
-EXPECTED_VERSION <- "0.6.6-dev"
+EXPECTED_VERSION <- "0.6.6"
+EXPECTED_LINE_COUNT <- 13402L
+EXPECTED_SHA256 <-
+  "4e15eaf98bc74d5dc8754e5bb0037d5698069e443eabc5936cdd0823eb1217f6"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -304,6 +307,23 @@ run_test("current release parses and sources without side effects", function() {
   expect_identical(
     api$CURRENT_SCRIPT_FILENAME, CANDIDATE_NAME,
     "Current script filename changed."
+  )
+  expect_identical(
+    length(readLines(CANDIDATE, warn = FALSE)), EXPECTED_LINE_COUNT,
+    "Formal candidate line count changed."
+  )
+  expect_identical(
+    sha256_path(CANDIDATE), EXPECTED_SHA256,
+    "Formal candidate SHA-256 changed."
+  )
+  repository_version <- readLines("VERSION", warn = FALSE)
+  expect_identical(
+    repository_version, EXPECTED_VERSION,
+    "VERSION does not match the formal candidate."
+  )
+  expect_true(
+    !grepl("-dev", api$PIPELINE_VERSION, fixed = TRUE),
+    "Formal candidate retains a development runtime identity."
   )
   collect_paste0_calls <- function(node) {
     if (!is.call(node) && !is.expression(node) && !is.pairlist(node)) {
@@ -780,10 +800,14 @@ run_test("doctor tolerates absent README/FAILED and lists only existing support"
 })
 
 run_test("tracked text is LF-only and repository hygiene rejects risky tracked content", function() {
-  files <- system2("git", c("ls-files", "-z"), stdout = TRUE)
   # system2 strips NULs on some R builds; use one path per line as tracked
   # repository paths cannot contain newlines under this repository policy.
   files <- system2("git", "ls-files", stdout = TRUE)
+  files <- files[file.exists(files)]
+  untracked <- system2(
+    "git", c("ls-files", "--others", "--exclude-standard"), stdout = TRUE
+  )
+  files <- unique(c(files, untracked[file.exists(untracked)]))
   expect_true(length(files) > 0L, "No tracked files were found.")
   prohibited_dirs <- paste0(
     "/", c(

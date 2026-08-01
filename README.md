@@ -5,35 +5,25 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-The current PI-approved Internal Stable Production Release is the annotated
-`v0.6.5` tag. Its formal executable is `SOP_GEO_001_v0.6.5.R`. Its `--doctor`
-command is a read-only post-failure viewer for the most recent retained failed
-run. It displays the existing failure README and a compact technical handoff
-from the canonical run manifest. It is not a preflight, new diagnosis engine
-or repair mode; it performs no network or current-environment inspection and
-creates no persistent record. The annotated `v0.6.4` tag and formal
-`SOP_GEO_001_v0.6.4.R` are the previous stable release and comparison
-baseline.
+This tree contains the SOP-GEO-001 v0.6.6 formal release candidate. Its
+executable is `SOP_GEO_001_v0.6.6.R`. Internal Stable Production Release
+identity remains conditional on a future PI-approved annotated `v0.6.6` tag;
+the immutable annotated `v0.6.5` tag remains the current stable release until
+that promotion occurs.
 
-- The formal release version is `0.6.5`, recorded in `VERSION`.
-- The formal release CLI entry point is
-  `Rscript SOP_GEO_001_v0.6.5.R <GSE_ACCESSION>`; `--help`, `--version`
-  and `--doctor` remain non-network actions.
-- v0.6.4 simplified the production script from 12,809 to 11,196 lines; the
-  thin v0.6.5 Doctor added 269 lines, for a formal script of 11,465 lines.
-- The post-merge current tests pass 59/59. The non-default historical gate fixes
-  eight annotated releases through v0.6.4.
-- GSE164073, GSE325374 and GSE186775 were all accepted against the approved
-  v0.6.3 development-candidate pre-promotion baselines, with zero scientific
-  differences and zero format-only differences.
-- No real-GEO run was performed during the v0.6.5 release stage; broader
-  real-GEO validation is reserved for v0.6.6.
+- The formal candidate version is `0.6.6`, recorded in `VERSION`.
+- Run one study with
+  `Rscript SOP_GEO_001_v0.6.6.R <GSE_ACCESSION>`; `--help`, `--version` and
+  the read-only retained-failure `--doctor` remain non-network CLI actions.
+- The current offline suites pass 73/73. The non-default historical identity
+  gate fixes nine annotated releases through v0.6.5.
+- Five final real-data regressions reproduced their approved scientific and
+  canonical outputs exactly. A separate GSE25099 acceptance confirmed
+  controlled annotation auto-install with identical fixed-reference artifacts.
+- Nine failure-enriched challenge studies yielded five supported successes and
+  four correct scientific safe stops, with no false success.
 - Machine-record schema v1 remains the sole canonical run-manifest contract;
-  its four file names, columns, vocabularies and `schema_version=1` are
-  unchanged.
-- Source selection, technology/scale classification, sample mapping,
-  annotation, stable gene keys, collapse, README structure, failure/publication
-  lifecycle and bounded network behavior remain the approved contracts.
+  no CLI mode, source type, report type or machine field was added.
 
 Earlier annotated tags and formal executable identities remain immutable. The
 v0.4.15 frozen baseline and its approved checksum also remain unchanged.
@@ -60,25 +50,40 @@ matrices. Source expression values, feature order and sample columns are
 preserved.
 
 Complete snapshots are external deployment artifacts and must not be committed.
-Their canonical filenames, standard deployment location, manifests and
-verification procedure are defined in
-[the snapshot deployment guide](docs/annotation_reference_deployment_v1.md).
+When the default project reference root is missing, v0.6.6 can install the
+approved human/mouse bundle through a pinned URL and SHA-256, strict archive
+validation, full two-species loader validation and atomic publication. An
+existing valid snapshot is reused; unsafe or unresolved reference state stops
+the run. Canonical filenames, deployment location and verification details are
+defined in [the snapshot deployment guide](docs/annotation_reference_deployment_v1.md).
 
 ## Retained source and sample contract
 
-The priority is NCBI uniformly computed counts, then one uniquely validated
-author supplementary matrix, then a usable RNA-seq Series Matrix. Route 1 is
-labelled `rejected_incomplete_authoritative_coverage` and allowed to continue to
-route 2 only when the complete Series SOFT authoritative roster proves all of
-the following: the standardized-count header schema is valid; observed sample
-columns merely omit expected GSMs; and unexpected, duplicate and unparseable
-counts are zero. Network, retrieval, object parsing, Gate 2, scale conflict,
-identity ambiguity and other failure classes continue to stop safely.
+For multi-platform studies, platform-specific assay evidence must identify one
+unique supported expression platform. Explicitly unsupported assays are
+recorded and excluded; unresolved or conflicting platforms stop safely.
 
-Route 2 does not inherit acceptance from a route-1 rejection. Every author
-matrix is independently validated against metadata parsed from the full Series
-SOFT roster and exactly one candidate must pass the parser, mapping, coverage,
-scale and bijection contracts.
+Bulk RNA-seq priority remains NCBI uniformly computed counts, then one uniquely
+validated author supplementary matrix, then a usable RNA-seq Series Matrix.
+Coverage is evaluated against the GSM-specific eligible-expression roster;
+excluded other-assay samples are audited but are not required in an expression
+matrix, while any unresolved sample prevents roster narrowing.
+
+Author matrices must form a complete exact metadata bijection. A title prefix
+before one literal `: ` delimiter may be used only when every title provides a
+non-empty unique prefix and the complete prefix set exactly equals the matrix
+columns. Fuzzy, substring, mixed-field and positional matching are prohibited.
+
+`rnaseq_estimated_counts` identifies explicitly documented fractional count
+estimates from a candidate-specific supported quantification process. Values
+remain fractional; this does not relax the non-negative integer contract for
+`rnaseq_raw_counts`. A quantifier name or count-like filename alone is not
+sufficient scale evidence.
+
+Raw-read alignment/quantification, per-GSM processed-table aggregation and
+PSI/splicing-event matrices remain out of scope. Unresolved source, sample or
+scale identity remains a scientific safe stop. The positive RNA-seq Series
+Matrix path has not yet received a qualifying real-data acceptance case.
 
 ## Network acquisition contract
 
@@ -91,21 +96,21 @@ rather than being reported as resource absence.
 
 ## Real-GEO validation scope
 
-- GSE164073: direct NCBI RNA-seq route; source expression 39,376 x 18;
-  gene-level expression 25,736 x 18.
-- GSE325374: Microarray Series Matrix route; source expression 70,523 x 20;
-  gene-level expression 19,669 x 20.
-- GSE186775: incomplete-NCBI to validated-supplementary fallback; source
-  expression 33,394 x 34; gene-level expression 32,122 x 34.
-- For all three datasets, selected source, sample mapping, annotation,
-  collapse, matrix dimensions, row/column order, NA pattern and numeric values
-  were exact relative to the approved v0.6.3 development-candidate
-  pre-promotion baselines.
+- GSE164073 covers standardized NCBI RNA-seq raw counts.
+- GSE186775 covers validated author-supplementary fallback.
+- GSE325374 covers the Microarray Series Matrix route.
+- GSE15709 covers unique expression-platform selection in a mixed-assay Series.
+- GSE111900 covers an eligible five-sample RNA-seq roster within a thirteen-
+  sample mixed-assay Series.
+- GSE25099 confirms controlled installation and use of the fixed Ensembl 110
+  annotation bundle.
 
-This evidence does not validate every GEO structure or establish that all
-RNA-seq supplementary matrices are supported. Broader route/accession coverage
-remains outside this release evidence. The v0.6.4 acceptance record is under
-`validation/`; complete run outputs remain outside the repository.
+Separate challenge-set evidence includes strict title-prefix supplementary
+mapping with fractional estimated counts and a second standardized-count case.
+
+This evidence does not claim universal GEO support, automatic acceptance of all
+RSEM/Salmon outputs, or support for every RNA-seq Series Matrix. Complete run
+outputs remain outside the repository.
 
 ## Repository boundaries
 
