@@ -6,13 +6,12 @@ SOP-GEO-001 is internal laboratory research software for retrieving and
 harmonizing processed bulk gene-expression data from NCBI GEO while preserving
 source evidence, sample identity, scientific uncertainty, and run provenance.
 
-## Current v0.6.6 release-candidate context
+## Current v0.6.6 release context
 
-Development and release validation for SOP-GEO-001 v0.6.6 are complete. The
-formal candidate executable is `SOP_GEO_001_v0.6.6.R`; Internal Stable
-Production Release identity remains conditional on a future PI-approved
-annotated `v0.6.6` tag. The annotated `v0.6.5` tag remains the current stable
-release and an immutable historical identity until that promotion occurs.
+Development, release validation and formal promotion for SOP-GEO-001 v0.6.6
+are complete. The formal executable is `SOP_GEO_001_v0.6.6.R`; the immutable
+annotated `v0.6.6` tag identifies the current Internal Stable Production
+Release. The annotated `v0.6.5` tag remains an immutable historical identity.
 
 The three current offline suites pass 73/73 and the historical identity gate
 passes 9/9 through annotated v0.6.5. Five final real-data regressions reproduced
@@ -27,7 +26,7 @@ processed-table aggregation, PSI/splicing-event sources and a qualifying
 positive real-data case for the RNA-seq Series Matrix route. Unresolved source,
 sample, platform or scale identity remains a scientific safe stop. No further
 feature work is planned for the v0.6 series; v0.6.6 closes this development
-series once formally promoted.
+series.
 
 ## v0.6.3 machine-record boundary
 
