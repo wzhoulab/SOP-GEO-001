@@ -24,7 +24,3 @@ facts or identities preserved by immutable annotated tags.
 ## Change governance
 
 - [Change and validation policy](change_validation_policy.md)
-
-## Current project background
-
-- [Project context](project_context.md)
