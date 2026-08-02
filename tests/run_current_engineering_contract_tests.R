@@ -16,9 +16,9 @@ Sys.setenv(TZ = "UTC")
 CANDIDATE_NAME <- "SOP_GEO_001_v0.7.0-dev.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.7.0-dev"
-EXPECTED_LINE_COUNT <- 13494L
+EXPECTED_LINE_COUNT <- 13508L
 EXPECTED_SHA256 <-
-  "11f28551772bbeb22b94bfe9fcfc2db457bed42a5640bcde37565b3f1494891f"
+  "2e5c7eaa852acac9f2af3631ea5b416c840932981a73685e6f2f7b743825dbc1"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -386,6 +386,137 @@ run_test("current candidate parses and sources without side effects", function()
   expect_true(
     !grepl("FASTQ/SRA-only studies", boundary_message, fixed = TRUE),
     "RNA-seq no-matrix message still claims the study is FASTQ/SRA-only."
+  )
+})
+
+run_test("stage logger mirrors one unnumbered stage to the run log and stderr", function() {
+  stage_api <- new.env(parent = environment(api$main))
+  stage_assignments <- Filter(
+    function(expr) {
+      is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
+        identical(as.character(expr[[2L]]), "log_stage")
+    },
+    main_expressions
+  )
+  expect_identical(
+    length(stage_assignments), 1L,
+    "Expected exactly one main-local log_stage helper."
+  )
+
+  terminal_path <- tempfile("current_stage_stderr_")
+  on.exit(unlink(terminal_path, force = TRUE), add = TRUE)
+  terminal_connection <- file(terminal_path, open = "wt")
+  terminal_open <- TRUE
+  on.exit({
+    if (isTRUE(terminal_open)) close(terminal_connection)
+  }, add = TRUE)
+  stage_api$console_stderr <- terminal_connection
+  logged <- NULL
+  stage_api$log_message <- function(level, ...) {
+    logged <<- list(level = level, text = paste0(..., collapse = ""))
+    invisible(NULL)
+  }
+  eval(stage_assignments[[1L]], envir = stage_api)
+
+  stdout <- capture.output(
+    returned <- stage_api$log_stage("Synthetic stage...")
+  )
+  close(terminal_connection)
+  terminal_open <- FALSE
+  expected <- "[STAGE] Synthetic stage..."
+  expect_identical(stdout, character(), "Stage logger wrote stdout.")
+  expect_identical(returned, expected, "Stage logger return value changed.")
+  expect_identical(
+    logged, list(level = "INFO", text = expected),
+    "Stage logger did not write the exact stage line to the run log."
+  )
+  expect_identical(
+    readLines(terminal_path, warn = FALSE), expected,
+    "Stage logger did not write the exact stage line to original stderr."
+  )
+})
+
+run_test("coarse stage call sites follow the real successful control flow", function() {
+  candidate_lines <- readLines(CANDIDATE, warn = FALSE)
+  stage_text <- c(
+    source = "Discovering and validating expression sources...",
+    mapping = "Verifying sample mapping...",
+    annotation = "Resolving feature annotation...",
+    scale = "Determining expression scale and gene-level applicability...",
+    output = "Writing, validating, and publishing outputs..."
+  )
+  stage_lines <- vapply(stage_text, function(text) {
+    hits <- grep(
+      paste0('log_stage("', text, '")'),
+      candidate_lines, fixed = TRUE
+    )
+    expect_identical(
+      length(hits), 1L,
+      paste0("Expected exactly one stage call for: ", text)
+    )
+    hits[[1L]]
+  }, integer(1))
+  expect_true(
+    identical(unname(stage_lines), sort(unname(stage_lines))),
+    "Stage calls are duplicated, inverted or out of control-flow order."
+  )
+
+  line_of <- function(text) {
+    hits <- grep(text, candidate_lines, fixed = TRUE)
+    expect_identical(
+      length(hits), 1L,
+      paste0("Expected one stage-boundary anchor: ", text)
+    )
+    hits[[1L]]
+  }
+  expect_true(
+    stage_lines[["source"]] <
+      line_of("get_geo_series_objects(gse_id, dirs$source)"),
+    "Source stage no longer precedes GEO source discovery."
+  )
+  expect_true(
+    stage_lines[["mapping"]] > line_of(
+      'if (anyDuplicated(colnames(expr))) stop("Expression matrix contains duplicate sample column names.")'
+    ) &&
+      stage_lines[["mapping"]] <
+        line_of("sample_mapping <- build_sample_mapping("),
+    "Mapping stage is outside the final selected-matrix mapping boundary."
+  )
+  expect_true(
+    stage_lines[["annotation"]] >
+      line_of('failure_context$sample_mapping_status <- "COMPLETE"') &&
+      stage_lines[["annotation"]] <
+        line_of("annotation_result <- standardize_annotation("),
+    "Annotation stage is not gated by a complete sample mapping."
+  )
+  scale_class_lines <- grep(
+    "scale_class <- classify_expression_scale(",
+    candidate_lines, fixed = TRUE
+  )
+  expect_true(
+    length(scale_class_lines) >= 1L &&
+      stage_lines[["scale"]] >
+        line_of("annotation_std <- annotation_resolution$annotation") &&
+      all(stage_lines[["scale"]] < scale_class_lines),
+    "Scale stage no longer follows annotation resolution."
+  )
+  expect_true(
+    stage_lines[["output"]] >
+      line_of('failure_context$gene_level_status <- gene_machine_status') &&
+      stage_lines[["output"]] < line_of("primary_output_paths <- c("),
+    "Output stage is outside the write/validate/publish boundary."
+  )
+
+  expect_true(
+    !any(grepl(
+      "\\[(STEP|STAGE) [0-9]+/[0-9]+\\]", candidate_lines,
+      perl = TRUE
+    )),
+    "Production code contains a numbered progress fraction."
+  )
+  expect_identical(
+    length(grep("log_stage\\(", candidate_lines)), 5L,
+    "Production code contains an unexpected number of stage calls."
   )
 })
 

@@ -4455,6 +4455,7 @@ if (!all(vapply(dirs, dir.exists, logical(1)))) {
   stop("Failed to create the standard project directory structure.")
 }
 
+console_stderr <- stderr()
 log_file <- file.path(dirs$logs, paste0(gse_id, "_run.log"))
 log_con <- file(log_file, open = "wt")
 logging_active <- TRUE
@@ -4464,6 +4465,13 @@ sink(log_con, type = "message", append = TRUE)
 log_message <- function(level = "INFO", ...) {
   message(sprintf("[%s] [%s] %s", format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
                   level, paste0(..., collapse = "")))
+}
+
+log_stage <- function(...) {
+  stage_line <- paste0("[STAGE] ", paste0(..., collapse = ""))
+  log_message("INFO", stage_line)
+  writeLines(stage_line, con = console_stderr, useBytes = TRUE)
+  invisible(stage_line)
 }
 
 network_log <- function(message) {
@@ -7207,6 +7215,7 @@ retrieve_gsm_value_descriptions <- function(
 #   unresolved or RNA-seq requires an unavailable API. No expression source is
 #   finalized in this section.
 # ----------------------------------------------------------------------------
+log_stage("Discovering and validating expression sources...")
 log_message("INFO", "Downloading GEO Series Matrix metadata/expression objects...")
 gse_list <- tryCatch(
   get_geo_series_objects(gse_id, dirs$source),
@@ -9814,6 +9823,8 @@ if (is.null(rownames(expr))) rownames(expr) <- paste0("feature_", seq_len(nrow(e
 if (is.null(colnames(expr))) stop("Expression matrix has no sample column names.")
 if (anyDuplicated(colnames(expr))) stop("Expression matrix contains duplicate sample column names.")
 
+log_stage("Verifying sample mapping...")
+
 # ============================================================================
 # SECTION 8. STRICT SAMPLE MAPPING AND OUTPUT LABELING
 # ============================================================================
@@ -10895,6 +10906,7 @@ resolve_annotation_fixed_reference <- function(
   )
 }
 
+log_stage("Resolving feature annotation...")
 annotation_result <- standardize_annotation(
   feature_annotation,
   rownames(expr),
@@ -11555,6 +11567,7 @@ collapse_expression <- function(
   )
 }
 
+log_stage("Determining expression scale and gene-level applicability...")
 context_text <- paste(
   c(colnames(expr), selected_source_name),
   collapse = " "
@@ -12714,6 +12727,7 @@ write_gene_expression <- function(expr_matrix, gene_annotation, path,
   write_tsv(out, path)
 }
 
+log_stage("Writing, validating, and publishing outputs...")
 primary_output_paths <- c(
   "Sample metadata" =
     file.path("01_metadata", paste0(gse_id, "_sample_metadata.tsv")),
