@@ -2,6 +2,34 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 0.7.0 - 2026-08-02
+
+- Released from merge/tag commit
+  `125312d091acaa5503a33f1c0f697bdbbfc13631` under the immutable annotated
+  `v0.7.0` tag and published the formal
+  [GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.0).
+- Established `SOP_GEO_001_v0.7.0.R` as the formal executable: 13,553 lines,
+  SHA-256
+  `de2ab105b78fae9173b37236af449feda24ae0be533ace909d9fbec338541695`.
+- Published the formal six-file WSL/Linux distribution with the fixed launcher,
+  engine, installer, uninstaller, `SHA256SUMS`, and release manifest.
+- Retained the complete v0.6.6 scientific logic and machine-record schema while
+  adding the formal local CLI and distribution identity.
+- Passed all five current offline suites, `142/142`, before release.
+- The `0.7.0-dev` entries below are retained as pre-release development
+  history; they do not describe the current release status.
+
+Post-v0.7.0 repository housekeeping on `main`:
+
+- made `SOP_GEO_001_v0.7.0.R` the only root main script and moved superseded
+  scripts into `legacy/` without changing their bytes or tagged histories;
+- centralized shell LF policy, converged current test documentation, and
+  extended historical release identity verification to `11/11` through
+  v0.7.0; and
+- added a current docs index, converged active contract and deployment
+  guidance, renamed the local CLI guide, and removed completed plan and empty
+  placeholder documents without changing scientific or runtime behavior.
+
 ## 0.7.0-dev - Stage 2C installed runtime guidance
 
 - Made `SOP-GEO-001 --help` the lasting installed runtime reference for SOP
@@ -81,8 +109,11 @@ All notable repository-governance and pipeline changes will be documented here.
 - Kept `SOP_GEO_001_v0.7.0-dev.R`, `VERSION`, scientific/reporting behavior and
   machine-record schemas byte-identical to the Stage 1D checkpoint.
 
-## 0.6.6 - release candidate
+## 0.6.6 - 2026-07-31
 
+- Released from merge commit
+  `c717e1a7e939a01ff8a8ea200f2e7c30660d99aa` under the immutable annotated
+  `v0.6.6` tag.
 - Added controlled installation of the approved Ensembl release 110 human and
   mouse annotation bundle, including bundle SHA-256 verification, safe archive
   validation, complete snapshot validation and atomic publication.
@@ -103,11 +134,11 @@ All notable repository-governance and pipeline changes will be documented here.
 - Corrected the no-validated-RNA-seq-matrix message so it covers unresolved
   processed sources or scales without incorrectly asserting FASTQ/SRA-only data.
 - Passed 73/73 current offline contracts and 8/8 pre-promotion historical
-  release identities; the formal candidate gate passes 9/9 after pinning the
-  immutable v0.6.5 identity. Five final real-data regressions reproduced
+  release identities; the release gate passed 9/9 after pinning the immutable
+  v0.6.5 identity. Five final real-data regressions reproduced
   approved scientific and canonical outputs exactly, and GSE25099 passed
   controlled annotation auto-install acceptance with identical references.
-- The formal `SOP_GEO_001_v0.6.6.R` candidate is 13,402 lines with SHA-256
+- The formal `SOP_GEO_001_v0.6.6.R` executable is 13,402 lines with SHA-256
   `4e15eaf98bc74d5dc8754e5bb0037d5698069e443eabc5936cdd0823eb1217f6`.
 - Across nine historical failure-enriched challenge studies, five completed
   successfully and four retained the approved scientific safe stop; there were

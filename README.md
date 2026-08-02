@@ -1,48 +1,38 @@
 # SOP-GEO-001
 
-SOP-GEO-001 is a private laboratory research-software repository for acquiring
-and harmonizing processed bulk gene-expression data from NCBI GEO.
+SOP-GEO-001 is private laboratory research software for acquiring and
+harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-The current formal release is SOP-GEO-001 v0.7.0, with active executable
-`SOP_GEO_001_v0.7.0.R` in the repository root. The immutable annotated
-`v0.7.0` tag identifies that release. Its CLI and distribution changes retain
-the v0.6.6 scientific contracts.
+The current formal release is SOP-GEO-001 v0.7.0. Its active executable is
+`SOP_GEO_001_v0.7.0.R`, the only current main script in the repository root.
+The immutable annotated `v0.7.0` tag points to release merge commit
+`125312d091acaa5503a33f1c0f697bdbbfc13631`, and the corresponding
+[GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.0)
+contains the formal six-file WSL/Linux distribution.
 
-- The formal release version recorded in `VERSION` is `0.7.0`.
-- A v0.7.0 installation runs one study with
-  `SOP-GEO-001 GSEXXXXX`; `--help`, `--version` and the read-only retained-
-  failure `--doctor` remain non-network CLI actions.
-- The v0.6.6 release-validation offline suite passed 73/73. The non-default
-  historical identity gate fixes nine annotated releases through v0.6.5.
-- Five final real-data regressions reproduced their approved scientific and
-  canonical outputs exactly. A separate GSE25099 acceptance confirmed
-  controlled annotation auto-install with identical fixed-reference artifacts.
-- Nine failure-enriched challenge studies yielded five supported successes and
-  four correct scientific safe stops, with no false success.
-- Machine-record schema v1 remains the sole canonical run-manifest contract;
-  no CLI mode, source type, report type or machine field was added.
+- `VERSION` records `0.7.0`.
+- The formal script is 13,553 lines with SHA-256
+  `de2ab105b78fae9173b37236af449feda24ae0be533ace909d9fbec338541695`.
+- The five required offline suites pass `142/142`: 80 engine, 32 launcher,
+  and 30 installation/packaging contracts.
+- The independent historical identity gate passes `11/11` through annotated
+  v0.7.0.
+- Machine-record schema v1 remains the sole canonical run-manifest contract.
 
-Earlier annotated tags and formal executable identities remain immutable. The
-v0.4.15 frozen baseline and its approved checksum also remain unchanged.
-The current `main` branch may contain documentation corrections made after the
-v0.6.6 tag. Neither those corrections nor the v0.7 promotion rewrite or replace
-immutable tagged release trees.
+Current `main` includes post-v0.7.0 repository, test-documentation, and docs
+housekeeping. Those commits do not alter the tagged release tree, published
+Release asset, current engine bytes, or earlier annotated identities.
 
-The machine interface is defined in
-[machine-record schema v1](docs/machine_record_schema_v1.md). Project READMEs
-remain concise human summaries; they do not duplicate the complete schema.
+The [documentation index](docs/README.md) links the current scientific,
+machine-interface, installation, deployment, governance, and project-context
+documents. Historical development process remains in Git, this changelog, and
+the corresponding `validation/` evidence.
 
-## v0.7 CLI and distribution
+## CLI and distribution
 
-Stage 2A added a thin WSL/Linux Bash launcher, and Stage 2B added a user-space
-installer, manifest-verified uninstaller and deterministic release-bundle
-builder. Stage 2C consolidated lasting runtime guidance into `--help`, removed
-the disposable Quick Start file and changed only `CLI_USAGE` in the frozen
-v0.7.0-dev RC-1 engine. Stage 3C promotes only its identity to the formal
-`SOP_GEO_001_v0.7.0.R` engine. A v0.7.0 installation exposes these
-commands:
+A v0.7.0 installation exposes:
 
 ```text
 SOP-GEO-001 GSEXXXXX
@@ -52,111 +42,112 @@ SOP-GEO-001 --doctor
 ```
 
 The launcher always uses one fixed approved engine under the user's home
-directory and transparently preserves the engine's arguments, output and exit
-status. The release bundle installs entirely under `$HOME`, does not use
-`sudo`, does not edit shell profiles and does not bundle R. Installation,
-uninstallation and current platform limits are in the
-[local CLI pilot guide](docs/local_cli_pilot.md), with fixed safety rules in
-the [installation contract](docs/installation_contract_v1.md).
+directory and preserves its arguments, stdout, stderr, and exit status. The
+release bundle installs entirely under `$HOME`, does not use `sudo`, does not
+edit shell profiles, and does not bundle R.
 
-The current contract inventory remains 80 R-engine cases, 32 launcher cases
-and 30 installation/distribution cases. The six-file bundle is the formal
-v0.7.0 distribution published with the immutable `v0.7.0` tag and GitHub
-Release. Current-suite entry points also run from an extracted implementation
-snapshot without Git metadata; the separate historical identity gate remains
-restricted to the authoritative tagged repository.
+Installation, uninstallation, bundle verification, maintainer build usage, and
+platform limits are in the [local CLI guide](docs/local_cli_guide.md). Fixed
+lifecycle and safety rules are in the
+[installation contract](docs/installation_contract_v1.md).
 
-## v0.6 annotation reference and gene identity
+An exported source snapshot can run the current offline suites but is not the
+six-file formal release bundle. Historical identity verification additionally
+requires the authoritative repository and its Git tag objects.
 
-Annotation follows [annotation_contract_v1](docs/annotation_contract_v1.md).
-Human and mouse resolution uses immutable Ensembl release 110 snapshots with
-HGNC and MGI as the respective official-symbol authorities. Production does not
-perform live biomaRt fallback.
+## Scientific boundary
 
-Gene-level machine identity follows `stable_gene_key_v1`: unique Ensembl gene
-IDs take priority, with approved unique non-conflicting Entrez fallback.
-Symbols are display fields and never machine keys. Ambiguous, conflicting and
-unmapped features remain available at source level but do not enter gene-level
-matrices. Source expression values, feature order and sample columns are
-preserved.
-
-Complete snapshots are external deployment artifacts and must not be committed.
-When the default project reference root is missing, v0.6.6 can install the
-approved human/mouse bundle through a pinned URL and SHA-256, strict archive
-validation, full two-species loader validation and atomic publication. An
-existing valid snapshot is reused; unsafe or unresolved reference state stops
-the run. Canonical filenames, deployment location and verification details are
-defined in [the snapshot deployment guide](docs/annotation_reference_deployment_v1.md).
-
-## Retained source and sample contract
+The v0.7.0 CLI and distribution retain the v0.6.6 scientific contracts.
+Normative capability and stopping rules are in
+[scientific contracts](docs/scientific_contracts.md); exact annotation schemas,
+stable keys, provenance, conflicts, and collapse behavior are in
+[annotation contract v1](docs/annotation_contract_v1.md).
 
 For multi-platform studies, platform-specific assay evidence must identify one
-unique supported expression platform. Explicitly unsupported assays are
-recorded and excluded; unresolved or conflicting platforms stop safely.
+unique supported expression platform. Explicitly unsupported assays may be
+excluded with an audit record; unresolved samples or conflicting platform
+evidence stop safely.
 
 Bulk RNA-seq priority remains NCBI uniformly computed counts, then one uniquely
 validated author supplementary matrix, then a usable RNA-seq Series Matrix.
-Coverage is evaluated against the GSM-specific eligible-expression roster;
-excluded other-assay samples are audited but are not required in an expression
-matrix, while any unresolved sample prevents roster narrowing.
+Coverage uses the eligible-expression GSM roster. An author matrix must form a
+complete, unique, exact metadata bijection; fuzzy, substring, mixed-field, and
+positional matching are prohibited.
 
-Author matrices must form a complete exact metadata bijection. A title prefix
-before one literal `: ` delimiter may be used only when every title provides a
-non-empty unique prefix and the complete prefix set exactly equals the matrix
-columns. Fuzzy, substring, mixed-field and positional matching are prohibited.
+`rnaseq_estimated_counts` is limited to explicitly documented fractional count
+estimates from the selected supported quantification process. This does not
+relax the non-negative integer requirement for `rnaseq_raw_counts`.
 
-`rnaseq_estimated_counts` identifies explicitly documented fractional count
-estimates from a candidate-specific supported quantification process. Values
-remain fractional; this does not relax the non-negative integer contract for
-`rnaseq_raw_counts`. A quantifier name or count-like filename alone is not
-sufficient scale evidence.
+Raw-read alignment/quantification, per-GSM processed-table aggregation,
+PSI/splicing-event matrices, and universal GEO-layout support remain out of
+scope. Unresolved source, sample, platform, scale, or mapping identity remains
+a scientific stop. The positive RNA-seq Series Matrix route has no qualifying
+real-data acceptance case.
 
-Raw-read alignment/quantification, per-GSM processed-table aggregation and
-PSI/splicing-event matrices remain out of scope. Unresolved source, sample or
-scale identity remains a scientific safe stop. The positive RNA-seq Series
-Matrix path has not yet received a qualifying real-data acceptance case.
+## Annotation reference and gene identity
 
-## Network acquisition contract
+Human and mouse resolution uses immutable Ensembl release 110 snapshots with
+HGNC and MGI as official-symbol authorities. Production does not perform live
+biomaRt mapping fallback.
+
+Gene-level machine identity follows `stable_gene_key_v1`: a unique
+non-conflicting Ensembl gene ID has priority, with approved unique Entrez
+fallback. Symbols are display fields, never machine keys. Ambiguous,
+conflicting, and unmapped features remain traceable at source level but do not
+enter gene-level matrices. Source values, feature order, and sample columns are
+preserved.
+
+Complete snapshots are external deployment artifacts. A valid installed
+reference is reused. A missing, incomplete, or canonical-only integrity-failed
+root may be replaced through the fixed bundle, complete human/mouse validation,
+and controlled publication path. Unknown extra content or a state that cannot
+be proven safe stops without overwrite. See
+[annotation reference deployment v1](docs/annotation_reference_deployment_v1.md).
+
+## Network acquisition
 
 Each required idempotent public GEO/NCBI HTTPS request is attempted once. A
 recognized transient failure receives at most one retry after one three-second
-wait, for at most two total attempts. HTTP 404/410 resource absence and
-parsing/scientific failures are not retried. Completed run-local files are
-reused, and an exhausted transient request remains an external-access failure
-rather than being reported as resource absence.
+wait. HTTP 404/410 resource absence and parsing or scientific failures are not
+retried. Complete run-local files are reused; an exhausted transient request is
+an external-access failure, not resource absence.
 
-## Real-GEO validation scope
+## Validation scope
 
-- GSE164073 covers standardized NCBI RNA-seq raw counts.
-- GSE186775 covers validated author-supplementary fallback.
-- GSE325374 covers the Microarray Series Matrix route.
-- GSE15709 covers unique expression-platform selection in a mixed-assay Series.
-- GSE111900 covers an eligible five-sample RNA-seq roster within a thirteen-
-  sample mixed-assay Series.
-- GSE25099 confirms controlled installation and use of the fixed Ensembl 110
-  annotation bundle.
+Approved representative evidence includes:
 
-Separate challenge-set evidence includes strict title-prefix supplementary
-mapping with fractional estimated counts and a second standardized-count case.
+- GSE164073: NCBI uniformly computed RNA-seq raw counts;
+- GSE186775: validated author-supplementary fallback;
+- GSE325374: Microarray Series Matrix;
+- GSE15709: unique supported expression platform in a mixed-assay Series;
+- GSE111900: eligible five-sample RNA-seq roster within a thirteen-sample
+  mixed-assay Series; and
+- GSE25099: controlled fixed-reference installation and use.
 
-This evidence does not claim universal GEO support, automatic acceptance of all
-RSEM/Salmon outputs, or support for every RNA-seq Series Matrix. Complete run
-outputs remain outside the repository.
+Five final regressions reproduced approved scientific and canonical outputs.
+GSE25099 was a separate reference-install acceptance. Nine failure-enriched
+studies produced five supported successes and four correct scientific safe
+stops, with no false success. Separate challenge evidence covers strict
+title-prefix supplementary mapping with fractional estimated counts and a
+second standardized-count case.
+
+These results do not establish universal GEO support, automatic acceptance of
+all RSEM/Salmon outputs, or support for every RNA-seq Series Matrix. Complete
+run outputs remain outside the repository.
 
 ## Repository boundaries
 
-Source code, governance documents, schemas, and sanitized non-network test
+Source, governance, schemas, validation summaries, and sanitized non-network
 fixtures may be version controlled. Real GEO downloads, expression matrices,
-run directories, credentials, and other research outputs must not be committed.
+run directories, credentials, and research outputs must not be committed.
 
-Only `SOP_GEO_001_v0.7.0.R` in the repository root is the current formal main
-script. Superseded versioned scripts and the archived educational prototype are
-retained under [`legacy/`](legacy/README.md) for historical traceability. They
-are not active executables, development baselines, or automatic contents of any
-future release package.
+Superseded scripts and the archived educational prototype remain under
+[`legacy/`](legacy/README.md) for traceability. They are not active
+executables, development baselines, or automatic release-package contents.
 
 ## Development authority
 
-All development must follow `AGENTS.md` and the scientific contracts under
-`docs/`. Commit, tag, push, network-download, and package-upgrade operations
-require explicit PI approval.
+Development follows `AGENTS.md`, the current docs, and the
+[change and validation policy](docs/change_validation_policy.md). Commit, tag,
+push, network download, package upgrade, scientific change, and release
+operations require their applicable explicit authorization.

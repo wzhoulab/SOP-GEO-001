@@ -2,8 +2,9 @@
 
 ## Status and scope
 
-This document freezes the PI-approved annotation scientific contract for the
-v0.6.0 development line. Its contract identifiers are:
+This is the current PI-approved annotation scientific contract. It was first
+established for v0.6.0 and is retained by the formal v0.7.0 release. Its
+contract identifiers are:
 
 ```text
 annotation_schema_version: annotation_contract_v1
@@ -13,9 +14,9 @@ ensembl_release: 110
 ```
 
 This contract governs annotation standardization, stable gene identity,
-feature-to-gene eligibility, derived gene-level expression, provenance and
-annotation evidence. It does not authorize a production implementation,
-real-GEO execution, release promotion or alteration of v0.5.1.
+feature-to-gene eligibility, derived gene-level expression, provenance, and
+annotation evidence. Changing it requires explicit PI authorization and the
+validation evidence defined by the current change policy.
 
 The fixed reference is Ensembl release 110:
 
@@ -456,7 +457,8 @@ project-relative or artifact-relative as required by schema v1.
 Real-GEO validation requires PI-approved accessions and controlled evidence.
 Every accession must pass:
 
-1. Release candidate script identity and snapshot identity are pinned.
+1. The current formal executable, or the exact executable under validation,
+   and the snapshot identity are pinned.
 2. Source selection and expression-scale decisions match their separately
    approved contracts.
 3. Source download identity, source expression dimensions, numeric values,
@@ -483,7 +485,7 @@ Every accession must pass:
     reference identity, field provenance, completeness, exclusions and
     conditional outputs.
 
-Required v0.6.0 validation risks include:
+Original v0.6.0 acceptance evidence and risk cases include:
 
 - GSE164073: distinct Entrez entities sharing `TRNAV-CAC` and conflicting
   source Ensembl crosswalks;
@@ -493,4 +495,5 @@ Required v0.6.0 validation risks include:
   probes and max-mean representative provenance.
 
 Passing an accession confirms the technical contract for that evidence scope;
-it does not authorize general biological interpretation or release promotion.
+it does not authorize general biological interpretation, universal support, or
+a future release promotion.

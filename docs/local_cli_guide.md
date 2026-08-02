@@ -1,17 +1,12 @@
-# Local CLI and installation pilot
+# Local CLI guide
 
-This guide describes the Stage 2A launcher, Stage 2B distribution candidate and
-Stage 2C runtime-guidance consolidation for WSL2 and ordinary Linux Bash.
-macOS validation is reserved for v0.8, and native Windows CMD/PowerShell is not
-supported.
+This guide describes the formal SOP-GEO-001 v0.7.0 command-line distribution
+for WSL2 and ordinary Linux Bash. macOS and native Windows CMD/PowerShell are
+not part of the current platform contract.
 
-The locally promoted output is a formal `0.7.0` release candidate. Its
-`SOP-GEO-001-v0.7.0.tar.gz` asset must not be published until the remaining
-default-branch, tag and publication stages are separately approved.
+## Formal release bundle
 
-## Release bundle
-
-The offline builder creates this user-facing directory and matching `.tar.gz`
+The release builder creates this user-facing directory and matching `.tar.gz`
 asset:
 
 ```text
@@ -26,11 +21,22 @@ SOP-GEO-001-v0.7.0/
 └── RELEASE_MANIFEST.json
 ```
 
-The intended formal distribution source is the laboratory's private GitHub
-repository Releases page. Users should download the deliberately built release
-asset, not GitHub's automatically generated `Source code` archives.
+The formal distribution source is the repository's
+[v0.7.0 GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.0).
+Users should download the deliberately built release asset, not GitHub's
+automatically generated `Source code` archives.
 
-Repository maintainers can build the local formal asset offline with:
+Place the archive and its external `.sha256` file in the same directory, then
+verify before extraction:
+
+```bash
+sha256sum -c SOP-GEO-001-v0.7.0.tar.gz.sha256
+tar -xzf SOP-GEO-001-v0.7.0.tar.gz
+cd SOP-GEO-001-v0.7.0
+sha256sum -c SHA256SUMS
+```
+
+Repository maintainers can build the formal asset offline with:
 
 ```bash
 bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY
@@ -40,31 +46,17 @@ The builder refuses existing outputs, verifies the approved formal v0.7.0
 engine identity, emits an internally checksummed bundle and writes a separate
 archive SHA-256 file. It does not commit, tag, push or contact GitHub.
 
-## Implementation-candidate acceptance
+## Source verification versus release installation
 
-An implementation-candidate ZIP is an exported source-and-test snapshot, not a
-Git-history archive. After extracting it outside the Windows-mounted filesystem,
-run the five current offline suites with:
+An exported repository source snapshot may contain implementation, docs and
+tests and can run the required `142/142` offline suite. It is not the six-file
+installable release bundle. The independent `11/11` historical identity gate
+requires the authoritative repository containing the fixed annotated tags and
+their Git objects.
 
-```bash
-bash tests/run_all_offline_tests.sh
-```
-
-The current entry points locate the project from their own script paths, so the
-snapshot does not need `.git`. Final Stage 2C acceptance requires `142/142`
-current contracts from this ZIP. The separate `9/9` historical release-identity
-gate must run in the authoritative repository containing the fixed annotated
-tags and their Git objects; it is not a candidate-ZIP contract.
-
-Check ZIP integrity with either available local command:
-
-```bash
-unzip -t SOP-GEO-001_v0.7.0_stage-2C_implementation-candidate.zip
-python3 -m zipfile -t SOP-GEO-001_v0.7.0_stage-2C_implementation-candidate.zip
-```
-
-Only one successful method is required. The Python command is the accepted
-fallback when `unzip` is not installed.
+The release bundle contains only the six files above. It does not contain Git
+history or repository tests; verify it with the external archive checksum and
+the internal `SHA256SUMS`.
 
 ## Prerequisites
 
@@ -75,7 +67,9 @@ fallback when `unzip` is not installed.
 
 The bundle does not contain an R runtime. No installation or uninstallation
 step uses `sudo`, installs R or R packages, changes a shell profile or accesses
-the network. Analysis runs still require external access to GEO/NCBI.
+the network. Analysis runs still require external access to GEO/NCBI. The fixed
+annotation bundle may also be acquired when controlled reference installation
+is required.
 
 ## Install
 
@@ -162,21 +156,3 @@ bash uninstall.sh
 The release-bundle copy uses the same installed manifest and fixed targets.
 Neither uninstall route deletes `~/Lab_Project`, analysis results, R, R
 packages, a shell profile or another SOP.
-
-## RC-1 provenance and formal identity
-
-The Stage 2C engine is 13,553 lines with SHA-256:
-
-```text
-bc1f33b25f45e70377e04dac5a9a216fc21a8f99bd8843667c4ac48030ae9abc
-```
-
-Relative to the approved Stage 1D identity, only `CLI_USAGE` changed. Scientific
-analysis, dependency handling, Doctor behavior, output schemas and exit codes
-remain unchanged.
-
-The Stage 3C local promotion updates the engine filename, launcher path,
-packaging identities and tests together. Normalizing the formal version and
-filename literals back to their RC-1 values restores exact engine byte
-identity; no scientific behavior changes. The local formal identity does not
-itself create a tag or publish a Release.
