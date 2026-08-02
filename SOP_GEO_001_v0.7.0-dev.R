@@ -13140,7 +13140,7 @@ writeLines(
   useBytes = TRUE
 )
 
-log_message("INFO", "Workflow completed successfully.")
+log_message("INFO", "Workflow outputs prepared; validating final artifacts.")
 log_message("INFO", "Final publication target: ", final_project_dir)
 log_message("INFO", "Closing the run log before artifact inventory generation.")
 close_logging()
@@ -13370,6 +13370,9 @@ execute_pipeline <- function(gse_id) {
       }
       message("[FATAL] ", error_text)
       if (failed_run_retained) {
+        message(
+          "Next step: run the same SOP-GEO-001 executable with --doctor."
+        )
         stop(
           paste0(
             "SOP-GEO-001 failed. Review the FAILED record, canonical run ",
@@ -13427,8 +13430,54 @@ cli_entry <- function(args, runner = execute_pipeline) {
 
   # Deliberately do not catch runner errors. Workflow failures must retain the
   # original outer failure handling and propagate as Rscript exit status 1.
-  runner(parsed$gse_id)
-  invisible(0L)
+  result <- runner(parsed$gse_id)
+  result_names <- names(result)
+  if (!is.list(result) || length(result) != 2L ||
+      is.null(result_names) || length(result_names) != 2L ||
+      anyNA(result_names) || anyDuplicated(result_names) != 0L ||
+      !setequal(result_names, c("run_status", "project_dir"))) {
+    stop(
+      paste0(
+        "Internal CLI contract error: runner must return a named list with ",
+        "exactly one run_status and one project_dir field."
+      )
+    )
+  }
+  run_status <- result[["run_status"]]
+  project_dir <- result[["project_dir"]]
+  if (!is.character(run_status) || length(run_status) != 1L ||
+      is.na(run_status) || !nzchar(trimws(run_status)) ||
+      !run_status %in% c("SUCCESS", "STOPPED_FOR_REVIEW")) {
+    stop(
+      paste0(
+        "Internal CLI contract error: run_status must be one non-empty ",
+        "character value: SUCCESS or STOPPED_FOR_REVIEW."
+      )
+    )
+  }
+  if (!is.character(project_dir) || length(project_dir) != 1L ||
+      is.na(project_dir) || !nzchar(trimws(project_dir))) {
+    stop(
+      paste0(
+        "Internal CLI contract error: project_dir must be one non-empty ",
+        "character value."
+      )
+    )
+  }
+  if (identical(run_status, "SUCCESS")) {
+    writeLines(c(
+      "[SUCCESS] SOP-GEO-001 completed successfully.",
+      paste0("Final project: ", project_dir)
+    ), con = stdout())
+    return(invisible(0L))
+  }
+  writeLines(c(
+    "[REVIEW REQUIRED] SOP-GEO-001 stopped safely for manual scientific review.",
+    "No final project was published.",
+    paste0("Retained run: ", project_dir),
+    "Next step: run the same SOP-GEO-001 executable with --doctor."
+  ), con = stderr())
+  invisible(3L)
 }
 
 # Direct Rscript execution uses the production runner explicitly. Sourcing this

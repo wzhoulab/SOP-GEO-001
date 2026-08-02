@@ -47,7 +47,8 @@ current human reporting contracts.
 bash tests/run_current_engineering_contract_tests.sh
 ```
 
-This 32/32 suite owns source-safe CLI behavior, the fixed-home output root,
+This 34/34 suite owns source-safe CLI behavior, structured-result diagnostics
+and process exit codes, the fixed-home output root,
 off-home analysis preflight and working-directory-independent read-only
 fixed-home Doctor lookup; repository hygiene, required-request and download
 behavior; Series SOFT inventory safety, clear-Microarray on-demand discovery,
@@ -93,6 +94,6 @@ behavior-heavy historical suites are retired; the migration map and Git
 history retain their migration evidence. The historical identity manifest
 permanently fixes annotated releases v0.4.15 through v0.6.5.
 
-The v0.7.0-dev development candidate is covered by 76/76 current contracts. Real-GEO
+The v0.7.0-dev development candidate is covered by 78/78 current contracts. Real-GEO
 acceptance remains outside this runner; the approved v0.6.6 release evidence
 was reviewed separately and is not copied into synthetic fixtures.
