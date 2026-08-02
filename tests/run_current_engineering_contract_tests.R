@@ -297,9 +297,12 @@ copy_bundle_downloader <- function(bundle_path, counter = NULL) {
   }
 }
 
-run_test("current candidate parses and sources without side effects", function() {
+run_test("current formal release parses and sources without side effects", function() {
   parsed_candidate <- parse(CANDIDATE)
-  expect_true(length(parsed_candidate) > 0L, "Candidate parsed to no expressions.")
+  expect_true(
+    length(parsed_candidate) > 0L,
+    "Current formal release parsed to no expressions."
+  )
   expect_identical(source_output, character(), "Sourcing wrote stdout.")
   expect_identical(source_messages, character(), "Sourcing wrote messages.")
   expect_identical(source_files, character(), "Sourcing created files/directories.")
@@ -310,20 +313,20 @@ run_test("current candidate parses and sources without side effects", function()
   )
   expect_identical(
     length(readLines(CANDIDATE, warn = FALSE)), EXPECTED_LINE_COUNT,
-    "Formal release candidate line count changed."
+    "Formal release line count changed."
   )
   expect_identical(
     sha256_path(CANDIDATE), EXPECTED_SHA256,
-    "Formal release candidate SHA-256 changed."
+    "Formal release SHA-256 changed."
   )
   repository_version <- readLines("VERSION", warn = FALSE)
   expect_identical(
     repository_version, EXPECTED_VERSION,
-    "VERSION does not match the formal release candidate."
+    "VERSION does not match the formal release."
   )
   expect_true(
     !grepl("-dev", api$PIPELINE_VERSION, fixed = TRUE),
-    "Formal release candidate retains a development runtime suffix."
+    "Formal release retains a development runtime suffix."
   )
   collect_paste0_calls <- function(node) {
     if (!is.call(node) && !is.expression(node) && !is.pairlist(node)) {

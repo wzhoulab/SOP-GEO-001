@@ -133,7 +133,7 @@ snapshot_spec <- function(manifest, manifest_path = NULL) {
   )
 }
 
-# Source the current candidate in isolation, then extract only current
+# Source the current formal release in isolation, then extract only current
 # scientific/reporting helpers from main(). This is not a production API.
 source_root <- tempfile("sop_geo_current_science_source_")
 dir.create(source_root)
