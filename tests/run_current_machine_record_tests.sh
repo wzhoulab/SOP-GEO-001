@@ -3,7 +3,16 @@
 # Current schema-v1 machine-record contracts only.
 
 set -euo pipefail
-script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-repo_root=$(git -C "$script_dir" rev-parse --show-toplevel)
-cd "$repo_root"
+script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || {
+  printf 'ERROR: could not resolve the machine-record-test directory\n' >&2
+  exit 1
+}
+repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd) || {
+  printf 'ERROR: could not resolve the repository root\n' >&2
+  exit 1
+}
+cd "$repo_root" || {
+  printf 'ERROR: could not enter repository root: %s\n' "$repo_root" >&2
+  exit 1
+}
 exec Rscript --vanilla tests/run_current_machine_record_tests.R

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Offline contracts for the Stage 2B user-space installer, uninstaller and
+# Offline contracts for the Stage 2C user-space installer, uninstaller and
 # private-release bundle. All homes, bundles and payloads are synthetic or
 # repository-local; this suite never contacts GitHub or GEO.
 
@@ -20,7 +20,7 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || {
   printf 'ERROR: could not resolve the installation-test directory\n' >&2
   exit 1
 }
-repo_root=$(git -C "$script_dir" rev-parse --show-toplevel 2>/dev/null) || {
+repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd) || {
   printf 'ERROR: could not resolve the repository root\n' >&2
   exit 1
 }
@@ -28,7 +28,6 @@ repo_root=$(git -C "$script_dir" rev-parse --show-toplevel 2>/dev/null) || {
 builder="$repo_root/scripts/build_release_bundle.sh"
 install_source="$repo_root/packaging/install.sh"
 uninstall_source="$repo_root/packaging/uninstall.sh"
-quick_start_source="$repo_root/packaging/QUICK_START.md"
 launcher_source="$repo_root/bin/SOP-GEO-001"
 engine_source="$repo_root/SOP_GEO_001_v0.7.0-dev.R"
 bundle_name='SOP-GEO-001-v0.7.0-dev'
@@ -184,12 +183,40 @@ invoke_uninstall_launcher() {
   fi
 }
 
-test_stage2b_sources_exist() {
-  local path
-  for path in "$builder" "$install_source" "$uninstall_source" "$quick_start_source"; do
-    [[ -f $path ]] || fail_with "missing Stage 2B source: $path" || return 1
+test_stage2c_sources_exist() {
+  local path runner
+  for path in "$builder" "$install_source" "$uninstall_source"; do
+    [[ -f $path ]] || fail_with "missing Stage 2C source: $path" || return 1
   done
-  [[ -x $builder ]] || fail_with "bundle builder is not executable: $builder"
+  [[ -x $builder ]] || fail_with "bundle builder is not executable: $builder" || return 1
+  [[ ! -e $repo_root/packaging/QUICK_START.md ]] || \
+    fail_with 'cancelled QUICK_START.md remains in packaging sources' || return 1
+
+  for runner in \
+      tests/run_all_offline_tests.sh \
+      tests/run_current_scientific_reporting_tests.sh \
+      tests/run_current_engineering_contract_tests.sh \
+      tests/run_current_machine_record_tests.sh \
+      tests/run_current_launcher_contract_tests.sh \
+      tests/run_current_installation_contract_tests.sh; do
+    path="$repo_root/$runner"
+    [[ -f $path ]] || fail_with "missing current test entry point: $path" || return 1
+    grep -Fq 'repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)' "$path" || \
+      fail_with "current test entry point is not snapshot-portable: $runner" || return 1
+    if sed -n '1,80p' "$path" | \
+        grep -Eq 'git([[:space:]]|.*rev-parse).*--show-toplevel'; then
+      fail_with "current test entry point still depends on Git root discovery: $runner"
+      return 1
+    fi
+  done
+
+  path="$repo_root/tests/run_historical_release_identity_tests.sh"
+  [[ -f $path ]] || fail_with "missing historical test entry point: $path" || return 1
+  grep -Fq 'repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)' "$path" || \
+    fail_with 'historical entry point does not use script-relative root discovery' || return 1
+  grep -Fq \
+    'ERROR: historical identity verification requires the authoritative tagged Git repository.' \
+    "$path" || fail_with 'historical entry point lacks the authoritative-repository diagnostic'
 }
 
 build_fixture_bundle() {
@@ -216,7 +243,6 @@ test_bundle_exact_inventory() {
     find . -type f -printf '%P\n' | LC_ALL=C sort
   ) > "$actual"
   printf '%s\n' \
-    'QUICK_START.md' \
     'RELEASE_MANIFEST.json' \
     'SHA256SUMS' \
     'bin/SOP-GEO-001' \
@@ -244,21 +270,34 @@ test_bundle_payload_identity() {
   assert_sha "$launcher_source" "$bundle_root/bin/SOP-GEO-001" || return 1
   assert_sha "$engine_source" "$bundle_root/engine/SOP_GEO_001_v0.7.0-dev.R" || return 1
   assert_sha "$install_source" "$bundle_root/install.sh" || return 1
-  assert_sha "$uninstall_source" "$bundle_root/uninstall.sh" || return 1
-  assert_sha "$quick_start_source" "$bundle_root/QUICK_START.md"
+  assert_sha "$uninstall_source" "$bundle_root/uninstall.sh"
 }
 
 test_release_manifest_identity() {
   local manifest="$bundle_root/RELEASE_MANIFEST.json"
-  local engine_sha launcher_sha
+  local expected="$test_root/release-manifest.expected.json"
+  local engine_sha launcher_sha install_sha uninstall_sha
   engine_sha=$(sha256sum -- "$engine_source") || return 1
   engine_sha=${engine_sha%% *}
   launcher_sha=$(sha256sum -- "$launcher_source") || return 1
   launcher_sha=${launcher_sha%% *}
-  assert_contains "$manifest" '"schema_version": "sop-geo-001-release-manifest-v1"' || return 1
-  assert_contains "$manifest" '"version": "0.7.0-dev"' || return 1
-  assert_contains "$manifest" "$engine_sha" || return 1
-  assert_contains "$manifest" "$launcher_sha"
+  install_sha=$(sha256sum -- "$install_source") || return 1
+  install_sha=${install_sha%% *}
+  uninstall_sha=$(sha256sum -- "$uninstall_source") || return 1
+  uninstall_sha=${uninstall_sha%% *}
+  printf '%s\n' \
+    '{' \
+    '  "schema_version": "sop-geo-001-release-manifest-v1",' \
+    '  "product": "SOP-GEO-001",' \
+    '  "version": "0.7.0-dev",' \
+    '  "supported_platform": "WSL/Linux Bash",' \
+    '  "runtime_included": false,' \
+    "  \"launcher_sha256\": \"$launcher_sha\"," \
+    "  \"engine_sha256\": \"$engine_sha\"," \
+    "  \"install_sha256\": \"$install_sha\"," \
+    "  \"uninstall_sha256\": \"$uninstall_sha\"" \
+    '}' > "$expected" || return 1
+  assert_bytes "$expected" "$manifest"
 }
 
 test_archive_inventory_and_external_hash() {
@@ -272,7 +311,6 @@ test_archive_inventory_and_external_hash() {
   tar -tzf "$bundle_archive" | LC_ALL=C sort > "$actual" || return 1
   printf '%s\n' \
     "$bundle_name/" \
-    "$bundle_name/QUICK_START.md" \
     "$bundle_name/RELEASE_MANIFEST.json" \
     "$bundle_name/SHA256SUMS" \
     "$bundle_name/bin/" \
@@ -710,13 +748,13 @@ test_uninstaller_has_no_recursive_delete() {
   return 0
 }
 
-test_default_runner_includes_installation_suite() {
+test_default_runner_includes_stage2c_installation_suite() {
   grep -Fq 'bash tests/run_current_installation_contract_tests.sh' \
     "$repo_root/tests/run_all_offline_tests.sh" || \
     fail_with 'default offline runner does not execute the installation suite'
 }
 
-record_case 'Stage 2B packaging sources exist' test_stage2b_sources_exist
+record_case 'Stage 2C sources exist and current test entry points are snapshot-portable' test_stage2c_sources_exist
 if [[ $fail_count -eq 0 ]]; then
   record_case 'release bundle builds offline' build_fixture_bundle
 fi
@@ -724,7 +762,7 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
   record_case 'release bundle has the exact user-facing inventory' test_bundle_exact_inventory
   record_case 'release bundle internal checksums verify' test_bundle_checksums
   record_case 'release bundle payloads preserve approved source bytes' test_bundle_payload_identity
-  record_case 'release manifest records version and payload identities' test_release_manifest_identity
+  record_case 'release manifest exactly matches the approved content' test_release_manifest_identity
   record_case 'tar asset inventory and external SHA-256 verify' test_archive_inventory_and_external_hash
   record_case 'release tar asset is reproducible' test_reproducible_archive
   record_case 'installer rejects an unset HOME' test_install_home_unset
@@ -749,9 +787,9 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
   record_case 'bundle uninstaller recovers from missing launcher' test_emergency_bundle_uninstaller_without_launcher
 fi
 record_case 'uninstaller contains no recursive deletion' test_uninstaller_has_no_recursive_delete
-record_case 'default offline runner includes Stage 2B suite' test_default_runner_includes_installation_suite
+record_case 'default offline runner includes Stage 2C suite' test_default_runner_includes_stage2c_installation_suite
 
-printf '\nStage 2B installation contracts: %d passed, %d failed\n' "$pass_count" "$fail_count"
+printf '\nStage 2C installation contracts: %d passed, %d failed\n' "$pass_count" "$fail_count"
 
 if [[ $fail_count -ne 0 ]]; then
   exit 1

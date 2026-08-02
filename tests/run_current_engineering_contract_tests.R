@@ -16,9 +16,9 @@ Sys.setenv(TZ = "UTC")
 CANDIDATE_NAME <- "SOP_GEO_001_v0.7.0-dev.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.7.0-dev"
-EXPECTED_LINE_COUNT <- 13508L
+EXPECTED_LINE_COUNT <- 13553L
 EXPECTED_SHA256 <-
-  "2e5c7eaa852acac9f2af3631ea5b416c840932981a73685e6f2f7b743825dbc1"
+  "bc1f33b25f45e70377e04dac5a9a216fc21a8f99bd8843667c4ac48030ae9abc"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -596,9 +596,56 @@ run_test("current CLI help/version and invalid argument statuses are stable", fu
     "--version", runner = function(...) fail("Version called the runner.")
   ))
   expect_identical(help_status, 0L, "--help status changed.")
+  required_help_lines <- c(
+    "SOP-GEO-001",
+    "Purpose:",
+    paste0(
+      "  Retrieve and organize processed bulk gene-expression data from one ",
+      "NCBI GEO Series."
+    ),
+    paste0(
+      "  Raw FASTQ/SRA download and downstream statistical analysis are ",
+      "not included."
+    ),
+    "  SOP-GEO-001 GSEXXXXX",
+    "Run one dataset:",
+    "  Submit exactly one GSE accession per run.",
+    "Run outcomes:",
+    "  SUCCESS",
+    "    A complete final project was published.",
+    "    Open the path printed after \"Final project:\".",
+    "      ~/Lab_Project/Public_GEO/<GSE_ACCESSION>/",
+    "      1. Confirm that the project root contains SUCCESS.",
+    "      2. Open README.md.",
+    "      3. Read Run Summary.",
+    "      4. Read Review Notes.",
+    "      5. Locate the files listed under Primary Outputs.",
+    "      6. Read Applicable Limitations.",
+    "  STOPPED_FOR_REVIEW",
+    "    No final project was published.",
+    "    Next step: SOP-GEO-001 --doctor",
+    "  FAILED",
+    "    If a retained run was reported, run SOP-GEO-001 --doctor.",
+    "    Otherwise retain the terminal error and contact the maintainer."
+  )
+  for (line in required_help_lines) {
+    expect_true(
+      any(help_output == line),
+      paste0("--help omitted approved runtime guidance: ", line)
+    )
+  }
   expect_true(
-    any(grepl(CANDIDATE_NAME, help_output, fixed = TRUE)),
-    "--help omitted the current filename."
+    !any(help_output == "Successful results:"),
+    "--help retained a separate Successful results section."
+  )
+  success_index <- match("  SUCCESS", help_output)
+  location_index <- match(
+    "      ~/Lab_Project/Public_GEO/<GSE_ACCESSION>/", help_output
+  )
+  review_index <- match("  STOPPED_FOR_REVIEW", help_output)
+  expect_true(
+    success_index < location_index && location_index < review_index,
+    "Successful-result location is not nested under the SUCCESS outcome."
   )
   expect_identical(version_status, 0L, "--version status changed.")
   expect_identical(
@@ -1242,16 +1289,15 @@ run_test("fixed-home Doctor lookup is working-directory independent and read-onl
   )
 })
 
-run_test("tracked text is LF-only and repository hygiene rejects risky tracked content", function() {
-  # system2 strips NULs on some R builds; use one path per line as tracked
-  # repository paths cannot contain newlines under this repository policy.
-  files <- system2("git", "ls-files", stdout = TRUE)
-  files <- files[file.exists(files)]
-  untracked <- system2(
-    "git", c("ls-files", "--others", "--exclude-standard"), stdout = TRUE
+run_test("snapshot text is LF-only and snapshot hygiene rejects risky content", function() {
+  files <- list.files(
+    ".", recursive = TRUE, all.files = TRUE, full.names = FALSE,
+    include.dirs = FALSE, no.. = TRUE
   )
-  files <- unique(c(files, untracked[file.exists(untracked)]))
-  expect_true(length(files) > 0L, "No tracked files were found.")
+  files <- files[
+    files != ".git" & !startsWith(files, ".git/") & file.exists(files)
+  ]
+  expect_true(length(files) > 0L, "No snapshot files were found.")
   prohibited_dirs <- paste0(
     "/", c(
       "lab_project", "geo_results", "data", "raw_data", "downloads",
@@ -1268,23 +1314,23 @@ run_test("tracked text is LF-only and repository hygiene rejects risky tracked c
     if (!any(raw == as.raw(0L))) {
       expect_true(
         !any(raw == as.raw(13L)),
-        paste0("Tracked text contains CR bytes: ", path)
+        paste0("Snapshot text contains CR bytes: ", path)
       )
     }
     lower <- tolower(paste0("/", path, "/"))
     expect_true(
       !any(vapply(prohibited_dirs, grepl, logical(1), x = lower, fixed = TRUE)),
-      paste0("Tracked data/result directory detected: ", path)
+      paste0("Snapshot data/result directory detected: ", path)
     )
     extension <- tolower(tools::file_ext(path))
     expect_true(
       !extension %in% prohibited_extensions,
-      paste0("Tracked raw-data/archive extension detected: ", path)
+      paste0("Snapshot raw-data/archive extension detected: ", path)
     )
     if (file.info(path)$size > 1024^2L) {
       expect_true(
         !any(raw == as.raw(0L)),
-        paste0("Tracked binary exceeds 1 MiB: ", path)
+        paste0("Snapshot binary exceeds 1 MiB: ", path)
       )
     }
   }
@@ -1295,19 +1341,19 @@ run_test("tracked text is LF-only and repository hygiene rejects risky tracked c
     "(password|passwd|api[_-]?key|access[_-]?token)[[:space:]]*="
   )
   for (pattern in grep_patterns) {
-    output <- suppressWarnings(system2(
-      "git", c(
-        "grep", "--cached", "-n", "-I", "-E", shQuote(pattern), "--", "."
-      ),
-      stdout = TRUE, stderr = TRUE
-    ))
-    status <- attr(output, "status")
+    matches <- vapply(files, function(path) {
+      raw <- readBin(path, "raw", n = file.info(path)$size)
+      if (any(raw == as.raw(0L))) return(FALSE)
+      text <- readLines(path, warn = FALSE)
+      any(grepl(pattern, text, perl = TRUE))
+    }, logical(1))
     expect_true(
-      is.null(status) || status == 1L,
-      paste0("Repository hygiene scan failed or found risky content: ", pattern)
+      !any(matches),
+      paste0(
+        "Risky snapshot content was found for pattern ", pattern, ": ",
+        paste(files[matches], collapse = ", ")
+      )
     )
-    attributes(output) <- NULL
-    expect_identical(output, character(), "Risky tracked content was found.")
   }
 })
 

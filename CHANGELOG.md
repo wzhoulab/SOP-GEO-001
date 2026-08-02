@@ -2,6 +2,39 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 0.7.0-dev - Stage 2C installed runtime guidance
+
+- Made `SOP-GEO-001 --help` the lasting installed runtime reference for SOP
+  scope, the one-GSE command, run outcomes and successful-result review.
+- Kept successful-result location and reading order under the `SUCCESS`
+  outcome; `STOPPED_FOR_REVIEW` and ordinary `FAILED` retain distinct next
+  actions.
+- Removed `QUICK_START.md` and reduced the deterministic release bundle from
+  seven files to six. Removed its checksum entry and release-manifest field
+  without changing manifest schema v1 before release.
+- Updated the 36-case engineering suite in place to protect the complete help
+  contract and the 30-case installation/distribution suite in place to protect
+  the six-file bundle contract.
+- Changed only `CLI_USAGE` in the R engine. The Stage 2C development identity is
+  13,553 lines with SHA-256
+  `bc1f33b25f45e70377e04dac5a9a216fc21a8f99bd8843667c4ac48030ae9abc`.
+  Scientific behavior, dependency handling, Doctor behavior, output schemas,
+  launcher bytes and exit codes remain unchanged.
+- No network access, package installation, real-GEO run, user-HOME install,
+  commit, tag, push or release publication was performed.
+- Removed Git-based root discovery from all current test entry points so an
+  exported implementation-candidate ZIP can run the full `142/142` current
+  acceptance suite. The historical wrapper now fails once with an explicit
+  authoritative-tagged-repository requirement outside that repository; its
+  `9/9` identity gate remains unchanged and separate.
+- Accepted `python3 -m zipfile -t` as the ZIP-integrity fallback when `unzip`
+  is unavailable. This acceptance-infrastructure repair does not change the R
+  engine, launcher, installer, uninstaller or release-bundle payload.
+- Completed snapshot portability inside the engineering suite by replacing its
+  remaining Git-index hygiene scan with a `.git`-excluding source-tree scan.
+  The release-manifest test now compares the complete approved manifest bytes,
+  so missing, changed or extra fields fail without naming a cancelled field.
+
 ## 0.7.0-dev - Stage 2B user-space distribution
 
 - Added a self-contained WSL/Linux development release bundle with

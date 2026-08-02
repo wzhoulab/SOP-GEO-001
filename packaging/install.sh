@@ -49,7 +49,6 @@ engine_source="$script_dir/$bundle_engine_relative"
 uninstaller_source="$script_dir/uninstall.sh"
 release_manifest="$script_dir/RELEASE_MANIFEST.json"
 checksum_manifest="$script_dir/SHA256SUMS"
-quick_start="$script_dir/QUICK_START.md"
 
 required_files=(
   "$script_dir/install.sh"
@@ -58,7 +57,6 @@ required_files=(
   "$engine_source"
   "$release_manifest"
   "$checksum_manifest"
-  "$quick_start"
 )
 
 for required_file in "${required_files[@]}"; do
@@ -67,7 +65,7 @@ for required_file in "${required_files[@]}"; do
   fi
 done
 
-expected_checksum_paths=$'QUICK_START.md\nRELEASE_MANIFEST.json\nbin/SOP-GEO-001\nengine/SOP_GEO_001_v0.7.0-dev.R\ninstall.sh\nuninstall.sh'
+expected_checksum_paths=$'RELEASE_MANIFEST.json\nbin/SOP-GEO-001\nengine/SOP_GEO_001_v0.7.0-dev.R\ninstall.sh\nuninstall.sh'
 observed_checksum_paths=$(awk '{print $2}' "$checksum_manifest" 2>/dev/null) || \
   error_exit 1 'release bundle checksum manifest could not be read.'
 if [[ $observed_checksum_paths != "$expected_checksum_paths" ]]; then

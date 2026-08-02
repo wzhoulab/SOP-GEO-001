@@ -1,10 +1,11 @@
 # Local CLI and installation pilot
 
-This guide describes the Stage 2A launcher and Stage 2B distribution candidate
-for WSL2 and ordinary Linux Bash. macOS validation is reserved for v0.8, and
-native Windows CMD/PowerShell is not supported.
+This guide describes the Stage 2A launcher, Stage 2B distribution candidate and
+Stage 2C runtime-guidance consolidation for WSL2 and ordinary Linux Bash.
+macOS validation is reserved for v0.8, and native Windows CMD/PowerShell is not
+supported.
 
-The Stage 2B output is still a `0.7.0-dev` implementation candidate. A formal
+The Stage 2C output is still a `0.7.0-dev` implementation candidate. A formal
 `SOP-GEO-001-v0.7.0.tar.gz` private-GitHub Release asset can exist only after
 the remaining v0.7 validation and release-promotion stages are approved.
 
@@ -22,8 +23,7 @@ SOP-GEO-001-v0.7.0-dev/
 ├── engine/
 │   └── SOP_GEO_001_v0.7.0-dev.R
 ├── SHA256SUMS
-├── RELEASE_MANIFEST.json
-└── QUICK_START.md
+└── RELEASE_MANIFEST.json
 ```
 
 The intended formal distribution source is the laboratory's private GitHub
@@ -40,6 +40,32 @@ The builder refuses existing outputs, verifies the frozen v0.7.0-dev engine
 identity, emits an internally checksummed bundle and writes a separate archive
 SHA-256 file. It does not commit, tag, push or contact GitHub.
 
+## Implementation-candidate acceptance
+
+An implementation-candidate ZIP is an exported source-and-test snapshot, not a
+Git-history archive. After extracting it outside the Windows-mounted filesystem,
+run the five current offline suites with:
+
+```bash
+bash tests/run_all_offline_tests.sh
+```
+
+The current entry points locate the project from their own script paths, so the
+snapshot does not need `.git`. Final Stage 2C acceptance requires `142/142`
+current contracts from this ZIP. The separate `9/9` historical release-identity
+gate must run in the authoritative repository containing the fixed annotated
+tags and their Git objects; it is not a candidate-ZIP contract.
+
+Check ZIP integrity with either available local command:
+
+```bash
+unzip -t SOP-GEO-001_v0.7.0_stage-2C_implementation-candidate.zip
+python3 -m zipfile -t SOP-GEO-001_v0.7.0_stage-2C_implementation-candidate.zip
+```
+
+Only one successful method is required. The Python command is the accepted
+fallback when `unzip` is not installed.
+
 ## Prerequisites
 
 - WSL2 or ordinary Linux with Bash;
@@ -47,8 +73,9 @@ SHA-256 file. It does not commit, tag, push or contact GitHub.
 - `sha256sum`;
 - a writable user home directory.
 
-The bundle does not contain an R runtime. No step uses `sudo`, installs R or R
-packages, changes a shell profile or accesses the network.
+The bundle does not contain an R runtime. No installation or uninstallation
+step uses `sudo`, installs R or R packages, changes a shell profile or accesses
+the network. Analysis runs still require external access to GEO/NCBI.
 
 ## Install
 
@@ -103,6 +130,9 @@ Rscript --vanilla <fixed-approved-engine> <original-arguments>
 The R engine remains solely responsible for GSE validation, help/version and
 Doctor output, stage messages, scientific terminal states and exits 0/1/2/3.
 The launcher never scans release directories or selects a highest version.
+`SOP-GEO-001 --help` is the lasting installed runtime reference. It states the
+SOP scope, the single-GSE command, the meaning and next action for each run
+outcome, and where to begin reviewing a successful final project.
 
 ## Uninstall
 
@@ -135,12 +165,16 @@ packages, a shell profile or another SOP.
 
 ## Development identity
 
-The approved Stage 1D engine remains 13,508 lines with SHA-256:
+The Stage 2C engine is 13,553 lines with SHA-256:
 
 ```text
-2e5c7eaa852acac9f2af3631ea5b416c840932981a73685e6f2f7b743825dbc1
+bc1f33b25f45e70377e04dac5a9a216fc21a8f99bd8843667c4ac48030ae9abc
 ```
 
+Relative to the approved Stage 1D identity, only `CLI_USAGE` changed. Scientific
+analysis, dependency handling, Doctor behavior, output schemas and exit codes
+remain unchanged.
+
 Formal `0.7.0` promotion must update the engine filename, launcher path,
-packaging identities and tests together. Stage 2B does not masquerade the
+packaging identities and tests together. Stage 2C does not masquerade the
 development engine as a formal release.
