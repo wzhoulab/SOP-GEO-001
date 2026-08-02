@@ -33,7 +33,7 @@ The following detailed environment records remain:
 ```
 
 Other existing supporting records may remain, but they are not part of the
-four-file canonical interface. A new v0.6.3 run never creates
+four-file canonical interface. A schema-v1 run does not create
 `<GSE>_failure_manifest.tsv`, `<GSE>_file_checksums.tsv`,
 `warning_summary.tsv` or a structured event log.
 
