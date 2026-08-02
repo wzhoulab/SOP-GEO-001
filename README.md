@@ -5,16 +5,18 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-This tree contains the formally released SOP-GEO-001 v0.6.6. Its executable is
-`SOP_GEO_001_v0.6.6.R`. The immutable annotated `v0.6.6` tag identifies the
-current Internal Stable Production Release.
+The current stable scientific baseline is SOP-GEO-001 v0.6.6, with formal
+executable `SOP_GEO_001_v0.6.6.R`. The immutable annotated `v0.6.6` tag
+identifies that Internal Stable Production Release. This working tree contains
+the local formal `0.7.0` release candidate for CLI and distribution without
+changing the v0.6.6 scientific contracts.
 
-- The current stable version is `0.6.6`, recorded in `VERSION`.
-- Run one study with
-  `Rscript SOP_GEO_001_v0.6.6.R <GSE_ACCESSION>`; `--help`, `--version` and
-  the read-only retained-failure `--doctor` remain non-network CLI actions.
-- The current offline suites pass 73/73. The non-default historical identity
-  gate fixes nine annotated releases through v0.6.5.
+- The formal release-candidate version recorded in `VERSION` is `0.7.0`.
+- A release-candidate installation runs one study with
+  `SOP-GEO-001 GSEXXXXX`; `--help`, `--version` and the read-only retained-
+  failure `--doctor` remain non-network CLI actions.
+- The v0.6.6 release-validation offline suite passed 73/73. The non-default
+  historical identity gate fixes nine annotated releases through v0.6.5.
 - Five final real-data regressions reproduced their approved scientific and
   canonical outputs exactly. A separate GSE25099 acceptance confirmed
   controlled annotation auto-install with identical fixed-reference artifacts.
@@ -26,12 +28,45 @@ current Internal Stable Production Release.
 Earlier annotated tags and formal executable identities remain immutable. The
 v0.4.15 frozen baseline and its approved checksum also remain unchanged.
 The current `main` branch may contain documentation corrections made after the
-v0.6.6 tag; those corrections do not rewrite or replace the immutable tagged
-release tree.
+v0.6.6 tag. Neither those corrections nor the v0.7 promotion rewrite or replace
+immutable tagged release trees.
 
 The machine interface is defined in
 [machine-record schema v1](docs/machine_record_schema_v1.md). Project READMEs
 remain concise human summaries; they do not duplicate the complete schema.
+
+## v0.7 local CLI and distribution
+
+Stage 2A added a thin WSL/Linux Bash launcher, and Stage 2B added a user-space
+installer, manifest-verified uninstaller and deterministic release-bundle
+builder. Stage 2C consolidated lasting runtime guidance into `--help`, removed
+the disposable Quick Start file and changed only `CLI_USAGE` in the frozen
+v0.7.0-dev RC-1 engine. Stage 3C promotes only its identity to the formal
+`SOP_GEO_001_v0.7.0.R` engine. A release-candidate installation exposes these
+commands:
+
+```text
+SOP-GEO-001 GSEXXXXX
+SOP-GEO-001 --help
+SOP-GEO-001 --version
+SOP-GEO-001 --doctor
+```
+
+The launcher always uses one fixed approved engine under the user's home
+directory and transparently preserves the engine's arguments, output and exit
+status. The release bundle installs entirely under `$HOME`, does not use
+`sudo`, does not edit shell profiles and does not bundle R. Installation,
+uninstallation and current platform limits are in the
+[local CLI pilot guide](docs/local_cli_pilot.md), with fixed safety rules in
+the [installation contract](docs/installation_contract_v1.md).
+
+The current contract inventory remains 80 R-engine cases, 32 launcher cases
+and 30 installation/distribution cases. The six-file bundle is a local formal
+release candidate: default-branch integration, the `v0.7.0` tag and private
+GitHub Release publication remain separate gates. Current-suite entry points
+also run from an extracted implementation-candidate snapshot without Git
+metadata; the separate historical identity gate remains restricted to the
+authoritative tagged repository.
 
 ## v0.6 annotation reference and gene identity
 

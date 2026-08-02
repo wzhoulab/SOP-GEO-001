@@ -1,0 +1,796 @@
+#!/usr/bin/env bash
+
+# Offline contracts for the Stage 2C user-space installer, uninstaller and
+# private-release bundle. All homes, bundles and payloads are synthetic or
+# repository-local; this suite never contacts GitHub or GEO.
+
+set -uo pipefail
+
+# A copy of this runner named Rscript is the installation-test subprocess seam.
+if [[ ${0##*/} == 'Rscript' ]]; then
+  if [[ $# -eq 3 && $1 == '--vanilla' && $3 == '--version' ]]; then
+    printf 'SOP-GEO-001 0.7.0\n'
+    exit 0
+  fi
+  printf 'unexpected synthetic Rscript invocation\n' >&2
+  exit 90
+fi
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || {
+  printf 'ERROR: could not resolve the installation-test directory\n' >&2
+  exit 1
+}
+repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd) || {
+  printf 'ERROR: could not resolve the repository root\n' >&2
+  exit 1
+}
+
+builder="$repo_root/scripts/build_release_bundle.sh"
+install_source="$repo_root/packaging/install.sh"
+uninstall_source="$repo_root/packaging/uninstall.sh"
+launcher_source="$repo_root/bin/SOP-GEO-001"
+engine_source="$repo_root/SOP_GEO_001_v0.7.0.R"
+bundle_name='SOP-GEO-001-v0.7.0'
+engine_relative='.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R'
+launcher_relative='.local/bin/SOP-GEO-001'
+uninstaller_relative='.local/share/SOP-GEO-001/uninstall.sh'
+manifest_relative='.local/share/SOP-GEO-001/INSTALL_MANIFEST.json'
+
+test_root=$(mktemp -d "${TMPDIR:-/tmp}/sop-geo-001-install-tests.XXXXXX") || {
+  printf 'ERROR: could not create the installation-test workspace\n' >&2
+  exit 1
+}
+trap 'rm -rf -- "$test_root"' EXIT HUP INT TERM
+
+pass_count=0
+fail_count=0
+case_index=0
+failure_detail=''
+bundle_root=''
+bundle_archive=''
+
+record_case() {
+  local name=$1
+  shift
+  case_index=$((case_index + 1))
+  failure_detail=''
+  if "$@"; then
+    pass_count=$((pass_count + 1))
+    printf 'ok %d - %s\n' "$case_index" "$name"
+  else
+    fail_count=$((fail_count + 1))
+    printf 'not ok %d - %s\n' "$case_index" "$name"
+    if [[ -n $failure_detail ]]; then
+      printf '  %s\n' "$failure_detail"
+    fi
+  fi
+}
+
+fail_with() {
+  failure_detail=$1
+  return 1
+}
+
+assert_status() {
+  local expected=$1
+  local actual=$2
+  [[ $actual -eq $expected ]] || fail_with "expected exit $expected, observed $actual"
+}
+
+assert_file() {
+  local path=$1
+  [[ -f $path && ! -L $path ]] || fail_with "expected regular non-symlink file: $path"
+}
+
+assert_absent() {
+  local path=$1
+  [[ ! -e $path && ! -L $path ]] || fail_with "expected path to be absent: $path"
+}
+
+assert_contains() {
+  local path=$1
+  local expected=$2
+  grep -Fq -- "$expected" "$path" || fail_with "expected text not found in $path: $expected"
+}
+
+assert_bytes() {
+  local expected=$1
+  local actual=$2
+  cmp -s -- "$expected" "$actual" || fail_with "byte comparison failed: $actual"
+}
+
+assert_sha() {
+  local expected_path=$1
+  local actual_path=$2
+  local expected actual
+  expected=$(sha256sum -- "$expected_path") || return 1
+  expected=${expected%% *}
+  actual=$(sha256sum -- "$actual_path") || return 1
+  actual=${actual%% *}
+  [[ $actual == "$expected" ]] || fail_with "SHA-256 mismatch: $actual_path"
+}
+
+new_case_dir() {
+  local label=$1
+  local path="$test_root/$label"
+  mkdir -p -- "$path"
+  printf '%s\n' "$path"
+}
+
+prepare_fake_rscript() {
+  local fake_bin=$1
+  mkdir -p -- "$fake_bin"
+  cp -- "$repo_root/tests/run_current_installation_contract_tests.sh" "$fake_bin/Rscript"
+  chmod 755 "$fake_bin/Rscript"
+}
+
+prepare_no_r_path() {
+  local no_r_bin=$1
+  shift
+  local command_name command_path
+  mkdir -p -- "$no_r_bin"
+  for command_name in "$@"; do
+    command_path=$(command -v "$command_name") || return 1
+    ln -s -- "$command_path" "$no_r_bin/$command_name"
+  done
+}
+
+copy_bundle() {
+  local destination=$1
+  mkdir -p -- "$(dirname -- "$destination")"
+  cp -a -- "$bundle_root" "$destination"
+}
+
+invoke_install() {
+  local bundle=$1
+  local home_dir=$2
+  local fake_bin=$3
+  local invoke_dir=$4
+  local stdout_file=$5
+  local stderr_file=$6
+  (
+    cd "$invoke_dir" || exit 98
+    env HOME="$home_dir" PATH="$fake_bin:$PATH" bash "$bundle/install.sh"
+  ) > "$stdout_file" 2> "$stderr_file"
+}
+
+install_fresh() {
+  local case_dir=$1
+  local home_dir=$2
+  local bundle=$3
+  local fake_bin="$case_dir/fake-bin"
+  local stdout_file="$case_dir/install.stdout"
+  local stderr_file="$case_dir/install.stderr"
+  mkdir -p -- "$home_dir"
+  prepare_fake_rscript "$fake_bin"
+  invoke_install "$bundle" "$home_dir" "$fake_bin" "$case_dir" "$stdout_file" "$stderr_file"
+}
+
+invoke_uninstall_launcher() {
+  local home_dir=$1
+  local answer=$2
+  local stdout_file=$3
+  local stderr_file=$4
+  local path_value=${5:-$PATH}
+  if [[ $answer == '<EOF>' ]]; then
+    env HOME="$home_dir" PATH="$path_value" \
+      "$home_dir/$launcher_relative" --uninstall \
+      < /dev/null > "$stdout_file" 2> "$stderr_file"
+  else
+    printf '%s\n' "$answer" | env HOME="$home_dir" PATH="$path_value" \
+      "$home_dir/$launcher_relative" --uninstall \
+      > "$stdout_file" 2> "$stderr_file"
+  fi
+}
+
+test_stage2c_sources_exist() {
+  local path runner
+  for path in "$builder" "$install_source" "$uninstall_source"; do
+    [[ -f $path ]] || fail_with "missing Stage 2C source: $path" || return 1
+  done
+  [[ -x $builder ]] || fail_with "bundle builder is not executable: $builder" || return 1
+  [[ ! -e $repo_root/packaging/QUICK_START.md ]] || \
+    fail_with 'cancelled QUICK_START.md remains in packaging sources' || return 1
+
+  for runner in \
+      tests/run_all_offline_tests.sh \
+      tests/run_current_scientific_reporting_tests.sh \
+      tests/run_current_engineering_contract_tests.sh \
+      tests/run_current_machine_record_tests.sh \
+      tests/run_current_launcher_contract_tests.sh \
+      tests/run_current_installation_contract_tests.sh; do
+    path="$repo_root/$runner"
+    [[ -f $path ]] || fail_with "missing current test entry point: $path" || return 1
+    grep -Fq 'repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)' "$path" || \
+      fail_with "current test entry point is not snapshot-portable: $runner" || return 1
+    if sed -n '1,80p' "$path" | \
+        grep -Eq 'git([[:space:]]|.*rev-parse).*--show-toplevel'; then
+      fail_with "current test entry point still depends on Git root discovery: $runner"
+      return 1
+    fi
+  done
+
+  path="$repo_root/tests/run_historical_release_identity_tests.sh"
+  [[ -f $path ]] || fail_with "missing historical test entry point: $path" || return 1
+  grep -Fq 'repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)' "$path" || \
+    fail_with 'historical entry point does not use script-relative root discovery' || return 1
+  grep -Fq \
+    'ERROR: historical identity verification requires the authoritative tagged Git repository.' \
+    "$path" || fail_with 'historical entry point lacks the authoritative-repository diagnostic'
+}
+
+build_fixture_bundle() {
+  local output_dir="$test_root/build-output"
+  local stdout_file="$test_root/build.stdout"
+  local stderr_file="$test_root/build.stderr"
+  local status
+  mkdir -p -- "$output_dir"
+  bash "$builder" "$output_dir" > "$stdout_file" 2> "$stderr_file"
+  status=$?
+  assert_status 0 "$status" || return 1
+  bundle_root="$output_dir/$bundle_name"
+  bundle_archive="$output_dir/$bundle_name.tar.gz"
+  assert_file "$bundle_root/install.sh" || return 1
+  assert_file "$bundle_archive" || return 1
+  assert_file "$output_dir/$bundle_name.tar.gz.sha256"
+}
+
+test_bundle_exact_inventory() {
+  local actual="$test_root/bundle-inventory.actual"
+  local expected="$test_root/bundle-inventory.expected"
+  (
+    cd "$bundle_root" || exit 1
+    find . -type f -printf '%P\n' | LC_ALL=C sort
+  ) > "$actual"
+  printf '%s\n' \
+    'RELEASE_MANIFEST.json' \
+    'SHA256SUMS' \
+    'bin/SOP-GEO-001' \
+    'engine/SOP_GEO_001_v0.7.0.R' \
+    'install.sh' \
+    'uninstall.sh' > "$expected"
+  assert_bytes "$expected" "$actual"
+}
+
+test_bundle_checksums() {
+  local stdout_file="$test_root/checksums.stdout"
+  local stderr_file="$test_root/checksums.stderr"
+  local status
+  (
+    cd "$bundle_root" || exit 98
+    sha256sum -c SHA256SUMS
+  ) > "$stdout_file" 2> "$stderr_file"
+  status=$?
+  assert_status 0 "$status" || return 1
+  assert_contains "$stdout_file" 'engine/SOP_GEO_001_v0.7.0.R: OK' || return 1
+  [[ ! -s $stderr_file ]] || fail_with "checksum verification emitted stderr"
+}
+
+test_bundle_payload_identity() {
+  assert_sha "$launcher_source" "$bundle_root/bin/SOP-GEO-001" || return 1
+  assert_sha "$engine_source" "$bundle_root/engine/SOP_GEO_001_v0.7.0.R" || return 1
+  assert_sha "$install_source" "$bundle_root/install.sh" || return 1
+  assert_sha "$uninstall_source" "$bundle_root/uninstall.sh"
+}
+
+test_release_manifest_identity() {
+  local manifest="$bundle_root/RELEASE_MANIFEST.json"
+  local expected="$test_root/release-manifest.expected.json"
+  local engine_sha launcher_sha install_sha uninstall_sha
+  engine_sha=$(sha256sum -- "$engine_source") || return 1
+  engine_sha=${engine_sha%% *}
+  launcher_sha=$(sha256sum -- "$launcher_source") || return 1
+  launcher_sha=${launcher_sha%% *}
+  install_sha=$(sha256sum -- "$install_source") || return 1
+  install_sha=${install_sha%% *}
+  uninstall_sha=$(sha256sum -- "$uninstall_source") || return 1
+  uninstall_sha=${uninstall_sha%% *}
+  printf '%s\n' \
+    '{' \
+    '  "schema_version": "sop-geo-001-release-manifest-v1",' \
+    '  "product": "SOP-GEO-001",' \
+    '  "version": "0.7.0",' \
+    '  "supported_platform": "WSL/Linux Bash",' \
+    '  "runtime_included": false,' \
+    "  \"launcher_sha256\": \"$launcher_sha\"," \
+    "  \"engine_sha256\": \"$engine_sha\"," \
+    "  \"install_sha256\": \"$install_sha\"," \
+    "  \"uninstall_sha256\": \"$uninstall_sha\"" \
+    '}' > "$expected" || return 1
+  assert_bytes "$expected" "$manifest"
+}
+
+test_archive_inventory_and_external_hash() {
+  local actual="$test_root/archive-inventory.actual"
+  local expected="$test_root/archive-inventory.expected"
+  local check_stdout="$test_root/archive-check.stdout"
+  (
+    cd "$(dirname -- "$bundle_archive")" || exit 98
+    sha256sum -c "$bundle_name.tar.gz.sha256"
+  ) > "$check_stdout" || fail_with 'external archive SHA-256 check failed' || return 1
+  tar -tzf "$bundle_archive" | LC_ALL=C sort > "$actual" || return 1
+  printf '%s\n' \
+    "$bundle_name/" \
+    "$bundle_name/RELEASE_MANIFEST.json" \
+    "$bundle_name/SHA256SUMS" \
+    "$bundle_name/bin/" \
+    "$bundle_name/bin/SOP-GEO-001" \
+    "$bundle_name/engine/" \
+    "$bundle_name/engine/SOP_GEO_001_v0.7.0.R" \
+    "$bundle_name/install.sh" \
+    "$bundle_name/uninstall.sh" | LC_ALL=C sort > "$expected"
+  assert_bytes "$expected" "$actual"
+}
+
+test_reproducible_archive() {
+  local second_dir="$test_root/reproducible-build"
+  local first_sha second_sha
+  mkdir -p -- "$second_dir"
+  bash "$builder" "$second_dir" > "$test_root/repro.stdout" 2> "$test_root/repro.stderr" || \
+    fail_with 'second bundle build failed' || return 1
+  first_sha=$(sha256sum -- "$bundle_archive") || return 1
+  first_sha=${first_sha%% *}
+  second_sha=$(sha256sum -- "$second_dir/$bundle_name.tar.gz") || return 1
+  second_sha=${second_sha%% *}
+  [[ $first_sha == "$second_sha" ]] || fail_with 'release archives are not reproducible'
+}
+
+test_install_home_unset() {
+  local case_dir stdout_file stderr_file status fake_bin
+  case_dir=$(new_case_dir home-unset)
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  fake_bin="$case_dir/fake-bin"
+  prepare_fake_rscript "$fake_bin"
+  (
+    cd "$case_dir" || exit 98
+    env -u HOME PATH="$fake_bin:$PATH" bash "$bundle_root/install.sh"
+  ) > "$stdout_file" 2> "$stderr_file"
+  status=$?
+  assert_status 2 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: HOME is unset or empty' || return 1
+  [[ ! -s $stdout_file ]] || fail_with 'HOME failure emitted stdout'
+}
+
+test_install_requires_rscript_before_writes() {
+  local case_dir home_dir stdout_file stderr_file status no_r_bin
+  case_dir=$(new_case_dir no-rscript)
+  home_dir="$case_dir/home"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  no_r_bin="$case_dir/no-r-bin"
+  mkdir -p -- "$home_dir"
+  prepare_no_r_path "$no_r_bin" uname sha256sum || return 1
+  (
+    cd "$case_dir" || exit 98
+    env HOME="$home_dir" PATH="$no_r_bin" /usr/bin/bash "$bundle_root/install.sh"
+  ) > "$stdout_file" 2> "$stderr_file"
+  status=$?
+  assert_status 127 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: Rscript was not found on PATH.' || return 1
+  assert_absent "$home_dir/$launcher_relative"
+}
+
+test_install_rejects_changed_bundle() {
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file status
+  case_dir=$(new_case_dir changed-bundle)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/fake-bin"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  copy_bundle "$bundle"
+  printf '\nchanged\n' >> "$bundle/bin/SOP-GEO-001"
+  mkdir -p -- "$home_dir"
+  prepare_fake_rscript "$fake_bin"
+  invoke_install "$bundle" "$home_dir" "$fake_bin" "$case_dir" "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: release bundle integrity verification failed.' || return 1
+  assert_absent "$home_dir/$launcher_relative"
+}
+
+test_clean_install_layout_modes_and_identity() {
+  local case_dir home_dir bundle status
+  case_dir=$(new_case_dir clean-install)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/release with spaces/$bundle_name"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle"
+  status=$?
+  assert_status 0 "$status" || return 1
+  assert_file "$home_dir/$launcher_relative" || return 1
+  assert_file "$home_dir/$engine_relative" || return 1
+  assert_file "$home_dir/$uninstaller_relative" || return 1
+  assert_file "$home_dir/$manifest_relative" || return 1
+  [[ $(stat -c '%a' "$home_dir/$launcher_relative") == 755 ]] || \
+    fail_with 'launcher mode is not 0755' || return 1
+  [[ $(stat -c '%a' "$home_dir/$engine_relative") == 644 ]] || \
+    fail_with 'engine mode is not 0644' || return 1
+  [[ $(stat -c '%a' "$home_dir/$uninstaller_relative") == 755 ]] || \
+    fail_with 'uninstaller mode is not 0755' || return 1
+  [[ $(stat -c '%a' "$home_dir/$manifest_relative") == 644 ]] || \
+    fail_with 'manifest mode is not 0644' || return 1
+  assert_sha "$launcher_source" "$home_dir/$launcher_relative" || return 1
+  assert_sha "$engine_source" "$home_dir/$engine_relative" || return 1
+  assert_sha "$uninstall_source" "$home_dir/$uninstaller_relative" || return 1
+  assert_contains "$case_dir/install.stdout" 'SUCCESS: SOP-GEO-001 0.7.0 installed.'
+}
+
+test_install_manifest_contract() {
+  local case_dir home_dir bundle manifest launcher_sha engine_sha uninstaller_sha
+  case_dir=$(new_case_dir install-manifest)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  manifest="$home_dir/$manifest_relative"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  launcher_sha=$(sha256sum -- "$launcher_source"); launcher_sha=${launcher_sha%% *}
+  engine_sha=$(sha256sum -- "$engine_source"); engine_sha=${engine_sha%% *}
+  uninstaller_sha=$(sha256sum -- "$uninstall_source"); uninstaller_sha=${uninstaller_sha%% *}
+  assert_contains "$manifest" '"schema_version": "sop-geo-001-install-manifest-v1"' || return 1
+  assert_contains "$manifest" '"install_scope": "user"' || return 1
+  assert_contains "$manifest" '"launcher_path": ".local/bin/SOP-GEO-001"' || return 1
+  assert_contains "$manifest" '"engine_path": ".local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R"' || return 1
+  assert_contains "$manifest" "$launcher_sha" || return 1
+  assert_contains "$manifest" "$engine_sha" || return 1
+  assert_contains "$manifest" "$uninstaller_sha"
+}
+
+test_install_does_not_modify_profiles_or_data() {
+  local case_dir home_dir bundle profile_before
+  case_dir=$(new_case_dir preserve-user-state)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  profile_before="$case_dir/profile.before"
+  mkdir -p -- "$home_dir/Lab_Project" "$home_dir/R/library" "$home_dir/.local/share/OTHER-SOP"
+  printf 'profile sentinel\n' > "$home_dir/.bashrc"
+  printf 'analysis sentinel\n' > "$home_dir/Lab_Project/keep.txt"
+  printf 'R sentinel\n' > "$home_dir/R/library/keep.txt"
+  printf 'other SOP sentinel\n' > "$home_dir/.local/share/OTHER-SOP/keep.txt"
+  cp -- "$home_dir/.bashrc" "$profile_before"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  assert_bytes "$profile_before" "$home_dir/.bashrc" || return 1
+  assert_contains "$home_dir/Lab_Project/keep.txt" 'analysis sentinel' || return 1
+  assert_contains "$home_dir/R/library/keep.txt" 'R sentinel' || return 1
+  assert_contains "$home_dir/.local/share/OTHER-SOP/keep.txt" 'other SOP sentinel' || return 1
+  assert_contains "$case_dir/install.stderr" "export PATH=\"$home_dir/.local/bin:\$PATH\""
+}
+
+test_repeat_install_is_idempotent() {
+  local case_dir home_dir bundle first_inode second_inode fake_bin stdout_file stderr_file status
+  case_dir=$(new_case_dir repeat-install)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/fake-bin"
+  stdout_file="$case_dir/repeat.stdout"
+  stderr_file="$case_dir/repeat.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  first_inode=$(stat -c '%i' "$home_dir/$launcher_relative") || return 1
+  invoke_install "$bundle" "$home_dir" "$fake_bin" "$case_dir" "$stdout_file" "$stderr_file"
+  status=$?
+  second_inode=$(stat -c '%i' "$home_dir/$launcher_relative") || return 1
+  assert_status 0 "$status" || return 1
+  [[ $first_inode == "$second_inode" ]] || fail_with 'repeat install overwrote the launcher' || return 1
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.0 is already installed and verified.'
+}
+
+test_conflicting_launcher_stops_before_writes() {
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file status
+  case_dir=$(new_case_dir launcher-conflict)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/fake-bin"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  mkdir -p -- "$home_dir/.local/bin"
+  printf 'different launcher\n' > "$home_dir/$launcher_relative"
+  copy_bundle "$bundle"
+  prepare_fake_rscript "$fake_bin"
+  invoke_install "$bundle" "$home_dir" "$fake_bin" "$case_dir" "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: existing installation file has different content' || return 1
+  assert_contains "$home_dir/$launcher_relative" 'different launcher' || return 1
+  assert_absent "$home_dir/$engine_relative"
+}
+
+test_conflicting_engine_stops_before_writes() {
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file status engine
+  case_dir=$(new_case_dir engine-conflict)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/fake-bin"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  engine="$home_dir/$engine_relative"
+  mkdir -p -- "$(dirname -- "$engine")"
+  printf 'different engine\n' > "$engine"
+  copy_bundle "$bundle"
+  prepare_fake_rscript "$fake_bin"
+  invoke_install "$bundle" "$home_dir" "$fake_bin" "$case_dir" "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: existing installation file has different content' || return 1
+  assert_absent "$home_dir/$launcher_relative"
+  assert_contains "$engine" 'different engine'
+}
+
+test_conflicting_uninstaller_stops_before_writes() {
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file status uninstaller
+  case_dir=$(new_case_dir uninstaller-conflict)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/fake-bin"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  uninstaller="$home_dir/$uninstaller_relative"
+  mkdir -p -- "$(dirname -- "$uninstaller")"
+  printf 'different uninstaller\n' > "$uninstaller"
+  copy_bundle "$bundle"
+  prepare_fake_rscript "$fake_bin"
+  invoke_install "$bundle" "$home_dir" "$fake_bin" "$case_dir" "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: existing installation file has different content' || return 1
+  assert_absent "$home_dir/$launcher_relative" || return 1
+  assert_absent "$home_dir/$engine_relative" || return 1
+  assert_contains "$uninstaller" 'different uninstaller'
+}
+
+test_conflicting_manifest_stops_before_writes() {
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file status manifest
+  case_dir=$(new_case_dir manifest-conflict)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/fake-bin"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  manifest="$home_dir/$manifest_relative"
+  mkdir -p -- "$(dirname -- "$manifest")"
+  printf '{"different":true}\n' > "$manifest"
+  copy_bundle "$bundle"
+  prepare_fake_rscript "$fake_bin"
+  invoke_install "$bundle" "$home_dir" "$fake_bin" "$case_dir" "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: existing installation file has different content' || return 1
+  assert_absent "$home_dir/$launcher_relative" || return 1
+  assert_absent "$home_dir/$engine_relative" || return 1
+  assert_contains "$manifest" '"different":true'
+}
+
+test_symlink_destination_is_rejected() {
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file status sentinel
+  case_dir=$(new_case_dir symlink-conflict)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/fake-bin"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  sentinel="$case_dir/outside"
+  mkdir -p -- "$home_dir/.local/bin"
+  printf 'outside sentinel\n' > "$sentinel"
+  ln -s -- "$sentinel" "$home_dir/$launcher_relative"
+  copy_bundle "$bundle"
+  prepare_fake_rscript "$fake_bin"
+  invoke_install "$bundle" "$home_dir" "$fake_bin" "$case_dir" "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: existing installation path is not a regular non-symlink file' || return 1
+  assert_contains "$sentinel" 'outside sentinel' || return 1
+  assert_absent "$home_dir/$engine_relative"
+}
+
+test_cancelled_uninstall_preserves_installation() {
+  local case_dir home_dir bundle stdout_file stderr_file status
+  case_dir=$(new_case_dir uninstall-cancel)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  invoke_uninstall_launcher "$home_dir" n "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 0 "$status" || return 1
+  assert_file "$home_dir/$launcher_relative" || return 1
+  assert_file "$home_dir/$engine_relative" || return 1
+  assert_contains "$stdout_file" 'Uninstall cancelled.'
+}
+
+test_eof_uninstall_preserves_installation() {
+  local case_dir home_dir bundle stdout_file stderr_file status
+  case_dir=$(new_case_dir uninstall-eof)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  invoke_uninstall_launcher "$home_dir" '<EOF>' "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 0 "$status" || return 1
+  assert_file "$home_dir/$launcher_relative" || return 1
+  assert_contains "$stdout_file" 'Uninstall cancelled.'
+}
+
+test_confirmed_uninstall_removes_only_program() {
+  local case_dir home_dir bundle stdout_file stderr_file status
+  case_dir=$(new_case_dir uninstall-success)
+  home_dir="$case_dir/home with spaces"
+  bundle="$case_dir/release with spaces/$bundle_name"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  mkdir -p -- "$home_dir/Lab_Project" "$home_dir/R/library" "$home_dir/.local/share/OTHER-SOP"
+  printf 'analysis\n' > "$home_dir/Lab_Project/keep.txt"
+  printf 'R package\n' > "$home_dir/R/library/keep.txt"
+  printf 'other SOP\n' > "$home_dir/.local/share/OTHER-SOP/keep.txt"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 0 "$status" || return 1
+  assert_absent "$home_dir/$launcher_relative" || return 1
+  assert_absent "$home_dir/$engine_relative" || return 1
+  assert_absent "$home_dir/$uninstaller_relative" || return 1
+  assert_absent "$home_dir/$manifest_relative" || return 1
+  assert_contains "$home_dir/Lab_Project/keep.txt" 'analysis' || return 1
+  assert_contains "$home_dir/R/library/keep.txt" 'R package' || return 1
+  assert_contains "$home_dir/.local/share/OTHER-SOP/keep.txt" 'other SOP' || return 1
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.0 uninstalled.'
+}
+
+test_uninstall_works_without_engine_or_rscript() {
+  local case_dir home_dir bundle stdout_file stderr_file status no_r_bin
+  case_dir=$(new_case_dir uninstall-no-engine-r)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  no_r_bin="$case_dir/no-r-bin"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  rm -- "$home_dir/$engine_relative"
+  prepare_no_r_path "$no_r_bin" bash sha256sum rm rmdir || return 1
+  invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file" "$no_r_bin"
+  status=$?
+  assert_status 0 "$status" || return 1
+  assert_absent "$home_dir/$launcher_relative" || return 1
+  assert_absent "$home_dir/$uninstaller_relative" || return 1
+  assert_absent "$home_dir/$manifest_relative"
+}
+
+test_uninstall_hash_mismatch_stops_before_delete() {
+  local case_dir home_dir bundle stdout_file stderr_file status
+  case_dir=$(new_case_dir uninstall-hash-mismatch)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  printf '\nmodified\n' >> "$home_dir/$engine_relative"
+  invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: installed file identity does not match the installation manifest' || return 1
+  assert_file "$home_dir/$launcher_relative" || return 1
+  assert_file "$home_dir/$uninstaller_relative" || return 1
+  assert_file "$home_dir/$manifest_relative"
+}
+
+test_changed_uninstaller_detected_by_fallback() {
+  local case_dir home_dir bundle stdout_file stderr_file status
+  case_dir=$(new_case_dir changed-uninstaller)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  printf '\nmodified\n' >> "$home_dir/$uninstaller_relative"
+  printf 'y\n' | env HOME="$home_dir" PATH="$PATH" bash "$bundle/uninstall.sh" \
+    > "$stdout_file" 2> "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: installed file identity does not match the installation manifest' || return 1
+  assert_file "$home_dir/$launcher_relative"
+}
+
+test_malformed_manifest_stops_before_delete() {
+  local case_dir home_dir bundle stdout_file stderr_file status manifest
+  case_dir=$(new_case_dir malformed-manifest)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  manifest="$home_dir/$manifest_relative"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  sed -i 's/"product": "SOP-GEO-001"/"product": "ALTERED"/' "$manifest"
+  printf 'y\n' | env HOME="$home_dir" PATH="$PATH" bash "$bundle/uninstall.sh" \
+    > "$stdout_file" 2> "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: installation manifest is invalid or unsupported' || return 1
+  assert_file "$home_dir/$launcher_relative" || return 1
+  assert_file "$home_dir/$engine_relative"
+}
+
+test_emergency_bundle_uninstaller_without_launcher() {
+  local case_dir home_dir bundle stdout_file stderr_file status
+  case_dir=$(new_case_dir emergency-uninstall)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  rm -- "$home_dir/$launcher_relative"
+  printf 'y\n' | env HOME="$home_dir" PATH="$PATH" bash "$bundle/uninstall.sh" \
+    > "$stdout_file" 2> "$stderr_file"
+  status=$?
+  assert_status 0 "$status" || return 1
+  assert_absent "$home_dir/$engine_relative" || return 1
+  assert_absent "$home_dir/$uninstaller_relative" || return 1
+  assert_absent "$home_dir/$manifest_relative"
+}
+
+test_uninstaller_has_no_recursive_delete() {
+  if grep -En -- 'rm[[:space:]]+(-[^[:space:]]*r|--recursive)|rm[[:space:]]+-rf|rm[[:space:]]+-fr' \
+      "$uninstall_source" > "$test_root/recursive-delete.matches"; then
+    fail_with 'uninstaller contains a recursive delete command'
+    return 1
+  fi
+  return 0
+}
+
+test_default_runner_includes_stage2c_installation_suite() {
+  grep -Fq 'bash tests/run_current_installation_contract_tests.sh' \
+    "$repo_root/tests/run_all_offline_tests.sh" || \
+    fail_with 'default offline runner does not execute the installation suite'
+}
+
+record_case 'Stage 2C sources exist and current test entry points are snapshot-portable' test_stage2c_sources_exist
+if [[ $fail_count -eq 0 ]]; then
+  record_case 'release bundle builds offline' build_fixture_bundle
+fi
+if [[ -n $bundle_root && -d $bundle_root ]]; then
+  record_case 'release bundle has the exact user-facing inventory' test_bundle_exact_inventory
+  record_case 'release bundle internal checksums verify' test_bundle_checksums
+  record_case 'release bundle payloads preserve approved source bytes' test_bundle_payload_identity
+  record_case 'release manifest exactly matches the approved content' test_release_manifest_identity
+  record_case 'tar asset inventory and external SHA-256 verify' test_archive_inventory_and_external_hash
+  record_case 'release tar asset is reproducible' test_reproducible_archive
+  record_case 'installer rejects an unset HOME' test_install_home_unset
+  record_case 'installer requires Rscript before writing' test_install_requires_rscript_before_writes
+  record_case 'installer rejects a changed release payload' test_install_rejects_changed_bundle
+  record_case 'clean install preserves layout, modes and identities' test_clean_install_layout_modes_and_identity
+  record_case 'installed manifest records fixed paths and hashes' test_install_manifest_contract
+  record_case 'install preserves profiles, analysis data, R and sibling SOPs' test_install_does_not_modify_profiles_or_data
+  record_case 'repeat install is verified and non-overwriting' test_repeat_install_is_idempotent
+  record_case 'conflicting launcher stops before any write' test_conflicting_launcher_stops_before_writes
+  record_case 'conflicting engine stops before any write' test_conflicting_engine_stops_before_writes
+  record_case 'conflicting uninstaller stops before any write' test_conflicting_uninstaller_stops_before_writes
+  record_case 'conflicting install manifest stops before any write' test_conflicting_manifest_stops_before_writes
+  record_case 'symlink destination is rejected without following it' test_symlink_destination_is_rejected
+  record_case 'negative uninstall confirmation preserves installation' test_cancelled_uninstall_preserves_installation
+  record_case 'EOF uninstall confirmation preserves installation' test_eof_uninstall_preserves_installation
+  record_case 'confirmed uninstall removes only SOP program files' test_confirmed_uninstall_removes_only_program
+  record_case 'uninstall works after engine and Rscript are absent' test_uninstall_works_without_engine_or_rscript
+  record_case 'installed-file hash mismatch blocks every deletion' test_uninstall_hash_mismatch_stops_before_delete
+  record_case 'fallback uninstaller detects changed installed uninstaller' test_changed_uninstaller_detected_by_fallback
+  record_case 'malformed install manifest blocks every deletion' test_malformed_manifest_stops_before_delete
+  record_case 'bundle uninstaller recovers from missing launcher' test_emergency_bundle_uninstaller_without_launcher
+fi
+record_case 'uninstaller contains no recursive deletion' test_uninstaller_has_no_recursive_delete
+record_case 'default offline runner includes Stage 2C suite' test_default_runner_includes_stage2c_installation_suite
+
+printf '\nStage 2C installation contracts: %d passed, %d failed\n' "$pass_count" "$fail_count"
+
+if [[ $fail_count -ne 0 ]]; then
+  exit 1
+fi

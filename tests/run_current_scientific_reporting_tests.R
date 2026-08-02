@@ -15,7 +15,7 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE <- normalizePath("SOP_GEO_001_v0.6.6.R", mustWork = TRUE)
+CANDIDATE <- normalizePath("SOP_GEO_001_v0.7.0.R", mustWork = TRUE)
 FIXTURE_ROOT <- file.path("tests", "fixtures", "annotation_reference")
 HUMAN_FIXTURE <- file.path(
   FIXTURE_ROOT, "ensembl110_human_gene_crosswalk_fixture.tsv"
@@ -934,11 +934,15 @@ run_test(
     second_expression$payload$expr <- rbind(
       expression_matrix, expr_f3 = c(3, 4, 5)
     )
-    expect_error(
+    two_eligible_error <- expect_error(
       function() science$choose_geo_object(
         list(expression_object, second_expression)
       ),
       "Two eligible expression objects were not stopped."
+    )
+    expect_true(
+      inherits(two_eligible_error, "sop_geo_scientific_review_stop"),
+      "Two eligible expression objects did not require structured Review."
     )
     unresolved_object <- make_expression_object(
       expression_matrix,
@@ -959,19 +963,27 @@ run_test(
       "unresolved",
       "Incomplete assay evidence was not kept unresolved."
     )
-    expect_error(
+    unresolved_error <- expect_error(
       function() science$choose_geo_object(
         list(expression_object, unresolved_object)
       ),
       "An unresolved object was silently discarded."
     )
+    expect_true(
+      inherits(unresolved_error, "sop_geo_scientific_review_stop"),
+      "Eligible plus unresolved expression evidence did not require Review."
+    )
     second_methylation <- methylation_object
     second_methylation$payload$platform_id <- "PLATFORM_METH_E"
-    expect_error(
+    unsupported_error <- expect_error(
       function() science$choose_geo_object(
         list(methylation_object, second_methylation)
       ),
       "Multiple unsupported objects produced an expression selection."
+    )
+    expect_true(
+      !inherits(unsupported_error, "sop_geo_scientific_review_stop"),
+      "Explicitly unsupported non-expression objects were classified as Review."
     )
     expect_identical(
       science$choose_geo_object(list(expression_object)),

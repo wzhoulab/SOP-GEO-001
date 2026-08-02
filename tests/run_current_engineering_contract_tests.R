@@ -13,12 +13,12 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE_NAME <- "SOP_GEO_001_v0.6.6.R"
+CANDIDATE_NAME <- "SOP_GEO_001_v0.7.0.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
-EXPECTED_VERSION <- "0.6.6"
-EXPECTED_LINE_COUNT <- 13402L
+EXPECTED_VERSION <- "0.7.0"
+EXPECTED_LINE_COUNT <- 13553L
 EXPECTED_SHA256 <-
-  "4e15eaf98bc74d5dc8754e5bb0037d5698069e443eabc5936cdd0823eb1217f6"
+  "de2ab105b78fae9173b37236af449feda24ae0be533ace909d9fbec338541695"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -297,7 +297,7 @@ copy_bundle_downloader <- function(bundle_path, counter = NULL) {
   }
 }
 
-run_test("current release parses and sources without side effects", function() {
+run_test("current candidate parses and sources without side effects", function() {
   parsed_candidate <- parse(CANDIDATE)
   expect_true(length(parsed_candidate) > 0L, "Candidate parsed to no expressions.")
   expect_identical(source_output, character(), "Sourcing wrote stdout.")
@@ -310,20 +310,20 @@ run_test("current release parses and sources without side effects", function() {
   )
   expect_identical(
     length(readLines(CANDIDATE, warn = FALSE)), EXPECTED_LINE_COUNT,
-    "Formal candidate line count changed."
+    "Formal release candidate line count changed."
   )
   expect_identical(
     sha256_path(CANDIDATE), EXPECTED_SHA256,
-    "Formal candidate SHA-256 changed."
+    "Formal release candidate SHA-256 changed."
   )
   repository_version <- readLines("VERSION", warn = FALSE)
   expect_identical(
     repository_version, EXPECTED_VERSION,
-    "VERSION does not match the formal candidate."
+    "VERSION does not match the formal release candidate."
   )
   expect_true(
     !grepl("-dev", api$PIPELINE_VERSION, fixed = TRUE),
-    "Formal candidate retains a development runtime identity."
+    "Formal release candidate retains a development runtime suffix."
   )
   collect_paste0_calls <- function(node) {
     if (!is.call(node) && !is.expression(node) && !is.pairlist(node)) {
@@ -389,6 +389,205 @@ run_test("current release parses and sources without side effects", function() {
   )
 })
 
+run_test("stage logger mirrors one unnumbered stage to the run log and stderr", function() {
+  stage_api <- new.env(parent = environment(api$main))
+  stage_assignments <- Filter(
+    function(expr) {
+      is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
+        identical(as.character(expr[[2L]]), "log_stage")
+    },
+    main_expressions
+  )
+  expect_identical(
+    length(stage_assignments), 1L,
+    "Expected exactly one main-local log_stage helper."
+  )
+
+  terminal_path <- tempfile("current_stage_stderr_")
+  on.exit(unlink(terminal_path, force = TRUE), add = TRUE)
+  terminal_connection <- file(terminal_path, open = "wt")
+  terminal_open <- TRUE
+  on.exit({
+    if (isTRUE(terminal_open)) close(terminal_connection)
+  }, add = TRUE)
+  stage_api$console_stderr <- terminal_connection
+  logged <- NULL
+  stage_api$log_message <- function(level, ...) {
+    logged <<- list(level = level, text = paste0(..., collapse = ""))
+    invisible(NULL)
+  }
+  eval(stage_assignments[[1L]], envir = stage_api)
+
+  stdout <- capture.output(
+    returned <- stage_api$log_stage("Synthetic stage...")
+  )
+  close(terminal_connection)
+  terminal_open <- FALSE
+  expected <- "[STAGE] Synthetic stage..."
+  expect_identical(stdout, character(), "Stage logger wrote stdout.")
+  expect_identical(returned, expected, "Stage logger return value changed.")
+  expect_identical(
+    logged, list(level = "INFO", text = expected),
+    "Stage logger did not write the exact stage line to the run log."
+  )
+  expect_identical(
+    readLines(terminal_path, warn = FALSE), expected,
+    "Stage logger did not write the exact stage line to original stderr."
+  )
+})
+
+run_test("coarse stage call sites follow the real successful control flow", function() {
+  candidate_lines <- readLines(CANDIDATE, warn = FALSE)
+  stage_text <- c(
+    source = "Discovering and validating expression sources...",
+    mapping = "Verifying sample mapping...",
+    annotation = "Resolving feature annotation...",
+    scale = "Determining expression scale and gene-level applicability...",
+    output = "Writing, validating, and publishing outputs..."
+  )
+  stage_lines <- vapply(stage_text, function(text) {
+    hits <- grep(
+      paste0('log_stage("', text, '")'),
+      candidate_lines, fixed = TRUE
+    )
+    expect_identical(
+      length(hits), 1L,
+      paste0("Expected exactly one stage call for: ", text)
+    )
+    hits[[1L]]
+  }, integer(1))
+  expect_true(
+    identical(unname(stage_lines), sort(unname(stage_lines))),
+    "Stage calls are duplicated, inverted or out of control-flow order."
+  )
+
+  line_of <- function(text) {
+    hits <- grep(text, candidate_lines, fixed = TRUE)
+    expect_identical(
+      length(hits), 1L,
+      paste0("Expected one stage-boundary anchor: ", text)
+    )
+    hits[[1L]]
+  }
+  expect_true(
+    stage_lines[["source"]] <
+      line_of("get_geo_series_objects(gse_id, dirs$source)"),
+    "Source stage no longer precedes GEO source discovery."
+  )
+  expect_true(
+    stage_lines[["mapping"]] > line_of(
+      'if (anyDuplicated(colnames(expr))) stop("Expression matrix contains duplicate sample column names.")'
+    ) &&
+      stage_lines[["mapping"]] <
+        line_of("sample_mapping <- build_sample_mapping("),
+    "Mapping stage is outside the final selected-matrix mapping boundary."
+  )
+  expect_true(
+    stage_lines[["annotation"]] >
+      line_of('failure_context$sample_mapping_status <- "COMPLETE"') &&
+      stage_lines[["annotation"]] <
+        line_of("annotation_result <- standardize_annotation("),
+    "Annotation stage is not gated by a complete sample mapping."
+  )
+  scale_class_lines <- grep(
+    "scale_class <- classify_expression_scale(",
+    candidate_lines, fixed = TRUE
+  )
+  expect_true(
+    length(scale_class_lines) >= 1L &&
+      stage_lines[["scale"]] >
+        line_of("annotation_std <- annotation_resolution$annotation") &&
+      all(stage_lines[["scale"]] < scale_class_lines),
+    "Scale stage no longer follows annotation resolution."
+  )
+  expect_true(
+    stage_lines[["output"]] >
+      line_of('failure_context$gene_level_status <- gene_machine_status') &&
+      stage_lines[["output"]] < line_of("primary_output_paths <- c("),
+    "Output stage is outside the write/validate/publish boundary."
+  )
+
+  expect_true(
+    !any(grepl(
+      "\\[(STEP|STAGE) [0-9]+/[0-9]+\\]", candidate_lines,
+      perl = TRUE
+    )),
+    "Production code contains a numbered progress fraction."
+  )
+  expect_identical(
+    length(grep("log_stage\\(", candidate_lines)), 5L,
+    "Production code contains an unexpected number of stage calls."
+  )
+})
+
+run_test("fixed home output root and off-home analysis preflight are enforced", function() {
+  home_directory <- normalizePath(
+    path.expand("~"), winslash = "/", mustWork = TRUE
+  )
+  expect_identical(
+    api$LAB_PROJECT_ROOT, file.path(path.expand("~"), "Lab_Project"),
+    "LAB_PROJECT_ROOT is not fixed under the current user home."
+  )
+
+  off_home_root <- tempfile("current_cli_off_home_")
+  dir.create(off_home_root)
+  previous <- getwd()
+  on.exit({
+    setwd(previous)
+    unlink(off_home_root, recursive = TRUE, force = TRUE)
+  }, add = TRUE)
+  setwd(off_home_root)
+  off_home_directory <- normalizePath(
+    getwd(), winslash = "/", mustWork = TRUE
+  )
+  expect_true(
+    !identical(off_home_directory, home_directory),
+    "Off-home CLI fixture unexpectedly resolved to the user home."
+  )
+  tree_before <- list.files(
+    ".", all.files = TRUE, recursive = TRUE,
+    include.dirs = TRUE, no.. = TRUE
+  )
+  runner_calls <- 0L
+  diagnostic <- capture.output(
+    status <- api$cli_entry(
+      "GSE31056",
+      runner = function(...) runner_calls <<- runner_calls + 1L
+    ),
+    type = "message"
+  )
+  tree_after <- list.files(
+    ".", all.files = TRUE, recursive = TRUE,
+    include.dirs = TRUE, no.. = TRUE
+  )
+  setwd(previous)
+
+  expect_identical(status, 2L, "Off-home analysis status is not a CLI error.")
+  expect_identical(runner_calls, 0L, "Off-home analysis invoked the runner.")
+  expect_identical(
+    tree_after, tree_before,
+    "Off-home analysis changed the current-directory file tree."
+  )
+  expect_identical(
+    tree_after, character(),
+    "Off-home analysis created a lock, staging, retained failure or other file."
+  )
+  expect_true(
+    !dir.exists(file.path(off_home_root, "Lab_Project")),
+    "Off-home analysis created Lab_Project in the current directory."
+  )
+  expect_identical(
+    diagnostic,
+    c(
+      "ERROR: SOP-GEO-001 analysis runs must be started from the home directory.",
+      paste0("Current directory: ", off_home_directory),
+      paste0("Required directory: ", home_directory),
+      "Run 'cd ~' and retry."
+    ),
+    "Off-home analysis diagnostic changed."
+  )
+})
+
 run_test("current CLI help/version and invalid argument statuses are stable", function() {
   help_output <- capture.output(help_status <- api$cli_entry(
     "--help", runner = function(...) fail("Help called the runner.")
@@ -397,14 +596,80 @@ run_test("current CLI help/version and invalid argument statuses are stable", fu
     "--version", runner = function(...) fail("Version called the runner.")
   ))
   expect_identical(help_status, 0L, "--help status changed.")
+  required_help_lines <- c(
+    "SOP-GEO-001",
+    "Purpose:",
+    paste0(
+      "  Retrieve and organize processed bulk gene-expression data from one ",
+      "NCBI GEO Series."
+    ),
+    paste0(
+      "  Raw FASTQ/SRA download and downstream statistical analysis are ",
+      "not included."
+    ),
+    "  SOP-GEO-001 GSEXXXXX",
+    "Run one dataset:",
+    "  Submit exactly one GSE accession per run.",
+    "Run outcomes:",
+    "  SUCCESS",
+    "    A complete final project was published.",
+    "    Open the path printed after \"Final project:\".",
+    "      ~/Lab_Project/Public_GEO/<GSE_ACCESSION>/",
+    "      1. Confirm that the project root contains SUCCESS.",
+    "      2. Open README.md.",
+    "      3. Read Run Summary.",
+    "      4. Read Review Notes.",
+    "      5. Locate the files listed under Primary Outputs.",
+    "      6. Read Applicable Limitations.",
+    "  STOPPED_FOR_REVIEW",
+    "    No final project was published.",
+    "    Next step: SOP-GEO-001 --doctor",
+    "  FAILED",
+    "    If a retained run was reported, run SOP-GEO-001 --doctor.",
+    "    Otherwise retain the terminal error and contact the maintainer."
+  )
+  for (line in required_help_lines) {
+    expect_true(
+      any(help_output == line),
+      paste0("--help omitted approved runtime guidance: ", line)
+    )
+  }
   expect_true(
-    any(grepl(CANDIDATE_NAME, help_output, fixed = TRUE)),
-    "--help omitted the current filename."
+    !any(help_output == "Successful results:"),
+    "--help retained a separate Successful results section."
+  )
+  success_index <- match("  SUCCESS", help_output)
+  location_index <- match(
+    "      ~/Lab_Project/Public_GEO/<GSE_ACCESSION>/", help_output
+  )
+  review_index <- match("  STOPPED_FOR_REVIEW", help_output)
+  expect_true(
+    success_index < location_index && location_index < review_index,
+    "Successful-result location is not nested under the SUCCESS outcome."
   )
   expect_identical(version_status, 0L, "--version status changed.")
   expect_identical(
     version_output, paste("SOP-GEO-001", EXPECTED_VERSION),
     "--version identity changed."
+  )
+  no_argument_diagnostic <- capture.output(
+    no_argument_status <- api$cli_entry(
+      character(), runner = function(...) fail("Invalid CLI called runner.")
+    ),
+    type = "message"
+  )
+  expect_identical(no_argument_status, 2L, "No-argument status changed.")
+  expect_identical(
+    no_argument_diagnostic,
+    c(
+      "ERROR: Exactly one GSE accession is required.",
+      "Run with --help for usage."
+    ),
+    "No-argument usage diagnostic changed."
+  )
+  expect_true(
+    !any(grepl("Next step:", no_argument_diagnostic, fixed = TRUE)),
+    "Usage error displayed a Doctor hint."
   )
   invalid <- list(
     character(), c("GSE1", "extra"), "GSM31056",
@@ -425,39 +690,69 @@ run_test("current CLI help/version and invalid argument statuses are stable", fu
   }
 })
 
-run_test("normalized valid accession reaches a fake runner once and errors propagate", function() {
+run_test("normalized valid accession consumes SUCCESS once and errors propagate", function() {
+  home_directory <- normalizePath(
+    path.expand("~"), winslash = "/", mustWork = TRUE
+  )
+  previous <- setwd(home_directory)
+  on.exit(setwd(previous), add = TRUE)
+  home_lab_project <- file.path(home_directory, "Lab_Project")
+  home_lab_project_existed <- dir.exists(home_lab_project)
+
   received <- character()
-  status <- api$cli_entry(
-    "  gSe31056  ",
-    runner = function(gse_id) received <<- c(received, gse_id)
+  final_path <- tempfile("current_cli_success_final_")
+  success_stdout <- capture.output(
+    success_stderr <- capture.output(
+      status <- api$cli_entry(
+        "  gSe31056  ",
+        runner = function(gse_id) {
+          received <<- c(received, gse_id)
+          list(project_dir = final_path, run_status = "SUCCESS")
+        }
+      ),
+      type = "message"
+    ),
+    type = "output"
   )
   expect_identical(status, 0L, "Valid fake-runner status changed.")
   expect_identical(received, "GSE31056", "Valid accession normalization changed.")
-
-  run_root <- tempfile("current_cli_error_")
-  dir.create(run_root)
-  on.exit(unlink(run_root, recursive = TRUE, force = TRUE), add = TRUE)
-  previous <- setwd(run_root)
-  error_calls <- 0L
-  error <- tryCatch(
-    api$cli_entry(
-      "GSE31056",
-      runner = function(gse_id) {
-        error_calls <<- error_calls + 1L
-        stop("FAKE_RUNNER_SENTINEL")
-      }
+  expect_identical(
+    success_stdout,
+    c(
+      "[SUCCESS] SOP-GEO-001 completed successfully.",
+      paste0("Final project: ", final_path)
     ),
-    error = identity
+    "SUCCESS final diagnostic changed."
   )
-  setwd(previous)
+  expect_identical(success_stderr, character(), "SUCCESS wrote stderr.")
+
+  error_calls <- 0L
+  error_stdout <- capture.output(
+    error_stderr <- capture.output(
+      error <- tryCatch(
+        api$cli_entry(
+          "GSE31056",
+          runner = function(gse_id) {
+            error_calls <<- error_calls + 1L
+            stop("FAKE_RUNNER_SENTINEL")
+          }
+        ),
+        error = identity
+      ),
+      type = "message"
+    ),
+    type = "output"
+  )
   expect_true(inherits(error, "error"), "Fake-runner error was swallowed.")
   expect_identical(error_calls, 1L, "Fake runner was invoked more than once.")
   expect_true(
     grepl("FAKE_RUNNER_SENTINEL", conditionMessage(error), fixed = TRUE),
     "Fake-runner error message changed."
   )
+  expect_identical(error_stdout, character(), "Runner error wrote stdout.")
+  expect_identical(error_stderr, character(), "Runner error wrote stderr.")
   expect_true(
-    !dir.exists(file.path(run_root, "Lab_Project")),
+    identical(dir.exists(home_lab_project), home_lab_project_existed),
     "Fake-runner error created Lab_Project."
   )
 })
@@ -577,9 +872,15 @@ make_doctor_fixture <- function(
   )
 }
 
-with_test_wd <- function(path, fn) {
-  previous <- setwd(path)
-  on.exit(setwd(previous), add = TRUE)
+with_doctor_failed_root <- function(failed_root, fn) {
+  original_doctor_run <- api$doctor_run
+  on.exit(
+    assign("doctor_run", original_doctor_run, envir = api),
+    add = TRUE
+  )
+  api$doctor_run <- function(...) {
+    original_doctor_run(failed_root = failed_root)
+  }
   fn()
 }
 
@@ -604,8 +905,11 @@ run_test("doctor CLI is exclusive and extra arguments remain CLI errors", functi
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
   make_doctor_fixture(root)
+  failed_root <- file.path(
+    root, "Lab_Project", "Public_GEO", "_runs", "failed"
+  )
   runner_calls <- 0L
-  result <- with_test_wd(root, function() {
+  result <- with_doctor_failed_root(failed_root, function() {
     output <- capture.output(status <- api$cli_entry(
       "--doctor",
       runner = function(...) runner_calls <<- runner_calls + 1L
@@ -634,19 +938,38 @@ run_test("doctor with no failed root exits one and creates nothing", function() 
   root <- tempfile("current_doctor_absent_")
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+  failed_root <- file.path(
+    root, "Lab_Project", "Public_GEO", "_runs", "failed"
+  )
   before <- doctor_tree_snapshot(root)
-  result <- with_test_wd(root, function() {
-    output <- capture.output(status <- api$doctor_run())
-    list(status = status, output = output)
+  runner_calls <- 0L
+  result <- with_doctor_failed_root(failed_root, function() {
+    stdout <- capture.output(
+      stderr <- capture.output(
+        status <- api$cli_entry(
+          "--doctor",
+          runner = function(...) runner_calls <<- runner_calls + 1L
+        ),
+        type = "message"
+      ),
+      type = "output"
+    )
+    list(status = status, stdout = stdout, stderr = stderr)
   })
   expect_identical(result$status, 1L, "Missing failed root did not exit 1.")
+  expect_identical(runner_calls, 0L, "Missing-root Doctor invoked the runner.")
+  expect_identical(result$stderr, character(), "Missing-root Doctor wrote stderr.")
   expect_identical(
     doctor_tree_snapshot(root), before,
     "Doctor created a missing failed root or another file."
   )
   expect_true(
-    any(result$output == "No retained failed run was found."),
+    any(result$stdout == "No retained failed run was found."),
     "Missing-root message changed."
+  )
+  expect_true(
+    !any(grepl("Next step:", result$stdout, fixed = TRUE)),
+    "Missing-root Doctor told the user to run Doctor again."
   )
 })
 
@@ -661,12 +984,15 @@ run_test("doctor selects latest timestamp/PID and never falls back", function() 
     root, run_id = "20260728T130000_pid10",
     manifest_run_id = "20260728T130000_pid999"
   )
+  failed_root <- file.path(
+    root, "Lab_Project", "Public_GEO", "_runs", "failed"
+  )
   Sys.setFileTime(older$run_dir, Sys.time() + 3600)
   Sys.setFileTime(newer$run_dir, Sys.time() - 3600)
-  result <- with_test_wd(root, function() {
-    output <- capture.output(status <- api$doctor_run())
-    list(status = status, output = output)
-  })
+  output <- capture.output(
+    status <- api$doctor_run(failed_root = failed_root)
+  )
+  result <- list(status = status, output = output)
   expect_identical(
     result$status, 1L, "Latest identity conflict did not exit 1."
   )
@@ -690,9 +1016,12 @@ run_test("doctor displays canonical failure handoff and is strictly read-only", 
   dir.create(root)
   on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
   fixture <- make_doctor_fixture(root)
+  failed_root <- file.path(
+    root, "Lab_Project", "Public_GEO", "_runs", "failed"
+  )
   before <- doctor_tree_snapshot(root)
   runner_calls <- 0L
-  result <- with_test_wd(root, function() {
+  result <- with_doctor_failed_root(failed_root, function() {
     output <- capture.output(status <- api$cli_entry(
       "--doctor",
       runner = function(...) runner_calls <<- runner_calls + 1L
@@ -766,10 +1095,13 @@ run_test("doctor tolerates absent README/FAILED and lists only existing support"
     root, create_readme = FALSE, create_failed = FALSE,
     create_log = FALSE, create_inventory = FALSE, create_script = FALSE
   )
-  result <- with_test_wd(root, function() {
-    output <- capture.output(status <- api$doctor_run())
-    list(status = status, output = output)
-  })
+  failed_root <- file.path(
+    root, "Lab_Project", "Public_GEO", "_runs", "failed"
+  )
+  output <- capture.output(
+    status <- api$doctor_run(failed_root = failed_root)
+  )
+  result <- list(status = status, output = output)
   expect_identical(result$status, 0L, "Valid manifest did not complete handoff.")
   expect_true(
     any(result$output ==
@@ -799,16 +1131,173 @@ run_test("doctor tolerates absent README/FAILED and lists only existing support"
   )
 })
 
-run_test("tracked text is LF-only and repository hygiene rejects risky tracked content", function() {
-  # system2 strips NULs on some R builds; use one path per line as tracked
-  # repository paths cannot contain newlines under this repository policy.
-  files <- system2("git", "ls-files", stdout = TRUE)
-  files <- files[file.exists(files)]
-  untracked <- system2(
-    "git", c("ls-files", "--others", "--exclude-standard"), stdout = TRUE
+run_test("fixed-home Doctor lookup is working-directory independent and read-only", function() {
+  original_wd <- getwd()
+  original_lab_project_root <- api$LAB_PROJECT_ROOT
+  fake_home <- tempfile("current_doctor_fake_home_")
+  launch_a <- tempfile("current_doctor_launch_a_")
+  launch_b <- tempfile("current_doctor_launch_b_")
+  missing_launch <- tempfile("current_doctor_missing_launch_")
+  cleanup_roots <- c(fake_home, launch_a, launch_b, missing_launch)
+  for (path in cleanup_roots) dir.create(path)
+  on.exit({
+    setwd(original_wd)
+    api$LAB_PROJECT_ROOT <- original_lab_project_root
+    for (path in cleanup_roots) {
+      unlink(path, recursive = TRUE, force = TRUE)
+    }
+  }, add = TRUE)
+
+  fake_home_normalized <- normalizePath(
+    fake_home, winslash = "/", mustWork = TRUE
   )
-  files <- unique(c(files, untracked[file.exists(untracked)]))
-  expect_true(length(files) > 0L, "No tracked files were found.")
+  real_home_normalized <- normalizePath(
+    path.expand("~"), winslash = "/", mustWork = TRUE
+  )
+  launch_directories <- vapply(
+    c(launch_a, launch_b), normalizePath, character(1),
+    winslash = "/", mustWork = TRUE
+  )
+  expect_true(
+    length(unique(launch_directories)) == 2L,
+    "Doctor launch directories are not independent."
+  )
+  expect_true(
+    all(!startsWith(
+      paste0(launch_directories, "/"),
+      paste0(fake_home_normalized, "/")
+    )),
+    "Doctor launch directory is inside the fake home."
+  )
+
+  api$LAB_PROJECT_ROOT <- file.path(fake_home, "Lab_Project")
+  make_doctor_fixture(
+    fake_home, run_id = "20260728T140000_pid9"
+  )
+  latest <- make_doctor_fixture(
+    fake_home, run_id = "20260728T140000_pid10"
+  )
+  fake_home_before <- doctor_tree_snapshot(fake_home)
+  launch_before <- lapply(
+    c(launch_a, launch_b), doctor_tree_snapshot
+  )
+  runner_calls <- 0L
+  run_default_doctor <- function(start_directory) {
+    previous <- setwd(start_directory)
+    on.exit(setwd(previous), add = TRUE)
+    output <- capture.output(status <- api$cli_entry(
+      c("--doctor"),
+      runner = function(...) runner_calls <<- runner_calls + 1L
+    ))
+    list(status = status, output = output)
+  }
+
+  first <- run_default_doctor(launch_a)
+  second <- run_default_doctor(launch_b)
+  expect_identical(first$status, 0L, "First off-home Doctor lookup did not return success.")
+  expect_identical(second$status, 0L, "Second off-home Doctor lookup did not return success.")
+  expect_identical(
+    second$status, first$status,
+    "Doctor status changed with the launch directory."
+  )
+  expect_identical(
+    second$output, first$output,
+    "Doctor output changed with the launch directory."
+  )
+  key_lines <- c(
+    "Dataset: GSE900401",
+    "Run: 20260728T140000_pid10",
+    "FAILURE REPORT",
+    "TECHNICAL HANDOFF",
+    paste0("Actual error: ", latest$actual_error)
+  )
+  for (line in key_lines) {
+    expect_true(
+      any(first$output == line) && any(second$output == line),
+      paste0("Working-directory-independent Doctor omitted: ", line)
+    )
+  }
+  expect_identical(runner_calls, 0L, "Default Doctor invoked the pipeline runner.")
+  expect_identical(
+    doctor_tree_snapshot(fake_home), fake_home_before,
+    "Default Doctor changed fake-home retained files or contents."
+  )
+  expect_identical(
+    lapply(c(launch_a, launch_b), doctor_tree_snapshot), launch_before,
+    "Default Doctor changed a launch-directory file tree."
+  )
+  for (path in c(launch_a, launch_b)) {
+    expect_true(
+      !dir.exists(file.path(path, "Lab_Project")),
+      "Default Doctor created Lab_Project under a launch directory."
+    )
+  }
+  for (absolute_path in c(fake_home_normalized, real_home_normalized)) {
+    expect_true(
+      !any(grepl(absolute_path, first$output, fixed = TRUE)) &&
+        !any(grepl(absolute_path, second$output, fixed = TRUE)),
+      "Default Doctor exposed a fake or real home absolute path."
+    )
+  }
+
+  missing_project_root <- file.path(
+    fake_home, "missing_project_root", "Lab_Project"
+  )
+  missing_failed_root <- file.path(
+    missing_project_root, "Public_GEO", "_runs", "failed"
+  )
+  api$LAB_PROJECT_ROOT <- missing_project_root
+  fake_home_before_missing <- doctor_tree_snapshot(fake_home)
+  missing_launch_before <- doctor_tree_snapshot(missing_launch)
+  missing_runner_calls_before <- runner_calls
+  missing <- run_default_doctor(missing_launch)
+  expected_missing_reason <- paste0(
+    "No retained failed-run root exists under ",
+    "~/Lab_Project/Public_GEO/_runs/failed."
+  )
+  expect_identical(missing$status, 1L, "Missing fixed-home Doctor root did not exit 1.")
+  expect_identical(
+    runner_calls, missing_runner_calls_before,
+    "Missing-root Doctor invoked the pipeline runner."
+  )
+  expect_true(
+    !dir.exists(missing_failed_root),
+    "Missing fixed-home Doctor root was created."
+  )
+  expect_identical(
+    doctor_tree_snapshot(fake_home), fake_home_before_missing,
+    "Missing-root Doctor changed the fake-home file tree."
+  )
+  expect_identical(
+    doctor_tree_snapshot(missing_launch), missing_launch_before,
+    "Missing-root Doctor changed the launch-directory file tree."
+  )
+  expect_identical(
+    missing$output,
+    c(
+      "SOP-GEO-001 Doctor",
+      "",
+      "No retained failed run was found.",
+      paste0("Reason: ", expected_missing_reason)
+    ),
+    "Missing fixed-home Doctor diagnostic changed."
+  )
+  expect_identical(
+    normalizePath(getwd(), winslash = "/", mustWork = TRUE),
+    normalizePath(original_wd, winslash = "/", mustWork = TRUE),
+    "Doctor tests did not restore the current working directory."
+  )
+})
+
+run_test("snapshot text is LF-only and snapshot hygiene rejects risky content", function() {
+  files <- list.files(
+    ".", recursive = TRUE, all.files = TRUE, full.names = FALSE,
+    include.dirs = FALSE, no.. = TRUE
+  )
+  files <- files[
+    files != ".git" & !startsWith(files, ".git/") & file.exists(files)
+  ]
+  expect_true(length(files) > 0L, "No snapshot files were found.")
   prohibited_dirs <- paste0(
     "/", c(
       "lab_project", "geo_results", "data", "raw_data", "downloads",
@@ -825,23 +1314,23 @@ run_test("tracked text is LF-only and repository hygiene rejects risky tracked c
     if (!any(raw == as.raw(0L))) {
       expect_true(
         !any(raw == as.raw(13L)),
-        paste0("Tracked text contains CR bytes: ", path)
+        paste0("Snapshot text contains CR bytes: ", path)
       )
     }
     lower <- tolower(paste0("/", path, "/"))
     expect_true(
       !any(vapply(prohibited_dirs, grepl, logical(1), x = lower, fixed = TRUE)),
-      paste0("Tracked data/result directory detected: ", path)
+      paste0("Snapshot data/result directory detected: ", path)
     )
     extension <- tolower(tools::file_ext(path))
     expect_true(
       !extension %in% prohibited_extensions,
-      paste0("Tracked raw-data/archive extension detected: ", path)
+      paste0("Snapshot raw-data/archive extension detected: ", path)
     )
     if (file.info(path)$size > 1024^2L) {
       expect_true(
         !any(raw == as.raw(0L)),
-        paste0("Tracked binary exceeds 1 MiB: ", path)
+        paste0("Snapshot binary exceeds 1 MiB: ", path)
       )
     }
   }
@@ -852,19 +1341,19 @@ run_test("tracked text is LF-only and repository hygiene rejects risky tracked c
     "(password|passwd|api[_-]?key|access[_-]?token)[[:space:]]*="
   )
   for (pattern in grep_patterns) {
-    output <- suppressWarnings(system2(
-      "git", c(
-        "grep", "--cached", "-n", "-I", "-E", shQuote(pattern), "--", "."
-      ),
-      stdout = TRUE, stderr = TRUE
-    ))
-    status <- attr(output, "status")
+    matches <- vapply(files, function(path) {
+      raw <- readBin(path, "raw", n = file.info(path)$size)
+      if (any(raw == as.raw(0L))) return(FALSE)
+      text <- readLines(path, warn = FALSE)
+      any(grepl(pattern, text, perl = TRUE))
+    }, logical(1))
     expect_true(
-      is.null(status) || status == 1L,
-      paste0("Repository hygiene scan failed or found risky content: ", pattern)
+      !any(matches),
+      paste0(
+        "Risky snapshot content was found for pattern ", pattern, ": ",
+        paste(files[matches], collapse = ", ")
+      )
     )
-    attributes(output) <- NULL
-    expect_identical(output, character(), "Risky tracked content was found.")
   }
 })
 
@@ -2175,6 +2664,399 @@ make_failure_fixture <- function(accession = "GSE900301") {
   )
 }
 
+run_test(
+  paste0(
+    "structured scientific-review results are explicit, persisted, and ",
+    "nonfatal only after successful record finalization"
+  ),
+  function() {
+    reason <- "Manual scientific review is required."
+    review_error <- api$new_scientific_review_condition(reason)
+    expect_true(
+      inherits(review_error, "sop_geo_scientific_review_stop") &&
+        inherits(review_error, "error") && inherits(review_error, "condition"),
+      "Scientific Review condition classes changed."
+    )
+    expect_identical(
+      conditionMessage(review_error), reason,
+      "Scientific Review condition lost its reason."
+    )
+    classification <- api$classify_failure_record(
+      reason, requested_status = NULL, error = review_error
+    )
+    expect_identical(
+      unname(classification[c(
+        "run_status", "failure_stage", "failure_reason_code",
+        "action_required_code"
+      )]),
+      list(
+        "STOPPED_FOR_REVIEW", "SCIENTIFIC_REVIEW",
+        "SCIENTIFIC_REVIEW_REQUIRED", "MANUAL_SCIENTIFIC_REVIEW"
+      ),
+      "Structured Review classification changed."
+    )
+    expect_identical(
+      api$classify_failure_record(
+        reason, requested_status = NULL, error = simpleError(reason)
+      )$run_status,
+      "FAILED",
+      "Review was inferred from ordinary error text."
+    )
+
+    original_main <- api$main
+    original_writer <- api$write_failure_machine_records
+    on.exit({
+      assign("main", original_main, envir = api)
+      assign("write_failure_machine_records", original_writer, envir = api)
+    }, add = TRUE)
+
+    success_calls <- 0L
+    final_path <- tempfile("structured_success_final_")
+    assign("main", function(gse_id, run_context) {
+      success_calls <<- success_calls + 1L
+      final_path
+    }, envir = api)
+    success <- api$execute_pipeline("GSE900501")
+    expect_identical(success_calls, 1L, "Success main was not called once.")
+    expect_identical(
+      success,
+      list(run_status = "SUCCESS", project_dir = final_path),
+      "Success result is not the exact structured contract."
+    )
+    expect_true(!file.exists(final_path), "Success seam created failure records.")
+
+    run_review_main <- function(fixture, counter) {
+      function(gse_id, run_context) {
+        counter$calls <- counter$calls + 1L
+        fixture$context$run_context <- run_context
+        api$prepare_failed_run(
+          fixture$context, close_logging_fn = function() invisible(NULL)
+        )
+        stop(api$new_scientific_review_condition(reason))
+      }
+    }
+    review_fixture <- make_failure_fixture("GSE900502")
+    finalization_fixture <- make_failure_fixture("GSE900503")
+    ordinary_fixture <- make_failure_fixture("GSE900504")
+    cleanup <- c(
+      review_fixture$root, review_fixture$failed, review_fixture$final,
+      finalization_fixture$root, finalization_fixture$failed,
+      finalization_fixture$final, ordinary_fixture$root,
+      ordinary_fixture$failed, ordinary_fixture$final
+    )
+    on.exit(unlink(cleanup, recursive = TRUE, force = TRUE), add = TRUE)
+
+    review_calls <- new.env(parent = emptyenv())
+    review_calls$calls <- 0L
+    assign("main", run_review_main(review_fixture, review_calls), envir = api)
+    review <- api$execute_pipeline("GSE900502")
+    expect_identical(review_calls$calls, 1L, "Review main was not called once.")
+    expect_identical(
+      review,
+      list(
+        run_status = "STOPPED_FOR_REVIEW",
+        project_dir = review_fixture$failed
+      ),
+      "Review did not return the exact retained-project contract."
+    )
+    validated <- api$validate_machine_record_schema(
+      review_fixture$failed, "GSE900502"
+    )
+    expect_identical(
+      validated$run_manifest$run_status, "STOPPED_FOR_REVIEW",
+      "Review manifest status changed."
+    )
+    expect_true(
+      any(validated$qc_summary$status == "REVIEW_REQUIRED"),
+      "Review QC omitted REVIEW_REQUIRED."
+    )
+    expect_identical(
+      validated$run_manifest$action_required_code,
+      "MANUAL_SCIENTIFIC_REVIEW",
+      "Review action code changed."
+    )
+    expect_true(
+      !dir.exists(review_fixture$final),
+      "Structured Review published a final project."
+    )
+
+    finalization_calls <- new.env(parent = emptyenv())
+    finalization_calls$calls <- 0L
+    assign(
+      "main", run_review_main(finalization_fixture, finalization_calls),
+      envir = api
+    )
+    assign(
+      "write_failure_machine_records",
+      function(...) stop("SYNTHETIC_REVIEW_FINALIZATION_FAILURE"),
+      envir = api
+    )
+    finalization_error <- tryCatch(
+      api$execute_pipeline("GSE900503"), error = identity
+    )
+    expect_identical(
+      finalization_calls$calls, 1L,
+      "Finalization-failure main was not called once."
+    )
+    expect_true(
+      inherits(finalization_error, "error"),
+      "Review finalization failure returned as nonfatal Review."
+    )
+
+    assign("write_failure_machine_records", original_writer, envir = api)
+    failure_calls <- 0L
+    assign("main", function(gse_id, run_context) {
+      failure_calls <<- failure_calls + 1L
+      ordinary_fixture$context$run_context <- run_context
+      api$prepare_failed_run(
+        ordinary_fixture$context,
+        close_logging_fn = function() invisible(NULL)
+      )
+      stop("SYNTHETIC_ORDINARY_RUNNER_FAILURE")
+    }, envir = api)
+    failure_messages <- capture.output(
+      ordinary_error <- tryCatch(
+        api$execute_pipeline("GSE900504"), error = identity
+      ),
+      type = "message"
+    )
+    expect_identical(failure_calls, 1L, "Ordinary-failure main was not called once.")
+    expect_true(
+      inherits(ordinary_error, "error") &&
+        !inherits(ordinary_error, "sop_geo_scientific_review_stop"),
+      "Ordinary runner failure was converted to Review."
+    )
+    expect_identical(
+      failure_messages,
+      c(
+        paste0("[FATAL] Failed run retained at: ", ordinary_fixture$failed),
+        "[FATAL] SYNTHETIC_ORDINARY_RUNNER_FAILURE",
+        "Next step: run the same SOP-GEO-001 executable with --doctor."
+      ),
+      "Retained ordinary failure handoff changed."
+    )
+  }
+)
+
+run_test(
+  "CLI consumes structured Review and rejects malformed runner results",
+  function() {
+    previous <- setwd(normalizePath(path.expand("~"), mustWork = TRUE))
+    on.exit(setwd(previous), add = TRUE)
+    invoke_cli <- function(args, runner) {
+      value <- NULL
+      cli_error <- NULL
+      stdout_lines <- capture.output(
+        stderr_lines <- capture.output(
+          tryCatch(
+            value <- api$cli_entry(args, runner = runner),
+            error = function(e) cli_error <<- e
+          ),
+          type = "message"
+        ),
+        type = "output"
+      )
+      list(
+        value = value, error = cli_error,
+        stdout = stdout_lines, stderr = stderr_lines
+      )
+    }
+
+    retained_dir <- tempfile("current_cli_review_retained_")
+    dir.create(retained_dir)
+    writeLines("retained evidence", file.path(retained_dir, "sentinel.txt"))
+    on.exit(unlink(retained_dir, recursive = TRUE, force = TRUE), add = TRUE)
+    retained_before <- doctor_tree_snapshot(retained_dir)
+    review_calls <- 0L
+    review <- invoke_cli("GSE31056", function(gse_id) {
+      review_calls <<- review_calls + 1L
+      list(project_dir = retained_dir, run_status = "STOPPED_FOR_REVIEW")
+    })
+    expect_identical(review_calls, 1L, "Review runner was not called once.")
+    expect_identical(review$value, 3L, "Structured Review did not return 3L.")
+    expect_identical(review$stdout, character(), "Review wrote stdout.")
+    expect_identical(
+      review$stderr,
+      c(
+        paste0(
+          "[REVIEW REQUIRED] SOP-GEO-001 stopped safely for manual ",
+          "scientific review."
+        ),
+        "No final project was published.",
+        paste0("Retained run: ", retained_dir),
+        paste0(
+          "Next step: run the same SOP-GEO-001 executable with --doctor."
+        )
+      ),
+      "Review final diagnostic changed."
+    )
+    expect_identical(
+      doctor_tree_snapshot(retained_dir), retained_before,
+      "Review CLI modified the retained project."
+    )
+
+    malformed <- list(
+      null = NULL,
+      non_list = "SUCCESS",
+      unnamed = list("SUCCESS", retained_dir),
+      missing = list(run_status = "SUCCESS"),
+      duplicate = structure(
+        list("SUCCESS", retained_dir),
+        names = c("run_status", "run_status")
+      ),
+      extra = list(
+        run_status = "SUCCESS", project_dir = retained_dir, extra = TRUE
+      ),
+      status_type = list(run_status = 0L, project_dir = retained_dir),
+      status_length = list(
+        run_status = c("SUCCESS", "SUCCESS"), project_dir = retained_dir
+      ),
+      status_na = list(run_status = NA_character_, project_dir = retained_dir),
+      status_empty = list(run_status = "", project_dir = retained_dir),
+      project_type = list(run_status = "SUCCESS", project_dir = 1L),
+      project_length = list(
+        run_status = "SUCCESS", project_dir = c(retained_dir, retained_dir)
+      ),
+      project_na = list(run_status = "SUCCESS", project_dir = NA_character_),
+      project_empty = list(run_status = "SUCCESS", project_dir = ""),
+      failed = list(run_status = "FAILED", project_dir = retained_dir),
+      unknown = list(run_status = "OTHER", project_dir = retained_dir)
+    )
+    for (case_name in names(malformed)) {
+      calls <- 0L
+      case <- malformed[[case_name]]
+      observed <- invoke_cli("GSE31056", function(gse_id) {
+        calls <<- calls + 1L
+        case
+      })
+      expect_identical(
+        calls, 1L, paste0("Malformed runner call count changed: ", case_name)
+      )
+      expect_true(
+        inherits(observed$error, "error") && grepl(
+          "Internal CLI contract error:", conditionMessage(observed$error),
+          fixed = TRUE
+        ),
+        paste0("Malformed result was not a contract error: ", case_name)
+      )
+      diagnostics <- c(observed$stdout, observed$stderr)
+      expect_true(
+        !any(grepl(
+          "[SUCCESS]", diagnostics, fixed = TRUE
+        )) && !any(grepl("[REVIEW REQUIRED]", diagnostics, fixed = TRUE)),
+        paste0("Malformed result emitted a final diagnostic: ", case_name)
+      )
+      expect_true(
+        !any(grepl("Next step:", diagnostics, fixed = TRUE)),
+        paste0("Malformed result emitted a Doctor hint: ", case_name)
+      )
+    }
+  }
+)
+
+run_test(
+  "structured CLI statuses are process-accurate and success timing is final",
+  function() {
+    process_root <- tempfile("current_cli_process_")
+    fake_home <- file.path(process_root, "home")
+    dir.create(fake_home, recursive = TRUE)
+    harness <- file.path(process_root, "cli_harness.R")
+    on.exit(unlink(process_root, recursive = TRUE, force = TRUE), add = TRUE)
+    writeLines(c(
+      "args <- commandArgs(trailingOnly = TRUE)",
+      "candidate <- normalizePath(args[[1L]], mustWork = TRUE)",
+      "mode <- args[[2L]]",
+      "api <- new.env(parent = globalenv())",
+      "sys.source(candidate, envir = api)",
+      "setwd(path.expand('~'))",
+      "runner <- switch(mode,",
+      "  success = function(gse_id) list(run_status = 'SUCCESS', project_dir = file.path(path.expand('~'), 'final')),",
+      "  review = function(gse_id) list(run_status = 'STOPPED_FOR_REVIEW', project_dir = file.path(path.expand('~'), 'retained')),",
+      "  failure = function(gse_id) stop('PROCESS_RUNNER_FAILURE'),",
+      "  malformed = function(gse_id) NULL,",
+      "  usage = function(gse_id) stop('USAGE_INVOKED_RUNNER')",
+      ")",
+      "cli_args <- if (identical(mode, 'usage')) character() else 'GSE31056'",
+      "status <- api$cli_entry(cli_args, runner = runner)",
+      "quit(save = 'no', status = status, runLast = FALSE)"
+    ), harness)
+    run_process <- function(mode) {
+      output <- suppressWarnings(system2(
+        file.path(R.home("bin"), "Rscript"),
+        c("--vanilla", shQuote(harness), shQuote(CANDIDATE), shQuote(mode)),
+        stdout = TRUE, stderr = TRUE,
+        env = paste0("HOME=", fake_home)
+      ))
+      status <- attr(output, "status")
+      list(status = if (is.null(status)) 0L else status, output = output)
+    }
+    processes <- lapply(
+      c("success", "failure", "usage", "review", "malformed"), run_process
+    )
+    names(processes) <- c(
+      "success", "failure", "usage", "review", "malformed"
+    )
+    expect_identical(
+      vapply(processes, `[[`, integer(1), "status"),
+      c(success = 0L, failure = 1L, usage = 2L, review = 3L, malformed = 1L),
+      "Real Rscript exit statuses changed."
+    )
+    expect_true(
+      any(grepl("PROCESS_RUNNER_FAILURE", processes$failure$output, fixed = TRUE)),
+      "Process runner error was not preserved."
+    )
+    expect_true(
+      !any(grepl("Next step:", processes$failure$output, fixed = TRUE)),
+      "Unretained process failure displayed a Doctor hint."
+    )
+    expect_true(
+      any(grepl(
+        "Internal CLI contract error:", processes$malformed$output,
+        fixed = TRUE
+      )),
+      "Malformed process result did not exit through a contract error."
+    )
+    expect_identical(
+      list.files(fake_home, all.files = TRUE, no.. = TRUE), character(),
+      "CLI process seams created files under the isolated HOME."
+    )
+
+    candidate_lines <- readLines(CANDIDATE, warn = FALSE)
+    expect_true(
+      !any(grepl(
+        'log_message("INFO", "Workflow completed successfully.")',
+        candidate_lines, fixed = TRUE
+      )),
+      "main still claims success before final validation/publication."
+    )
+    prepared <- grep(
+      "Workflow outputs prepared; validating final artifacts.",
+      candidate_lines, fixed = TRUE
+    )
+    inventory <- grep(
+      "artifact_inventory <- build_artifact_inventory(",
+      candidate_lines, fixed = TRUE
+    )
+    publication <- grep(
+      "published <- isTRUE(file.rename(project_dir, final_project_dir))",
+      candidate_lines, fixed = TRUE
+    )
+    expect_true(
+      length(prepared) == 1L && length(inventory) == 1L &&
+        length(publication) == 1L && prepared < inventory &&
+        inventory < publication,
+      "Prepared-output log no longer precedes final validation/publication."
+    )
+    expect_true(
+      grepl(
+        "[SUCCESS] SOP-GEO-001 completed successfully.",
+        paste(deparse(body(api$cli_entry)), collapse = "\n"), fixed = TRUE
+      ),
+      "Final SUCCESS declaration is not owned by cli_entry()."
+    )
+  }
+)
+
 run_test("on-exit failure preparation closes logging once and retains only failed staging", function() {
   fixture <- make_failure_fixture()
   on.exit(unlink(
@@ -2351,6 +3233,10 @@ run_test("outer failure handling invokes main once", function() {
   expect_true(
     any(grepl("EXTERNAL_ACCESS_FAILURE", messages, fixed = TRUE)),
     "Outer failure message lost its classification."
+  )
+  expect_true(
+    !any(grepl("Next step:", messages, fixed = TRUE)),
+    "Failure without a retained run displayed a Doctor hint."
   )
 })
 

@@ -6,12 +6,13 @@ SOP-GEO-001 is internal laboratory research software for retrieving and
 harmonizing processed bulk gene-expression data from NCBI GEO while preserving
 source evidence, sample identity, scientific uncertainty, and run provenance.
 
-## Current v0.6.6 release context
+## Current stable v0.6.6 context
 
 Development, release validation and formal promotion for SOP-GEO-001 v0.6.6
-are complete. The formal executable is `SOP_GEO_001_v0.6.6.R`; the immutable
-annotated `v0.6.6` tag identifies the current Internal Stable Production
-Release. The annotated `v0.6.5` tag remains an immutable historical identity.
+are complete. The formal stable executable is `SOP_GEO_001_v0.6.6.R`; the
+immutable annotated `v0.6.6` tag identifies the current Internal Stable
+Production Release. Earlier annotated release identities, including v0.6.5,
+remain immutable.
 
 The three current offline suites pass 73/73 and the historical identity gate
 passes 9/9 through annotated v0.6.5. Five final real-data regressions reproduced
@@ -27,6 +28,24 @@ positive real-data case for the RNA-seq Series Matrix route. Unresolved source,
 sample, platform or scale identity remains a scientific safe stop. No further
 feature work is planned for the v0.6 series; v0.6.6 closes this development
 series.
+
+## Historical v0.7 Stage 2C usability boundary
+
+The historical `0.7.0-dev` Stage 2C line added local WSL/Linux command-line
+distribution without changing the v0.6.6 scientific contracts. Stage 2A added
+the fixed-engine thin launcher, and Stage 2B added the user-space installer,
+verified uninstaller and deterministic release builder.
+
+Stage 2C removes the disposable `QUICK_START.md` and makes
+`SOP-GEO-001 --help` the lasting installed runtime reference. The help text is
+limited to the SOP purpose, the one-GSE command, the three run outcomes and the
+starting point for successful-result review. Installation training, PATH and
+dependency troubleshooting remain outside the help text. The release bundle
+contains exactly six files, and the only R-engine change is `CLI_USAGE`.
+Current test entry points resolve the project from their script paths and can
+therefore run all `142/142` current contracts from an exported candidate ZIP.
+Historical identity remains a separate `9/9` gate in the authoritative tagged
+Git repository; the candidate ZIP does not duplicate Git tags or objects.
 
 ## v0.6.3 machine-record boundary
 
