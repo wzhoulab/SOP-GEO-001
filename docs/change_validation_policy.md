@@ -13,7 +13,7 @@ full change controls the classification.
 
 ## Permanent release boundaries
 
-- `SOP_GEO_expression_pipeline_v0.4.15.R` and its approved annotated tag,
+- `legacy/SOP_GEO_expression_pipeline_v0.4.15.R` and its approved annotated tag,
   commit, blob, line count, and SHA-256 remain immutable.
 - The annotated `v0.5.0` tag must not be moved, rebuilt, overwritten, or
   deleted.
