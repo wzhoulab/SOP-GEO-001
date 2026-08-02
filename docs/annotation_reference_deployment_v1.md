@@ -2,32 +2,34 @@
 
 ## Scope
 
-SOP-GEO-001 v0.6.0 resolves human and mouse annotation only from immutable
-Ensembl release 110 gene-crosswalk snapshots. Production must not call live
+The formal v0.7.0 implementation retains the v0.6.6 controlled deployment
+behavior for immutable Ensembl release 110 human and mouse gene-crosswalk
+snapshots. Production annotation is snapshot-only: it does not call live
 biomaRt or substitute another Ensembl release.
 
-Complete snapshots are controlled laboratory artifacts and are not stored in
-Git. The repository stores their schema, minimal synthetic fixtures and pinned
-checksums only.
+Complete snapshots are controlled external artifacts and are not stored in
+Git. The repository stores their contract, pinned identities, checksums, and
+minimal synthetic fixtures.
 
-## Standard deployment location
+## Reference location
 
-The standard reference directory is:
+The default reference directory is:
 
 ```text
-<LAB_PROJECT_ROOT>/Reference_Data/annotation/
+~/Lab_Project/Reference_Data/annotation/
 ```
 
-With default settings, `LAB_PROJECT_ROOT` is `~/Lab_Project`. A centrally
-managed location may be selected before starting R with:
+Before starting R, a different directory may be selected with:
 
 ```sh
 export SOP_GEO_ANNOTATION_REFERENCE_ROOT="<REFERENCE_ROOT>"
 ```
 
-The variable must name the directory containing the four artifacts below, not
-its parent. A run records the snapshot identity and artifact-relative filename;
-it must not copy the complete snapshot into the repository.
+The value names the directory containing the four canonical artifacts, not its
+parent. The formal script applies the same inspection, validation, and
+controlled-installation rules to the default and environment-selected roots.
+The selected parent must be writable when installation or replacement is
+needed.
 
 ## Canonical artifacts
 
@@ -38,8 +40,7 @@ ensembl110_mouse_gene_crosswalk.tsv
 ensembl110_mouse_gene_crosswalk.manifest.tsv
 ```
 
-Renaming an artifact is not allowed. Snapshot TSV files are immutable after
-verification.
+Renaming an artifact is not allowed. Verified artifact bytes are immutable.
 
 ## Manifest contract
 
@@ -72,16 +73,52 @@ Pinned identities are:
 | `row_count` | `75739` | `57286` |
 | TSV SHA-256 | `5b9de1572db5cfecedbee00295ab7736e2c313ce209a3b0d2ac2ae67017fc788` | `b3b08ca0b51a66be658d4c93cd817426c50d3568eb0294914f1e41f5822d2d74` |
 
-The production loader checks manifest schema and identity, TSV schema, row
-count, official-symbol authority and TSV SHA-256 before building the keyed
-reference index. A missing snapshot produces the contract-defined
-`missing_snapshot` behavior; an invalid or corrupted present artifact stops.
+The loader verifies manifest schema and identity, manifest SHA-256, TSV schema,
+row count, official-symbol authority, species-compatible identifiers, and TSV
+SHA-256 before building the reference index.
 
-## Deployment verification
+## Controlled automatic installation
+
+The formal implementation pins this bundle:
+
+```text
+URL: https://github.com/wzhoulab/annotation-reference-artifacts/releases/download/annotation-r110-v1/ensembl110_gene_crosswalk_bundle_v1.tar.gz
+SHA-256: 1ea3f03fc2c92bfaf38f0f9b966c7d438711b35ca69a4cc1fc69c05a3d441763
+```
+
+Reference state is handled as follows:
+
+| Observed state | Required behavior |
+|---|---|
+| All four canonical files pass identity and loader validation | Reuse them without downloading or rewriting. |
+| Root is missing or contains no canonical artifacts | Acquire and validate the fixed bundle, then publish the reference. |
+| Root is incomplete, or a canonical-only set fails integrity or loader validation | Replace it only through the same controlled bundle acquisition, complete candidate validation, and publication path. |
+| Root contains unknown extra entries | Stop before downloading or deleting anything; preserve the existing content. |
+| An installation lock already exists, the parent is not writable, or safe replacement/publication cannot be established | Stop without publishing a replacement. |
+| Download, bundle checksum, archive safety, canonical inventory, or either species loader validation fails | Stop and leave no candidate as the active reference. |
+
+Before publication, the implementation:
+
+1. acquires an installation lock in the reference parent;
+2. downloads only the approved bundle through the bounded request path;
+3. verifies the bundle SHA-256;
+4. rejects absolute, nested, duplicate, missing, extra, non-regular, or symlink
+   archive entries;
+5. validates the complete human and mouse snapshots and manifests in a
+   temporary candidate directory; and
+6. publishes the validated candidate by directory rename, then validates the
+   published reference again.
+
+Only roots whose state is recognized as safely replaceable enter the
+replacement path. Unknown content, ambiguous identity, or an inability to
+prove safe replacement is a stop condition.
+
+## Manual deployment and verification
 
 The repository checksum file
-`validation/ensembl110_annotation_snapshot_artifacts.sha256` pins both snapshot
-TSVs and both manifests. From any repository checkout:
+`validation/ensembl110_annotation_snapshot_artifacts.sha256` pins both TSVs
+and both manifests. After placing the four canonical artifacts in the selected
+reference root, verify them from a repository checkout:
 
 ```sh
 repo_root="$(git rev-parse --show-toplevel)"
@@ -90,12 +127,11 @@ reference_root="${SOP_GEO_ANNOTATION_REFERENCE_ROOT:-${HOME}/Lab_Project/Referen
   "${repo_root}/validation/ensembl110_annotation_snapshot_artifacts.sha256")
 ```
 
-All four lines must report `OK`. The manifest `file_sha256` must also equal the
+All four lines must report `OK`. The manifest `file_sha256` must equal the
 corresponding TSV digest, and the number of TSV data rows must equal
-`row_count`. These checks are mandatory before a reference directory is made
-available to production.
+`row_count`. Production repeats the full loader validation before use.
 
-Changing a snapshot, manifest, filename, release, host or checksum requires a
-laboratory maintenance window, complete annotation regression, PI approval and
-a new reference identity. Production fallback to a current/latest reference is
-prohibited.
+Changing a snapshot, manifest, filename, release, host, URL, or checksum
+requires a controlled maintenance window, complete annotation regression, and
+PI approval with a new reference identity. Fallback to a current/latest
+reference or live remote mapping service is prohibited.
