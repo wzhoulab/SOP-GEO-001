@@ -1,4 +1,6 @@
 *.R text eol=lf
+*.sh text eol=lf
+bin/SOP-GEO-001 text eol=lf
 *.md text eol=lf
 *.txt text eol=lf
 *.sha256 text eol=lf

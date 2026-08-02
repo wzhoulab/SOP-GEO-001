@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-# Offline contracts for the Stage 2C user-space installer, uninstaller and
-# private-release bundle. All homes, bundles and payloads are synthetic or
+# Offline contracts for the user-space installer, uninstaller, and release
+# bundle. All homes, bundles, and payloads are synthetic or
 # repository-local; this suite never contacts GitHub or GEO.
 
 set -uo pipefail

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 
-# Offline contracts for the Stage 2A thin Bash launcher.
+# Offline contracts for the current thin Bash launcher.
 
 set -uo pipefail
 
 # Copies of this runner act as the synthetic subprocess seams when their fixed
 # test-local basename is Rscript or uninstall.sh. Keeping the seams here avoids
-# adding files outside the approved Stage 2A change boundary.
+# adding files outside the approved launcher-test boundary.
 if [[ ${0##*/} == 'Rscript' ]]; then
   if [[ -n ${FAKE_RSCRIPT_CWD_FILE:-} ]]; then
     pwd > "$FAKE_RSCRIPT_CWD_FILE"
