@@ -15,8 +15,8 @@ that promotion occurs.
 - Run one study with
   `Rscript SOP_GEO_001_v0.6.6.R <GSE_ACCESSION>`; `--help`, `--version` and
   the read-only retained-failure `--doctor` remain non-network CLI actions.
-- The current offline suites pass 73/73. The non-default historical identity
-  gate fixes nine annotated releases through v0.6.5.
+- The v0.6.6 formal-candidate offline suite passed 73/73. The non-default
+  historical identity gate fixes nine annotated releases through v0.6.5.
 - Five final real-data regressions reproduced their approved scientific and
   canonical outputs exactly. A separate GSE25099 acceptance confirmed
   controlled annotation auto-install with identical fixed-reference artifacts.
@@ -35,10 +35,12 @@ The machine interface is defined in
 [machine-record schema v1](docs/machine_record_schema_v1.md). Project READMEs
 remain concise human summaries; they do not duplicate the complete schema.
 
-## v0.7 local CLI development pilot
+## v0.7 local CLI and distribution development pilot
 
-Stage 2A adds a thin WSL/Linux Bash launcher without changing the v0.7.0-dev R
-engine. A development-pilot installation exposes these commands:
+Stage 2A adds a thin WSL/Linux Bash launcher and Stage 2B adds a user-space
+installer, manifest-verified uninstaller and deterministic release-bundle
+builder without changing the v0.7.0-dev R engine. A development-pilot
+installation exposes these commands:
 
 ```text
 SOP-GEO-001 GSEXXXXX
@@ -49,10 +51,16 @@ SOP-GEO-001 --doctor
 
 The launcher always uses one fixed approved engine under the user's home
 directory and transparently preserves the engine's arguments, output and exit
-status. Manual development-pilot setup and current platform limits are in the
-[local CLI pilot guide](docs/local_cli_pilot.md). The user-facing installer,
-uninstaller, manifest and private-GitHub release bundle belong to Stage 2B and
-are not part of Stage 2A.
+status. The release bundle installs entirely under `$HOME`, does not use
+`sudo`, does not edit shell profiles and does not bundle R. Installation,
+uninstallation and current platform limits are in the
+[local CLI pilot guide](docs/local_cli_pilot.md), with fixed safety rules in
+the [installation contract](docs/installation_contract_v1.md).
+
+The current development contract inventory is 80 R-engine cases, 32 launcher
+cases and 30 installation/distribution cases. The Stage 2B bundle remains a
+development candidate: no private-GitHub Release has been created and formal
+`v0.7.0` promotion has not occurred.
 
 ## v0.6 annotation reference and gene identity
 

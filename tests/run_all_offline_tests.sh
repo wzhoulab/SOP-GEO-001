@@ -22,5 +22,6 @@ bash tests/run_current_scientific_reporting_tests.sh || exit $?
 bash tests/run_current_engineering_contract_tests.sh || exit $?
 bash tests/run_current_machine_record_tests.sh || exit $?
 bash tests/run_current_launcher_contract_tests.sh || exit $?
+bash tests/run_current_installation_contract_tests.sh || exit $?
 
 printf '\nAll current SOP-GEO-001 offline contract suites passed.\n'

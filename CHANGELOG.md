@@ -2,6 +2,33 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 0.7.0-dev - Stage 2B user-space distribution
+
+- Added a self-contained WSL/Linux development release bundle with
+  `install.sh`, `uninstall.sh`, the approved launcher and engine, internal
+  checksums, a release manifest and a concise quick-start guide.
+- Added a deterministic offline bundle builder that pins the 13,508-line
+  v0.7.0-dev engine at SHA-256
+  `2e5c7eaa852acac9f2af3631ea5b416c840932981a73685e6f2f7b743825dbc1`
+  and emits a `.tar.gz` asset plus its external SHA-256 file.
+- Added a user-home installer that verifies the complete bundle, requires an
+  existing `Rscript`, refuses changed or unsafe destination files, publishes
+  the launcher last and performs an installed `--version` self-check.
+- Added deterministic `INSTALL_MANIFEST.json` identity records and safe repeat
+  installation. Automatic update, version scanning, shell-profile edits,
+  `sudo`, R installation and package installation remain excluded.
+- Implemented the launcher-owned `SOP-GEO-001 --uninstall` route and an
+  emergency bundle-copy fallback. The uninstaller verifies all remaining
+  program files before confirmation and deletion, uses only fixed paths and
+  never recursively deletes a directory.
+- Added 30 offline installation/distribution contracts covering reproducible
+  bundle construction, integrity, paths with spaces, PATH guidance, conflicts,
+  symlinks, repeat installation, damaged partial installations and strict
+  preservation of `~/Lab_Project`, R files and sibling SOPs.
+- Kept the R engine, scientific/reporting behavior, machine schemas and Stage
+  2A launcher bytes unchanged. No GitHub release was created and no real GEO
+  task was run.
+
 ## 0.7.0-dev - Stage 2A local CLI launcher
 
 - Added a thin WSL/Linux Bash launcher at `bin/SOP-GEO-001` that enters the
