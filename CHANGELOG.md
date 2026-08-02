@@ -32,7 +32,12 @@ Post-v0.7.0 repository housekeeping on `main`:
 - removed a redundant standalone current-background document after retaining
   its still-unique user, developer, PI, and AI responsibility and approval
   boundaries in the change-validation policy, with no scientific or runtime
-  behavior change.
+  behavior change; and
+- pruned superseded development records from `validation/` while retaining the
+  current annotation checksum, annotation acceptance summary, and Stage 5
+  real-GEO acceptance evidence. Removed records remain recoverable from Git
+  history and old tags; scientific rules, runtime behavior, schemas, tests, and
+  formal release identity are unchanged.
 
 ## 0.7.0-dev - Stage 2C installed runtime guidance
 
