@@ -23,6 +23,18 @@ scientific review, or controlled real-GEO validation.
   outputs, credentials, or machine-local absolute paths.
 - Real-GEO acceptance and release approval remain PI-controlled actions.
 
+## Responsibility and approval boundaries
+
+- Routine users use an approved formal release, provide one GSE accession, and
+  review finalized outputs. They do not independently change scientific logic.
+- Developers implement only explicitly authorized changes and provide tests,
+  contract review, and validation evidence proportionate to the actual risk.
+- The PI independently approves real-GEO results, scientific changes, and
+  formal release identity.
+- AI may assist with authorized implementation, static analysis,
+  documentation, and non-network testing. It cannot grant scientific or
+  release approval.
+
 ## Classify before changing
 
 Before editing, record:

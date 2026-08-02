@@ -28,7 +28,11 @@ Post-v0.7.0 repository housekeeping on `main`:
   v0.7.0; and
 - added a current docs index, converged active contract and deployment
   guidance, renamed the local CLI guide, and removed completed plan and empty
-  placeholder documents without changing scientific or runtime behavior.
+  placeholder documents without changing scientific or runtime behavior; and
+- removed a redundant standalone current-background document after retaining
+  its still-unique user, developer, PI, and AI responsibility and approval
+  boundaries in the change-validation policy, with no scientific or runtime
+  behavior change.
 
 ## 0.7.0-dev - Stage 2C installed runtime guidance
 

@@ -26,9 +26,9 @@ housekeeping. Those commits do not alter the tagged release tree, published
 Release asset, current engine bytes, or earlier annotated identities.
 
 The [documentation index](docs/README.md) links the current scientific,
-machine-interface, installation, deployment, governance, and project-context
-documents. Historical development process remains in Git, this changelog, and
-the corresponding `validation/` evidence.
+machine-interface, installation, deployment, and governance documents.
+Historical development process remains in Git, this changelog, and the
+corresponding `validation/` evidence.
 
 ## CLI and distribution
 
