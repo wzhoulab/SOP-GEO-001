@@ -9,7 +9,7 @@ set -uo pipefail
 # A copy of this runner named Rscript is the installation-test subprocess seam.
 if [[ ${0##*/} == 'Rscript' ]]; then
   if [[ $# -eq 3 && $1 == '--vanilla' && $3 == '--version' ]]; then
-    printf 'SOP-GEO-001 0.7.0-dev\n'
+    printf 'SOP-GEO-001 0.7.0\n'
     exit 0
   fi
   printf 'unexpected synthetic Rscript invocation\n' >&2
@@ -29,9 +29,9 @@ builder="$repo_root/scripts/build_release_bundle.sh"
 install_source="$repo_root/packaging/install.sh"
 uninstall_source="$repo_root/packaging/uninstall.sh"
 launcher_source="$repo_root/bin/SOP-GEO-001"
-engine_source="$repo_root/SOP_GEO_001_v0.7.0-dev.R"
-bundle_name='SOP-GEO-001-v0.7.0-dev'
-engine_relative='.local/share/SOP-GEO-001/releases/0.7.0-dev/SOP_GEO_001_v0.7.0-dev.R'
+engine_source="$repo_root/SOP_GEO_001_v0.7.0.R"
+bundle_name='SOP-GEO-001-v0.7.0'
+engine_relative='.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R'
 launcher_relative='.local/bin/SOP-GEO-001'
 uninstaller_relative='.local/share/SOP-GEO-001/uninstall.sh'
 manifest_relative='.local/share/SOP-GEO-001/INSTALL_MANIFEST.json'
@@ -246,7 +246,7 @@ test_bundle_exact_inventory() {
     'RELEASE_MANIFEST.json' \
     'SHA256SUMS' \
     'bin/SOP-GEO-001' \
-    'engine/SOP_GEO_001_v0.7.0-dev.R' \
+    'engine/SOP_GEO_001_v0.7.0.R' \
     'install.sh' \
     'uninstall.sh' > "$expected"
   assert_bytes "$expected" "$actual"
@@ -262,13 +262,13 @@ test_bundle_checksums() {
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
   assert_status 0 "$status" || return 1
-  assert_contains "$stdout_file" 'engine/SOP_GEO_001_v0.7.0-dev.R: OK' || return 1
+  assert_contains "$stdout_file" 'engine/SOP_GEO_001_v0.7.0.R: OK' || return 1
   [[ ! -s $stderr_file ]] || fail_with "checksum verification emitted stderr"
 }
 
 test_bundle_payload_identity() {
   assert_sha "$launcher_source" "$bundle_root/bin/SOP-GEO-001" || return 1
-  assert_sha "$engine_source" "$bundle_root/engine/SOP_GEO_001_v0.7.0-dev.R" || return 1
+  assert_sha "$engine_source" "$bundle_root/engine/SOP_GEO_001_v0.7.0.R" || return 1
   assert_sha "$install_source" "$bundle_root/install.sh" || return 1
   assert_sha "$uninstall_source" "$bundle_root/uninstall.sh"
 }
@@ -289,7 +289,7 @@ test_release_manifest_identity() {
     '{' \
     '  "schema_version": "sop-geo-001-release-manifest-v1",' \
     '  "product": "SOP-GEO-001",' \
-    '  "version": "0.7.0-dev",' \
+    '  "version": "0.7.0",' \
     '  "supported_platform": "WSL/Linux Bash",' \
     '  "runtime_included": false,' \
     "  \"launcher_sha256\": \"$launcher_sha\"," \
@@ -316,7 +316,7 @@ test_archive_inventory_and_external_hash() {
     "$bundle_name/bin/" \
     "$bundle_name/bin/SOP-GEO-001" \
     "$bundle_name/engine/" \
-    "$bundle_name/engine/SOP_GEO_001_v0.7.0-dev.R" \
+    "$bundle_name/engine/SOP_GEO_001_v0.7.0.R" \
     "$bundle_name/install.sh" \
     "$bundle_name/uninstall.sh" | LC_ALL=C sort > "$expected"
   assert_bytes "$expected" "$actual"
@@ -414,7 +414,7 @@ test_clean_install_layout_modes_and_identity() {
   assert_sha "$launcher_source" "$home_dir/$launcher_relative" || return 1
   assert_sha "$engine_source" "$home_dir/$engine_relative" || return 1
   assert_sha "$uninstall_source" "$home_dir/$uninstaller_relative" || return 1
-  assert_contains "$case_dir/install.stdout" 'SUCCESS: SOP-GEO-001 0.7.0-dev installed.'
+  assert_contains "$case_dir/install.stdout" 'SUCCESS: SOP-GEO-001 0.7.0 installed.'
 }
 
 test_install_manifest_contract() {
@@ -431,7 +431,7 @@ test_install_manifest_contract() {
   assert_contains "$manifest" '"schema_version": "sop-geo-001-install-manifest-v1"' || return 1
   assert_contains "$manifest" '"install_scope": "user"' || return 1
   assert_contains "$manifest" '"launcher_path": ".local/bin/SOP-GEO-001"' || return 1
-  assert_contains "$manifest" '"engine_path": ".local/share/SOP-GEO-001/releases/0.7.0-dev/SOP_GEO_001_v0.7.0-dev.R"' || return 1
+  assert_contains "$manifest" '"engine_path": ".local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R"' || return 1
   assert_contains "$manifest" "$launcher_sha" || return 1
   assert_contains "$manifest" "$engine_sha" || return 1
   assert_contains "$manifest" "$uninstaller_sha"
@@ -474,7 +474,7 @@ test_repeat_install_is_idempotent() {
   second_inode=$(stat -c '%i' "$home_dir/$launcher_relative") || return 1
   assert_status 0 "$status" || return 1
   [[ $first_inode == "$second_inode" ]] || fail_with 'repeat install overwrote the launcher' || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.0-dev is already installed and verified.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.0 is already installed and verified.'
 }
 
 test_conflicting_launcher_stops_before_writes() {
@@ -640,7 +640,7 @@ test_confirmed_uninstall_removes_only_program() {
   assert_contains "$home_dir/Lab_Project/keep.txt" 'analysis' || return 1
   assert_contains "$home_dir/R/library/keep.txt" 'R package' || return 1
   assert_contains "$home_dir/.local/share/OTHER-SOP/keep.txt" 'other SOP' || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.0-dev uninstalled.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.0 uninstalled.'
 }
 
 test_uninstall_works_without_engine_or_rscript() {

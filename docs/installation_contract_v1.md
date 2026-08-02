@@ -50,7 +50,7 @@ directory.
 
 ## Version and platform boundary
 
-The implementation candidate uses `0.7.0-dev` because the approved Stage 2A
-launcher targets that exact engine path. WSL/Linux is the only current platform
+The local formal release candidate uses `0.7.0`, and the approved launcher
+targets that exact engine path. WSL/Linux is the only current platform
 contract. macOS behavior, full runtime packaging, automatic update, upgrade,
 rollback and private-GitHub authentication are outside this contract.

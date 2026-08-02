@@ -13,12 +13,12 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE_NAME <- "SOP_GEO_001_v0.7.0-dev.R"
+CANDIDATE_NAME <- "SOP_GEO_001_v0.7.0.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
-EXPECTED_VERSION <- "0.7.0-dev"
+EXPECTED_VERSION <- "0.7.0"
 EXPECTED_LINE_COUNT <- 13553L
 EXPECTED_SHA256 <-
-  "bc1f33b25f45e70377e04dac5a9a216fc21a8f99bd8843667c4ac48030ae9abc"
+  "de2ab105b78fae9173b37236af449feda24ae0be533ace909d9fbec338541695"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -310,20 +310,20 @@ run_test("current candidate parses and sources without side effects", function()
   )
   expect_identical(
     length(readLines(CANDIDATE, warn = FALSE)), EXPECTED_LINE_COUNT,
-    "Development candidate line count changed."
+    "Formal release candidate line count changed."
   )
   expect_identical(
     sha256_path(CANDIDATE), EXPECTED_SHA256,
-    "Development candidate SHA-256 changed."
+    "Formal release candidate SHA-256 changed."
   )
   repository_version <- readLines("VERSION", warn = FALSE)
   expect_identical(
     repository_version, EXPECTED_VERSION,
-    "VERSION does not match the development candidate."
+    "VERSION does not match the formal release candidate."
   )
   expect_true(
-    grepl("-dev", api$PIPELINE_VERSION, fixed = TRUE),
-    "Development candidate lost its development runtime identity."
+    !grepl("-dev", api$PIPELINE_VERSION, fixed = TRUE),
+    "Formal release candidate retains a development runtime suffix."
   )
   collect_paste0_calls <- function(node) {
     if (!is.call(node) && !is.expression(node) && !is.pairlist(node)) {

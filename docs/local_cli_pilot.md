@@ -5,9 +5,9 @@ Stage 2C runtime-guidance consolidation for WSL2 and ordinary Linux Bash.
 macOS validation is reserved for v0.8, and native Windows CMD/PowerShell is not
 supported.
 
-The Stage 2C output is still a `0.7.0-dev` implementation candidate. A formal
-`SOP-GEO-001-v0.7.0.tar.gz` private-GitHub Release asset can exist only after
-the remaining v0.7 validation and release-promotion stages are approved.
+The locally promoted output is a formal `0.7.0` release candidate. Its
+`SOP-GEO-001-v0.7.0.tar.gz` asset must not be published until the remaining
+default-branch, tag and publication stages are separately approved.
 
 ## Release bundle
 
@@ -15,13 +15,13 @@ The offline builder creates this user-facing directory and matching `.tar.gz`
 asset:
 
 ```text
-SOP-GEO-001-v0.7.0-dev/
+SOP-GEO-001-v0.7.0/
 ├── install.sh
 ├── uninstall.sh
 ├── bin/
 │   └── SOP-GEO-001
 ├── engine/
-│   └── SOP_GEO_001_v0.7.0-dev.R
+│   └── SOP_GEO_001_v0.7.0.R
 ├── SHA256SUMS
 └── RELEASE_MANIFEST.json
 ```
@@ -30,15 +30,15 @@ The intended formal distribution source is the laboratory's private GitHub
 repository Releases page. Users should download the deliberately built release
 asset, not GitHub's automatically generated `Source code` archives.
 
-Repository maintainers can build the development asset offline with:
+Repository maintainers can build the local formal asset offline with:
 
 ```bash
 bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY
 ```
 
-The builder refuses existing outputs, verifies the frozen v0.7.0-dev engine
-identity, emits an internally checksummed bundle and writes a separate archive
-SHA-256 file. It does not commit, tag, push or contact GitHub.
+The builder refuses existing outputs, verifies the approved formal v0.7.0
+engine identity, emits an internally checksummed bundle and writes a separate
+archive SHA-256 file. It does not commit, tag, push or contact GitHub.
 
 ## Implementation-candidate acceptance
 
@@ -96,8 +96,8 @@ The installed layout is:
 ```text
 ~/.local/bin/SOP-GEO-001
 ~/.local/share/SOP-GEO-001/
-├── releases/0.7.0-dev/
-│   └── SOP_GEO_001_v0.7.0-dev.R
+├── releases/0.7.0/
+│   └── SOP_GEO_001_v0.7.0.R
 ├── uninstall.sh
 └── INSTALL_MANIFEST.json
 ```
@@ -163,7 +163,7 @@ The release-bundle copy uses the same installed manifest and fixed targets.
 Neither uninstall route deletes `~/Lab_Project`, analysis results, R, R
 packages, a shell profile or another SOP.
 
-## Development identity
+## RC-1 provenance and formal identity
 
 The Stage 2C engine is 13,553 lines with SHA-256:
 
@@ -175,6 +175,8 @@ Relative to the approved Stage 1D identity, only `CLI_USAGE` changed. Scientific
 analysis, dependency handling, Doctor behavior, output schemas and exit codes
 remain unchanged.
 
-Formal `0.7.0` promotion must update the engine filename, launcher path,
-packaging identities and tests together. Stage 2C does not masquerade the
-development engine as a formal release.
+The Stage 3C local promotion updates the engine filename, launcher path,
+packaging identities and tests together. Normalizing the formal version and
+filename literals back to their RC-1 values restores exact engine byte
+identity; no scientific behavior changes. The local formal identity does not
+itself create a tag or publish a Release.

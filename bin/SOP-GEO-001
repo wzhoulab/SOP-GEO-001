@@ -6,7 +6,7 @@
 
 set -u
 
-engine_display='~/.local/share/SOP-GEO-001/releases/0.7.0-dev/SOP_GEO_001_v0.7.0-dev.R'
+engine_display='~/.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R'
 uninstaller_display='~/.local/share/SOP-GEO-001/uninstall.sh'
 
 if [[ -z ${HOME:-} ]]; then
@@ -16,7 +16,7 @@ if [[ -z ${HOME:-} ]]; then
   exit 2
 fi
 
-engine="$HOME/.local/share/SOP-GEO-001/releases/0.7.0-dev/SOP_GEO_001_v0.7.0-dev.R"
+engine="$HOME/.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R"
 uninstaller="$HOME/.local/share/SOP-GEO-001/uninstall.sh"
 
 # Stage 2B installs the uninstaller at this fixed path. This exact single

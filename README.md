@@ -6,12 +6,12 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 ## Current status
 
 The current stable scientific baseline is SOP-GEO-001 v0.6.6, with formal
-executable `SOP_GEO_001_v0.6.6.R`. This working tree is developing the
-`0.7.0-dev` local CLI and distribution candidate without changing the v0.6.6
+executable `SOP_GEO_001_v0.6.6.R`. This working tree contains the local formal
+`0.7.0` release candidate for CLI and distribution without changing the v0.6.6
 scientific contracts.
 
-- The development version recorded in `VERSION` is `0.7.0-dev`.
-- A development-pilot installation runs one study with
+- The formal release-candidate version recorded in `VERSION` is `0.7.0`.
+- A release-candidate installation runs one study with
   `SOP-GEO-001 GSEXXXXX`; `--help`, `--version` and the read-only retained-
   failure `--doctor` remain non-network CLI actions.
 - The v0.6.6 release-validation offline suite passed 73/73. The non-default
@@ -26,19 +26,21 @@ scientific contracts.
 
 Earlier annotated tags and formal executable identities remain immutable. The
 v0.4.15 frozen baseline and its approved checksum also remain unchanged.
-Development changes do not rewrite or replace immutable tagged release trees.
+The v0.7 promotion does not rewrite or replace immutable tagged release trees.
 
 The machine interface is defined in
 [machine-record schema v1](docs/machine_record_schema_v1.md). Project READMEs
 remain concise human summaries; they do not duplicate the complete schema.
 
-## v0.7 local CLI and distribution development pilot
+## v0.7 local CLI and distribution
 
 Stage 2A added a thin WSL/Linux Bash launcher, and Stage 2B added a user-space
 installer, manifest-verified uninstaller and deterministic release-bundle
-builder. Stage 2C consolidates lasting runtime guidance into `--help`, removes
-the disposable Quick Start file and changes only `CLI_USAGE` in the
-v0.7.0-dev R engine. A development-pilot installation exposes these commands:
+builder. Stage 2C consolidated lasting runtime guidance into `--help`, removed
+the disposable Quick Start file and changed only `CLI_USAGE` in the frozen
+v0.7.0-dev RC-1 engine. Stage 3C promotes only its identity to the formal
+`SOP_GEO_001_v0.7.0.R` engine. A release-candidate installation exposes these
+commands:
 
 ```text
 SOP-GEO-001 GSEXXXXX
@@ -55,12 +57,12 @@ uninstallation and current platform limits are in the
 [local CLI pilot guide](docs/local_cli_pilot.md), with fixed safety rules in
 the [installation contract](docs/installation_contract_v1.md).
 
-The current development contract inventory remains 80 R-engine cases, 32
-launcher cases and 30 installation/distribution cases. The Stage 2C six-file
-bundle remains a development candidate: no private-GitHub Release has been
-created and formal `v0.7.0` promotion has not occurred. Current-suite entry
-points also run from an extracted implementation-candidate snapshot without
-Git metadata; the separate historical identity gate remains restricted to the
+The current contract inventory remains 80 R-engine cases, 32 launcher cases
+and 30 installation/distribution cases. The six-file bundle is a local formal
+release candidate: default-branch integration, the `v0.7.0` tag and private
+GitHub Release publication remain separate gates. Current-suite entry points
+also run from an extracted implementation-candidate snapshot without Git
+metadata; the separate historical identity gate remains restricted to the
 authoritative tagged repository.
 
 ## v0.6 annotation reference and gene identity

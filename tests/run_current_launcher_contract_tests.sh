@@ -57,9 +57,9 @@ repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd) || {
 }
 
 launcher="$repo_root/bin/SOP-GEO-001"
-engine_relative='.local/share/SOP-GEO-001/releases/0.7.0-dev/SOP_GEO_001_v0.7.0-dev.R'
-engine_display='~/.local/share/SOP-GEO-001/releases/0.7.0-dev/SOP_GEO_001_v0.7.0-dev.R'
-engine_source="$repo_root/SOP_GEO_001_v0.7.0-dev.R"
+engine_relative='.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R'
+engine_display='~/.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R'
+engine_source="$repo_root/SOP_GEO_001_v0.7.0.R"
 
 test_root=$(mktemp -d "${TMPDIR:-/tmp}/sop-geo-001-launcher-tests.XXXXXX") || {
   printf 'ERROR: could not create the launcher-test workspace\n' >&2
@@ -288,12 +288,12 @@ test_path_smoke() {
   chmod 755 "$installed_bin/SOP-GEO-001"
   ln -s -- "$fake_bin/Rscript" "$installed_bin/Rscript"
   ln -s -- "$(command -v bash)" "$installed_bin/bash"
-  printf 'SOP-GEO-001 0.7.0-dev\n' > "$expected"
+  printf 'SOP-GEO-001 0.7.0\n' > "$expected"
 
   (
     cd "$case_dir" || exit 98
     env HOME="$home_dir" PATH="$installed_bin" \
-      FAKE_RSCRIPT_STDOUT=$'SOP-GEO-001 0.7.0-dev\n' \
+      FAKE_RSCRIPT_STDOUT=$'SOP-GEO-001 0.7.0\n' \
       SOP_GEO_001_PATH_SMOKE=1 \
       SOP-GEO-001 --version
   ) > "$stdout_file" 2> "$stderr_file"
@@ -606,9 +606,9 @@ record_case 'direct parity: no arguments' test_parity_case no-args 2 \
 record_case 'direct parity: synthetic STOPPED_FOR_REVIEW' test_parity_case review 3 \
   '' $'STOPPED_FOR_REVIEW\nReason: synthetic\nReview: synthetic\nPath: synthetic\n' GSE12345
 record_case 'direct parity: --help' test_parity_case help 0 \
-  $'Usage: Rscript SOP_GEO_001_v0.7.0-dev.R <GSE_ACCESSION>\n' '' --help
+  $'Usage: Rscript SOP_GEO_001_v0.7.0.R <GSE_ACCESSION>\n' '' --help
 record_case 'direct parity: --version' test_parity_case version 0 \
-  $'SOP-GEO-001 0.7.0-dev\n' '' --version
+  $'SOP-GEO-001 0.7.0\n' '' --version
 record_case 'direct parity: --doctor with complete records' test_parity_case doctor-complete 0 \
   $'SOP-GEO-001 Doctor\nStatus: FAILED\n' '' --doctor
 record_case 'direct parity: --doctor without valid records' test_parity_case doctor-invalid 1 \

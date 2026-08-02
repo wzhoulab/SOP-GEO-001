@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Build the fixed Stage 2C WSL/Linux development release asset without network
+# Build the fixed SOP-GEO-001 v0.7.0 WSL/Linux release asset without network
 # access. The output directory must not already contain this version.
 
 set -uo pipefail
@@ -20,7 +20,7 @@ if [[ $# -ne 1 ]]; then
 fi
 
 output_dir=$1
-bundle_name='SOP-GEO-001-v0.7.0-dev'
+bundle_name='SOP-GEO-001-v0.7.0'
 bundle_destination="$output_dir/$bundle_name"
 archive_destination="$output_dir/$bundle_name.tar.gz"
 archive_checksum_destination="$output_dir/$bundle_name.tar.gz.sha256"
@@ -44,7 +44,7 @@ for destination in "$bundle_destination" "$archive_destination" "$archive_checks
   fi
 done
 
-engine_source="$repo_root/SOP_GEO_001_v0.7.0-dev.R"
+engine_source="$repo_root/SOP_GEO_001_v0.7.0.R"
 launcher_source="$repo_root/bin/SOP-GEO-001"
 install_source="$repo_root/packaging/install.sh"
 uninstall_source="$repo_root/packaging/uninstall.sh"
@@ -60,15 +60,15 @@ engine_sha=$(sha256sum -- "$engine_source") || exit 1
 engine_sha=${engine_sha%% *}
 engine_lines=$(wc -l < "$engine_source") || exit 1
 engine_lines=${engine_lines//[[:space:]]/}
-if [[ $engine_sha != 'bc1f33b25f45e70377e04dac5a9a216fc21a8f99bd8843667c4ac48030ae9abc' ||
+if [[ $engine_sha != 'de2ab105b78fae9173b37236af449feda24ae0be533ace909d9fbec338541695' ||
       $engine_lines != '13553' ]]; then
-  printf 'ERROR: v0.7.0-dev engine does not match the approved Stage 2C identity.\n' >&2
+  printf 'ERROR: v0.7.0 engine does not match the approved formal release identity.\n' >&2
   exit 1
 fi
 
-if ! grep -Fq "engine_display='~/.local/share/SOP-GEO-001/releases/0.7.0-dev/SOP_GEO_001_v0.7.0-dev.R'" \
+if ! grep -Fq "engine_display='~/.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R'" \
     "$launcher_source"; then
-  printf 'ERROR: launcher does not target the fixed v0.7.0-dev installation path.\n' >&2
+  printf 'ERROR: launcher does not target the fixed v0.7.0 installation path.\n' >&2
   exit 1
 fi
 
@@ -89,9 +89,9 @@ mkdir -p -- "$bundle_root/bin" "$bundle_root/engine" || exit 1
 cp -- "$install_source" "$bundle_root/install.sh" || exit 1
 cp -- "$uninstall_source" "$bundle_root/uninstall.sh" || exit 1
 cp -- "$launcher_source" "$bundle_root/bin/SOP-GEO-001" || exit 1
-cp -- "$engine_source" "$bundle_root/engine/SOP_GEO_001_v0.7.0-dev.R" || exit 1
+cp -- "$engine_source" "$bundle_root/engine/SOP_GEO_001_v0.7.0.R" || exit 1
 chmod 755 "$bundle_root/install.sh" "$bundle_root/uninstall.sh" "$bundle_root/bin/SOP-GEO-001" || exit 1
-chmod 644 "$bundle_root/engine/SOP_GEO_001_v0.7.0-dev.R" || exit 1
+chmod 644 "$bundle_root/engine/SOP_GEO_001_v0.7.0.R" || exit 1
 
 launcher_sha=$(sha256sum -- "$bundle_root/bin/SOP-GEO-001"); launcher_sha=${launcher_sha%% *}
 install_sha=$(sha256sum -- "$bundle_root/install.sh"); install_sha=${install_sha%% *}
@@ -101,7 +101,7 @@ printf '%s\n' \
   '{' \
   '  "schema_version": "sop-geo-001-release-manifest-v1",' \
   '  "product": "SOP-GEO-001",' \
-  '  "version": "0.7.0-dev",' \
+  '  "version": "0.7.0",' \
   '  "supported_platform": "WSL/Linux Bash",' \
   '  "runtime_included": false,' \
   "  \"launcher_sha256\": \"$launcher_sha\"," \
@@ -116,7 +116,7 @@ chmod 644 "$bundle_root/RELEASE_MANIFEST.json" || exit 1
   sha256sum \
     RELEASE_MANIFEST.json \
     bin/SOP-GEO-001 \
-    engine/SOP_GEO_001_v0.7.0-dev.R \
+    engine/SOP_GEO_001_v0.7.0.R \
     install.sh \
     uninstall.sh > SHA256SUMS
 ) || exit 1

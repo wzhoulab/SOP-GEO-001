@@ -7,9 +7,9 @@
 set -uo pipefail
 
 product='SOP-GEO-001'
-version='0.7.0-dev'
-bundle_engine_relative='engine/SOP_GEO_001_v0.7.0-dev.R'
-installed_engine_relative='.local/share/SOP-GEO-001/releases/0.7.0-dev/SOP_GEO_001_v0.7.0-dev.R'
+version='0.7.0'
+bundle_engine_relative='engine/SOP_GEO_001_v0.7.0.R'
+installed_engine_relative='.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R'
 installed_launcher_relative='.local/bin/SOP-GEO-001'
 installed_uninstaller_relative='.local/share/SOP-GEO-001/uninstall.sh'
 installed_manifest_relative='.local/share/SOP-GEO-001/INSTALL_MANIFEST.json'
@@ -65,7 +65,7 @@ for required_file in "${required_files[@]}"; do
   fi
 done
 
-expected_checksum_paths=$'RELEASE_MANIFEST.json\nbin/SOP-GEO-001\nengine/SOP_GEO_001_v0.7.0-dev.R\ninstall.sh\nuninstall.sh'
+expected_checksum_paths=$'RELEASE_MANIFEST.json\nbin/SOP-GEO-001\nengine/SOP_GEO_001_v0.7.0.R\ninstall.sh\nuninstall.sh'
 observed_checksum_paths=$(awk '{print $2}' "$checksum_manifest" 2>/dev/null) || \
   error_exit 1 'release bundle checksum manifest could not be read.'
 if [[ $observed_checksum_paths != "$expected_checksum_paths" ]]; then
@@ -78,7 +78,7 @@ fi
 
 if ! grep -Fqx '  "schema_version": "sop-geo-001-release-manifest-v1",' "$release_manifest" ||
    ! grep -Fqx '  "product": "SOP-GEO-001",' "$release_manifest" ||
-   ! grep -Fqx '  "version": "0.7.0-dev",' "$release_manifest"; then
+   ! grep -Fqx '  "version": "0.7.0",' "$release_manifest"; then
   error_exit 1 'release manifest identity is invalid or unsupported.'
 fi
 
@@ -94,7 +94,7 @@ engine_destination="$HOME/$installed_engine_relative"
 uninstaller_destination="$HOME/$installed_uninstaller_relative"
 manifest_destination="$HOME/$installed_manifest_relative"
 product_root="$HOME/.local/share/SOP-GEO-001"
-release_root="$HOME/.local/share/SOP-GEO-001/releases/0.7.0-dev"
+release_root="$HOME/.local/share/SOP-GEO-001/releases/0.7.0"
 user_bin="$HOME/.local/bin"
 
 manifest_work=$(mktemp "${TMPDIR:-/tmp}/sop-geo-001-install-manifest.XXXXXX") || \
@@ -115,11 +115,11 @@ printf '%s\n' \
   '{' \
   '  "schema_version": "sop-geo-001-install-manifest-v1",' \
   '  "product": "SOP-GEO-001",' \
-  '  "version": "0.7.0-dev",' \
+  '  "version": "0.7.0",' \
   '  "install_scope": "user",' \
   '  "launcher_path": ".local/bin/SOP-GEO-001",' \
   "  \"launcher_sha256\": \"$launcher_sha\"," \
-  '  "engine_path": ".local/share/SOP-GEO-001/releases/0.7.0-dev/SOP_GEO_001_v0.7.0-dev.R",' \
+  '  "engine_path": ".local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R",' \
   "  \"engine_sha256\": \"$engine_sha\"," \
   '  "uninstaller_path": ".local/share/SOP-GEO-001/uninstall.sh",' \
   "  \"uninstaller_sha256\": \"$uninstaller_sha\"" \
@@ -206,14 +206,14 @@ publish_file "$launcher_source" "$launcher_destination" 755 "$launcher_sha"
 
 version_stdout=$("$launcher_destination" --version 2>&1)
 version_status=$?
-if [[ $version_status -ne 0 || $version_stdout != 'SOP-GEO-001 0.7.0-dev' ]]; then
+if [[ $version_status -ne 0 || $version_stdout != 'SOP-GEO-001 0.7.0' ]]; then
   error_exit 1 'installed launcher self-check failed; installed files were retained for diagnosis or verified reinstall.'
 fi
 
 if [[ $all_present -eq 1 ]]; then
-  printf 'SUCCESS: SOP-GEO-001 0.7.0-dev is already installed and verified.\n'
+  printf 'SUCCESS: SOP-GEO-001 0.7.0 is already installed and verified.\n'
 else
-  printf 'SUCCESS: SOP-GEO-001 0.7.0-dev installed.\n'
+  printf 'SUCCESS: SOP-GEO-001 0.7.0 installed.\n'
 fi
 printf 'Command: %s\n' "$launcher_destination"
 
