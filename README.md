@@ -5,14 +5,13 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-The current stable scientific baseline is SOP-GEO-001 v0.6.6, with formal
-executable `SOP_GEO_001_v0.6.6.R`. The immutable annotated `v0.6.6` tag
-identifies that Internal Stable Production Release. This working tree contains
-the local formal `0.7.0` release candidate for CLI and distribution without
-changing the v0.6.6 scientific contracts.
+The current formal release is SOP-GEO-001 v0.7.0, with active executable
+`SOP_GEO_001_v0.7.0.R` in the repository root. The immutable annotated
+`v0.7.0` tag identifies that release. Its CLI and distribution changes retain
+the v0.6.6 scientific contracts.
 
-- The formal release-candidate version recorded in `VERSION` is `0.7.0`.
-- A release-candidate installation runs one study with
+- The formal release version recorded in `VERSION` is `0.7.0`.
+- A v0.7.0 installation runs one study with
   `SOP-GEO-001 GSEXXXXX`; `--help`, `--version` and the read-only retained-
   failure `--doctor` remain non-network CLI actions.
 - The v0.6.6 release-validation offline suite passed 73/73. The non-default
@@ -35,14 +34,14 @@ The machine interface is defined in
 [machine-record schema v1](docs/machine_record_schema_v1.md). Project READMEs
 remain concise human summaries; they do not duplicate the complete schema.
 
-## v0.7 local CLI and distribution
+## v0.7 CLI and distribution
 
 Stage 2A added a thin WSL/Linux Bash launcher, and Stage 2B added a user-space
 installer, manifest-verified uninstaller and deterministic release-bundle
 builder. Stage 2C consolidated lasting runtime guidance into `--help`, removed
 the disposable Quick Start file and changed only `CLI_USAGE` in the frozen
 v0.7.0-dev RC-1 engine. Stage 3C promotes only its identity to the formal
-`SOP_GEO_001_v0.7.0.R` engine. A release-candidate installation exposes these
+`SOP_GEO_001_v0.7.0.R` engine. A v0.7.0 installation exposes these
 commands:
 
 ```text
@@ -61,12 +60,11 @@ uninstallation and current platform limits are in the
 the [installation contract](docs/installation_contract_v1.md).
 
 The current contract inventory remains 80 R-engine cases, 32 launcher cases
-and 30 installation/distribution cases. The six-file bundle is a local formal
-release candidate: default-branch integration, the `v0.7.0` tag and private
-GitHub Release publication remain separate gates. Current-suite entry points
-also run from an extracted implementation-candidate snapshot without Git
-metadata; the separate historical identity gate remains restricted to the
-authoritative tagged repository.
+and 30 installation/distribution cases. The six-file bundle is the formal
+v0.7.0 distribution published with the immutable `v0.7.0` tag and GitHub
+Release. Current-suite entry points also run from an extracted implementation
+snapshot without Git metadata; the separate historical identity gate remains
+restricted to the authoritative tagged repository.
 
 ## v0.6 annotation reference and gene identity
 
@@ -151,9 +149,11 @@ Source code, governance documents, schemas, and sanitized non-network test
 fixtures may be version controlled. Real GEO downloads, expression matrices,
 run directories, credentials, and other research outputs must not be committed.
 
-The script under `legacy/` is an archived educational prototype. It is not a
-production implementation and is not automatically part of any future public
-release package.
+Only `SOP_GEO_001_v0.7.0.R` in the repository root is the current formal main
+script. Superseded versioned scripts and the archived educational prototype are
+retained under [`legacy/`](legacy/README.md) for historical traceability. They
+are not active executables, development baselines, or automatic contents of any
+future release package.
 
 ## Development authority
 

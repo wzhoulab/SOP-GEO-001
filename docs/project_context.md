@@ -6,13 +6,13 @@ SOP-GEO-001 is internal laboratory research software for retrieving and
 harmonizing processed bulk gene-expression data from NCBI GEO while preserving
 source evidence, sample identity, scientific uncertainty, and run provenance.
 
-## Current stable v0.6.6 context
+## Current formal v0.7.0 context
 
-Development, release validation and formal promotion for SOP-GEO-001 v0.6.6
-are complete. The formal stable executable is `SOP_GEO_001_v0.6.6.R`; the
-immutable annotated `v0.6.6` tag identifies the current Internal Stable
-Production Release. Earlier annotated release identities, including v0.6.5,
-remain immutable.
+Formal promotion and publication for SOP-GEO-001 v0.7.0 are complete. The
+current formal executable is `SOP_GEO_001_v0.7.0.R` in the repository root;
+the immutable annotated `v0.7.0` tag identifies that release. It retains the
+v0.6.6 scientific contracts. The v0.6.6 release and all earlier annotated
+release identities remain historical and immutable.
 
 The three current offline suites pass 73/73 and the historical identity gate
 passes 9/9 through annotated v0.6.5. Five final real-data regressions reproduced
@@ -108,7 +108,7 @@ the sanitized result is in `validation/v0.6.0_annotation_validation_summary.md`.
 
 ## Frozen historical baseline
 
-`SOP_GEO_expression_pipeline_v0.4.15.R` is the PI-approved Frozen Internal
+`legacy/SOP_GEO_expression_pipeline_v0.4.15.R` is the PI-approved Frozen Internal
 Development Baseline from which v0.5.0 was derived. It remains historical and
 immutable. It is not a Stable Production Release and does not carry
 public-release approval.
