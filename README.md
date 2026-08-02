@@ -6,9 +6,10 @@ and harmonizing processed bulk gene-expression data from NCBI GEO.
 ## Current status
 
 The current stable scientific baseline is SOP-GEO-001 v0.6.6, with formal
-executable `SOP_GEO_001_v0.6.6.R`. This working tree contains the local formal
-`0.7.0` release candidate for CLI and distribution without changing the v0.6.6
-scientific contracts.
+executable `SOP_GEO_001_v0.6.6.R`. The immutable annotated `v0.6.6` tag
+identifies that Internal Stable Production Release. This working tree contains
+the local formal `0.7.0` release candidate for CLI and distribution without
+changing the v0.6.6 scientific contracts.
 
 - The formal release-candidate version recorded in `VERSION` is `0.7.0`.
 - A release-candidate installation runs one study with
@@ -26,7 +27,9 @@ scientific contracts.
 
 Earlier annotated tags and formal executable identities remain immutable. The
 v0.4.15 frozen baseline and its approved checksum also remain unchanged.
-The v0.7 promotion does not rewrite or replace immutable tagged release trees.
+The current `main` branch may contain documentation corrections made after the
+v0.6.6 tag. Neither those corrections nor the v0.7 promotion rewrite or replace
+immutable tagged release trees.
 
 The machine interface is defined in
 [machine-record schema v1](docs/machine_record_schema_v1.md). Project READMEs
