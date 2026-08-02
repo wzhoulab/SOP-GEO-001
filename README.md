@@ -35,6 +35,25 @@ The machine interface is defined in
 [machine-record schema v1](docs/machine_record_schema_v1.md). Project READMEs
 remain concise human summaries; they do not duplicate the complete schema.
 
+## v0.7 local CLI development pilot
+
+Stage 2A adds a thin WSL/Linux Bash launcher without changing the v0.7.0-dev R
+engine. A development-pilot installation exposes these commands:
+
+```text
+SOP-GEO-001 GSEXXXXX
+SOP-GEO-001 --help
+SOP-GEO-001 --version
+SOP-GEO-001 --doctor
+```
+
+The launcher always uses one fixed approved engine under the user's home
+directory and transparently preserves the engine's arguments, output and exit
+status. Manual development-pilot setup and current platform limits are in the
+[local CLI pilot guide](docs/local_cli_pilot.md). The user-facing installer,
+uninstaller, manifest and private-GitHub release bundle belong to Stage 2B and
+are not part of Stage 2A.
+
 ## v0.6 annotation reference and gene identity
 
 Annotation follows [annotation_contract_v1](docs/annotation_contract_v1.md).
