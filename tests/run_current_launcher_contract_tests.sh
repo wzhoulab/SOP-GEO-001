@@ -598,7 +598,7 @@ record_case 'exact single --uninstall bypasses engine and Rscript' test_exact_un
 record_case 'nonexact --uninstall input is forwarded to the engine' test_nonexact_uninstall_is_forwarded
 
 record_case 'direct parity: synthetic GSE SUCCESS' test_parity_case success 0 \
-  $'SUCCESS\n/home/Lab_Project/GSE12345\n' $'[STAGE] Finalizing\n' GSE12345
+  $'SUCCESS\n/fixture/Lab_Project/GSE12345\n' $'[STAGE] Finalizing\n' GSE12345
 record_case 'direct parity: synthetic ordinary failure' test_parity_case failure 1 \
   '' $'ERROR: synthetic ordinary failure\n' GSE12345
 record_case 'direct parity: no arguments' test_parity_case no-args 2 \
@@ -620,7 +620,7 @@ record_case 'direct parity: unknown option' test_parity_case unknown-option 2 \
 record_case 'direct parity: malformed internal result' test_parity_case malformed 1 \
   '' $'ERROR: internal result did not satisfy the CLI contract.\n' GSE12345
 record_case 'direct parity: stage output remains engine-owned' test_parity_case stage 0 \
-  $'SUCCESS\n/home/Lab_Project/GSE12345\n' \
+  $'SUCCESS\n/fixture/Lab_Project/GSE12345\n' \
   $'[STAGE] Preparing\n[STAGE] Acquiring\n[STAGE] Finalizing\n' GSE12345
 
 printf '1..%d\n' "$case_index"
