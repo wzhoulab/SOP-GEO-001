@@ -43,7 +43,12 @@ Post-v0.7.0 repository housekeeping on `main`:
   guide. Historical scripts remain preserved by annotated tags, the identity
   manifest, and Git history; `geo_expression_downloader.R` remains recoverable
   from its `v0.4.15` tag path. Scientific logic, runtime behavior, schemas,
-  tests, formal release identities, tags, and assets are unchanged.
+  tests, formal release identities, tags, and assets are unchanged; and
+- documented the frozen v0.7.0 executable header's retained pre-publication
+  status wording and clarified the authoritative formal-release records.
+  README and the docs index now link the three selectively retained validation
+  artifacts. The formal script, runtime, science, schemas, tests, release
+  identities, tags, and assets remain unchanged.
 
 ## 0.7.0-dev - Stage 2C installed runtime guidance
 
