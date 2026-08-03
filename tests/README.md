@@ -103,15 +103,13 @@ Git repository:
 bash tests/run_historical_release_identity_tests.sh
 ```
 
-The table-driven gate validates 11 annotated releases from v0.4.15 through
-v0.7.0. It pins each tag object, peeled commit, historical script path, line
+The table-driven gate validates 12 annotated releases from v0.4.15 through
+v0.7.1. It pins each tag object, peeled commit, historical script path, line
 count, and SHA-256 computed from the tagged Git blob. It reads Git objects but
 never sources or executes a historical production script, installs packages,
 accesses the network, or runs real GEO data.
 
-Before v0.7.1 publication, the historical `11/11` gate is separate from the
-required current-release `150/150` suite. The v0.7.1 identity is registered
-only after its immutable annotated tag object exists. An exported
-implementation snapshot intentionally lacks Git
+The historical `12/12` gate is separate from the required current-release
+`150/150` suite. An exported implementation snapshot intentionally lacks Git
 tag and object history, so historical identity verification must run in the
 authoritative repository.

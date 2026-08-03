@@ -51,10 +51,9 @@ archive SHA-256 file. It does not commit, tag, push or contact GitHub.
 
 An exported repository source snapshot may contain implementation, docs and
 tests and can run the required `150/150` offline suite. It is not the six-file
-installable release bundle. Before v0.7.1 publication, the independent `11/11`
-historical identity gate requires the authoritative repository containing the
-fixed annotated tags and their Git objects; the v0.7.1 row is added after its
-immutable tag object exists.
+installable release bundle. The independent `12/12` historical identity gate
+requires the authoritative repository containing the fixed annotated tags and
+their Git objects.
 
 The release bundle contains only the six files above. It does not contain Git
 history or repository tests; verify it with the external archive checksum and
