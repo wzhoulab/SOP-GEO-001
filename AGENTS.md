@@ -4,17 +4,20 @@ These rules apply to the entire repository.
 
 ## Frozen historical baseline and formal releases
 
-- `legacy/SOP_GEO_expression_pipeline_v0.4.15.R` is immutable. Do not edit,
-  format, normalize line endings, rename, move, or regenerate it.
-- Its approved SHA-256 is
+- The approved v0.4.15 baseline script identity is the
+  `SOP_GEO_expression_pipeline_v0.4.15.R` blob in the immutable annotated
+  `v0.4.15` tag. Its approved SHA-256 is
   `4471ff14c0621ad9e26f5c2f5e2ae50f10b812d06838d664f6acba1a6cd2fd0d`,
   and its approved line count is 5525.
-- It must not be silently replaced by any development candidate.
-- `legacy/SOP_GEO_expression_pipeline_v0.5.0.R` and its annotated `v0.5.0` tag
-  are immutable historical release identities.
-- `legacy/SOP_GEO_expression_pipeline_v0.5.1.R` was derived from the formal
-  v0.5.0 file through the PI-approved Phase 0C change set and release promotion.
-- Annotated release tags must not be moved, rebuilt, overwritten, or deleted.
+- The v0.5.0, v0.5.1, and later formal release identities are defined by their
+  immutable annotated tags and `tests/fixtures/historical_release_identity.tsv`.
+- Annotated tags, tagged commits, historical script blobs, and their fixed line
+  counts and SHA-256 identities must not be moved, rebuilt, overwritten, or
+  deleted.
+- The current tree does not retain superseded executable copies. Historical
+  scripts must not be restored as current execution or development baselines.
+- A development candidate must never be presented as a historical formal
+  release or as the approved v0.4.15 development baseline.
 
 ## Scientific change control
 

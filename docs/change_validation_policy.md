@@ -17,8 +17,10 @@ scientific review, or controlled real-GEO validation.
   explicit authorization and evidence appropriate to the actual risk.
 - A branch, working-tree file, filename, or untagged commit does not
   independently carry an approved release identity.
-- Historical files retained under `legacy/` do not become current execution or
-  development baselines.
+- Historical release identities are preserved by immutable annotated tags, the
+  historical identity manifest, and Git object history. Superseded executable
+  copies are not retained in the current tree and must not be restored as
+  current execution or development baselines.
 - Git may contain source, tests, governance, schemas, and sanitized fixtures.
   It must not contain real GEO downloads, expression matrices, routine run
   outputs, credentials, or machine-local absolute paths.
