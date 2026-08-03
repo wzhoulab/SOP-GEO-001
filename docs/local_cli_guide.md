@@ -1,6 +1,6 @@
 # Local CLI guide
 
-This guide describes the formal SOP-GEO-001 v0.7.0 command-line distribution
+This guide describes the formal SOP-GEO-001 v0.7.1 command-line distribution
 for WSL2 and ordinary Linux Bash. macOS and native Windows CMD/PowerShell are
 not part of the current platform contract.
 
@@ -10,19 +10,19 @@ The release builder creates this user-facing directory and matching `.tar.gz`
 asset:
 
 ```text
-SOP-GEO-001-v0.7.0/
+SOP-GEO-001-v0.7.1/
 ├── install.sh
 ├── uninstall.sh
 ├── bin/
 │   └── SOP-GEO-001
 ├── engine/
-│   └── SOP_GEO_001_v0.7.0.R
+│   └── SOP_GEO_001_v0.7.1.R
 ├── SHA256SUMS
 └── RELEASE_MANIFEST.json
 ```
 
 The formal distribution source is the repository's
-[v0.7.0 GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.0).
+[v0.7.1 GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.1).
 Users should download the deliberately built release asset, not GitHub's
 automatically generated `Source code` archives.
 
@@ -30,9 +30,9 @@ Place the archive and its external `.sha256` file in the same directory, then
 verify before extraction:
 
 ```bash
-sha256sum -c SOP-GEO-001-v0.7.0.tar.gz.sha256
-tar -xzf SOP-GEO-001-v0.7.0.tar.gz
-cd SOP-GEO-001-v0.7.0
+sha256sum -c SOP-GEO-001-v0.7.1.tar.gz.sha256
+tar -xzf SOP-GEO-001-v0.7.1.tar.gz
+cd SOP-GEO-001-v0.7.1
 sha256sum -c SHA256SUMS
 ```
 
@@ -42,17 +42,19 @@ Repository maintainers can build the formal asset offline with:
 bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY
 ```
 
-The builder refuses existing outputs, verifies the approved formal v0.7.0
-engine identity, emits an internally checksummed bundle and writes a separate
+The builder refuses existing outputs, verifies the approved formal v0.7.1
+engine identity, renders the launcher from `VERSION` and the engine-owned
+`CLI_USAGE`, emits an internally checksummed bundle and writes a separate
 archive SHA-256 file. It does not commit, tag, push or contact GitHub.
 
 ## Source verification versus release installation
 
 An exported repository source snapshot may contain implementation, docs and
-tests and can run the required `142/142` offline suite. It is not the six-file
-installable release bundle. The independent `11/11` historical identity gate
-requires the authoritative repository containing the fixed annotated tags and
-their Git objects.
+tests and can run the required `150/150` offline suite. It is not the six-file
+installable release bundle. Before v0.7.1 publication, the independent `11/11`
+historical identity gate requires the authoritative repository containing the
+fixed annotated tags and their Git objects; the v0.7.1 row is added after its
+immutable tag object exists.
 
 The release bundle contains only the six files above. It does not contain Git
 history or repository tests; verify it with the external archive checksum and
@@ -90,8 +92,8 @@ The installed layout is:
 ```text
 ~/.local/bin/SOP-GEO-001
 ~/.local/share/SOP-GEO-001/
-├── releases/0.7.0/
-│   └── SOP_GEO_001_v0.7.0.R
+├── releases/0.7.1/
+│   └── SOP_GEO_001_v0.7.1.R
 ├── uninstall.sh
 └── INSTALL_MANIFEST.json
 ```
@@ -114,16 +116,22 @@ SOP-GEO-001 --doctor
 SOP-GEO-001 GSEXXXXX
 ```
 
-The launcher may be called from any directory. For engine operations it enters
-`$HOME` and executes only:
+The launcher may be called from any directory. Exact single-argument `--help`
+and `--version` commands return directly from the launcher before checking
+HOME, the installed engine, or Rscript. Their output is generated from the same
+approved help and version sources used by the R executable.
+
+For Doctor and analysis operations the launcher enters `$HOME` and executes
+only:
 
 ```text
 Rscript --vanilla <fixed-approved-engine> <original-arguments>
 ```
 
-The R engine remains solely responsible for GSE validation, help/version and
-Doctor output, stage messages, scientific terminal states and exits 0/1/2/3.
-The launcher never scans release directories or selects a highest version.
+The R engine remains solely responsible for GSE validation, Doctor output,
+stage messages, scientific terminal states and exits 0/1/2/3. Direct Rscript
+invocation retains matching `--help` and `--version` support. The launcher
+never scans release directories or selects a highest version.
 `SOP-GEO-001 --help` is the lasting installed runtime reference. It states the
 SOP scope, the single-GSE command, the meaning and next action for each run
 outcome, and where to begin reviewing a successful final project.

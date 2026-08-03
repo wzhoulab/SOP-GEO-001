@@ -2,7 +2,7 @@
 
 ## Scope
 
-The formal v0.7.0 implementation retains the v0.6.6 controlled deployment
+The formal v0.7.1 implementation retains the v0.6.6 controlled deployment
 behavior for immutable Ensembl release 110 human and mouse gene-crosswalk
 snapshots. Production annotation is snapshot-only: it does not call live
 biomaRt or substitute another Ensembl release.

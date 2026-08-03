@@ -2,6 +2,32 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 0.7.1 - 2026-08-02
+
+- Fixed the approximately 35-second startup cost for installed `--help` and
+  `--version`. The root cause was the thin launcher forwarding these static
+  commands to the complete R engine before it could reach its CLI parser.
+- Added launcher fast paths for only the exact single arguments `--help` and
+  `--version`. Help remains byte-for-byte derived from the approved engine
+  `CLI_USAGE`, and version output is exactly `SOP-GEO-001 0.7.1`.
+- Made `VERSION` the single version source used to render the launcher during
+  release construction. The committed launcher is verified against that
+  deterministic rendering before an asset can be built.
+- Kept `--doctor`, valid GSE commands, nonexact static-option inputs and all
+  other runtime paths delegated to `Rscript --vanilla` and the fixed engine.
+- Established `SOP_GEO_001_v0.7.1.R` with only release-identity metadata
+  changes from v0.7.0 and corrected the inherited pre-publication header
+  wording to `Formal release`.
+- Passed all five current offline suites, `150/150`: 80 engine, 36 launcher,
+  and 34 installation/packaging contracts. The pre-publication historical
+  identity gate passed `11/11`; v0.7.1 is registered after its immutable tag
+  object exists.
+- No scientific decision, runtime analysis, GEO acquisition, sample mapping,
+  annotation, collapse, QC, output schema, output behavior, failure retention,
+  Doctor behavior, or GSE execution path changed.
+- The annotated v0.7.0 tag, GitHub Release, assets, historical file bytes and
+  identity records remain immutable and unchanged.
+
 ## 0.7.0 - 2026-08-02
 
 - Released from merge/tag commit

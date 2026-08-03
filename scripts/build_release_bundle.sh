@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
-# Build the fixed SOP-GEO-001 v0.7.0 WSL/Linux release asset without network
-# access. The output directory must not already contain this version.
+# Build the fixed current SOP-GEO-001 WSL/Linux release asset without network
+# access. VERSION is the single source for bundle and launcher version identity.
 
 set -uo pipefail
 
@@ -20,12 +20,19 @@ if [[ $# -ne 1 ]]; then
 fi
 
 output_dir=$1
-bundle_name='SOP-GEO-001-v0.7.0'
+mapfile -t version_lines < "$repo_root/VERSION"
+if [[ ${#version_lines[@]} -ne 1 || ! ${version_lines[0]} =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  printf 'ERROR: VERSION must contain exactly one semantic version.\n' >&2
+  exit 1
+fi
+version=${version_lines[0]}
+engine_filename="SOP_GEO_001_v${version}.R"
+bundle_name="SOP-GEO-001-v${version}"
 bundle_destination="$output_dir/$bundle_name"
 archive_destination="$output_dir/$bundle_name.tar.gz"
 archive_checksum_destination="$output_dir/$bundle_name.tar.gz.sha256"
 
-for command_name in sha256sum tar gzip; do
+for command_name in sha256sum tar gzip cmp Rscript; do
   if ! command -v "$command_name" >/dev/null 2>&1; then
     printf 'ERROR: required build command was not found on PATH: %s\n' "$command_name" >&2
     exit 127
@@ -44,12 +51,15 @@ for destination in "$bundle_destination" "$archive_destination" "$archive_checks
   fi
 done
 
-engine_source="$repo_root/SOP_GEO_001_v0.7.0.R"
+engine_source="$repo_root/$engine_filename"
 launcher_source="$repo_root/bin/SOP-GEO-001"
+launcher_renderer="$repo_root/scripts/render_launcher.sh"
 install_source="$repo_root/packaging/install.sh"
 uninstall_source="$repo_root/packaging/uninstall.sh"
 
-for source_path in "$engine_source" "$launcher_source" "$install_source" "$uninstall_source"; do
+for source_path in \
+    "$engine_source" "$launcher_source" "$launcher_renderer" \
+    "$install_source" "$uninstall_source"; do
   if [[ ! -f $source_path || -L $source_path || ! -r $source_path ]]; then
     printf 'ERROR: required release source is missing, unreadable or unsafe: %s\n' "$source_path" >&2
     exit 1
@@ -60,15 +70,10 @@ engine_sha=$(sha256sum -- "$engine_source") || exit 1
 engine_sha=${engine_sha%% *}
 engine_lines=$(wc -l < "$engine_source") || exit 1
 engine_lines=${engine_lines//[[:space:]]/}
-if [[ $engine_sha != 'de2ab105b78fae9173b37236af449feda24ae0be533ace909d9fbec338541695' ||
+if [[ $engine_sha != '7473fbb1f903ccca570832f8584189d54d1be7caa5e3b1dd0ef44b823e48d42b' ||
       $engine_lines != '13553' ]]; then
-  printf 'ERROR: v0.7.0 engine does not match the approved formal release identity.\n' >&2
-  exit 1
-fi
-
-if ! grep -Fq "engine_display='~/.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R'" \
-    "$launcher_source"; then
-  printf 'ERROR: launcher does not target the fixed v0.7.0 installation path.\n' >&2
+  printf 'ERROR: v%s engine does not match the approved formal release identity.\n' \
+    "$version" >&2
   exit 1
 fi
 
@@ -88,10 +93,15 @@ bundle_root="$build_root/$bundle_name"
 mkdir -p -- "$bundle_root/bin" "$bundle_root/engine" || exit 1
 cp -- "$install_source" "$bundle_root/install.sh" || exit 1
 cp -- "$uninstall_source" "$bundle_root/uninstall.sh" || exit 1
-cp -- "$launcher_source" "$bundle_root/bin/SOP-GEO-001" || exit 1
-cp -- "$engine_source" "$bundle_root/engine/SOP_GEO_001_v0.7.0.R" || exit 1
+bash "$launcher_renderer" "$bundle_root/bin/SOP-GEO-001" || exit 1
+if ! cmp -s -- "$launcher_source" "$bundle_root/bin/SOP-GEO-001"; then
+  printf '%s\n' \
+    'ERROR: committed launcher does not match VERSION/template/engine rendering.' >&2
+  exit 1
+fi
+cp -- "$engine_source" "$bundle_root/engine/$engine_filename" || exit 1
 chmod 755 "$bundle_root/install.sh" "$bundle_root/uninstall.sh" "$bundle_root/bin/SOP-GEO-001" || exit 1
-chmod 644 "$bundle_root/engine/SOP_GEO_001_v0.7.0.R" || exit 1
+chmod 644 "$bundle_root/engine/$engine_filename" || exit 1
 
 launcher_sha=$(sha256sum -- "$bundle_root/bin/SOP-GEO-001"); launcher_sha=${launcher_sha%% *}
 install_sha=$(sha256sum -- "$bundle_root/install.sh"); install_sha=${install_sha%% *}
@@ -101,7 +111,7 @@ printf '%s\n' \
   '{' \
   '  "schema_version": "sop-geo-001-release-manifest-v1",' \
   '  "product": "SOP-GEO-001",' \
-  '  "version": "0.7.0",' \
+  "  \"version\": \"$version\"," \
   '  "supported_platform": "WSL/Linux Bash",' \
   '  "runtime_included": false,' \
   "  \"launcher_sha256\": \"$launcher_sha\"," \
@@ -116,7 +126,7 @@ chmod 644 "$bundle_root/RELEASE_MANIFEST.json" || exit 1
   sha256sum \
     RELEASE_MANIFEST.json \
     bin/SOP-GEO-001 \
-    engine/SOP_GEO_001_v0.7.0.R \
+    "engine/$engine_filename" \
     install.sh \
     uninstall.sh > SHA256SUMS
 ) || exit 1

@@ -8,9 +8,11 @@ set -uo pipefail
 
 # A copy of this runner named Rscript is the installation-test subprocess seam.
 if [[ ${0##*/} == 'Rscript' ]]; then
-  if [[ $# -eq 3 && $1 == '--vanilla' && $3 == '--version' ]]; then
-    printf 'SOP-GEO-001 0.7.0\n'
-    exit 0
+  if [[ -n ${FAKE_RSCRIPT_CALLED_FILE:-} ]]; then
+    printf 'called\n' > "$FAKE_RSCRIPT_CALLED_FILE"
+  fi
+  if [[ -n ${FAKE_RSCRIPT_ARGS_FILE:-} ]]; then
+    printf '%s\0' "$@" > "$FAKE_RSCRIPT_ARGS_FILE"
   fi
   printf 'unexpected synthetic Rscript invocation\n' >&2
   exit 90
@@ -29,9 +31,11 @@ builder="$repo_root/scripts/build_release_bundle.sh"
 install_source="$repo_root/packaging/install.sh"
 uninstall_source="$repo_root/packaging/uninstall.sh"
 launcher_source="$repo_root/bin/SOP-GEO-001"
-engine_source="$repo_root/SOP_GEO_001_v0.7.0.R"
-bundle_name='SOP-GEO-001-v0.7.0'
-engine_relative='.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R'
+launcher_template="$repo_root/packaging/SOP-GEO-001.launcher.in"
+launcher_renderer="$repo_root/scripts/render_launcher.sh"
+engine_source="$repo_root/SOP_GEO_001_v0.7.1.R"
+bundle_name='SOP-GEO-001-v0.7.1'
+engine_relative='.local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R'
 launcher_relative='.local/bin/SOP-GEO-001'
 uninstaller_relative='.local/share/SOP-GEO-001/uninstall.sh'
 manifest_relative='.local/share/SOP-GEO-001/INSTALL_MANIFEST.json'
@@ -41,6 +45,13 @@ test_root=$(mktemp -d "${TMPDIR:-/tmp}/sop-geo-001-install-tests.XXXXXX") || {
   exit 1
 }
 trap 'rm -rf -- "$test_root"' EXIT HUP INT TERM
+
+help_expected="$test_root/help.expected"
+Rscript --vanilla "$repo_root/scripts/extract_cli_help.R" "$engine_source" \
+  > "$help_expected" || {
+  printf 'ERROR: could not extract the engine-owned CLI_USAGE value\n' >&2
+  exit 1
+}
 
 pass_count=0
 fail_count=0
@@ -246,7 +257,7 @@ test_bundle_exact_inventory() {
     'RELEASE_MANIFEST.json' \
     'SHA256SUMS' \
     'bin/SOP-GEO-001' \
-    'engine/SOP_GEO_001_v0.7.0.R' \
+    'engine/SOP_GEO_001_v0.7.1.R' \
     'install.sh' \
     'uninstall.sh' > "$expected"
   assert_bytes "$expected" "$actual"
@@ -262,15 +273,36 @@ test_bundle_checksums() {
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
   assert_status 0 "$status" || return 1
-  assert_contains "$stdout_file" 'engine/SOP_GEO_001_v0.7.0.R: OK' || return 1
+  assert_contains "$stdout_file" 'engine/SOP_GEO_001_v0.7.1.R: OK' || return 1
   [[ ! -s $stderr_file ]] || fail_with "checksum verification emitted stderr"
 }
 
 test_bundle_payload_identity() {
   assert_sha "$launcher_source" "$bundle_root/bin/SOP-GEO-001" || return 1
-  assert_sha "$engine_source" "$bundle_root/engine/SOP_GEO_001_v0.7.0.R" || return 1
+  assert_sha "$engine_source" "$bundle_root/engine/SOP_GEO_001_v0.7.1.R" || return 1
   assert_sha "$install_source" "$bundle_root/install.sh" || return 1
   assert_sha "$uninstall_source" "$bundle_root/uninstall.sh"
+}
+
+test_generated_launcher_and_version_contract() {
+  local rendered="$test_root/launcher.rendered"
+  local version
+  version=$(< "$repo_root/VERSION") || return 1
+  [[ $version == '0.7.1' ]] || fail_with "unexpected VERSION value: $version" || return 1
+  bash "$launcher_renderer" "$rendered" || \
+    fail_with 'launcher renderer failed' || return 1
+  assert_bytes "$launcher_source" "$rendered" || return 1
+  assert_bytes "$launcher_source" "$bundle_root/bin/SOP-GEO-001" || return 1
+  if grep -Fq '0.7.1' "$launcher_template"; then
+    fail_with 'launcher template manually embeds the release version'
+    return 1
+  fi
+  grep -Fqx "version='$version'" "$launcher_source" || \
+    fail_with 'rendered launcher version does not derive from VERSION' || return 1
+  grep -Fqx 'PIPELINE_VERSION <- "0.7.1"' "$engine_source" || \
+    fail_with 'engine version constant does not match VERSION' || return 1
+  grep -Fqx '  "version": "0.7.1",' "$bundle_root/RELEASE_MANIFEST.json" || \
+    fail_with 'release-manifest version does not match VERSION'
 }
 
 test_release_manifest_identity() {
@@ -289,7 +321,7 @@ test_release_manifest_identity() {
     '{' \
     '  "schema_version": "sop-geo-001-release-manifest-v1",' \
     '  "product": "SOP-GEO-001",' \
-    '  "version": "0.7.0",' \
+    '  "version": "0.7.1",' \
     '  "supported_platform": "WSL/Linux Bash",' \
     '  "runtime_included": false,' \
     "  \"launcher_sha256\": \"$launcher_sha\"," \
@@ -316,7 +348,7 @@ test_archive_inventory_and_external_hash() {
     "$bundle_name/bin/" \
     "$bundle_name/bin/SOP-GEO-001" \
     "$bundle_name/engine/" \
-    "$bundle_name/engine/SOP_GEO_001_v0.7.0.R" \
+    "$bundle_name/engine/SOP_GEO_001_v0.7.1.R" \
     "$bundle_name/install.sh" \
     "$bundle_name/uninstall.sh" | LC_ALL=C sort > "$expected"
   assert_bytes "$expected" "$actual"
@@ -414,7 +446,102 @@ test_clean_install_layout_modes_and_identity() {
   assert_sha "$launcher_source" "$home_dir/$launcher_relative" || return 1
   assert_sha "$engine_source" "$home_dir/$engine_relative" || return 1
   assert_sha "$uninstall_source" "$home_dir/$uninstaller_relative" || return 1
-  assert_contains "$case_dir/install.stdout" 'SUCCESS: SOP-GEO-001 0.7.0 installed.'
+  assert_contains "$case_dir/install.stdout" 'SUCCESS: SOP-GEO-001 0.7.1 installed.'
+}
+
+test_installed_static_fast_paths_bypass_failing_rscript() {
+  local case_dir home_dir bundle fake_bin launcher called option stdout_file stderr_file expected status
+  case_dir=$(new_case_dir installed-fast-path-fake-r)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/fake-bin"
+  launcher="$home_dir/$launcher_relative"
+  called="$case_dir/rscript.called"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+
+  for option in --version --help; do
+    stdout_file="$case_dir/${option#--}.stdout"
+    stderr_file="$case_dir/${option#--}.stderr"
+    expected="$case_dir/${option#--}.expected"
+    if [[ $option == '--version' ]]; then
+      printf 'SOP-GEO-001 0.7.1\n' > "$expected"
+    else
+      cp -- "$help_expected" "$expected"
+    fi
+    env HOME="$home_dir" PATH="$fake_bin:$PATH" \
+      FAKE_RSCRIPT_CALLED_FILE="$called" "$launcher" "$option" \
+      > "$stdout_file" 2> "$stderr_file"
+    status=$?
+    assert_status 0 "$status" || return 1
+    assert_bytes "$expected" "$stdout_file" || return 1
+    [[ ! -s $stderr_file ]] || fail_with "installed $option emitted stderr" || return 1
+    [[ ! -e $called ]] || fail_with "installed $option invoked fake Rscript" || return 1
+  done
+}
+
+test_installed_static_fast_paths_without_rscript() {
+  local case_dir home_dir bundle no_r_bin launcher option stdout_file stderr_file expected status
+  case_dir=$(new_case_dir installed-fast-path-no-r)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  no_r_bin="$case_dir/no-r-bin"
+  launcher="$home_dir/$launcher_relative"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  prepare_no_r_path "$no_r_bin" bash || return 1
+
+  for option in --version --help; do
+    stdout_file="$case_dir/${option#--}.stdout"
+    stderr_file="$case_dir/${option#--}.stderr"
+    expected="$case_dir/${option#--}.expected"
+    if [[ $option == '--version' ]]; then
+      printf 'SOP-GEO-001 0.7.1\n' > "$expected"
+    else
+      cp -- "$help_expected" "$expected"
+    fi
+    env HOME="$home_dir" PATH="$no_r_bin" "$launcher" "$option" \
+      > "$stdout_file" 2> "$stderr_file"
+    status=$?
+    assert_status 0 "$status" || return 1
+    assert_bytes "$expected" "$stdout_file" || return 1
+    [[ ! -s $stderr_file ]] || fail_with "installed no-R $option emitted stderr" || return 1
+  done
+}
+
+test_installed_engine_routes_remain_delegated() {
+  local case_dir home_dir bundle fake_bin launcher called args_file expected_args status
+  local -a command_args
+  case_dir=$(new_case_dir installed-engine-delegation)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/fake-bin"
+  launcher="$home_dir/$launcher_relative"
+  called="$case_dir/rscript.called"
+  args_file="$case_dir/args.bin"
+  expected_args="$case_dir/expected-args.bin"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+
+  for command_spec in doctor gse help-extra version-extra; do
+    case $command_spec in
+      doctor) command_args=(--doctor) ;;
+      gse) command_args=(GSE12345) ;;
+      help-extra) command_args=(--help extra) ;;
+      version-extra) command_args=(--version extra) ;;
+    esac
+    rm -f -- "$called" "$args_file" "$expected_args"
+    printf '%s\0' '--vanilla' "$home_dir/$engine_relative" \
+      "${command_args[@]}" > "$expected_args"
+    env HOME="$home_dir" PATH="$fake_bin:$PATH" \
+      FAKE_RSCRIPT_CALLED_FILE="$called" FAKE_RSCRIPT_ARGS_FILE="$args_file" \
+      "$launcher" "${command_args[@]}" \
+      > "$case_dir/$command_spec.stdout" 2> "$case_dir/$command_spec.stderr"
+    status=$?
+    assert_status 90 "$status" || return 1
+    [[ -f $called ]] || fail_with "installed route did not invoke Rscript: $command_spec" || return 1
+    assert_bytes "$expected_args" "$args_file" || return 1
+  done
 }
 
 test_install_manifest_contract() {
@@ -431,7 +558,7 @@ test_install_manifest_contract() {
   assert_contains "$manifest" '"schema_version": "sop-geo-001-install-manifest-v1"' || return 1
   assert_contains "$manifest" '"install_scope": "user"' || return 1
   assert_contains "$manifest" '"launcher_path": ".local/bin/SOP-GEO-001"' || return 1
-  assert_contains "$manifest" '"engine_path": ".local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R"' || return 1
+  assert_contains "$manifest" '"engine_path": ".local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R"' || return 1
   assert_contains "$manifest" "$launcher_sha" || return 1
   assert_contains "$manifest" "$engine_sha" || return 1
   assert_contains "$manifest" "$uninstaller_sha"
@@ -474,7 +601,7 @@ test_repeat_install_is_idempotent() {
   second_inode=$(stat -c '%i' "$home_dir/$launcher_relative") || return 1
   assert_status 0 "$status" || return 1
   [[ $first_inode == "$second_inode" ]] || fail_with 'repeat install overwrote the launcher' || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.0 is already installed and verified.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.1 is already installed and verified.'
 }
 
 test_conflicting_launcher_stops_before_writes() {
@@ -640,7 +767,7 @@ test_confirmed_uninstall_removes_only_program() {
   assert_contains "$home_dir/Lab_Project/keep.txt" 'analysis' || return 1
   assert_contains "$home_dir/R/library/keep.txt" 'R package' || return 1
   assert_contains "$home_dir/.local/share/OTHER-SOP/keep.txt" 'other SOP' || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.0 uninstalled.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.1 uninstalled.'
 }
 
 test_uninstall_works_without_engine_or_rscript() {
@@ -762,6 +889,8 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
   record_case 'release bundle has the exact user-facing inventory' test_bundle_exact_inventory
   record_case 'release bundle internal checksums verify' test_bundle_checksums
   record_case 'release bundle payloads preserve approved source bytes' test_bundle_payload_identity
+  record_case 'VERSION generates launcher identity and aligns engine, manifest and bundle' \
+    test_generated_launcher_and_version_contract
   record_case 'release manifest exactly matches the approved content' test_release_manifest_identity
   record_case 'tar asset inventory and external SHA-256 verify' test_archive_inventory_and_external_hash
   record_case 'release tar asset is reproducible' test_reproducible_archive
@@ -769,6 +898,12 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
   record_case 'installer requires Rscript before writing' test_install_requires_rscript_before_writes
   record_case 'installer rejects a changed release payload' test_install_rejects_changed_bundle
   record_case 'clean install preserves layout, modes and identities' test_clean_install_layout_modes_and_identity
+  record_case 'installed --version and --help bypass a recording failing Rscript' \
+    test_installed_static_fast_paths_bypass_failing_rscript
+  record_case 'installed --version and --help succeed without Rscript' \
+    test_installed_static_fast_paths_without_rscript
+  record_case 'installed Doctor, GSE and nonexact static options still delegate to R' \
+    test_installed_engine_routes_remain_delegated
   record_case 'installed manifest records fixed paths and hashes' test_install_manifest_contract
   record_case 'install preserves profiles, analysis data, R and sibling SOPs' test_install_does_not_modify_profiles_or_data
   record_case 'repeat install is verified and non-overwriting' test_repeat_install_is_idempotent

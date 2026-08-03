@@ -7,24 +7,24 @@ separate PI execution and approval.
 
 ## Required offline suite
 
-Run all current v0.7.0 formal-release contracts from the repository root or an
+Run all current v0.7.1 formal-release contracts from the repository root or an
 exported implementation snapshot:
 
 ```sh
 bash tests/run_all_offline_tests.sh
 ```
 
-The runner targets `SOP_GEO_001_v0.7.0.R` and executes these suites in order:
+The runner targets `SOP_GEO_001_v0.7.1.R` and executes these suites in order:
 
 | Suite | Command | Contracts |
 | --- | --- | ---: |
 | Scientific and reporting | `bash tests/run_current_scientific_reporting_tests.sh` | 25 |
 | Engineering | `bash tests/run_current_engineering_contract_tests.sh` | 36 |
 | Machine record | `bash tests/run_current_machine_record_tests.sh` | 19 |
-| Launcher | `bash tests/run_current_launcher_contract_tests.sh` | 32 |
-| Installation and packaging | `bash tests/run_current_installation_contract_tests.sh` | 30 |
+| Launcher | `bash tests/run_current_launcher_contract_tests.sh` | 36 |
+| Installation and packaging | `bash tests/run_current_installation_contract_tests.sh` | 34 |
 
-The required total is `142/142`. The runner does not validate historical tag
+The required total is `150/150`. The runner does not validate historical tag
 identity, access the network, install packages, or run a real GEO accession.
 Current-suite entry points resolve the project root from their own paths and do
 not require `.git` metadata.
@@ -69,7 +69,10 @@ review, and failure outcomes.
 bash tests/run_current_launcher_contract_tests.sh
 ```
 
-This 32-case Bash suite covers the fixed approved engine path,
+This 36-case Bash suite covers exact `--help` and `--version` launcher fast
+paths with byte-exact output, failing fake-Rscript non-invocation, operation
+without Rscript, and preservation of nonexact argument semantics. It also
+covers the fixed approved engine path,
 arbitrary-directory invocation, exact argument forwarding, byte-transparent
 output, process exits, bootstrap diagnostics, PATH installation, safe handling
 of paths and arguments, and rejection of higher-version interference. It also
@@ -82,13 +85,14 @@ subprocess seams avoid R execution and network access.
 bash tests/run_current_installation_contract_tests.sh
 ```
 
-This 30-case Bash suite covers the exact release inventory, internal and
+This 34-case Bash suite covers the exact release inventory, internal and
 external SHA-256 records, reproducible packaging, manifest content, R
 prerequisites, home-only installation, modes and identities, conflict and
 symlink rejection, and PATH guidance without profile edits. It also covers
 safe uninstall and emergency recovery while preserving `~/Lab_Project`, R
-files, and other SOPs. All homes, bundles, and payload mutations are synthetic
-or temporary.
+files, and other SOPs. It verifies VERSION-driven launcher generation and the
+same fast-path and delegation behavior after installation. All homes, bundles,
+and payload mutations are synthetic or temporary.
 
 ## Historical release identity
 
@@ -105,7 +109,9 @@ count, and SHA-256 computed from the tagged Git blob. It reads Git objects but
 never sources or executes a historical production script, installs packages,
 accesses the network, or runs real GEO data.
 
-The historical `11/11` gate is separate from the required current-release
-`142/142` suite. An exported implementation snapshot intentionally lacks Git
+Before v0.7.1 publication, the historical `11/11` gate is separate from the
+required current-release `150/150` suite. The v0.7.1 identity is registered
+only after its immutable annotated tag object exists. An exported
+implementation snapshot intentionally lacks Git
 tag and object history, so historical identity verification must run in the
 authoritative repository.

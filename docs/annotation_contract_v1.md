@@ -3,7 +3,7 @@
 ## Status and scope
 
 This is the current PI-approved annotation scientific contract. It was first
-established for v0.6.0 and is retained by the formal v0.7.0 release. Its
+established for v0.6.0 and is retained by the formal v0.7.1 release. Its
 contract identifiers are:
 
 ```text
