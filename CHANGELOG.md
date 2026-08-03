@@ -4,6 +4,10 @@ All notable repository-governance and pipeline changes will be documented here.
 
 ## 0.7.1 - 2026-08-02
 
+- Released from normal merge commit
+  `8641b1053017fc097c088f14fc0fc494d0b33675` under immutable annotated tag
+  `v0.7.1` and published the formal
+  [GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.1).
 - Fixed the approximately 35-second startup cost for installed `--help` and
   `--version`. The root cause was the thin launcher forwarding these static
   commands to the complete R engine before it could reach its CLI parser.
@@ -20,8 +24,8 @@ All notable repository-governance and pipeline changes will be documented here.
   wording to `Formal release`.
 - Passed all five current offline suites, `150/150`: 80 engine, 36 launcher,
   and 34 installation/packaging contracts. The pre-publication historical
-  identity gate passed `11/11`; v0.7.1 is registered after its immutable tag
-  object exists.
+  identity gate passed `11/11`; after immutable tag registration the complete
+  gate passes `12/12`.
 - No scientific decision, runtime analysis, GEO acquisition, sample mapping,
   annotation, collapse, QC, output schema, output behavior, failure retention,
   Doctor behavior, or GSE execution path changed.

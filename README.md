@@ -7,7 +7,8 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 
 The current formal release is SOP-GEO-001 v0.7.1. Its active executable is
 `SOP_GEO_001_v0.7.1.R`, the only current main script in the repository root.
-The immutable annotated `v0.7.1` tag and corresponding
+The immutable annotated `v0.7.1` tag points to release merge commit
+`8641b1053017fc097c088f14fc0fc494d0b33675`, and the corresponding
 [GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.1)
 identify the formal six-file WSL/Linux distribution.
 
@@ -16,9 +17,8 @@ identify the formal six-file WSL/Linux distribution.
   `7473fbb1f903ccca570832f8584189d54d1be7caa5e3b1dd0ef44b823e48d42b`.
 - The five required offline suites pass `150/150`: 80 engine, 36 launcher,
   and 34 installation/packaging contracts.
-- Before v0.7.1 publication, the independent historical identity gate passes
-  `11/11` through annotated v0.7.0. The v0.7.1 tag object is registered in that
-  gate only after the immutable tag exists.
+- The independent historical identity gate passes `12/12` through annotated
+  v0.7.1.
 - Machine-record schema v1 remains the sole canonical run-manifest contract.
 
 The frozen v0.7.0 executable header still contains the pre-publication status
