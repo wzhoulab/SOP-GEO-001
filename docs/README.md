@@ -2,9 +2,17 @@
 
 The `docs/` directory contains only current SOP-GEO-001 contracts and guides.
 Historical development sequence and retired plans remain available through Git
-history, `CHANGELOG.md`, and the corresponding evidence under `validation/`.
-Current documentation may summarize historical evidence, but it does not alter
-facts or identities preserved by immutable annotated tags.
+history and `CHANGELOG.md`. The current tree retains only selective annotation
+and real-GEO acceptance evidence; status statements in those files reflect
+their original recording time. Current documentation may summarize historical
+evidence, but it does not alter facts or identities preserved by immutable
+annotated tags.
+
+## Retained validation evidence
+
+- [Ensembl 110 annotation artifact checksums](../validation/ensembl110_annotation_snapshot_artifacts.sha256)
+- [v0.6.0 annotation validation summary](../validation/v0.6.0_annotation_validation_summary.md)
+- [v0.6.4 Stage 5 real-GEO acceptance evidence](../validation/v0.6.4_stage5_real_geo_acceptance.md)
 
 ## Scientific contracts
 

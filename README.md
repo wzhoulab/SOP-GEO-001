@@ -21,14 +21,23 @@ contains the formal six-file WSL/Linux distribution.
   v0.7.0.
 - Machine-record schema v1 remains the sole canonical run-manifest contract.
 
+The frozen v0.7.0 executable header still contains the pre-publication status
+string `Local formal release candidate; not yet published`. This is a preserved
+release-metadata inconsistency in the released bytes and does not affect
+runtime, scientific behavior, outputs, or test conclusions. Formal v0.7.0
+release status is established by the immutable annotated `v0.7.0` tag, the
+GitHub Release, `VERSION`, and the CHANGELOG and formal release records. The
+tagged executable and release assets must not be rewritten; the header wording
+can be corrected only in the next formal executable.
+
 Current `main` includes post-v0.7.0 repository, test-documentation, and docs
 housekeeping. Those commits do not alter the tagged release tree, published
 Release asset, current engine bytes, or earlier annotated identities.
 
 The [documentation index](docs/README.md) links the current scientific,
 machine-interface, installation, deployment, and governance documents.
-Historical development process remains in Git, this changelog, and the
-corresponding `validation/` evidence.
+Historical development process remains in Git and this changelog; selected
+current-tree validation evidence is linked below.
 
 ## CLI and distribution
 
@@ -134,6 +143,18 @@ second standardized-count case.
 These results do not establish universal GEO support, automatic acceptance of
 all RSEM/Salmon outputs, or support for every RNA-seq Series Matrix. Complete
 run outputs remain outside the repository.
+
+Current-tree validation evidence is intentionally selective:
+
+- [Ensembl 110 annotation artifact checksums](validation/ensembl110_annotation_snapshot_artifacts.sha256);
+- [v0.6.0 annotation validation summary](validation/v0.6.0_annotation_validation_summary.md); and
+- [v0.6.4 Stage 5 real-GEO acceptance evidence](validation/v0.6.4_stage5_real_geo_acceptance.md).
+
+The complete development sequence and removed validation records remain
+recoverable from Git history and older tags. Status statements in the retained
+files describe their original recording time. For example, `v0.6.4 remains
+unreleased` in the Stage 5 evidence was true at that checkpoint; it is not the
+current release status. These retained evidence files remain unchanged.
 
 ## Repository boundaries
 
