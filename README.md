@@ -5,20 +5,20 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-The current formal release is SOP-GEO-001 v0.7.0. Its active executable is
-`SOP_GEO_001_v0.7.0.R`, the only current main script in the repository root.
-The immutable annotated `v0.7.0` tag points to release merge commit
-`125312d091acaa5503a33f1c0f697bdbbfc13631`, and the corresponding
-[GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.0)
-contains the formal six-file WSL/Linux distribution.
+The current formal release is SOP-GEO-001 v0.7.1. Its active executable is
+`SOP_GEO_001_v0.7.1.R`, the only current main script in the repository root.
+The immutable annotated `v0.7.1` tag and corresponding
+[GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.1)
+identify the formal six-file WSL/Linux distribution.
 
-- `VERSION` records `0.7.0`.
+- `VERSION` records `0.7.1`.
 - The formal script is 13,553 lines with SHA-256
-  `de2ab105b78fae9173b37236af449feda24ae0be533ace909d9fbec338541695`.
-- The five required offline suites pass `142/142`: 80 engine, 32 launcher,
-  and 30 installation/packaging contracts.
-- The independent historical identity gate passes `11/11` through annotated
-  v0.7.0.
+  `7473fbb1f903ccca570832f8584189d54d1be7caa5e3b1dd0ef44b823e48d42b`.
+- The five required offline suites pass `150/150`: 80 engine, 36 launcher,
+  and 34 installation/packaging contracts.
+- Before v0.7.1 publication, the independent historical identity gate passes
+  `11/11` through annotated v0.7.0. The v0.7.1 tag object is registered in that
+  gate only after the immutable tag exists.
 - Machine-record schema v1 remains the sole canonical run-manifest contract.
 
 The frozen v0.7.0 executable header still contains the pre-publication status
@@ -27,8 +27,8 @@ release-metadata inconsistency in the released bytes and does not affect
 runtime, scientific behavior, outputs, or test conclusions. Formal v0.7.0
 release status is established by the immutable annotated `v0.7.0` tag, the
 GitHub Release, `VERSION`, and the CHANGELOG and formal release records. The
-tagged executable and release assets must not be rewritten; the header wording
-can be corrected only in the next formal executable.
+tagged executable and release assets must not be rewritten. The v0.7.1 formal
+executable corrects that wording without changing scientific or analysis logic.
 
 Current `main` includes post-v0.7.0 repository, test-documentation, and docs
 housekeeping. Those commits do not alter the tagged release tree, published
@@ -41,7 +41,7 @@ current-tree validation evidence is linked below.
 
 ## CLI and distribution
 
-A v0.7.0 installation exposes:
+A v0.7.1 installation exposes:
 
 ```text
 SOP-GEO-001 GSEXXXXX
@@ -50,10 +50,12 @@ SOP-GEO-001 --version
 SOP-GEO-001 --doctor
 ```
 
-The launcher always uses one fixed approved engine under the user's home
-directory and preserves its arguments, stdout, stderr, and exit status. The
-release bundle installs entirely under `$HOME`, does not use `sudo`, does not
-edit shell profiles, and does not bundle R.
+Exact single-argument `--help` and `--version` commands are handled directly by
+the launcher before HOME, engine, or Rscript checks. All other engine commands,
+including `--doctor` and GSE analysis, continue through the one fixed approved
+R engine under the user's home directory with their arguments, stdout, stderr,
+and exit status preserved. The release bundle installs entirely under `$HOME`,
+does not use `sudo`, does not edit shell profiles, and does not bundle R.
 
 Installation, uninstallation, bundle verification, maintainer build usage, and
 platform limits are in the [local CLI guide](docs/local_cli_guide.md). Fixed
@@ -66,7 +68,7 @@ requires the authoritative repository and its Git tag objects.
 
 ## Scientific boundary
 
-The v0.7.0 CLI and distribution retain the v0.6.6 scientific contracts.
+The v0.7.1 CLI and distribution retain the v0.6.6 scientific contracts.
 Normative capability and stopping rules are in
 [scientific contracts](docs/scientific_contracts.md); exact annotation schemas,
 stable keys, provenance, conflicts, and collapse behavior are in
@@ -197,6 +199,7 @@ execution or development baselines.
 | v0.6.5 | Added a read-only Doctor/viewer for the most recent retained failure. |
 | v0.6.6 | Completed annotation-bundle deployment, platform/roster/mapping extensions, and the approved scientific capability boundary. |
 | v0.7.0 | Released the thin CLI launcher, user-space installation, and formal six-file WSL/Linux distribution. |
+| v0.7.1 | Added launcher-owned exact `--help` and `--version` fast paths without changing R analysis behavior. |
 
 ### Recovering a formal historical version
 

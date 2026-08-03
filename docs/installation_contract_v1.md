@@ -1,6 +1,6 @@
 # SOP-GEO-001 installation contract v1
 
-This is the current formal v0.7.0 WSL/Linux installation contract. It governs
+This is the current formal v0.7.1 WSL/Linux installation contract. It governs
 only distribution and user-level program-file lifecycle; it does not alter or
 interpret scientific input, results, terminal states, reports, or the machine
 schema.
@@ -10,16 +10,16 @@ schema.
 The formal bundle contains exactly six user-facing files:
 
 ```text
-SOP-GEO-001-v0.7.0/
+SOP-GEO-001-v0.7.1/
 ├── install.sh
 ├── uninstall.sh
 ├── bin/SOP-GEO-001
-├── engine/SOP_GEO_001_v0.7.0.R
+├── engine/SOP_GEO_001_v0.7.1.R
 ├── SHA256SUMS
 └── RELEASE_MANIFEST.json
 ```
 
-- The asset is built from one approved launcher and the fixed formal v0.7.0 R
+- The asset is built from one approved launcher and the fixed formal v0.7.1 R
   engine; runtime version discovery is prohibited.
 - `SHA256SUMS` and `RELEASE_MANIFEST.json` bind the payload identities. The
   `.tar.gz` asset has a separate SHA-256 file for download verification.
@@ -62,12 +62,17 @@ directory or any analysis data.
 
 ## Version and platform boundary
 
-The formal version is `0.7.0`, and the approved launcher targets exactly:
+The formal version is `0.7.1`, and the approved launcher targets exactly:
 
 ```text
-~/.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R
+~/.local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R
 ```
 
 WSL/Linux Bash is the only current platform contract. macOS behavior, native
 Windows shells, bundled R runtimes, automatic update, upgrade, rollback, and
 private-GitHub authentication are outside this contract.
+
+The installed launcher handles only exact single-argument `--help` and
+`--version` before HOME, engine, and Rscript checks. Those static commands do
+not require R. `--doctor`, a valid GSE accession, and every nonexact input
+continue to use the fixed R engine and retain its existing behavior.

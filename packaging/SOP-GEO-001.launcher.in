@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+
+# Generated thin user-level launcher for one approved SOP-GEO-001 engine.
+# Do not edit bin/SOP-GEO-001 directly; scripts/render_launcher.sh derives it
+# from this template, VERSION and the engine-owned CLI_USAGE value.
+
+set -u
+
+@VERSION_ASSIGNMENT@
+
+print_help() {
+  while IFS= read -r line; do
+    printf '%s\n' "$line"
+  done <<'SOP_GEO_001_HELP'
+@CLI_HELP@
+SOP_GEO_001_HELP
+}
+
+# These exact single-argument static commands must remain independent of HOME,
+# the installed engine, Rscript, R packages, analysis results and the network.
+if [[ $# -eq 1 && $1 == '--version' ]]; then
+  printf 'SOP-GEO-001 %s\n' "$version"
+  exit 0
+fi
+if [[ $# -eq 1 && $1 == '--help' ]]; then
+  print_help
+  exit 0
+fi
+
+engine_display="~/.local/share/SOP-GEO-001/releases/${version}/SOP_GEO_001_v${version}.R"
+uninstaller_display='~/.local/share/SOP-GEO-001/uninstall.sh'
+
+if [[ -z ${HOME:-} ]]; then
+  printf '%s\n' \
+    'ERROR: HOME is unset or empty; SOP-GEO-001 cannot resolve its approved engine or analysis root.' \
+    >&2
+  exit 2
+fi
+
+engine="$HOME/.local/share/SOP-GEO-001/releases/${version}/SOP_GEO_001_v${version}.R"
+uninstaller="$HOME/.local/share/SOP-GEO-001/uninstall.sh"
+
+# The installer publishes the uninstaller at this fixed path. This exact single
+# management argument remains usable without the R engine or Rscript.
+if [[ $# -eq 1 && $1 == '--uninstall' ]]; then
+  if [[ ! -e $uninstaller ]]; then
+    printf 'ERROR: installed SOP-GEO-001 uninstaller is missing: %s\n' \
+      "$uninstaller_display" >&2
+    exit 127
+  fi
+  if [[ ! -f $uninstaller || ! -r $uninstaller || ! -x $uninstaller ]]; then
+    printf 'ERROR: installed SOP-GEO-001 uninstaller is unusable: %s\n' \
+      "$uninstaller_display" >&2
+    exit 126
+  fi
+  exec "$uninstaller"
+fi
+
+if ! cd -- "$HOME" 2>/dev/null; then
+  printf 'ERROR: SOP-GEO-001 could not enter the home directory: %s\n' "$HOME" >&2
+  exit 2
+fi
+
+if [[ ! -e $engine ]]; then
+  printf 'ERROR: approved SOP-GEO-001 engine is missing: %s\n' "$engine_display" >&2
+  exit 127
+fi
+
+if [[ ! -f $engine || ! -r $engine ]]; then
+  printf 'ERROR: approved SOP-GEO-001 engine is not a readable regular file: %s\n' \
+    "$engine_display" >&2
+  exit 126
+fi
+
+if ! command -v Rscript >/dev/null 2>&1; then
+  printf '%s\n' \
+    'ERROR: Rscript was not found on PATH.' \
+    'Install R and make Rscript available on PATH, then retry.' \
+    >&2
+  exit 127
+fi
+
+exec Rscript --vanilla "$engine" "$@"

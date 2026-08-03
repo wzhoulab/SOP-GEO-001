@@ -13,12 +13,12 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE_NAME <- "SOP_GEO_001_v0.7.0.R"
+CANDIDATE_NAME <- "SOP_GEO_001_v0.7.1.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
-EXPECTED_VERSION <- "0.7.0"
+EXPECTED_VERSION <- "0.7.1"
 EXPECTED_LINE_COUNT <- 13553L
 EXPECTED_SHA256 <-
-  "de2ab105b78fae9173b37236af449feda24ae0be533ace909d9fbec338541695"
+  "7473fbb1f903ccca570832f8584189d54d1be7caa5e3b1dd0ef44b823e48d42b"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -655,6 +655,27 @@ run_test("current CLI help/version and invalid argument statuses are stable", fu
     version_output, paste("SOP-GEO-001", EXPECTED_VERSION),
     "--version identity changed."
   )
+  for (static_option in c("--help", "--version")) {
+    extra_diagnostic <- capture.output(
+      extra_status <- api$cli_entry(
+        c(static_option, "extra"),
+        runner = function(...) fail("Invalid static-option input called runner.")
+      ),
+      type = "message"
+    )
+    expect_identical(
+      extra_status, 2L,
+      paste0("Nonexact ", static_option, " status changed.")
+    )
+    expect_identical(
+      extra_diagnostic,
+      c(
+        "ERROR: Exactly one argument is required; extra arguments are not allowed.",
+        "Run with --help for usage."
+      ),
+      paste0("Nonexact ", static_option, " diagnostic changed.")
+    )
+  }
   no_argument_diagnostic <- capture.output(
     no_argument_status <- api$cli_entry(
       character(), runner = function(...) fail("Invalid CLI called runner.")

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 
-# Safe user-space uninstaller for SOP-GEO-001 0.7.0. Paths are fixed by
+# Safe user-space uninstaller for SOP-GEO-001 0.7.1. Paths are fixed by
 # this script; the manifest supplies identities but never arbitrary deletion
 # targets. Analysis data, R and other software are outside this script's scope.
 
 set -uo pipefail
 
 product='SOP-GEO-001'
-version='0.7.0'
+version='0.7.1'
 
 error_exit() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -25,10 +25,10 @@ if ! command -v sha256sum >/dev/null 2>&1; then
 fi
 
 launcher="$HOME/.local/bin/SOP-GEO-001"
-engine="$HOME/.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R"
+engine="$HOME/.local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R"
 installed_uninstaller="$HOME/.local/share/SOP-GEO-001/uninstall.sh"
 manifest="$HOME/.local/share/SOP-GEO-001/INSTALL_MANIFEST.json"
-release_dir="$HOME/.local/share/SOP-GEO-001/releases/0.7.0"
+release_dir="$HOME/.local/share/SOP-GEO-001/releases/0.7.1"
 releases_dir="$HOME/.local/share/SOP-GEO-001/releases"
 product_root="$HOME/.local/share/SOP-GEO-001"
 
@@ -66,10 +66,10 @@ require_manifest_value() {
 
 require_manifest_value schema_version 'sop-geo-001-install-manifest-v1'
 require_manifest_value product 'SOP-GEO-001'
-require_manifest_value version '0.7.0'
+require_manifest_value version '0.7.1'
 require_manifest_value install_scope 'user'
 require_manifest_value launcher_path '.local/bin/SOP-GEO-001'
-require_manifest_value engine_path '.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R'
+require_manifest_value engine_path '.local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R'
 require_manifest_value uninstaller_path '.local/share/SOP-GEO-001/uninstall.sh'
 
 launcher_sha=$(manifest_value launcher_sha256) || \
@@ -109,7 +109,7 @@ verify_installed_file "$launcher" "$launcher_sha"
 verify_installed_file "$engine" "$engine_sha"
 verify_installed_file "$installed_uninstaller" "$uninstaller_sha"
 
-printf 'This will uninstall SOP-GEO-001 v0.7.0.\n' >&2
+printf 'This will uninstall SOP-GEO-001 v0.7.1.\n' >&2
 printf 'Analysis data under ~/Lab_Project will not be removed.\n' >&2
 printf 'Continue? [y/N] ' >&2
 answer=''
@@ -140,4 +140,4 @@ rmdir -- "$release_dir" 2>/dev/null || true
 rmdir -- "$releases_dir" 2>/dev/null || true
 rmdir -- "$product_root" 2>/dev/null || true
 
-printf 'SUCCESS: SOP-GEO-001 0.7.0 uninstalled.\n'
+printf 'SUCCESS: SOP-GEO-001 0.7.1 uninstalled.\n'

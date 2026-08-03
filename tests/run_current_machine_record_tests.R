@@ -15,7 +15,7 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE <- "SOP_GEO_001_v0.7.0.R"
+CANDIDATE <- "SOP_GEO_001_v0.7.1.R"
 pipeline <- new.env(parent = baseenv())
 sys.source(CANDIDATE, envir = pipeline)
 

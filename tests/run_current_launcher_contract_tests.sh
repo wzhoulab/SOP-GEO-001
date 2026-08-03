@@ -8,6 +8,9 @@ set -uo pipefail
 # test-local basename is Rscript or uninstall.sh. Keeping the seams here avoids
 # adding files outside the approved launcher-test boundary.
 if [[ ${0##*/} == 'Rscript' ]]; then
+  if [[ -n ${FAKE_RSCRIPT_CALLED_FILE:-} ]]; then
+    printf 'called\n' > "$FAKE_RSCRIPT_CALLED_FILE"
+  fi
   if [[ -n ${FAKE_RSCRIPT_CWD_FILE:-} ]]; then
     pwd > "$FAKE_RSCRIPT_CWD_FILE"
   fi
@@ -57,15 +60,22 @@ repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd) || {
 }
 
 launcher="$repo_root/bin/SOP-GEO-001"
-engine_relative='.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R'
-engine_display='~/.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R'
-engine_source="$repo_root/SOP_GEO_001_v0.7.0.R"
+engine_relative='.local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R'
+engine_display='~/.local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R'
+engine_source="$repo_root/SOP_GEO_001_v0.7.1.R"
 
 test_root=$(mktemp -d "${TMPDIR:-/tmp}/sop-geo-001-launcher-tests.XXXXXX") || {
   printf 'ERROR: could not create the launcher-test workspace\n' >&2
   exit 1
 }
 trap 'rm -rf -- "$test_root"' EXIT HUP INT TERM
+
+help_expected="$test_root/help.expected"
+Rscript --vanilla "$repo_root/scripts/extract_cli_help.R" "$engine_source" \
+  > "$help_expected" || {
+  printf 'ERROR: could not extract the engine-owned CLI_USAGE value\n' >&2
+  exit 1
+}
 
 pass_count=0
 fail_count=0
@@ -288,12 +298,13 @@ test_path_smoke() {
   chmod 755 "$installed_bin/SOP-GEO-001"
   ln -s -- "$fake_bin/Rscript" "$installed_bin/Rscript"
   ln -s -- "$(command -v bash)" "$installed_bin/bash"
-  printf 'SOP-GEO-001 0.7.0\n' > "$expected"
+  printf 'SOP-GEO-001 0.7.1\n' > "$expected"
 
   (
     cd "$case_dir" || exit 98
     env HOME="$home_dir" PATH="$installed_bin" \
-      FAKE_RSCRIPT_STDOUT=$'SOP-GEO-001 0.7.0\n' \
+      FAKE_RSCRIPT_STDOUT=$'synthetic Rscript must not run\n' \
+      FAKE_RSCRIPT_EXIT=91 \
       SOP_GEO_001_PATH_SMOKE=1 \
       SOP-GEO-001 --version
   ) > "$stdout_file" 2> "$stderr_file"
@@ -301,6 +312,88 @@ test_path_smoke() {
 
   assert_status 0 "$status" || return 1
   assert_bytes "$expected" "$stdout_file" || return 1
+  assert_empty "$stderr_file"
+}
+
+test_static_fast_path_bypasses_failing_rscript() {
+  local option=$1
+  local case_dir home_dir fake_bin called stdout_file stderr_file expected status
+  case_dir=$(new_case_dir "fast-path-fake-${option#--}")
+  home_dir="$case_dir/home"
+  fake_bin="$case_dir/bin"
+  called="$case_dir/rscript.called"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  expected="$case_dir/expected"
+  prepare_home "$home_dir" "$fake_bin"
+  if [[ $option == '--version' ]]; then
+    printf 'SOP-GEO-001 0.7.1\n' > "$expected"
+  else
+    cp -- "$help_expected" "$expected"
+  fi
+
+  (
+    cd "$case_dir" || exit 98
+    env HOME="$home_dir" PATH="$fake_bin" \
+      FAKE_RSCRIPT_CALLED_FILE="$called" \
+      FAKE_RSCRIPT_STDERR=$'synthetic Rscript must not run\n' \
+      FAKE_RSCRIPT_EXIT=91 \
+      "$launcher" "$option"
+  ) > "$stdout_file" 2> "$stderr_file"
+  status=$?
+
+  assert_status 0 "$status" || return 1
+  assert_bytes "$expected" "$stdout_file" || return 1
+  assert_empty "$stderr_file" || return 1
+  [[ ! -e $called ]] || fail_with "fast path invoked fake Rscript: $option"
+}
+
+test_static_fast_path_without_rscript() {
+  local option=$1
+  local case_dir home_dir no_r_bin stdout_file stderr_file expected status
+  case_dir=$(new_case_dir "fast-path-no-r-${option#--}")
+  home_dir="$case_dir/home"
+  no_r_bin="$case_dir/no-r-bin"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  expected="$case_dir/expected"
+  mkdir -p -- "$home_dir" "$no_r_bin"
+  ln -s -- "$(command -v bash)" "$no_r_bin/bash"
+  if [[ $option == '--version' ]]; then
+    printf 'SOP-GEO-001 0.7.1\n' > "$expected"
+  else
+    cp -- "$help_expected" "$expected"
+  fi
+
+  env HOME="$home_dir" PATH="$no_r_bin" "$launcher" "$option" \
+    > "$stdout_file" 2> "$stderr_file"
+  status=$?
+
+  assert_status 0 "$status" || return 1
+  assert_bytes "$expected" "$stdout_file" || return 1
+  assert_empty "$stderr_file"
+}
+
+test_nonexact_static_option_is_forwarded() {
+  local option=$1
+  local case_dir home_dir fake_bin args_file expected_args stdout_file stderr_file status
+  case_dir=$(new_case_dir "nonexact-${option#--}")
+  home_dir="$case_dir/home"
+  fake_bin="$case_dir/bin"
+  args_file="$case_dir/args.bin"
+  expected_args="$case_dir/expected-args.bin"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  prepare_home "$home_dir" "$fake_bin"
+  printf '%s\0' '--vanilla' "$home_dir/$engine_relative" "$option" extra > "$expected_args"
+
+  env HOME="$home_dir" PATH="$fake_bin" FAKE_RSCRIPT_ARGS_FILE="$args_file" \
+    "$launcher" "$option" extra > "$stdout_file" 2> "$stderr_file"
+  status=$?
+
+  assert_status 0 "$status" || return 1
+  assert_bytes "$expected_args" "$args_file" || return 1
+  assert_empty "$stdout_file" || return 1
   assert_empty "$stderr_file"
 }
 
@@ -587,6 +680,18 @@ record_case 'engine exit 3 is preserved' test_exit_passthrough 3
 record_case 'a nonstandard engine exit is preserved' test_exit_passthrough 42
 record_case 'a higher-version interference file is ignored' test_higher_version_is_ignored
 record_case 'installed command resolves through PATH' test_path_smoke
+record_case 'exact --version bypasses a recording failing Rscript' \
+  test_static_fast_path_bypasses_failing_rscript --version
+record_case 'exact --help matches engine CLI_USAGE and bypasses a recording failing Rscript' \
+  test_static_fast_path_bypasses_failing_rscript --help
+record_case 'exact --version succeeds when Rscript is unavailable' \
+  test_static_fast_path_without_rscript --version
+record_case 'exact --help succeeds when Rscript is unavailable' \
+  test_static_fast_path_without_rscript --help
+record_case 'nonexact --version input is forwarded to the engine' \
+  test_nonexact_static_option_is_forwarded --version
+record_case 'nonexact --help input is forwarded to the engine' \
+  test_nonexact_static_option_is_forwarded --help
 record_case 'HOME paths and arguments containing spaces are preserved' test_home_and_arguments_with_spaces
 record_case 'missing approved engine fails on stderr with exit 127' test_engine_missing
 record_case 'unusable approved engine fails on stderr with exit 126' test_engine_unusable
@@ -605,10 +710,6 @@ record_case 'direct parity: no arguments' test_parity_case no-args 2 \
   '' $'Invalid command. For help: SOP-GEO-001 --help.\nUsage: synthetic\n'
 record_case 'direct parity: synthetic STOPPED_FOR_REVIEW' test_parity_case review 3 \
   '' $'STOPPED_FOR_REVIEW\nReason: synthetic\nReview: synthetic\nPath: synthetic\n' GSE12345
-record_case 'direct parity: --help' test_parity_case help 0 \
-  $'Usage: Rscript SOP_GEO_001_v0.7.0.R <GSE_ACCESSION>\n' '' --help
-record_case 'direct parity: --version' test_parity_case version 0 \
-  $'SOP-GEO-001 0.7.0\n' '' --version
 record_case 'direct parity: --doctor with complete records' test_parity_case doctor-complete 0 \
   $'SOP-GEO-001 Doctor\nStatus: FAILED\n' '' --doctor
 record_case 'direct parity: --doctor without valid records' test_parity_case doctor-invalid 1 \

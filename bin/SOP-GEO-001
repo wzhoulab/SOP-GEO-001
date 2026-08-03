@@ -1,12 +1,80 @@
 #!/usr/bin/env bash
 
-# Thin user-level launcher for the single approved SOP-GEO-001 engine.
-# Scientific argument parsing, analysis, reporting and terminal messages remain
-# exclusively owned by the R engine.
+# Generated thin user-level launcher for one approved SOP-GEO-001 engine.
+# Do not edit bin/SOP-GEO-001 directly; scripts/render_launcher.sh derives it
+# from this template, VERSION and the engine-owned CLI_USAGE value.
 
 set -u
 
-engine_display='~/.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R'
+version='0.7.1'
+
+print_help() {
+  while IFS= read -r line; do
+    printf '%s\n' "$line"
+  done <<'SOP_GEO_001_HELP'
+SOP-GEO-001
+
+Purpose:
+  Retrieve and organize processed bulk gene-expression data from one NCBI GEO Series.
+  Raw FASTQ/SRA download and downstream statistical analysis are not included.
+
+Usage:
+  SOP-GEO-001 GSEXXXXX
+  SOP-GEO-001 --help
+  SOP-GEO-001 --version
+  SOP-GEO-001 --doctor
+  SOP-GEO-001 --uninstall
+
+Run one dataset:
+  Replace GSEXXXXX with one GEO Series accession.
+  Submit exactly one GSE accession per run.
+
+Run outcomes:
+  SUCCESS
+    A complete final project was published.
+    Open the path printed after "Final project:".
+
+    Default location:
+      ~/Lab_Project/Public_GEO/<GSE_ACCESSION>/
+
+    In the final project:
+      1. Confirm that the project root contains SUCCESS.
+      2. Open README.md.
+      3. Read Run Summary.
+      4. Read Review Notes.
+      5. Locate the files listed under Primary Outputs.
+      6. Read Applicable Limitations.
+
+  STOPPED_FOR_REVIEW
+    The run stopped safely because scientific review is required.
+    No final project was published.
+    Next step: SOP-GEO-001 --doctor
+
+  FAILED
+    The run failed because of an environment, external-access, engineering or other execution problem.
+    No final project was published.
+    If a retained run was reported, run SOP-GEO-001 --doctor.
+    Otherwise retain the terminal error and contact the maintainer.
+
+Options:
+  --help         Show this help and exit.
+  --version      Show the pipeline version and exit.
+  --doctor       Show the latest retained failure report and technical handoff.
+SOP_GEO_001_HELP
+}
+
+# These exact single-argument static commands must remain independent of HOME,
+# the installed engine, Rscript, R packages, analysis results and the network.
+if [[ $# -eq 1 && $1 == '--version' ]]; then
+  printf 'SOP-GEO-001 %s\n' "$version"
+  exit 0
+fi
+if [[ $# -eq 1 && $1 == '--help' ]]; then
+  print_help
+  exit 0
+fi
+
+engine_display="~/.local/share/SOP-GEO-001/releases/${version}/SOP_GEO_001_v${version}.R"
 uninstaller_display='~/.local/share/SOP-GEO-001/uninstall.sh'
 
 if [[ -z ${HOME:-} ]]; then
@@ -16,12 +84,11 @@ if [[ -z ${HOME:-} ]]; then
   exit 2
 fi
 
-engine="$HOME/.local/share/SOP-GEO-001/releases/0.7.0/SOP_GEO_001_v0.7.0.R"
+engine="$HOME/.local/share/SOP-GEO-001/releases/${version}/SOP_GEO_001_v${version}.R"
 uninstaller="$HOME/.local/share/SOP-GEO-001/uninstall.sh"
 
-# Stage 2B installs the uninstaller at this fixed path. This exact single
-# management argument is the launcher's only exception to transparent engine
-# forwarding and must remain usable without the R engine or Rscript.
+# The installer publishes the uninstaller at this fixed path. This exact single
+# management argument remains usable without the R engine or Rscript.
 if [[ $# -eq 1 && $1 == '--uninstall' ]]; then
   if [[ ! -e $uninstaller ]]; then
     printf 'ERROR: installed SOP-GEO-001 uninstaller is missing: %s\n' \
