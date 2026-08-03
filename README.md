@@ -141,9 +141,78 @@ Source, governance, schemas, validation summaries, and sanitized non-network
 fixtures may be version controlled. Real GEO downloads, expression matrices,
 run directories, credentials, and research outputs must not be committed.
 
-Superseded scripts and the archived educational prototype remain under
-[`legacy/`](legacy/README.md) for traceability. They are not active
-executables, development baselines, or automatic release-package contents.
+## Historical versions and recovery
+
+### Authoritative sources
+
+The repository root retains only the current formal main script. Historical
+formal scripts are preserved by immutable annotated tags and Git object
+history, not by superseded executable copies in the current tree. The
+[historical release identity manifest](tests/fixtures/historical_release_identity.tsv)
+indexes each approved historical identity's tag, commit, script path, line
+count, and SHA-256; the
+[historical identity test](tests/run_historical_release_identity_tests.R)
+verifies those objects directly. See the [GitHub Tags page](https://github.com/wzhoulab/SOP-GEO-001/tags)
+for immutable snapshots and the [CHANGELOG](CHANGELOG.md) for detailed,
+human-readable history.
+
+Removing current-tree copies does not remove historical commits, tags, or
+script content. Superseded executables should not be restored as current
+execution or development baselines.
+
+### Brief version history
+
+| Version/stage | Brief role |
+| --- | --- |
+| Early prototype | `geo_expression_downloader.R` was an educational prototype and was never a formal production workflow. |
+| v0.4.15 | Frozen Internal Development Baseline; not a Stable Production Release. |
+| v0.5.0 | Established the source-safe, single-GSE, non-network CLI entry and a formal tagged release identity. |
+| v0.5.1 | Added the authoritative sample roster, coverage gates, and strict complete-bijection validation for author matrices. |
+| v0.6.0 | Introduced fixed Ensembl 110 annotation, stable gene keys, conflict handling, and collapse contracts. |
+| v0.6.1 | Added concise Suggested Methods drafts derived from actual run provenance. |
+| v0.6.2 | Reorganized researcher-facing result READMEs, Review Notes, limitations, and retained-failure guidance. |
+| v0.6.3 | Established machine-record schema v1, normalized provenance, and network-acquisition records. |
+| v0.6.4 | Completed production-code simplification, test convergence, and acceptance of three core real-GEO routes. |
+| v0.6.5 | Added a read-only Doctor/viewer for the most recent retained failure. |
+| v0.6.6 | Completed annotation-bundle deployment, platform/roster/mapping extensions, and the approved scientific capability boundary. |
+| v0.7.0 | Released the thin CLI launcher, user-space installation, and formal six-file WSL/Linux distribution. |
+
+### Recovering a formal historical version
+
+Fetch tags, then use the `script_path` recorded for the desired tag in the
+historical release identity manifest. For example:
+
+```bash
+git fetch --tags origin
+
+git show v0.6.6:SOP_GEO_001_v0.6.6.R \
+  > /tmp/SOP_GEO_001_v0.6.6.R
+```
+
+For read-only inspection:
+
+```bash
+git show v0.6.6:SOP_GEO_001_v0.6.6.R | less
+```
+
+Recovered files should normally be written to `/tmp` or another location
+outside the repository. Do not place an old script back in the current
+repository root.
+
+### Recovering the early prototype
+
+`geo_expression_downloader.R` has no independent tag. It is preserved as an
+early prototype in the complete `v0.4.15` repository snapshot at
+`legacy/geo_expression_downloader.R`; it is not the formal v0.4.15 main script.
+Recover its LF-normalized tag copy with:
+
+```bash
+git show v0.4.15:legacy/geo_expression_downloader.R \
+  > /tmp/geo_expression_downloader.R
+```
+
+It can also be viewed on
+[GitHub](https://github.com/wzhoulab/SOP-GEO-001/blob/v0.4.15/legacy/geo_expression_downloader.R).
 
 ## Development authority
 

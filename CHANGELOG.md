@@ -37,7 +37,13 @@ Post-v0.7.0 repository housekeeping on `main`:
   current annotation checksum, annotation acceptance summary, and Stage 5
   real-GEO acceptance evidence. Removed records remain recoverable from Git
   history and old tags; scientific rules, runtime behavior, schemas, tests, and
-  formal release identity are unchanged.
+  formal release identity are unchanged; and
+- removed superseded executable and early-prototype copies from the current
+  `legacy/` directory and added a concise README version history and recovery
+  guide. Historical scripts remain preserved by annotated tags, the identity
+  manifest, and Git history; `geo_expression_downloader.R` remains recoverable
+  from its `v0.4.15` tag path. Scientific logic, runtime behavior, schemas,
+  tests, formal release identities, tags, and assets are unchanged.
 
 ## 0.7.0-dev - Stage 2C installed runtime guidance
 
