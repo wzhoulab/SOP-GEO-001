@@ -146,6 +146,24 @@ prepare_no_r_path() {
   done
 }
 
+prepare_fake_uname() {
+  local fake_bin=$1
+  local kernel_name=$2
+  mkdir -p -- "$fake_bin"
+  printf '%s\n' \
+    '#!/usr/bin/env bash' \
+    "printf '%s\\n' '$kernel_name'" > "$fake_bin/uname"
+  chmod 755 "$fake_bin/uname"
+}
+
+prepare_isolated_installer_path() {
+  local fake_bin=$1
+  shift
+  prepare_no_r_path "$fake_bin" \
+    awk bash chmod cp dirname env grep mkdir mktemp mv rm "$@"
+  prepare_fake_rscript "$fake_bin"
+}
+
 copy_bundle() {
   local destination=$1
   mkdir -p -- "$(dirname -- "$destination")"
@@ -384,6 +402,149 @@ test_install_home_unset() {
   [[ ! -s $stdout_file ]] || fail_with 'HOME failure emitted stdout'
 }
 
+test_installer_bash_32_portability_contract() {
+  bash -n "$install_source" || fail_with 'installer does not pass Bash syntax validation' || return 1
+  if grep -En -- \
+      '(^|[;&[:space:]])(mapfile|readarray|coproc)([;&[:space:]]|$)|declare[[:space:]]+-A|(&>>|\^\^|,,)' \
+      "$install_source" > "$test_root/bash-newer-than-32.matches"; then
+    fail_with 'installer contains syntax or builtins introduced after Bash 3.2'
+    return 1
+  fi
+  if grep -En -- \
+      '(dirname|cp|mv|rm|mkdir)[[:space:]][^\n]*--|sha256sum[[:space:]]+--' \
+      "$install_source" > "$test_root/gnu-option.matches"; then
+    fail_with 'installer contains GNU-style option separators on the macOS runtime path'
+    return 1
+  fi
+}
+
+test_darwin_reaches_rscript_capability_preflight() {
+  local case_dir home_dir stdout_file stderr_file status fake_bin
+  case_dir=$(new_case_dir darwin-no-rscript)
+  home_dir="$case_dir/home"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  fake_bin="$case_dir/fake-bin"
+  mkdir -p -- "$home_dir"
+  prepare_no_r_path "$fake_bin" \
+    awk bash chmod cp dirname env grep mkdir mktemp mv rm sha256sum || return 1
+  prepare_fake_uname "$fake_bin" Darwin || return 1
+  (
+    cd "$case_dir" || exit 98
+    env HOME="$home_dir" PATH="$fake_bin" /usr/bin/bash "$bundle_root/install.sh"
+  ) > "$stdout_file" 2> "$stderr_file"
+  status=$?
+  assert_status 127 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: Rscript was not found on PATH.' || return 1
+  if grep -Fq 'supports WSL/Linux only' "$stderr_file"; then
+    fail_with 'Darwin was rejected before capability preflight'
+    return 1
+  fi
+  assert_absent "$home_dir/$launcher_relative"
+}
+
+test_unknown_os_is_rejected() {
+  local case_dir home_dir stdout_file stderr_file status fake_bin
+  case_dir=$(new_case_dir unknown-os)
+  home_dir="$case_dir/home"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  fake_bin="$case_dir/fake-bin"
+  mkdir -p -- "$home_dir"
+  prepare_no_r_path "$fake_bin" bash env || return 1
+  prepare_fake_uname "$fake_bin" Plan9 || return 1
+  (
+    cd "$case_dir" || exit 98
+    env HOME="$home_dir" PATH="$fake_bin" /usr/bin/bash "$bundle_root/install.sh"
+  ) > "$stdout_file" 2> "$stderr_file"
+  status=$?
+  assert_status 2 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: unsupported operating system: Plan9' || return 1
+  assert_absent "$home_dir/$launcher_relative"
+}
+
+test_darwin_shasum_fallback_installs() {
+  local case_dir home_dir stdout_file stderr_file status fake_bin
+  case_dir=$(new_case_dir darwin-shasum)
+  home_dir="$case_dir/home"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  fake_bin="$case_dir/fake-bin"
+  mkdir -p -- "$home_dir"
+  prepare_isolated_installer_path "$fake_bin" shasum || return 1
+  prepare_fake_uname "$fake_bin" Darwin || return 1
+  (
+    cd "$case_dir" || exit 98
+    env HOME="$home_dir" PATH="$fake_bin" /usr/bin/bash "$bundle_root/install.sh"
+  ) > "$stdout_file" 2> "$stderr_file"
+  status=$?
+  assert_status 0 "$status" || return 1
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.1 installed.' || return 1
+  assert_file "$home_dir/$launcher_relative" || return 1
+  assert_sha "$launcher_source" "$home_dir/$launcher_relative" || return 1
+  assert_sha "$engine_source" "$home_dir/$engine_relative"
+}
+
+test_install_requires_checksum_backend_before_writes() {
+  local case_dir home_dir stdout_file stderr_file status fake_bin
+  case_dir=$(new_case_dir no-checksum-backend)
+  home_dir="$case_dir/home"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  fake_bin="$case_dir/fake-bin"
+  mkdir -p -- "$home_dir"
+  prepare_isolated_installer_path "$fake_bin" || return 1
+  prepare_fake_uname "$fake_bin" Linux || return 1
+  (
+    cd "$case_dir" || exit 98
+    env HOME="$home_dir" PATH="$fake_bin" /usr/bin/bash "$bundle_root/install.sh"
+  ) > "$stdout_file" 2> "$stderr_file"
+  status=$?
+  assert_status 127 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: neither sha256sum nor shasum was found on PATH.' || return 1
+  assert_absent "$home_dir/$launcher_relative"
+}
+
+test_install_requires_used_commands_before_writes() {
+  local case_dir home_dir stdout_file stderr_file status fake_bin
+  case_dir=$(new_case_dir missing-awk)
+  home_dir="$case_dir/home"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  fake_bin="$case_dir/fake-bin"
+  mkdir -p -- "$home_dir"
+  prepare_no_r_path "$fake_bin" \
+    bash chmod cp dirname env grep mkdir mktemp mv rm sha256sum || return 1
+  prepare_fake_rscript "$fake_bin" || return 1
+  prepare_fake_uname "$fake_bin" Linux || return 1
+  (
+    cd "$case_dir" || exit 98
+    env HOME="$home_dir" PATH="$fake_bin" /usr/bin/bash "$bundle_root/install.sh"
+  ) > "$stdout_file" 2> "$stderr_file"
+  status=$?
+  assert_status 127 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: required install command was not found on PATH: awk' || return 1
+  assert_absent "$home_dir/$launcher_relative"
+}
+
+test_install_requires_writable_target_before_writes() {
+  local case_dir home_dir stdout_file stderr_file status fake_bin
+  case_dir=$(new_case_dir unwritable-target)
+  home_dir="$case_dir/home"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  fake_bin="$case_dir/fake-bin"
+  mkdir -p -- "$home_dir/.local"
+  chmod 555 "$home_dir/.local" || return 1
+  prepare_fake_rscript "$fake_bin"
+  invoke_install "$bundle_root" "$home_dir" "$fake_bin" "$case_dir" "$stdout_file" "$stderr_file"
+  status=$?
+  chmod 755 "$home_dir/.local" || return 1
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: installation target directory is not writable:' || return 1
+  assert_absent "$home_dir/$launcher_relative"
+}
+
 test_install_requires_rscript_before_writes() {
   local case_dir home_dir stdout_file stderr_file status no_r_bin
   case_dir=$(new_case_dir no-rscript)
@@ -392,7 +553,8 @@ test_install_requires_rscript_before_writes() {
   stderr_file="$case_dir/stderr"
   no_r_bin="$case_dir/no-r-bin"
   mkdir -p -- "$home_dir"
-  prepare_no_r_path "$no_r_bin" uname sha256sum || return 1
+  prepare_no_r_path "$no_r_bin" \
+    awk bash chmod cp dirname env grep mkdir mktemp mv rm sha256sum uname || return 1
   (
     cd "$case_dir" || exit 98
     env HOME="$home_dir" PATH="$no_r_bin" /usr/bin/bash "$bundle_root/install.sh"
@@ -895,6 +1057,19 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
   record_case 'tar asset inventory and external SHA-256 verify' test_archive_inventory_and_external_hash
   record_case 'release tar asset is reproducible' test_reproducible_archive
   record_case 'installer rejects an unset HOME' test_install_home_unset
+  record_case 'installer remains within the Bash 3.2 and macOS utility syntax subset' \
+    test_installer_bash_32_portability_contract
+  record_case 'Darwin reaches the Rscript capability preflight' \
+    test_darwin_reaches_rscript_capability_preflight
+  record_case 'unknown operating systems are rejected explicitly' test_unknown_os_is_rejected
+  record_case 'Darwin installs with shasum when sha256sum is absent' \
+    test_darwin_shasum_fallback_installs
+  record_case 'installer requires a SHA-256 backend before writing' \
+    test_install_requires_checksum_backend_before_writes
+  record_case 'installer preflights every command it actually uses' \
+    test_install_requires_used_commands_before_writes
+  record_case 'installer rejects an unwritable target before writing' \
+    test_install_requires_writable_target_before_writes
   record_case 'installer requires Rscript before writing' test_install_requires_rscript_before_writes
   record_case 'installer rejects a changed release payload' test_install_rejects_changed_bundle
   record_case 'clean install preserves layout, modes and identities' test_clean_install_layout_modes_and_identity
