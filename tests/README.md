@@ -69,7 +69,7 @@ review, and failure outcomes.
 bash tests/run_current_launcher_contract_tests.sh
 ```
 
-This 36-case Bash suite covers exact `--help` and `--version` launcher fast
+This Bash suite covers exact `--help` and `--version` launcher fast
 paths with byte-exact output, failing fake-Rscript non-invocation, operation
 without Rscript, and preservation of nonexact argument semantics. It also
 covers the fixed approved engine path,
@@ -85,7 +85,7 @@ subprocess seams avoid R execution and network access.
 bash tests/run_current_installation_contract_tests.sh
 ```
 
-This 34-case Bash suite covers the exact release inventory, internal and
+This Bash suite covers the exact release inventory, internal and
 external SHA-256 records, reproducible packaging, manifest content, R
 prerequisites, home-only installation, modes and identities, conflict and
 symlink rejection, and PATH guidance without profile edits. It also covers

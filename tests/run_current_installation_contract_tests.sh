@@ -18,6 +18,29 @@ if [[ ${0##*/} == 'Rscript' ]]; then
   exit 90
 fi
 
+# Copies named rm and rmdir provide deterministic deletion-failure seams. The
+# real utility paths are supplied explicitly so the isolated PATH can expose
+# exactly one checksum backend without changing deletion behavior.
+if [[ ${0##*/} == 'rm' ]]; then
+  count=0
+  if [[ -f ${FAKE_RM_COUNT_FILE:-} ]]; then
+    IFS= read -r count < "$FAKE_RM_COUNT_FILE" || count=0
+  fi
+  count=$((count + 1))
+  printf '%s\n' "$count" > "$FAKE_RM_COUNT_FILE"
+  if [[ $count -eq ${FAKE_RM_FAIL_AT:-0} ]]; then
+    exit 88
+  fi
+  exec "$FAKE_REAL_RM" "$@"
+fi
+
+if [[ ${0##*/} == 'rmdir' ]]; then
+  if [[ ${FAKE_RMDIR_ALWAYS_FAIL:-0} -eq 1 ]]; then
+    exit 88
+  fi
+  exec "$FAKE_REAL_RMDIR" "$@"
+fi
+
 script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || {
   printf 'ERROR: could not resolve the installation-test directory\n' >&2
   exit 1
@@ -210,6 +233,81 @@ invoke_uninstall_launcher() {
       "$home_dir/$launcher_relative" --uninstall \
       > "$stdout_file" 2> "$stderr_file"
   fi
+}
+
+invoke_uninstall_bundle() {
+  local bundle=$1
+  local home_dir=$2
+  local answer=$3
+  local stdout_file=$4
+  local stderr_file=$5
+  local path_value=${6:-$PATH}
+  if [[ $answer == '<EOF>' ]]; then
+    env HOME="$home_dir" PATH="$path_value" bash "$bundle/uninstall.sh" \
+      < /dev/null > "$stdout_file" 2> "$stderr_file"
+  else
+    printf '%s\n' "$answer" | env HOME="$home_dir" PATH="$path_value" \
+      bash "$bundle/uninstall.sh" > "$stdout_file" 2> "$stderr_file"
+  fi
+}
+
+prepare_uninstall_path() {
+  local fake_bin=$1
+  local backend=$2
+  prepare_no_r_path "$fake_bin" bash ls rm rmdir || return 1
+  case $backend in
+    sha256sum) prepare_no_r_path "$fake_bin" sha256sum ;;
+    shasum) prepare_no_r_path "$fake_bin" shasum ;;
+    none) ;;
+    *) return 1 ;;
+  esac
+}
+
+prepare_rm_fault_path() {
+  local fake_bin=$1
+  local backend=$2
+  prepare_uninstall_path "$fake_bin" "$backend" || return 1
+  rm -f -- "$fake_bin/rm"
+  cp -- "$repo_root/tests/run_current_installation_contract_tests.sh" "$fake_bin/rm"
+  chmod 755 "$fake_bin/rm"
+}
+
+prepare_rmdir_fault_path() {
+  local fake_bin=$1
+  local backend=$2
+  prepare_uninstall_path "$fake_bin" "$backend" || return 1
+  rm -f -- "$fake_bin/rmdir"
+  cp -- "$repo_root/tests/run_current_installation_contract_tests.sh" "$fake_bin/rmdir"
+  chmod 755 "$fake_bin/rmdir"
+}
+
+assert_no_confirmation_prompt() {
+  local stderr_file=$1
+  if grep -Fq -- 'Continue? [y/N]' "$stderr_file"; then
+    fail_with "unexpected uninstall confirmation prompt: $stderr_file"
+    return 1
+  fi
+}
+
+assert_managed_state() {
+  local home_dir=$1
+  local launcher_expected=$2
+  local engine_expected=$3
+  local uninstaller_expected=$4
+  local manifest_expected=$5
+  local expected path
+  for expected in \
+      "$launcher_expected:$launcher_relative" \
+      "$engine_expected:$engine_relative" \
+      "$uninstaller_expected:$uninstaller_relative" \
+      "$manifest_expected:$manifest_relative"; do
+    path="$home_dir/${expected#*:}"
+    case ${expected%%:*} in
+      present) assert_file "$path" || return 1 ;;
+      absent) assert_absent "$path" || return 1 ;;
+      *) return 1 ;;
+    esac
+  done
 }
 
 test_stage2c_sources_exist() {
@@ -943,7 +1041,7 @@ test_uninstall_works_without_engine_or_rscript() {
   copy_bundle "$bundle"
   install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
   rm -- "$home_dir/$engine_relative"
-  prepare_no_r_path "$no_r_bin" bash sha256sum rm rmdir || return 1
+  prepare_no_r_path "$no_r_bin" bash ls sha256sum rm rmdir || return 1
   invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file" "$no_r_bin"
   status=$?
   assert_status 0 "$status" || return 1
@@ -1028,6 +1126,481 @@ test_emergency_bundle_uninstaller_without_launcher() {
   assert_absent "$home_dir/$manifest_relative"
 }
 
+test_uninstaller_bash_32_portability_contract() {
+  bash -n "$uninstall_source" || fail_with 'uninstaller does not pass Bash syntax validation' || return 1
+  if grep -En -- \
+      '(^|[;&[:space:]])(mapfile|readarray|coproc)([;&[:space:]]|$)|declare[[:space:]]+-A|(&>>|\^\^|,,)' \
+      "$uninstall_source" > "$test_root/uninstall-bash-newer-than-32.matches"; then
+    fail_with 'uninstaller contains syntax or builtins introduced after Bash 3.2'
+    return 1
+  fi
+  if grep -En -- \
+      '(readlink[[:space:]]+-f|realpath|stat[[:space:]]|sed[[:space:]]|find[[:space:]]|xargs[[:space:]])' \
+      "$uninstall_source" > "$test_root/uninstall-nonportable-command.matches"; then
+    fail_with 'uninstaller depends on a prohibited path or GNU-only utility interface'
+    return 1
+  fi
+  if grep -En -- \
+      '(sha256sum|shasum|rm|rmdir|ls)[[:space:]][^\n]*--' \
+      "$uninstall_source" > "$test_root/uninstall-gnu-option.matches"; then
+    fail_with 'uninstaller contains GNU-style option separators on the macOS runtime path'
+    return 1
+  fi
+  if grep -En -- \
+      'rm[[:space:]]+(-[^[:space:]]*[rR]|--recursive)|rm[[:space:]]+-[a-zA-Z]*f[a-zA-Z]*[rR]|(^|[^[:alnum:]_])eval([[:space:]]|$)' \
+      "$uninstall_source" > "$test_root/uninstall-destructive-syntax.matches"; then
+    fail_with 'uninstaller contains recursive deletion or eval'
+    return 1
+  fi
+  grep -Fq 'BASH_VERSINFO[0]' "$uninstall_source" || \
+    fail_with 'uninstaller lacks an explicit Bash version gate' || return 1
+  grep -Fq "launcher=\"\$HOME/.local/bin/SOP-GEO-001\"" "$uninstall_source" || \
+    fail_with 'uninstaller launcher deletion target is not compiled into the script' || return 1
+  grep -Fq "engine=\"\$HOME/.local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R\"" \
+    "$uninstall_source" || fail_with 'uninstaller engine deletion target is not compiled into the script'
+}
+
+test_uninstall_checksum_backend_success() {
+  local backend=$1
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file status
+  case_dir=$(new_case_dir "uninstall-backend-$backend")
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/uninstall-bin"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  prepare_uninstall_path "$fake_bin" "$backend" || return 1
+  invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file" "$fake_bin"
+  status=$?
+  assert_status 0 "$status" || return 1
+  assert_managed_state "$home_dir" absent absent absent absent || return 1
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.1 uninstalled.'
+}
+
+test_uninstall_checksum_mismatch_backend() {
+  local backend=$1
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file status
+  case_dir=$(new_case_dir "uninstall-mismatch-$backend")
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/uninstall-bin"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  printf '\nmodified\n' >> "$home_dir/$engine_relative"
+  prepare_uninstall_path "$fake_bin" "$backend" || return 1
+  invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file" "$fake_bin"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: installed file identity does not match the installation manifest' || return 1
+  assert_no_confirmation_prompt "$stderr_file" || return 1
+  assert_managed_state "$home_dir" present present present present
+}
+
+test_uninstall_requires_checksum_backend() {
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file status
+  case_dir=$(new_case_dir uninstall-no-checksum-backend)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/uninstall-bin"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  prepare_uninstall_path "$fake_bin" none || return 1
+  invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file" "$fake_bin"
+  status=$?
+  assert_status 127 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: neither sha256sum nor shasum was found on PATH.' || return 1
+  assert_no_confirmation_prompt "$stderr_file" || return 1
+  assert_managed_state "$home_dir" present present present present
+}
+
+test_uninstall_requires_external_command() {
+  local missing=$1
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file status command_name
+  case_dir=$(new_case_dir "uninstall-missing-command-$missing")
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/uninstall-bin"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  prepare_no_r_path "$fake_bin" bash sha256sum || return 1
+  for command_name in ls rm rmdir; do
+    if [[ $command_name != "$missing" ]]; then
+      prepare_no_r_path "$fake_bin" "$command_name" || return 1
+    fi
+  done
+  invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file" "$fake_bin"
+  status=$?
+  assert_status 127 "$status" || return 1
+  assert_contains "$stderr_file" "ERROR: required uninstall command was not found on PATH: $missing" || return 1
+  assert_no_confirmation_prompt "$stderr_file" || return 1
+  assert_managed_state "$home_dir" present present present present
+}
+
+test_uninstall_rejects_unsafe_home() {
+  local label=$1
+  local case_dir physical_home home_value bundle stdout_file stderr_file status
+  case_dir=$(new_case_dir "uninstall-home-$label")
+  bundle="$case_dir/bundle"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  physical_home=''
+  case $label in
+    empty) home_value='' ;;
+    relative)
+      physical_home="$case_dir/relative-home"
+      home_value='relative-home'
+      ;;
+    root) home_value='/' ;;
+    dot)
+      physical_home="$case_dir/dot-parent/pilot"
+      home_value="$case_dir/dot-parent/./pilot"
+      ;;
+    dotdot)
+      physical_home="$case_dir/pilot"
+      home_value="$case_dir/base/../pilot"
+      mkdir -p -- "$case_dir/base"
+      ;;
+    not-directory)
+      home_value="$case_dir/home-file"
+      printf 'not a directory\n' > "$home_value"
+      ;;
+    *) return 1 ;;
+  esac
+  if [[ -n $physical_home ]]; then
+    install_fresh "$case_dir" "$physical_home" "$bundle" || return 1
+  fi
+  (
+    cd "$case_dir" || exit 98
+    printf 'y\n' | env HOME="$home_value" PATH="$PATH" bash "$bundle/uninstall.sh" \
+      > "$stdout_file" 2> "$stderr_file"
+  )
+  status=$?
+  assert_status 2 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: HOME' || return 1
+  assert_no_confirmation_prompt "$stderr_file" || return 1
+  if [[ -n $physical_home ]]; then
+    assert_managed_state "$physical_home" present present present present || return 1
+  fi
+}
+
+test_uninstall_rejects_parent_symlink_component() {
+  local label=$1
+  local relative=$2
+  local case_dir home_dir bundle target outside stdout_file stderr_file status
+  case_dir=$(new_case_dir "uninstall-parent-symlink-$label")
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  target="$home_dir/$relative"
+  outside="$case_dir/outside-$label"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  mv -- "$target" "$outside" || return 1
+  ln -s -- "$outside" "$target" || return 1
+  invoke_uninstall_bundle "$bundle" "$home_dir" y "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: unsafe symlink in installed path:' || return 1
+  assert_no_confirmation_prompt "$stderr_file" || return 1
+  assert_managed_state "$home_dir" present present present present
+}
+
+test_bundle_uninstaller_rejects_installed_uninstaller_symlink() {
+  local case_dir home_dir bundle installed outside stdout_file stderr_file status
+  case_dir=$(new_case_dir uninstall-final-symlink)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  installed="$home_dir/$uninstaller_relative"
+  outside="$case_dir/outside-uninstaller"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  mv -- "$installed" "$outside" || return 1
+  ln -s -- "$outside" "$installed" || return 1
+  invoke_uninstall_bundle "$bundle" "$home_dir" y "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: installed file is not a regular non-symlink file' || return 1
+  assert_no_confirmation_prompt "$stderr_file" || return 1
+  [[ -L $installed ]] || fail_with 'installed uninstaller symlink was removed' || return 1
+  assert_file "$outside" || return 1
+  assert_file "$home_dir/$launcher_relative" || return 1
+  assert_file "$home_dir/$engine_relative" || return 1
+  assert_file "$home_dir/$manifest_relative"
+}
+
+test_uninstall_missing_managed_matrix() {
+  local label=$1
+  local missing=$2
+  local case_dir home_dir bundle stdout_file stderr_file status item
+  case_dir=$(new_case_dir "uninstall-missing-$label")
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  for item in $missing; do
+    case $item in
+      launcher) rm -f -- "$home_dir/$launcher_relative" ;;
+      engine) rm -f -- "$home_dir/$engine_relative" ;;
+      uninstaller) rm -f -- "$home_dir/$uninstaller_relative" ;;
+      *) return 1 ;;
+    esac
+  done
+  invoke_uninstall_bundle "$bundle" "$home_dir" y "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 0 "$status" || return 1
+  assert_managed_state "$home_dir" absent absent absent absent
+}
+
+test_uninstall_tampered_managed_file() {
+  local field=$1
+  local case_dir home_dir bundle target stdout_file stderr_file status
+  case_dir=$(new_case_dir "uninstall-tampered-$field")
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  case $field in
+    launcher) target="$home_dir/$launcher_relative" ;;
+    engine) target="$home_dir/$engine_relative" ;;
+    uninstaller) target="$home_dir/$uninstaller_relative" ;;
+    *) return 1 ;;
+  esac
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  printf '\nmodified\n' >> "$target"
+  invoke_uninstall_bundle "$bundle" "$home_dir" y "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: installed file identity does not match the installation manifest' || return 1
+  assert_no_confirmation_prompt "$stderr_file" || return 1
+  assert_managed_state "$home_dir" present present present present
+}
+
+test_uninstall_missing_manifest_is_incomplete() {
+  local case_dir home_dir bundle stdout_file stderr_file status
+  case_dir=$(new_case_dir uninstall-missing-manifest)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  rm -f -- "$home_dir/$manifest_relative"
+  invoke_uninstall_bundle "$bundle" "$home_dir" y "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: installed manifest is missing' || return 1
+  assert_no_confirmation_prompt "$stderr_file" || return 1
+  assert_managed_state "$home_dir" present present present absent
+}
+
+test_uninstall_rejects_manifest_state() {
+  local state=$1
+  local case_dir home_dir bundle manifest stdout_file stderr_file status
+  case_dir=$(new_case_dir "uninstall-manifest-$state")
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  manifest="$home_dir/$manifest_relative"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  case $state in
+    product) sed -i 's/"product": "SOP-GEO-001"/"product": "UNKNOWN"/' "$manifest" ;;
+    version) sed -i 's/"version": "0.7.1"/"version": "9.9.9"/' "$manifest" ;;
+    schema) sed -i 's/sop-geo-001-install-manifest-v1/unknown-schema/' "$manifest" ;;
+    missing-field) sed -i '/"engine_path":/d' "$manifest" ;;
+    duplicate-field) sed -i '/"launcher_path":/p' "$manifest" ;;
+    *) return 1 ;;
+  esac
+  invoke_uninstall_bundle "$bundle" "$home_dir" y "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: installation manifest is invalid or unsupported.' || return 1
+  assert_no_confirmation_prompt "$stderr_file" || return 1
+  assert_managed_state "$home_dir" present present present present
+}
+
+test_uninstall_already_absent_is_idempotent() {
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file status
+  case_dir=$(new_case_dir uninstall-already-absent)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/uninstall-bin"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  mkdir -p -- "$home_dir"
+  copy_bundle "$bundle"
+  prepare_uninstall_path "$fake_bin" none || return 1
+  invoke_uninstall_bundle "$bundle" "$home_dir" '<EOF>' "$stdout_file" "$stderr_file" "$fake_bin"
+  status=$?
+  assert_status 0 "$status" || return 1
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.1 is already uninstalled.' || return 1
+  assert_no_confirmation_prompt "$stderr_file"
+}
+
+test_manifest_missing_with_residual_state_fails() {
+  local state=$1
+  local case_dir home_dir bundle stdout_file stderr_file status
+  case_dir=$(new_case_dir "uninstall-residual-$state")
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  mkdir -p -- "$home_dir"
+  copy_bundle "$bundle"
+  case $state in
+    launcher)
+      mkdir -p -- "$home_dir/.local/bin"
+      cp -- "$launcher_source" "$home_dir/$launcher_relative"
+      chmod 755 "$home_dir/$launcher_relative"
+      ;;
+    product-root) mkdir -p -- "$home_dir/.local/share/SOP-GEO-001" ;;
+    engine)
+      mkdir -p -- "$(dirname -- "$home_dir/$engine_relative")"
+      cp -- "$engine_source" "$home_dir/$engine_relative"
+      ;;
+    *) return 1 ;;
+  esac
+  invoke_uninstall_bundle "$bundle" "$home_dir" y "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: installed manifest is missing' || return 1
+  assert_no_confirmation_prompt "$stderr_file"
+}
+
+test_uninstall_rm_failure_residuals() {
+  local fail_at=$1
+  local launcher_state=$2
+  local engine_state=$3
+  local uninstaller_state=$4
+  local manifest_state=$5
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file counter real_rm real_rmdir status
+  case_dir=$(new_case_dir "uninstall-rm-failure-$fail_at")
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/uninstall-bin"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  counter="$case_dir/rm.count"
+  real_rm=$(command -v rm) || return 1
+  real_rmdir=$(command -v rmdir) || return 1
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  prepare_rm_fault_path "$fake_bin" sha256sum || return 1
+  (
+    export FAKE_RM_COUNT_FILE="$counter"
+    export FAKE_RM_FAIL_AT="$fail_at"
+    export FAKE_REAL_RM="$real_rm"
+    export FAKE_REAL_RMDIR="$real_rmdir"
+    invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file" "$fake_bin"
+  )
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: uninstall incomplete; could not remove installed file:' || return 1
+  assert_contains "$stderr_file" 'Earlier managed files may already have been removed.' || return 1
+  [[ $(< "$counter") -eq $fail_at ]] || fail_with 'uninstaller continued calling rm after the injected failure' || return 1
+  assert_managed_state "$home_dir" "$launcher_state" "$engine_state" "$uninstaller_state" "$manifest_state" || return 1
+  [[ -d $home_dir/.local/share/SOP-GEO-001/releases/0.7.1 ]] || \
+    fail_with 'file-removal failure unexpectedly entered directory cleanup'
+}
+
+test_uninstall_cleans_empty_directories_only() {
+  local case_dir home_dir bundle stdout_file stderr_file status
+  case_dir=$(new_case_dir uninstall-empty-directories)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 0 "$status" || return 1
+  assert_absent "$home_dir/.local/share/SOP-GEO-001" || return 1
+  [[ -d $home_dir/.local/bin ]] || fail_with 'uninstaller removed shared ~/.local/bin' || return 1
+  [[ -d $home_dir/.local/share ]] || fail_with 'uninstaller removed shared ~/.local/share' || return 1
+  [[ -d $home_dir/.local ]] || fail_with 'uninstaller removed shared ~/.local' || return 1
+  [[ -d $home_dir ]] || fail_with 'uninstaller removed HOME'
+}
+
+test_uninstall_retains_nonempty_directory() {
+  local state=$1
+  local case_dir home_dir bundle sentinel stdout_file stderr_file status
+  case_dir=$(new_case_dir "uninstall-retained-$state")
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  case $state in
+    unknown)
+      sentinel="$home_dir/.local/share/SOP-GEO-001/unknown.keep"
+      ;;
+    sibling-version)
+      sentinel="$home_dir/.local/share/SOP-GEO-001/releases/9.9.9/keep"
+      mkdir -p -- "$(dirname -- "$sentinel")"
+      ;;
+    *) return 1 ;;
+  esac
+  printf 'sentinel\n' > "$sentinel"
+  invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 0 "$status" || return 1
+  assert_managed_state "$home_dir" absent absent absent absent || return 1
+  assert_contains "$sentinel" 'sentinel' || return 1
+  assert_contains "$stderr_file" 'NOTICE: retained non-empty directory:' || return 1
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.1 uninstalled.'
+}
+
+test_uninstall_rmdir_failure_is_incomplete() {
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file real_rmdir status
+  case_dir=$(new_case_dir uninstall-rmdir-failure)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/uninstall-bin"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  real_rmdir=$(command -v rmdir) || return 1
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  prepare_rmdir_fault_path "$fake_bin" sha256sum || return 1
+  (
+    export FAKE_RMDIR_ALWAYS_FAIL=1
+    export FAKE_REAL_RMDIR="$real_rmdir"
+    invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file" "$fake_bin"
+  )
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_managed_state "$home_dir" absent absent absent absent || return 1
+  [[ -d $home_dir/.local/share/SOP-GEO-001/releases/0.7.1 ]] || \
+    fail_with 'expected empty release directory to remain after injected rmdir failure' || return 1
+  [[ -d $home_dir/.local/share/SOP-GEO-001/releases ]] || \
+    fail_with 'expected releases directory to remain after injected rmdir failure' || return 1
+  [[ -d $home_dir/.local/share/SOP-GEO-001 ]] || \
+    fail_with 'expected product root to remain after injected rmdir failure' || return 1
+  assert_contains "$stderr_file" 'ERROR: uninstall incomplete; could not remove empty installed directory:' || return 1
+  if grep -Fq 'SUCCESS:' "$stdout_file"; then
+    fail_with 'rmdir failure emitted a false SUCCESS message'
+    return 1
+  fi
+}
+
 test_uninstaller_has_no_recursive_delete() {
   if grep -En -- 'rm[[:space:]]+(-[^[:space:]]*r|--recursive)|rm[[:space:]]+-rf|rm[[:space:]]+-fr' \
       "$uninstall_source" > "$test_root/recursive-delete.matches"; then
@@ -1095,7 +1668,107 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
   record_case 'fallback uninstaller detects changed installed uninstaller' test_changed_uninstaller_detected_by_fallback
   record_case 'malformed install manifest blocks every deletion' test_malformed_manifest_stops_before_delete
   record_case 'bundle uninstaller recovers from missing launcher' test_emergency_bundle_uninstaller_without_launcher
+  record_case 'sha256sum-only PATH supports confirmed uninstall' \
+    test_uninstall_checksum_backend_success sha256sum
+  record_case 'shasum-only PATH supports confirmed uninstall' \
+    test_uninstall_checksum_backend_success shasum
+  record_case 'sha256sum detects mismatch before confirmation or deletion' \
+    test_uninstall_checksum_mismatch_backend sha256sum
+  record_case 'shasum detects mismatch before confirmation or deletion' \
+    test_uninstall_checksum_mismatch_backend shasum
+  record_case 'missing checksum backends stop before confirmation or deletion' \
+    test_uninstall_requires_checksum_backend
+  record_case 'missing ls stops before confirmation or deletion' \
+    test_uninstall_requires_external_command ls
+  record_case 'missing rm stops before confirmation or deletion' \
+    test_uninstall_requires_external_command rm
+  record_case 'missing rmdir stops before confirmation or deletion' \
+    test_uninstall_requires_external_command rmdir
+  record_case 'empty HOME is rejected before confirmation or deletion' \
+    test_uninstall_rejects_unsafe_home empty
+  record_case 'relative HOME is rejected before confirmation or deletion' \
+    test_uninstall_rejects_unsafe_home relative
+  record_case 'root HOME is rejected before confirmation or deletion' \
+    test_uninstall_rejects_unsafe_home root
+  record_case 'HOME containing a dot component is rejected before deletion' \
+    test_uninstall_rejects_unsafe_home dot
+  record_case 'HOME containing a dot-dot component is rejected before deletion' \
+    test_uninstall_rejects_unsafe_home dotdot
+  record_case 'non-directory HOME is rejected before confirmation or deletion' \
+    test_uninstall_rejects_unsafe_home not-directory
+  record_case 'symlinked ~/.local is rejected before confirmation or deletion' \
+    test_uninstall_rejects_parent_symlink_component local '.local'
+  record_case 'symlinked ~/.local/bin is rejected before confirmation or deletion' \
+    test_uninstall_rejects_parent_symlink_component bin '.local/bin'
+  record_case 'symlinked ~/.local/share is rejected before confirmation or deletion' \
+    test_uninstall_rejects_parent_symlink_component share '.local/share'
+  record_case 'symlinked product root is rejected before confirmation or deletion' \
+    test_uninstall_rejects_parent_symlink_component product '.local/share/SOP-GEO-001'
+  record_case 'symlinked releases root is rejected before confirmation or deletion' \
+    test_uninstall_rejects_parent_symlink_component releases '.local/share/SOP-GEO-001/releases'
+  record_case 'symlinked release directory is rejected before confirmation or deletion' \
+    test_uninstall_rejects_parent_symlink_component release '.local/share/SOP-GEO-001/releases/0.7.1'
+  record_case 'bundle-copy uninstaller rejects installed uninstaller symlink' \
+    test_bundle_uninstaller_rejects_installed_uninstaller_symlink
+  record_case 'missing launcher remains recoverable through bundle uninstaller' \
+    test_uninstall_missing_managed_matrix launcher launcher
+  record_case 'missing engine remains recoverable through bundle uninstaller' \
+    test_uninstall_missing_managed_matrix engine engine
+  record_case 'missing installed uninstaller remains recoverable through bundle copy' \
+    test_uninstall_missing_managed_matrix uninstaller uninstaller
+  record_case 'missing launcher and engine remain recoverable' \
+    test_uninstall_missing_managed_matrix launcher-engine 'launcher engine'
+  record_case 'missing launcher and installed uninstaller remain recoverable' \
+    test_uninstall_missing_managed_matrix launcher-uninstaller 'launcher uninstaller'
+  record_case 'missing engine and installed uninstaller remain recoverable' \
+    test_uninstall_missing_managed_matrix engine-uninstaller 'engine uninstaller'
+  record_case 'all three missing managed files remain recoverable' \
+    test_uninstall_missing_managed_matrix all 'launcher engine uninstaller'
+  record_case 'tampered launcher stops before confirmation and every deletion' \
+    test_uninstall_tampered_managed_file launcher
+  record_case 'tampered engine stops before confirmation and every deletion' \
+    test_uninstall_tampered_managed_file engine
+  record_case 'tampered installed uninstaller stops bundle-copy deletion' \
+    test_uninstall_tampered_managed_file uninstaller
+  record_case 'missing manifest with managed artifacts is an incomplete state' \
+    test_uninstall_missing_manifest_is_incomplete
+  record_case 'unknown manifest product stops every deletion' \
+    test_uninstall_rejects_manifest_state product
+  record_case 'unknown manifest version stops every deletion' \
+    test_uninstall_rejects_manifest_state version
+  record_case 'unknown manifest schema stops every deletion' \
+    test_uninstall_rejects_manifest_state schema
+  record_case 'missing required manifest field stops every deletion' \
+    test_uninstall_rejects_manifest_state missing-field
+  record_case 'duplicate required manifest field stops every deletion' \
+    test_uninstall_rejects_manifest_state duplicate-field
+  record_case 'fully absent installation is a narrow idempotent success' \
+    test_uninstall_already_absent_is_idempotent
+  record_case 'manifest-free launcher residue is not already uninstalled' \
+    test_manifest_missing_with_residual_state_fails launcher
+  record_case 'manifest-free product-root residue is not already uninstalled' \
+    test_manifest_missing_with_residual_state_fails product-root
+  record_case 'manifest-free engine residue is not already uninstalled' \
+    test_manifest_missing_with_residual_state_fails engine
+  record_case 'first rm failure leaves every managed file and stops' \
+    test_uninstall_rm_failure_residuals 1 present present present present
+  record_case 'second rm failure leaves engine, uninstaller and manifest' \
+    test_uninstall_rm_failure_residuals 2 absent present present present
+  record_case 'third rm failure leaves installed uninstaller and manifest' \
+    test_uninstall_rm_failure_residuals 3 absent absent present present
+  record_case 'fourth rm failure leaves only the install manifest' \
+    test_uninstall_rm_failure_residuals 4 absent absent absent present
+  record_case 'confirmed uninstall removes empty product directories only' \
+    test_uninstall_cleans_empty_directories_only
+  record_case 'unknown product sentinel is retained with NOTICE' \
+    test_uninstall_retains_nonempty_directory unknown
+  record_case 'sibling version is retained with NOTICE' \
+    test_uninstall_retains_nonempty_directory sibling-version
+  record_case 'empty-directory rmdir failure prevents false SUCCESS' \
+    test_uninstall_rmdir_failure_is_incomplete
 fi
+record_case 'uninstaller remains within Bash 3.2 and macOS utility syntax subset' \
+  test_uninstaller_bash_32_portability_contract
 record_case 'uninstaller contains no recursive deletion' test_uninstaller_has_no_recursive_delete
 record_case 'default offline runner includes Stage 2C suite' test_default_runner_includes_stage2c_installation_suite
 

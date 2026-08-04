@@ -147,11 +147,20 @@ This exact single argument is handled before the launcher checks the R engine
 or `Rscript`. Uninstallation therefore remains available if R has been removed
 or the engine is already missing.
 
-Before showing the confirmation prompt, the uninstaller validates the fixed
-manifest identity and SHA-256 of every remaining program file. A changed,
-unsafe or unrecognized file stops all deletion. After confirmation, it removes
-only the fixed launcher, engine, installed uninstaller and manifest, then tries
-to remove only known SOP directories that are empty.
+Before showing the confirmation prompt, the uninstaller validates a safe
+absolute HOME, all fixed installed parent components, the fixed manifest
+identity and SHA-256 of every remaining program file. It supports either
+`sha256sum` or `shasum -a 256`. A changed, unsafe or unrecognized file stops all
+deletion. After confirmation it repeats those checks immediately before the
+first deletion, removes only the fixed launcher, engine, installed uninstaller
+and manifest, then removes only known empty SOP directories. Non-empty known
+directories are retained with a notice; an unexpected file- or empty-directory
+removal failure reports an incomplete uninstall instead of a false success.
+
+If both the fixed launcher and product root are absent, the matching bundle
+copy reports that the product is already uninstalled. A missing manifest is
+never treated as success while either of those installation entry points
+remains.
 
 If the installed launcher is missing, retain or re-download the exact matching
 release bundle and run:

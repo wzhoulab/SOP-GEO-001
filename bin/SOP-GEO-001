@@ -95,7 +95,7 @@ if [[ $# -eq 1 && $1 == '--uninstall' ]]; then
       "$uninstaller_display" >&2
     exit 127
   fi
-  if [[ ! -f $uninstaller || ! -r $uninstaller || ! -x $uninstaller ]]; then
+  if [[ ! -f $uninstaller || -L $uninstaller || ! -r $uninstaller || ! -x $uninstaller ]]; then
     printf 'ERROR: installed SOP-GEO-001 uninstaller is unusable: %s\n' \
       "$uninstaller_display" >&2
     exit 126
