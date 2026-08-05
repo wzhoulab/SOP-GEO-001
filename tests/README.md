@@ -19,12 +19,12 @@ The runner targets `SOP_GEO_001_v0.8.0.R` and executes these suites in order:
 | Suite | Command | Contracts |
 | --- | --- | ---: |
 | Scientific and reporting | `bash tests/run_current_scientific_reporting_tests.sh` | 25 |
-| Engineering | `bash tests/run_current_engineering_contract_tests.sh` | 40 |
+| Engineering | `bash tests/run_current_engineering_contract_tests.sh` | 41 |
 | Machine record | `bash tests/run_current_machine_record_tests.sh` | 19 |
 | Launcher | `bash tests/run_current_launcher_contract_tests.sh` | 37 |
 | Installation and packaging | `bash tests/run_current_installation_contract_tests.sh` | 109 |
 
-The required development-branch total is `230/230`. The runner does not
+The required development-branch total is `231/231`. The runner does not
 validate historical tag identity, access the network, install packages, or run
 a real GEO accession. Current-suite entry points resolve the project root from
 their own paths and do not require `.git` metadata.
@@ -46,11 +46,13 @@ and current human reporting contracts.
 bash tests/run_current_engineering_contract_tests.sh
 ```
 
-This 40-case suite covers source-safe CLI behavior, structured-result
-diagnostics and process exits, stage reporting, fixed-home output and Doctor
-lookup, snapshot hygiene, bounded requests and downloads, source inventory and
-selection safety, retained source files, review finalization, and the
-failure/publication lifecycle. It also owns the stable `--help` contract.
+This 41-case suite covers source-safe CLI behavior, structured-result
+diagnostics and process exits, stage reporting (including temporal stderr
+visibility during redirected direct and launcher runs), fixed-home output and
+Doctor lookup, snapshot hygiene, bounded requests and downloads, source
+inventory and selection safety, retained source files, review finalization,
+and the failure/publication lifecycle. It also owns the stable `--help`
+contract.
 
 ## Machine-record contracts
 
@@ -112,6 +114,6 @@ never sources or executes a historical production script, installs packages,
 accesses the network, or runs real GEO data.
 
 The historical `12/12` gate is separate from the required development-branch
-`230/230` suite. The formal v0.7.1 release record remains `150/150`. An exported
+`231/231` suite. The formal v0.7.1 release record remains `150/150`. An exported
 implementation snapshot intentionally lacks Git tag and object history, so
 historical identity verification must run in the authoritative repository.

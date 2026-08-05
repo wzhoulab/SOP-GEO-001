@@ -16,9 +16,9 @@ Sys.setenv(TZ = "UTC")
 CANDIDATE_NAME <- "SOP_GEO_001_v0.8.0.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.8.0"
-EXPECTED_LINE_COUNT <- 13595L
+EXPECTED_LINE_COUNT <- 13611L
 EXPECTED_SHA256 <-
-  "98243b44b20b7c33de25be713178bb4488622591679ac1c857e93c979d85cc6c"
+  "22cfea774d1c6fce3bcd8bcbac46dc0c147877e28d0783a8978b344224219c31"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -520,9 +520,255 @@ run_test("stage logger mirrors one unnumbered stage to the run log and stderr", 
   )
 })
 
+run_test("stage output is readable before a redirected delayed process exits", function() {
+  probe_root <- tempfile("current_stage_temporal_")
+  dir.create(probe_root)
+  on.exit(unlink(probe_root, recursive = TRUE, force = TRUE), add = TRUE)
+
+  probe_script <- file.path(probe_root, "progress_probe.R")
+  writeLines(
+    c(
+      'engine_path <- Sys.getenv("SOP_GEO_PROGRESS_ENGINE")',
+      'probe_log_path <- Sys.getenv("SOP_GEO_PROGRESS_LOG")',
+      'running_path <- Sys.getenv("SOP_GEO_PROGRESS_RUNNING")',
+      'api <- new.env(parent = globalenv())',
+      'sys.source(engine_path, envir = api)',
+      'expressions <- as.list(body(api$main))[-1L]',
+      'stage_assignments <- Filter(function(expr) {',
+      '  is.call(expr) && identical(expr[[1L]], as.name("<-")) &&',
+      '    identical(as.character(expr[[2L]]), "log_stage")',
+      '}, expressions)',
+      'console_assignments <- Filter(function(expr) {',
+      '  is.call(expr) && identical(expr[[1L]], as.name("<-")) &&',
+      '    identical(as.character(expr[[2L]]), "console_stderr") &&',
+      '    any(grepl("/dev/stderr", deparse(expr), fixed = TRUE))',
+      '}, expressions)',
+      'if (length(stage_assignments) != 1L || length(console_assignments) != 1L) {',
+      '  stop("Could not resolve the production stage-output expressions.")',
+      '}',
+      'probe <- new.env(parent = environment(api$main))',
+      'eval(console_assignments[[1L]], envir = probe)',
+      'probe$log_con <- file(probe_log_path, open = "wt")',
+      'output_sunk <- FALSE',
+      'message_sunk <- FALSE',
+      'cleanup <- function() {',
+      '  if (isTRUE(message_sunk)) {',
+      '    try(sink(type = "message"), silent = TRUE)',
+      '    message_sunk <<- FALSE',
+      '  }',
+      '  if (isTRUE(output_sunk)) {',
+      '    try(sink(type = "output"), silent = TRUE)',
+      '    output_sunk <<- FALSE',
+      '  }',
+      '  try(close(probe$log_con), silent = TRUE)',
+      '  try(close(probe$console_stderr), silent = TRUE)',
+      '}',
+      'on.exit(cleanup(), add = TRUE)',
+      'sink(probe$log_con, type = "output", split = TRUE)',
+      'output_sunk <- TRUE',
+      'sink(probe$log_con, type = "message", append = TRUE)',
+      'message_sunk <- TRUE',
+      'probe$log_message <- function(level = "INFO", ...) {',
+      '  message(sprintf("[PROBE] [%s] %s", level, paste0(..., collapse = "")))',
+      '}',
+      'eval(stage_assignments[[1L]], envir = probe)',
+      'writeLines("running", running_path)',
+      'on.exit(unlink(running_path, force = TRUE), add = TRUE)',
+      'probe$log_stage("Controlled delayed operation started.")',
+      'Sys.sleep(3)',
+      'cleanup()',
+      'unlink(running_path, force = TRUE)',
+      'writeLines("[SUCCESS] controlled probe", con = stdout(), useBytes = TRUE)',
+      'flush(stdout())'
+    ),
+    probe_script,
+    useBytes = TRUE
+  )
+
+  runner_script <- file.path(probe_root, "run_probe.sh")
+  writeLines(
+    c(
+      "#!/usr/bin/env bash",
+      "set -u",
+      'printf \'%s\\n\' "$$" > "$SOP_GEO_PROGRESS_WRAPPER_PID"',
+      '"$@" &',
+      "child_pid=$!",
+      'printf \'%s\\n\' "$child_pid" > "$SOP_GEO_PROGRESS_PID"',
+      "set +e",
+      'wait "$child_pid"',
+      "status=$?",
+      'printf \'%s\\n\' "$status" > "$SOP_GEO_PROGRESS_STATUS"',
+      'exit "$status"'
+    ),
+    runner_script,
+    useBytes = TRUE
+  )
+  Sys.chmod(runner_script, mode = "0755")
+
+  wait_until <- function(predicate, timeout_seconds, failure_message) {
+    deadline <- Sys.time() + timeout_seconds
+    while (!isTRUE(predicate()) && Sys.time() < deadline) Sys.sleep(0.05)
+    expect_true(predicate(), failure_message)
+  }
+  read_if_present <- function(path) {
+    if (!file.exists(path)) character() else readLines(path, warn = FALSE)
+  }
+  process_is_alive <- function(pid) {
+    isTRUE(tryCatch(tools::pskill(pid, signal = 0L), error = function(e) FALSE))
+  }
+  stop_process <- function(pid) {
+    if (!is.na(pid) && process_is_alive(pid)) {
+      try(tools::pskill(pid, signal = 15L), silent = TRUE)
+    }
+    invisible(NULL)
+  }
+
+  run_temporal_case <- function(case_name, command, arguments, home_dir) {
+    case_root <- file.path(probe_root, case_name)
+    dir.create(case_root, recursive = TRUE)
+    dir.create(home_dir, recursive = TRUE, showWarnings = FALSE)
+    stdout_path <- file.path(case_root, "stdout.txt")
+    stderr_path <- file.path(case_root, "stderr.txt")
+    log_path <- file.path(case_root, "run.log")
+    running_path <- file.path(case_root, "RUNNING")
+    child_pid_path <- file.path(case_root, "child.pid")
+    wrapper_pid_path <- file.path(case_root, "wrapper.pid")
+    status_path <- file.path(case_root, "status.txt")
+    child_pid <- NA_integer_
+    wrapper_pid <- NA_integer_
+    on.exit({
+      stop_process(child_pid)
+      stop_process(wrapper_pid)
+    }, add = TRUE)
+
+    environment_names <- c(
+      "HOME", "SOP_GEO_PROGRESS_ENGINE", "SOP_GEO_PROGRESS_LOG",
+      "SOP_GEO_PROGRESS_RUNNING", "SOP_GEO_PROGRESS_PID",
+      "SOP_GEO_PROGRESS_WRAPPER_PID", "SOP_GEO_PROGRESS_STATUS"
+    )
+    old_environment <- Sys.getenv(environment_names, unset = NA_character_)
+    on.exit({
+      for (index in seq_along(environment_names)) {
+        name <- environment_names[[index]]
+        value <- old_environment[[index]]
+        if (is.na(value)) {
+          Sys.unsetenv(name)
+        } else {
+          do.call(Sys.setenv, setNames(list(value), name))
+        }
+      }
+    }, add = TRUE)
+    do.call(
+      Sys.setenv,
+      list(
+        HOME = home_dir,
+        SOP_GEO_PROGRESS_ENGINE = CANDIDATE,
+        SOP_GEO_PROGRESS_LOG = log_path,
+        SOP_GEO_PROGRESS_RUNNING = running_path,
+        SOP_GEO_PROGRESS_PID = child_pid_path,
+        SOP_GEO_PROGRESS_WRAPPER_PID = wrapper_pid_path,
+        SOP_GEO_PROGRESS_STATUS = status_path
+      )
+    )
+
+    start_status <- system2(
+      runner_script,
+      c(shQuote(command), vapply(arguments, shQuote, character(1))),
+      stdout = stdout_path,
+      stderr = stderr_path,
+      wait = FALSE
+    )
+    expect_identical(start_status, 0L, paste0(case_name, " probe did not start."))
+    wait_until(
+      function() file.exists(child_pid_path) && file.exists(wrapper_pid_path),
+      3,
+      paste0(case_name, " probe did not publish process identifiers.")
+    )
+    child_pid <- as.integer(readLines(child_pid_path, warn = FALSE)[[1L]])
+    wrapper_pid <- as.integer(readLines(wrapper_pid_path, warn = FALSE)[[1L]])
+    stage_line <- "[STAGE] Controlled delayed operation started."
+    wait_until(
+      function() {
+        file.exists(running_path) && stage_line %in% read_if_present(stderr_path)
+      },
+      3,
+      paste0(case_name, " stage was not readable during the delayed operation.")
+    )
+    expect_true(
+      process_is_alive(child_pid),
+      paste0(case_name, " process exited before the stage observation.")
+    )
+    expect_true(
+      !any(grepl("SUCCESS", read_if_present(stdout_path), fixed = TRUE)),
+      paste0(case_name, " emitted SUCCESS before the delayed operation ended.")
+    )
+    expect_identical(
+      read_if_present(stderr_path), stage_line,
+      paste0(case_name, " stderr contained warnings or non-stage output.")
+    )
+    expect_true(
+      !any(grepl("[STAGE]", read_if_present(stdout_path), fixed = TRUE)),
+      paste0(case_name, " stage output polluted stdout.")
+    )
+
+    wait_until(
+      function() file.exists(status_path),
+      8,
+      paste0(case_name, " probe did not finish.")
+    )
+    expect_identical(
+      readLines(status_path, warn = FALSE), "0",
+      paste0(case_name, " final exit status changed.")
+    )
+    expect_identical(
+      read_if_present(stdout_path), "[SUCCESS] controlled probe",
+      paste0(case_name, " final stdout contract changed.")
+    )
+    expect_identical(
+      read_if_present(stderr_path), stage_line,
+      paste0(case_name, " final stderr contract changed.")
+    )
+    expect_true(
+      !file.exists(running_path),
+      paste0(case_name, " delayed-operation sentinel was not cleaned.")
+    )
+    expect_identical(
+      read_if_present(log_path),
+      "[PROBE] [INFO] [STAGE] Controlled delayed operation started.",
+      paste0(case_name, " run-log stage contract changed.")
+    )
+  }
+
+  direct_home <- file.path(probe_root, "direct-home")
+  run_temporal_case(
+    "direct",
+    file.path(R.home("bin"), "Rscript"),
+    c("--vanilla", probe_script),
+    direct_home
+  )
+
+  launcher_home <- file.path(probe_root, "launcher-home")
+  installed_engine <- file.path(
+    launcher_home, ".local", "share", "SOP-GEO-001", "releases", "0.8.0",
+    CANDIDATE_NAME
+  )
+  dir.create(dirname(installed_engine), recursive = TRUE)
+  expect_true(
+    file.copy(probe_script, installed_engine),
+    "Could not create the isolated launcher progress probe."
+  )
+  run_temporal_case(
+    "launcher",
+    file.path(repo_root, "bin", "SOP-GEO-001"),
+    "GSE900001",
+    launcher_home
+  )
+})
+
 run_test("coarse stage call sites follow the real successful control flow", function() {
   candidate_lines <- readLines(CANDIDATE, warn = FALSE)
   stage_text <- c(
+    dependencies = "Checking R dependencies and GEOquery capabilities...",
     source = "Discovering and validating expression sources...",
     mapping = "Verifying sample mapping...",
     annotation = "Resolving feature annotation...",
@@ -553,6 +799,16 @@ run_test("coarse stage call sites follow the real successful control flow", func
     )
     hits[[1L]]
   }
+  package_check_lines <- grep(
+    "install_missing_packages(cran_packages, bioc_packages)",
+    candidate_lines,
+    fixed = TRUE
+  )
+  expect_true(
+    length(package_check_lines) >= 1L &&
+      all(stage_lines[["dependencies"]] < package_check_lines),
+    "Dependency stage no longer precedes package availability checks."
+  )
   expect_true(
     stage_lines[["source"]] <
       line_of("get_geo_series_objects(gse_id, dirs$source)"),
@@ -599,7 +855,7 @@ run_test("coarse stage call sites follow the real successful control flow", func
     "Production code contains a numbered progress fraction."
   )
   expect_identical(
-    length(grep("log_stage\\(", candidate_lines)), 5L,
+    length(grep("log_stage\\(", candidate_lines)), 6L,
     "Production code contains an unexpected number of stage calls."
   )
 })

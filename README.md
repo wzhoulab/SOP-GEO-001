@@ -10,9 +10,9 @@ The current development identity is SOP-GEO-001 v0.8.0. Its candidate engine,
 This identity is not a formal release, frozen RC, tag, or published asset.
 
 - `VERSION` records `0.8.0`.
-- The candidate engine is 13,595 lines with SHA-256
-  `98243b44b20b7c33de25be713178bb4488622591679ac1c857e93c979d85cc6c`.
-- The five required offline suites pass `230/230`: 84 engine, 37 launcher, and
+- The candidate engine is 13,611 lines with SHA-256
+  `22cfea774d1c6fce3bcd8bcbac46dc0c147877e28d0783a8978b344224219c31`.
+- The five required offline suites pass `231/231`: 85 engine, 37 launcher, and
   109 installation/packaging contracts.
 - The independent historical identity gate passes `12/12` through annotated
   v0.7.1.
@@ -61,6 +61,11 @@ including `--doctor` and GSE analysis, continue through the one fixed approved
 R engine under the user's home directory with their arguments, stdout, stderr,
 and exit status preserved. The release bundle installs entirely under `$HOME`,
 does not use `sudo`, does not edit shell profiles, and does not bundle R.
+
+Analysis runs emit coarse, unnumbered `[STAGE]` boundaries on stderr before
+long operations and flush them immediately. Final `SUCCESS`,
+`STOPPED_FOR_REVIEW`, and failure outcomes and their exit statuses are
+unchanged; the stages do not claim a percentage or estimated completion time.
 
 Installation, uninstallation, bundle verification, maintainer build usage, and
 platform limits are in the [local CLI guide](docs/local_cli_guide.md). Fixed

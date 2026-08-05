@@ -4476,12 +4476,17 @@ write_status <- function(status, root = project_dir, extra = character()) {
 
 logging_active <- FALSE
 log_con <- NULL
+console_stderr <- NULL
 close_logging <- function() {
   if (isTRUE(logging_active)) {
     try(sink(type = "message"), silent = TRUE)
     try(sink(type = "output"), silent = TRUE)
     try(close(log_con), silent = TRUE)
     logging_active <<- FALSE
+  }
+  if (!is.null(console_stderr)) {
+    try(close(console_stderr), silent = TRUE)
+    console_stderr <<- NULL
   }
   invisible(TRUE)
 }
@@ -4542,7 +4547,12 @@ if (!all(vapply(dirs, dir.exists, logical(1)))) {
   stop("Failed to create the standard project directory structure.")
 }
 
-console_stderr <- stderr()
+# A saved stderr() connection follows R's message sink. Open the process-level
+# descriptor instead so stage lines remain visible while messages are logged.
+console_stderr <- tryCatch(
+  suppressWarnings(file("/dev/stderr", open = "at")),
+  error = function(e) NULL
+)
 log_file <- file.path(dirs$logs, paste0(gse_id, "_run.log"))
 log_con <- file(log_file, open = "wt")
 logging_active <- TRUE
@@ -4557,7 +4567,12 @@ log_message <- function(level = "INFO", ...) {
 log_stage <- function(...) {
   stage_line <- paste0("[STAGE] ", paste0(..., collapse = ""))
   log_message("INFO", stage_line)
-  writeLines(stage_line, con = console_stderr, useBytes = TRUE)
+  if (!is.null(console_stderr)) {
+    try({
+      writeLines(stage_line, con = console_stderr, useBytes = TRUE)
+      flush(console_stderr)
+    }, silent = TRUE)
+  }
   invisible(stage_line)
 }
 
@@ -4576,6 +4591,7 @@ log_message("INFO", "Run ID: ", run_id)
 log_message("INFO", "Execution lock: ", normalizePath(lock_dir, winslash = "/", mustWork = FALSE))
 log_message("INFO", "Staging directory: ", normalizePath(project_dir, winslash = "/", mustWork = FALSE))
 log_message("INFO", "Final directory: ", normalizePath(final_project_dir, winslash = "/", mustWork = FALSE))
+log_stage("Checking R dependencies and GEOquery capabilities...")
 
 # ============================================================================
 # SECTION 2. DEPENDENCIES AND GEOQUERY API VALIDATION

@@ -53,7 +53,7 @@ archive SHA-256 file. It does not commit, tag, push or contact GitHub.
 ## Source verification versus release installation
 
 An exported repository source snapshot may contain implementation, docs and
-tests and can run the required `230/230` offline suite. It is not a frozen
+tests and can run the required `231/231` offline suite. It is not a frozen
 six-file release asset. The independent `12/12` historical identity gate
 requires the authoritative repository containing the fixed annotated tags and
 their Git objects.
@@ -129,6 +129,11 @@ only:
 ```text
 Rscript --vanilla <fixed-approved-engine> <original-arguments>
 ```
+
+During analysis, coarse unnumbered `[STAGE]` boundaries are written to stderr
+and flushed before long operations. They remain visible in non-interactive and
+redirected runs without changing stdout, final outcome text, machine records,
+or exit status. They do not represent percentages or time estimates.
 
 The R engine remains solely responsible for GSE validation, Doctor output,
 stage messages, scientific terminal states and exits 0/1/2/3. Direct Rscript
