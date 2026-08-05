@@ -1,48 +1,51 @@
 # Local CLI guide
 
-This guide describes the formal SOP-GEO-001 v0.7.1 command-line distribution
-for WSL2 and ordinary Linux Bash. macOS and native Windows CMD/PowerShell are
-not part of the current platform contract.
+This guide describes the SOP-GEO-001 v0.8.0 development-candidate command-line
+distribution for WSL2, ordinary Linux, and macOS Bash. It is not a formal
+release or frozen RC asset. Native Windows CMD/PowerShell remains outside the
+current platform contract.
 
-## Formal release bundle
+## NOT-FOR-RELEASE candidate bundle
 
 The release builder creates this user-facing directory and matching `.tar.gz`
 asset:
 
 ```text
-SOP-GEO-001-v0.7.1/
+SOP-GEO-001-v0.8.0/
 ├── install.sh
 ├── uninstall.sh
 ├── bin/
 │   └── SOP-GEO-001
 ├── engine/
-│   └── SOP_GEO_001_v0.7.1.R
+│   └── SOP_GEO_001_v0.8.0.R
 ├── SHA256SUMS
 └── RELEASE_MANIFEST.json
 ```
 
-The formal distribution source is the repository's
-[v0.7.1 GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.1).
-Users should download the deliberately built release asset, not GitHub's
-automatically generated `Source code` archives.
+No formal v0.8.0 distribution source has been published. The latest formal
+distribution remains the historical
+[v0.7.1 GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.1);
+it must not be treated as a source for the v0.8.0 candidate.
 
 Place the archive and its external `.sha256` file in the same directory, then
 verify before extraction:
 
 ```bash
-sha256sum -c SOP-GEO-001-v0.7.1.tar.gz.sha256
-tar -xzf SOP-GEO-001-v0.7.1.tar.gz
-cd SOP-GEO-001-v0.7.1
+sha256sum -c SOP-GEO-001-v0.8.0.tar.gz.sha256
+tar -xzf SOP-GEO-001-v0.8.0.tar.gz
+cd SOP-GEO-001-v0.8.0
 sha256sum -c SHA256SUMS
 ```
 
-Repository maintainers can build the formal asset offline with:
+On macOS, use `shasum -a 256 -c` in place of `sha256sum -c`.
+
+Repository maintainers can build a candidate asset offline with:
 
 ```bash
 bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY
 ```
 
-The builder refuses existing outputs, verifies the approved formal v0.7.1
+The builder refuses existing outputs, verifies the approved current v0.8.0
 engine identity, renders the launcher from `VERSION` and the engine-owned
 `CLI_USAGE`, emits an internally checksummed bundle and writes a separate
 archive SHA-256 file. It does not commit, tag, push or contact GitHub.
@@ -50,8 +53,8 @@ archive SHA-256 file. It does not commit, tag, push or contact GitHub.
 ## Source verification versus release installation
 
 An exported repository source snapshot may contain implementation, docs and
-tests and can run the required `150/150` offline suite. It is not the six-file
-installable release bundle. The independent `12/12` historical identity gate
+tests and can run the required `226/226` offline suite. It is not a frozen
+six-file release asset. The independent `12/12` historical identity gate
 requires the authoritative repository containing the fixed annotated tags and
 their Git objects.
 
@@ -61,9 +64,9 @@ the internal `SHA256SUMS`.
 
 ## Prerequisites
 
-- WSL2 or ordinary Linux with Bash;
+- WSL2, ordinary Linux, or macOS with Bash 3.2 or newer;
 - `Rscript` already available on `PATH`;
-- `sha256sum`;
+- either `sha256sum` or `shasum` with SHA-256 support;
 - a writable user home directory.
 
 The bundle does not contain an R runtime. No installation or uninstallation
@@ -91,8 +94,8 @@ The installed layout is:
 ```text
 ~/.local/bin/SOP-GEO-001
 ~/.local/share/SOP-GEO-001/
-├── releases/0.7.1/
-│   └── SOP_GEO_001_v0.7.1.R
+├── releases/0.8.0/
+│   └── SOP_GEO_001_v0.8.0.R
 ├── uninstall.sh
 └── INSTALL_MANIFEST.json
 ```

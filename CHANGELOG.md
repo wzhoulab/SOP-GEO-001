@@ -5,7 +5,7 @@ All notable repository-governance and pipeline changes will be documented here.
 ## 0.8.0-dev - macOS installation portability and deletion safety
 
 - Added Bash 3.2-compatible `sha256sum`/`shasum -a 256` selection and explicit
-  command preflight to the fixed v0.7.1-layout installer and uninstaller.
+  command preflight to the fixed v0.8.0-layout installer and uninstaller.
 - Added safe absolute, non-symlink HOME checks; fixed managed-path validation;
   installed-parent-component checks; launcher rejection of an installed
   uninstaller symlink; and a complete state recheck before every deletion.
@@ -15,9 +15,19 @@ All notable repository-governance and pipeline changes will be documented here.
   migration and manifest signing remain excluded.
 - Added synthetic checksum, abnormal-path, symlink, repeated-uninstall,
   four-file inventory, data-retention, state-matrix, deletion-fault and
-  directory-cleanup contracts for a not-for-release macOS pilot. The R engine,
-  scientific behavior, VERSION, formal v0.7.1 tag/Release and historical assets
-  are unchanged.
+  directory-cleanup contracts for Linux and a not-for-release macOS pilot.
+- Promoted the current product identity to `0.8.0`, renamed the sole root
+  candidate engine to `SOP_GEO_001_v0.8.0.R`, and aligned the launcher,
+  installation paths, manifests, checksums, bundle metadata, tests, and current
+  documentation. The engine changes are limited to version/status text and the
+  current script filename; scientific execution logic and output schemas are
+  unchanged.
+- The formal v0.7.1 tag, Release, engine SHA-256, historical identity gate and
+  published assets remain unchanged. No formal v0.8.0 RC or release is claimed
+  by this development entry.
+- Passed all five current offline suites, `226/226`: 80 engine, 37 launcher,
+  and 109 installation/packaging contracts. The independent historical
+  identity gate remains `12/12` through v0.7.1.
 
 ## 0.7.1 - 2026-08-02
 

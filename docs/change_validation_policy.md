@@ -11,10 +11,10 @@ scientific review, or controlled real-GEO validation.
 - Every approved annotated tag, tagged tree, formal executable identity, and
   published release artifact is immutable. Corrections require a new commit
   and, when release identity changes, a new version.
-- The repository root contains exactly one current formal main script. Its
-  identity is defined by the current formal release and repository release
-  records. It and the current scientific contracts must not change without
-  explicit authorization and evidence appropriate to the actual risk.
+- The repository root contains exactly one current authoritative main script.
+  Its identity is defined by the active development or formal release records.
+  It and the current scientific contracts must not change without explicit
+  authorization and evidence appropriate to the actual risk.
 - A branch, working-tree file, filename, or untagged commit does not
   independently carry an approved release identity.
 - Historical release identities are preserved by immutable annotated tags, the

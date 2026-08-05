@@ -5,21 +5,27 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-The current formal release is SOP-GEO-001 v0.7.1. Its active executable is
-`SOP_GEO_001_v0.7.1.R`, the only current main script in the repository root.
-The immutable annotated `v0.7.1` tag points to release merge commit
-`8641b1053017fc097c088f14fc0fc494d0b33675`, and the corresponding
-[GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.1)
-identify the formal six-file WSL/Linux distribution.
+The current development identity is SOP-GEO-001 v0.8.0. Its candidate engine,
+`SOP_GEO_001_v0.8.0.R`, is the only current main script in the repository root.
+This identity is not a formal release, frozen RC, tag, or published asset.
 
-- `VERSION` records `0.7.1`.
-- The formal script is 13,553 lines with SHA-256
-  `7473fbb1f903ccca570832f8584189d54d1be7caa5e3b1dd0ef44b823e48d42b`.
-- The five required offline suites pass `150/150`: 80 engine, 36 launcher,
-  and 34 installation/packaging contracts.
+- `VERSION` records `0.8.0`.
+- The candidate engine is 13,553 lines with SHA-256
+  `eb7c555fc99f39477a1549f5d4113312928622cefd4f5778b585c3e66faf6b7a`.
+- The five required offline suites pass `226/226`: 80 engine, 37 launcher, and
+  109 installation/packaging contracts.
 - The independent historical identity gate passes `12/12` through annotated
   v0.7.1.
 - Machine-record schema v1 remains the sole canonical run-manifest contract.
+
+The latest formal release remains SOP-GEO-001 v0.7.1. Its immutable annotated
+`v0.7.1` tag points to release merge commit
+`8641b1053017fc097c088f14fc0fc494d0b33675`, and the corresponding
+[GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.1)
+identify the formal six-file WSL/Linux distribution. The formal v0.7.1 engine
+is 13,553 lines with SHA-256
+`7473fbb1f903ccca570832f8584189d54d1be7caa5e3b1dd0ef44b823e48d42b`,
+and its release record remains `150/150`.
 
 The frozen v0.7.0 executable header still contains the pre-publication status
 string `Local formal release candidate; not yet published`. This is a preserved
@@ -30,9 +36,8 @@ GitHub Release, `VERSION`, and the CHANGELOG and formal release records. The
 tagged executable and release assets must not be rewritten. The v0.7.1 formal
 executable corrects that wording without changing scientific or analysis logic.
 
-Current `main` includes post-v0.7.0 repository, test-documentation, and docs
-housekeeping. Those commits do not alter the tagged release tree, published
-Release asset, current engine bytes, or earlier annotated identities.
+The development branch builds on that immutable history without altering the
+tagged release tree, published Release asset, or earlier annotated identities.
 
 The [documentation index](docs/README.md) links the current scientific,
 machine-interface, installation, deployment, and governance documents.
@@ -41,7 +46,7 @@ current-tree validation evidence is linked below.
 
 ## CLI and distribution
 
-A v0.7.1 installation exposes:
+A v0.8.0 candidate installation exposes:
 
 ```text
 SOP-GEO-001 GSEXXXXX
@@ -62,13 +67,14 @@ platform limits are in the [local CLI guide](docs/local_cli_guide.md). Fixed
 lifecycle and safety rules are in the
 [installation contract](docs/installation_contract_v1.md).
 
-An exported source snapshot can run the current offline suites but is not the
-six-file formal release bundle. Historical identity verification additionally
+An exported source snapshot can run the current offline suites but is not a
+frozen six-file release asset. Historical identity verification additionally
 requires the authoritative repository and its Git tag objects.
 
 ## Scientific boundary
 
-The v0.7.1 CLI and distribution retain the v0.6.6 scientific contracts.
+The v0.8.0 candidate CLI and distribution retain the scientific contracts
+approved through formal v0.7.1 and v0.6.6.
 Normative capability and stopping rules are in
 [scientific contracts](docs/scientific_contracts.md); exact annotation schemas,
 stable keys, provenance, conflicts, and collapse behavior are in
@@ -168,9 +174,10 @@ run directories, credentials, and research outputs must not be committed.
 
 ### Authoritative sources
 
-The repository root retains only the current formal main script. Historical
-formal scripts are preserved by immutable annotated tags and Git object
-history, not by superseded executable copies in the current tree. The
+The repository root retains only the current authoritative candidate main
+script. Historical formal scripts are preserved by immutable annotated tags
+and Git object history, not by superseded executable copies in the current
+tree. The
 [historical release identity manifest](tests/fixtures/historical_release_identity.tsv)
 indexes each approved historical identity's tag, commit, script path, line
 count, and SHA-256; the
@@ -200,6 +207,7 @@ execution or development baselines.
 | v0.6.6 | Completed annotation-bundle deployment, platform/roster/mapping extensions, and the approved scientific capability boundary. |
 | v0.7.0 | Released the thin CLI launcher, user-space installation, and formal six-file WSL/Linux distribution. |
 | v0.7.1 | Added launcher-owned exact `--help` and `--version` fast paths without changing R analysis behavior. |
+| v0.8.0 candidate | Adds portable Linux/macOS installation lifecycle safety and converges current version identity; not yet a formal release. |
 
 ### Recovering a formal historical version
 
