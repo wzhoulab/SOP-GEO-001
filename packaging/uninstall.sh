@@ -8,6 +8,10 @@ set -uo pipefail
 
 product='SOP-GEO-001'
 version='0.7.1'
+installed_launcher_relative='.local/bin/SOP-GEO-001'
+installed_engine_relative='.local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R'
+installed_uninstaller_relative='.local/share/SOP-GEO-001/uninstall.sh'
+installed_manifest_relative='.local/share/SOP-GEO-001/INSTALL_MANIFEST.json'
 
 error_exit() {
   printf 'ERROR: %s\n' "$*" >&2
@@ -27,39 +31,59 @@ incomplete_exit() {
   exit 1
 }
 
-if [[ -z ${HOME:-} ]]; then
-  status_error_exit 2 'HOME is unset or empty; SOP-GEO-001 cannot resolve its installed files.'
-fi
-
 if ((BASH_VERSINFO[0] < 3 ||
     (BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] < 2))); then
   status_error_exit 2 'SOP-GEO-001 requires Bash 3.2 or newer.'
 fi
 
-case $HOME in
-  /*) ;;
-  *) status_error_exit 2 'HOME must be an absolute directory without dot or dot-dot path components.' ;;
-esac
-case $HOME in
-  /|//*|*/|*//*|*/./*|*/../*|*/.|*/..)
-    status_error_exit 2 'HOME must be a safe absolute directory and cannot be / or contain dot or dot-dot path components.'
-    ;;
-esac
-if [[ ! -d $HOME ]]; then
-  status_error_exit 2 'HOME is not a directory; SOP-GEO-001 cannot resolve its installed files.'
-fi
+validate_home() {
+  if [[ -z ${HOME:-} ]]; then
+    status_error_exit 2 'HOME is unset or empty; SOP-GEO-001 cannot resolve its installed files.'
+  fi
+  case $HOME in
+    /*) ;;
+    *) status_error_exit 2 'HOME must be an absolute directory without dot or dot-dot path components.' ;;
+  esac
+  case $HOME in
+    /|//*|*/|*//*|*/./*|*/../*|*/.|*/..|*$'\n'*|*$'\r'*|*$'\t'*)
+      status_error_exit 2 'HOME must be a safe absolute directory and cannot be / or contain unsafe path components.'
+      ;;
+  esac
+  if [[ -L $HOME || ! -d $HOME ]]; then
+    status_error_exit 2 'HOME must be an existing non-symlink directory.'
+  fi
+  if [[ ! -r $HOME || ! -w $HOME || ! -x $HOME ]]; then
+    status_error_exit 2 'HOME must be a readable, writable and searchable directory.'
+  fi
+}
 
-launcher="$HOME/.local/bin/SOP-GEO-001"
-engine="$HOME/.local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R"
-installed_uninstaller="$HOME/.local/share/SOP-GEO-001/uninstall.sh"
-manifest="$HOME/.local/share/SOP-GEO-001/INSTALL_MANIFEST.json"
+validate_home
+
+launcher="$HOME/$installed_launcher_relative"
+engine="$HOME/$installed_engine_relative"
+installed_uninstaller="$HOME/$installed_uninstaller_relative"
+manifest="$HOME/$installed_manifest_relative"
 release_dir="$HOME/.local/share/SOP-GEO-001/releases/0.7.1"
 releases_dir="$HOME/.local/share/SOP-GEO-001/releases"
 product_root="$HOME/.local/share/SOP-GEO-001"
 
+validate_managed_file_path() {
+  local path=$1
+  local expected_relative=$2
+  case $expected_relative in
+    ''|.|..|/*|//*|*/|*//*|./*|../*|*/./*|*/../*|*/.|*/..|*$'\n'*|*$'\r'*|*$'\t'*)
+      error_exit "compiled installed path is unsafe: $expected_relative"
+      ;;
+  esac
+  if [[ $path != "$HOME/$expected_relative" ]]; then
+    error_exit "installed path escaped HOME: $path"
+  fi
+}
+
 validate_installation_paths() {
   local directory_path
   for directory_path in \
+      "$HOME" \
       "$HOME/.local" \
       "$HOME/.local/bin" \
       "$HOME/.local/share" \
@@ -72,9 +96,17 @@ validate_installation_paths() {
     if [[ -e $directory_path && ! -d $directory_path ]]; then
       error_exit "installed path component is not a directory: $directory_path"
     fi
+    if [[ -e $directory_path &&
+          (! -r $directory_path || ! -w $directory_path || ! -x $directory_path) ]]; then
+      error_exit "installed directory is not readable, writable and searchable: $directory_path"
+    fi
   done
 }
 
+validate_managed_file_path "$launcher" "$installed_launcher_relative"
+validate_managed_file_path "$engine" "$installed_engine_relative"
+validate_managed_file_path "$installed_uninstaller" "$installed_uninstaller_relative"
+validate_managed_file_path "$manifest" "$installed_manifest_relative"
 validate_installation_paths
 
 # Narrow idempotence is allowed only when neither entry point into the
@@ -212,8 +244,12 @@ verify_installation_state
 
 remove_known_file() {
   local path=$1
+  validate_installation_paths
   if [[ ! -e $path && ! -L $path ]]; then
     return 0
+  fi
+  if [[ ! -f $path || -L $path ]]; then
+    incomplete_exit "installed file became unsafe: $path"
   fi
   rm -f "$path" || incomplete_exit "could not remove installed file: $path"
 }
@@ -222,6 +258,7 @@ cleanup_known_directory() {
   local path=$1
   local directory_entries
   local ls_status
+  validate_installation_paths
   if [[ ! -e $path && ! -L $path ]]; then
     return 0
   fi
@@ -251,10 +288,13 @@ cleanup_known_directory() {
 
 # Keep this fixed order. A failed file removal stops immediately without
 # deleting later files and without attempting a misleading rollback.
-remove_known_file "$launcher"
-remove_known_file "$engine"
-remove_known_file "$installed_uninstaller"
-remove_known_file "$manifest"
+for managed_file in "$launcher" "$engine" "$installed_uninstaller" "$manifest"; do
+  # The manifest remains until last; before each removal, revalidate every
+  # remaining managed identity and every fixed parent path.
+  validate_installation_paths
+  verify_installation_state
+  remove_known_file "$managed_file"
+done
 
 # Only exact known SOP directories are considered. Empty directories are
 # removed; non-empty directories are retained with an explicit notice.
