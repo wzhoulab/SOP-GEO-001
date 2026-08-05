@@ -1,8 +1,8 @@
 ###############################################################################
 # SOP-GEO-001: GEO Expression Acquisition and Harmonization Workflow
 #
-# Version: 0.7.1
-# Status: Formal release
+# Version: 0.8.0
+# Status: Development candidate; not a formal release
 # Intended use: Internal laboratory research
 #
 # =============================================================================
@@ -175,7 +175,7 @@
 # 7. ROUTINE USE AND OUTPUTS
 # =============================================================================
 #
-#   1. Run: Rscript SOP_GEO_001_v0.7.1.R GSE31056
+#   1. Run: Rscript SOP_GEO_001_v0.8.0.R GSE31056
 #   2. Do not edit workflow logic or maintainer settings.
 #   3. Open: ~/Lab_Project/Public_GEO/<GSE_ID>/
 #   4. Confirm SUCCESS and read README.md.
@@ -215,7 +215,7 @@
 ###############################################################################
 
 # ============================================================================
-# COMMAND-LINE ENTRY -- v0.7.1
+# COMMAND-LINE ENTRY -- v0.8.0
 # ============================================================================
 # Supply exactly one GSE accession to Rscript. Help, version, doctor and invalid
 # invocations stop before main(), package handling, network access or directory
@@ -226,7 +226,7 @@
 # LABORATORY SETTINGS -- SOP MAINTAINERS ONLY
 # ============================================================================
 PIPELINE_NAME <- "SOP-GEO-001"
-PIPELINE_VERSION <- "0.7.1"
+PIPELINE_VERSION <- "0.8.0"
 LAB_PROJECT_ROOT <- file.path(path.expand("~"), "Lab_Project")
 DATA_CATEGORY <- "Public_GEO"
 KEEP_SOURCE_FILES <- TRUE
@@ -274,7 +274,7 @@ MAINTENANCE_TEST_GSE <- "GSE31056"
 # Stable machine-readable interface. These constants define serialization and
 # validation only; they do not add or change a scientific decision.
 MACHINE_RECORD_SCHEMA_VERSION <- "1"
-CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.7.1.R"
+CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.8.0.R"
 RUN_MANIFEST_COLUMNS <- c(
   "record_type", "schema_version", "accession", "run_id", "run_status",
   "overall_qc_status", "action_required_code", "pipeline_name",
