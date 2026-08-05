@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Current formal-release non-network contract entry point.
+# Current checkout non-network contract entry point.
 
 set -uo pipefail
 

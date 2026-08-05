@@ -14,7 +14,7 @@ repository root or an exported implementation snapshot:
 bash tests/run_all_offline_tests.sh
 ```
 
-The runner targets `SOP_GEO_001_v0.7.1.R` and executes these suites in order:
+The runner targets `SOP_GEO_001_v0.8.0.R` and executes these suites in order:
 
 | Suite | Command | Contracts |
 | --- | --- | ---: |
@@ -22,9 +22,9 @@ The runner targets `SOP_GEO_001_v0.7.1.R` and executes these suites in order:
 | Engineering | `bash tests/run_current_engineering_contract_tests.sh` | 36 |
 | Machine record | `bash tests/run_current_machine_record_tests.sh` | 19 |
 | Launcher | `bash tests/run_current_launcher_contract_tests.sh` | 37 |
-| Installation and packaging | `bash tests/run_current_installation_contract_tests.sh` | 108 |
+| Installation and packaging | `bash tests/run_current_installation_contract_tests.sh` | 109 |
 
-The required development-branch total is `225/225`. The runner does not
+The required development-branch total is `226/226`. The runner does not
 validate historical tag identity, access the network, install packages, or run
 a real GEO accession. Current-suite entry points resolve the project root from
 their own paths and do not require `.git` metadata.
@@ -85,7 +85,7 @@ subprocess seams avoid R execution and network access.
 bash tests/run_current_installation_contract_tests.sh
 ```
 
-This 108-case Bash suite covers the exact release inventory, internal and
+This 109-case Bash suite covers the exact release inventory, internal and
 external SHA-256 records, reproducible packaging, manifest content, R
 prerequisites, home-only installation, modes and identities, conflict and
 symlink rejection, and PATH guidance without profile edits. It also covers
@@ -112,6 +112,6 @@ never sources or executes a historical production script, installs packages,
 accesses the network, or runs real GEO data.
 
 The historical `12/12` gate is separate from the required development-branch
-`225/225` suite. The formal v0.7.1 release record remains `150/150`. An exported
+`226/226` suite. The formal v0.7.1 release record remains `150/150`. An exported
 implementation snapshot intentionally lacks Git tag and object history, so
 historical identity verification must run in the authoritative repository.

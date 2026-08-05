@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 
-# Long-term current-release CLI, repository, acquisition and failure contracts.
+# Long-term current-product CLI, repository, acquisition and failure contracts.
 # All external operations are injected local fakes. No real GEO or network call.
 
 script_arg <- grep("^--file=", commandArgs(FALSE), value = TRUE)
@@ -13,12 +13,12 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE_NAME <- "SOP_GEO_001_v0.7.1.R"
+CANDIDATE_NAME <- "SOP_GEO_001_v0.8.0.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
-EXPECTED_VERSION <- "0.7.1"
+EXPECTED_VERSION <- "0.8.0"
 EXPECTED_LINE_COUNT <- 13553L
 EXPECTED_SHA256 <-
-  "7473fbb1f903ccca570832f8584189d54d1be7caa5e3b1dd0ef44b823e48d42b"
+  "eb7c555fc99f39477a1549f5d4113312928622cefd4f5778b585c3e66faf6b7a"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -297,11 +297,11 @@ copy_bundle_downloader <- function(bundle_path, counter = NULL) {
   }
 }
 
-run_test("current formal release parses and sources without side effects", function() {
+run_test("current candidate parses and sources without side effects", function() {
   parsed_candidate <- parse(CANDIDATE)
   expect_true(
     length(parsed_candidate) > 0L,
-    "Current formal release parsed to no expressions."
+    "Current candidate parsed to no expressions."
   )
   expect_identical(source_output, character(), "Sourcing wrote stdout.")
   expect_identical(source_messages, character(), "Sourcing wrote messages.")
@@ -313,20 +313,20 @@ run_test("current formal release parses and sources without side effects", funct
   )
   expect_identical(
     length(readLines(CANDIDATE, warn = FALSE)), EXPECTED_LINE_COUNT,
-    "Formal release line count changed."
+    "Current candidate line count changed."
   )
   expect_identical(
     sha256_path(CANDIDATE), EXPECTED_SHA256,
-    "Formal release SHA-256 changed."
+    "Current candidate SHA-256 changed."
   )
   repository_version <- readLines("VERSION", warn = FALSE)
   expect_identical(
     repository_version, EXPECTED_VERSION,
-    "VERSION does not match the formal release."
+    "VERSION does not match the current candidate."
   )
   expect_true(
     !grepl("-dev", api$PIPELINE_VERSION, fixed = TRUE),
-    "Formal release retains a development runtime suffix."
+    "Current candidate retains a development runtime suffix."
   )
   collect_paste0_calls <- function(node) {
     if (!is.call(node) && !is.expression(node) && !is.pairlist(node)) {
