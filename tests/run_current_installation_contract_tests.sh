@@ -500,6 +500,87 @@ test_install_home_unset() {
   [[ ! -s $stdout_file ]] || fail_with 'HOME failure emitted stdout'
 }
 
+test_install_rejects_unsafe_home() {
+  local label=$1
+  local case_dir physical_home home_value bundle fake_bin stdout_file stderr_file status
+  case_dir=$(new_case_dir "install-home-$label")
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/fake-bin"
+  stdout_file="$case_dir/install.stdout"
+  stderr_file="$case_dir/install.stderr"
+  physical_home=''
+  home_value=''
+  copy_bundle "$bundle"
+  case $label in
+    empty) ;;
+    relative)
+      physical_home="$case_dir/relative-home"
+      home_value='relative-home'
+      mkdir -p -- "$physical_home"
+      ;;
+    root) home_value='/' ;;
+    dot)
+      physical_home="$case_dir/dot-parent/pilot"
+      home_value="$case_dir/dot-parent/./pilot"
+      mkdir -p -- "$physical_home"
+      ;;
+    dotdot)
+      physical_home="$case_dir/pilot"
+      home_value="$case_dir/base/../pilot"
+      mkdir -p -- "$case_dir/base" "$physical_home"
+      ;;
+    not-directory)
+      home_value="$case_dir/home-file"
+      printf 'not a directory\n' > "$home_value"
+      ;;
+    symlink)
+      physical_home="$case_dir/physical-home"
+      home_value="$case_dir/home-link"
+      mkdir -p -- "$physical_home"
+      ln -s -- "$physical_home" "$home_value"
+      ;;
+    *) return 1 ;;
+  esac
+  prepare_fake_rscript "$fake_bin"
+  invoke_install "$bundle" "$home_value" "$fake_bin" "$case_dir" "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 2 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: HOME' || return 1
+  [[ ! -s $stdout_file ]] || fail_with 'unsafe HOME failure emitted stdout' || return 1
+  if [[ -n $physical_home ]]; then
+    assert_absent "$physical_home/$launcher_relative" || return 1
+    assert_absent "$physical_home/$engine_relative" || return 1
+    assert_absent "$physical_home/$uninstaller_relative" || return 1
+    assert_absent "$physical_home/$manifest_relative" || return 1
+  fi
+}
+
+test_install_rejects_parent_symlink_component() {
+  local label=$1
+  local relative=$2
+  local case_dir home_dir bundle fake_bin target outside stdout_file stderr_file status
+  case_dir=$(new_case_dir "install-parent-symlink-$label")
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/fake-bin"
+  target="$home_dir/$relative"
+  outside="$case_dir/outside-$label"
+  stdout_file="$case_dir/install.stdout"
+  stderr_file="$case_dir/install.stderr"
+  mkdir -p -- "$(dirname -- "$target")" "$outside"
+  printf 'outside sentinel\n' > "$outside/keep.txt"
+  ln -s -- "$outside" "$target"
+  copy_bundle "$bundle"
+  prepare_fake_rscript "$fake_bin"
+  invoke_install "$bundle" "$home_dir" "$fake_bin" "$case_dir" "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: unsafe symlink in installation target path:' || return 1
+  assert_contains "$outside/keep.txt" 'outside sentinel' || return 1
+  assert_absent "$home_dir/$launcher_relative" || return 1
+  assert_absent "$home_dir/$engine_relative"
+}
+
 test_installer_bash_32_portability_contract() {
   bash -n "$install_source" || fail_with 'installer does not pass Bash syntax validation' || return 1
   if grep -En -- \
@@ -639,7 +720,8 @@ test_install_requires_writable_target_before_writes() {
   status=$?
   chmod 755 "$home_dir/.local" || return 1
   assert_status 1 "$status" || return 1
-  assert_contains "$stderr_file" 'ERROR: installation target directory is not writable:' || return 1
+  assert_contains "$stderr_file" \
+    'ERROR: installation target directory is not readable, writable and searchable:' || return 1
   assert_absent "$home_dir/$launcher_relative"
 }
 
@@ -824,6 +906,43 @@ test_install_manifest_contract() {
   assert_contains "$manifest" "$uninstaller_sha"
 }
 
+test_managed_inventory_alignment() {
+  local script_path key expected value unique_count
+  for script_path in "$install_source" "$uninstall_source"; do
+    for key in launcher engine uninstaller manifest; do
+      case $key in
+        launcher) value=$launcher_relative ;;
+        engine) value=$engine_relative ;;
+        uninstaller) value=$uninstaller_relative ;;
+        manifest) value=$manifest_relative ;;
+      esac
+      expected="installed_${key}_relative='$value'"
+      [[ $(grep -Fxc "$expected" "$script_path") -eq 1 ]] || \
+        fail_with "managed inventory mismatch in $script_path: $expected" || return 1
+    done
+  done
+  unique_count=$(printf '%s\n' \
+    "$launcher_relative" "$engine_relative" "$uninstaller_relative" "$manifest_relative" | \
+    LC_ALL=C sort -u | wc -l)
+  unique_count=${unique_count//[[:space:]]/}
+  [[ $unique_count -eq 4 ]] || \
+    fail_with 'test inventory does not contain four distinct managed files' || return 1
+  grep -Fq 'for managed_file in "$launcher" "$engine" "$installed_uninstaller" "$manifest"; do' \
+    "$uninstall_source" || \
+    fail_with 'uninstaller removal inventory does not match the four managed files' || return 1
+  for expected in \
+      'launcher_path .local/bin/SOP-GEO-001' \
+      'engine_path .local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R' \
+      'uninstaller_path .local/share/SOP-GEO-001/uninstall.sh'; do
+    key=${expected%% *}
+    value=${expected#* }
+    grep -Fq "require_manifest_value $key '$value'" "$uninstall_source" || \
+      fail_with "uninstaller manifest inventory mismatch: $key" || return 1
+    grep -Fq "\"$key\": \"$value\"" "$install_source" || \
+      fail_with "installer manifest inventory mismatch: $key" || return 1
+  done
+}
+
 test_install_does_not_modify_profiles_or_data() {
   local case_dir home_dir bundle profile_before
   case_dir=$(new_case_dir preserve-user-state)
@@ -1005,21 +1124,32 @@ test_eof_uninstall_preserves_installation() {
 }
 
 test_confirmed_uninstall_removes_only_program() {
-  local case_dir home_dir bundle stdout_file stderr_file status
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file counter real_rm status
   case_dir=$(new_case_dir uninstall-success)
   home_dir="$case_dir/home with spaces"
   bundle="$case_dir/release with spaces/$bundle_name"
+  fake_bin="$case_dir/uninstall-bin"
   stdout_file="$case_dir/uninstall.stdout"
   stderr_file="$case_dir/uninstall.stderr"
+  counter="$case_dir/rm.count"
+  real_rm=$(command -v rm) || return 1
   mkdir -p -- "$home_dir/Lab_Project" "$home_dir/R/library" "$home_dir/.local/share/OTHER-SOP"
   printf 'analysis\n' > "$home_dir/Lab_Project/keep.txt"
   printf 'R package\n' > "$home_dir/R/library/keep.txt"
   printf 'other SOP\n' > "$home_dir/.local/share/OTHER-SOP/keep.txt"
   copy_bundle "$bundle"
   install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
-  invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file"
+  prepare_rm_fault_path "$fake_bin" sha256sum || return 1
+  (
+    export FAKE_RM_COUNT_FILE="$counter"
+    export FAKE_RM_FAIL_AT=0
+    export FAKE_REAL_RM="$real_rm"
+    invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file" "$fake_bin"
+  )
   status=$?
   assert_status 0 "$status" || return 1
+  [[ $(< "$counter") -eq 4 ]] || \
+    fail_with 'confirmed uninstall did not issue exactly four managed-file removals' || return 1
   assert_absent "$home_dir/$launcher_relative" || return 1
   assert_absent "$home_dir/$engine_relative" || return 1
   assert_absent "$home_dir/$uninstaller_relative" || return 1
@@ -1154,9 +1284,9 @@ test_uninstaller_bash_32_portability_contract() {
   fi
   grep -Fq 'BASH_VERSINFO[0]' "$uninstall_source" || \
     fail_with 'uninstaller lacks an explicit Bash version gate' || return 1
-  grep -Fq "launcher=\"\$HOME/.local/bin/SOP-GEO-001\"" "$uninstall_source" || \
+  grep -Fq "installed_launcher_relative='.local/bin/SOP-GEO-001'" "$uninstall_source" || \
     fail_with 'uninstaller launcher deletion target is not compiled into the script' || return 1
-  grep -Fq "engine=\"\$HOME/.local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R\"" \
+  grep -Fq "installed_engine_relative='.local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R'" \
     "$uninstall_source" || fail_with 'uninstaller engine deletion target is not compiled into the script'
 }
 
@@ -1272,6 +1402,11 @@ test_uninstall_rejects_unsafe_home() {
     not-directory)
       home_value="$case_dir/home-file"
       printf 'not a directory\n' > "$home_value"
+      ;;
+    symlink)
+      physical_home="$case_dir/physical-home"
+      home_value="$case_dir/home-link"
+      ln -s -- "$physical_home" "$home_value"
       ;;
     *) return 1 ;;
   esac
@@ -1435,6 +1570,30 @@ test_uninstall_rejects_manifest_state() {
   assert_managed_state "$home_dir" present present present present
 }
 
+test_manifest_path_cannot_redirect_deletion() {
+  local case_dir home_dir bundle manifest outside stdout_file stderr_file status
+  case_dir=$(new_case_dir uninstall-manifest-outside-path)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  manifest="$home_dir/$manifest_relative"
+  outside="$case_dir/outside.keep"
+  stdout_file="$case_dir/uninstall.stdout"
+  stderr_file="$case_dir/uninstall.stderr"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  printf 'outside sentinel\n' > "$outside"
+  sed -i \
+    's#"launcher_path": ".local/bin/SOP-GEO-001"#"launcher_path": "../../outside.keep"#' \
+    "$manifest"
+  invoke_uninstall_bundle "$bundle" "$home_dir" y "$stdout_file" "$stderr_file"
+  status=$?
+  assert_status 1 "$status" || return 1
+  assert_contains "$stderr_file" 'ERROR: installation manifest is invalid or unsupported.' || return 1
+  assert_no_confirmation_prompt "$stderr_file" || return 1
+  assert_contains "$outside" 'outside sentinel' || return 1
+  assert_managed_state "$home_dir" present present present present
+}
+
 test_uninstall_already_absent_is_idempotent() {
   local case_dir home_dir bundle fake_bin stdout_file stderr_file status
   case_dir=$(new_case_dir uninstall-already-absent)
@@ -1451,6 +1610,34 @@ test_uninstall_already_absent_is_idempotent() {
   assert_status 0 "$status" || return 1
   assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.7.1 is already uninstalled.' || return 1
   assert_no_confirmation_prompt "$stderr_file"
+}
+
+test_repeat_uninstall_is_idempotent() {
+  local case_dir home_dir bundle fake_bin first_stdout first_stderr second_stdout second_stderr status
+  case_dir=$(new_case_dir uninstall-repeat)
+  home_dir="$case_dir/home"
+  bundle="$case_dir/bundle"
+  fake_bin="$case_dir/uninstall-bin"
+  first_stdout="$case_dir/first.stdout"
+  first_stderr="$case_dir/first.stderr"
+  second_stdout="$case_dir/second.stdout"
+  second_stderr="$case_dir/second.stderr"
+  mkdir -p -- "$home_dir/Lab_Project/results"
+  printf 'analysis result sentinel\n' > "$home_dir/Lab_Project/results/keep.txt"
+  copy_bundle "$bundle"
+  install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  invoke_uninstall_launcher "$home_dir" y "$first_stdout" "$first_stderr"
+  status=$?
+  assert_status 0 "$status" || return 1
+  prepare_uninstall_path "$fake_bin" none || return 1
+  invoke_uninstall_bundle "$bundle" "$home_dir" '<EOF>' \
+    "$second_stdout" "$second_stderr" "$fake_bin"
+  status=$?
+  assert_status 0 "$status" || return 1
+  assert_contains "$second_stdout" 'SUCCESS: SOP-GEO-001 0.7.1 is already uninstalled.' || return 1
+  assert_no_confirmation_prompt "$second_stderr" || return 1
+  assert_contains "$home_dir/Lab_Project/results/keep.txt" 'analysis result sentinel' || return 1
+  assert_managed_state "$home_dir" absent absent absent absent
 }
 
 test_manifest_missing_with_residual_state_fails() {
@@ -1630,6 +1817,16 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
   record_case 'tar asset inventory and external SHA-256 verify' test_archive_inventory_and_external_hash
   record_case 'release tar asset is reproducible' test_reproducible_archive
   record_case 'installer rejects an unset HOME' test_install_home_unset
+  record_case 'installer rejects an empty HOME' test_install_rejects_unsafe_home empty
+  record_case 'installer rejects a relative HOME' test_install_rejects_unsafe_home relative
+  record_case 'installer rejects root as HOME' test_install_rejects_unsafe_home root
+  record_case 'installer rejects HOME containing a dot component' \
+    test_install_rejects_unsafe_home dot
+  record_case 'installer rejects HOME containing a dot-dot component' \
+    test_install_rejects_unsafe_home dotdot
+  record_case 'installer rejects a non-directory HOME' \
+    test_install_rejects_unsafe_home not-directory
+  record_case 'installer rejects a symlink HOME' test_install_rejects_unsafe_home symlink
   record_case 'installer remains within the Bash 3.2 and macOS utility syntax subset' \
     test_installer_bash_32_portability_contract
   record_case 'Darwin reaches the Rscript capability preflight' \
@@ -1653,6 +1850,8 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
   record_case 'installed Doctor, GSE and nonexact static options still delegate to R' \
     test_installed_engine_routes_remain_delegated
   record_case 'installed manifest records fixed paths and hashes' test_install_manifest_contract
+  record_case 'installer, manifest, uninstaller and tests share one four-file inventory' \
+    test_managed_inventory_alignment
   record_case 'install preserves profiles, analysis data, R and sibling SOPs' test_install_does_not_modify_profiles_or_data
   record_case 'repeat install is verified and non-overwriting' test_repeat_install_is_idempotent
   record_case 'conflicting launcher stops before any write' test_conflicting_launcher_stops_before_writes
@@ -1660,6 +1859,18 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
   record_case 'conflicting uninstaller stops before any write' test_conflicting_uninstaller_stops_before_writes
   record_case 'conflicting install manifest stops before any write' test_conflicting_manifest_stops_before_writes
   record_case 'symlink destination is rejected without following it' test_symlink_destination_is_rejected
+  record_case 'installer rejects symlinked ~/.local' \
+    test_install_rejects_parent_symlink_component local '.local'
+  record_case 'installer rejects symlinked ~/.local/bin' \
+    test_install_rejects_parent_symlink_component bin '.local/bin'
+  record_case 'installer rejects symlinked ~/.local/share' \
+    test_install_rejects_parent_symlink_component share '.local/share'
+  record_case 'installer rejects a symlinked product root' \
+    test_install_rejects_parent_symlink_component product '.local/share/SOP-GEO-001'
+  record_case 'installer rejects a symlinked releases root' \
+    test_install_rejects_parent_symlink_component releases '.local/share/SOP-GEO-001/releases'
+  record_case 'installer rejects a symlinked release directory' \
+    test_install_rejects_parent_symlink_component release '.local/share/SOP-GEO-001/releases/0.7.1'
   record_case 'negative uninstall confirmation preserves installation' test_cancelled_uninstall_preserves_installation
   record_case 'EOF uninstall confirmation preserves installation' test_eof_uninstall_preserves_installation
   record_case 'confirmed uninstall removes only SOP program files' test_confirmed_uninstall_removes_only_program
@@ -1696,6 +1907,8 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
     test_uninstall_rejects_unsafe_home dotdot
   record_case 'non-directory HOME is rejected before confirmation or deletion' \
     test_uninstall_rejects_unsafe_home not-directory
+  record_case 'symlink HOME is rejected before confirmation or deletion' \
+    test_uninstall_rejects_unsafe_home symlink
   record_case 'symlinked ~/.local is rejected before confirmation or deletion' \
     test_uninstall_rejects_parent_symlink_component local '.local'
   record_case 'symlinked ~/.local/bin is rejected before confirmation or deletion' \
@@ -1742,8 +1955,12 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
     test_uninstall_rejects_manifest_state missing-field
   record_case 'duplicate required manifest field stops every deletion' \
     test_uninstall_rejects_manifest_state duplicate-field
+  record_case 'manifest paths cannot redirect deletion outside the fixed installation' \
+    test_manifest_path_cannot_redirect_deletion
   record_case 'fully absent installation is a narrow idempotent success' \
     test_uninstall_already_absent_is_idempotent
+  record_case 'a second uninstall is idempotent and preserves analysis results' \
+    test_repeat_uninstall_is_idempotent
   record_case 'manifest-free launcher residue is not already uninstalled' \
     test_manifest_missing_with_residual_state_fails launcher
   record_case 'manifest-free product-root residue is not already uninstalled' \
