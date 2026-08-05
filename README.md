@@ -10,9 +10,9 @@ The current development identity is SOP-GEO-001 v0.8.0. Its candidate engine,
 This identity is not a formal release, frozen RC, tag, or published asset.
 
 - `VERSION` records `0.8.0`.
-- The candidate engine is 13,553 lines with SHA-256
-  `eb7c555fc99f39477a1549f5d4113312928622cefd4f5778b585c3e66faf6b7a`.
-- The five required offline suites pass `226/226`: 80 engine, 37 launcher, and
+- The candidate engine is 13,595 lines with SHA-256
+  `98243b44b20b7c33de25be713178bb4488622591679ac1c857e93c979d85cc6c`.
+- The five required offline suites pass `230/230`: 84 engine, 37 launcher, and
   109 installation/packaging contracts.
 - The independent historical identity gate passes `12/12` through annotated
   v0.7.1.

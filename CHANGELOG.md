@@ -19,13 +19,16 @@ All notable repository-governance and pipeline changes will be documented here.
 - Promoted the current product identity to `0.8.0`, renamed the sole root
   candidate engine to `SOP_GEO_001_v0.8.0.R`, and aligned the launcher,
   installation paths, manifests, checksums, bundle metadata, tests, and current
-  documentation. The engine changes are limited to version/status text and the
-  current script filename; scientific execution logic and output schemas are
-  unchanged.
+  documentation.
+- Added portable engine artifact hashing with `sha256sum` preferred and
+  `shasum -a 256` used when it is unavailable. Registered the failed-run
+  retention handler before current-script capture and made extremely early
+  failures preserve their original `FAILED` diagnostic before canonical record
+  finalization. Scientific execution logic and output schemas are unchanged.
 - The formal v0.7.1 tag, Release, engine SHA-256, historical identity gate and
   published assets remain unchanged. No formal v0.8.0 RC or release is claimed
   by this development entry.
-- Passed all five current offline suites, `226/226`: 80 engine, 37 launcher,
+- Passed all five current offline suites, `230/230`: 84 engine, 37 launcher,
   and 109 installation/packaging contracts. The independent historical
   identity gate remains `12/12` through v0.7.1.
 

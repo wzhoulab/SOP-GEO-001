@@ -16,9 +16,9 @@ Sys.setenv(TZ = "UTC")
 CANDIDATE_NAME <- "SOP_GEO_001_v0.8.0.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.8.0"
-EXPECTED_LINE_COUNT <- 13553L
+EXPECTED_LINE_COUNT <- 13595L
 EXPECTED_SHA256 <-
-  "eb7c555fc99f39477a1549f5d4113312928622cefd4f5778b585c3e66faf6b7a"
+  "98243b44b20b7c33de25be713178bb4488622591679ac1c857e93c979d85cc6c"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -188,6 +188,87 @@ sha256_path <- function(path) {
   status <- attr(output, "status")
   if (!is.null(status) && status != 0L) fail("sha256sum failed: ", path)
   strsplit(output[[1L]], "[[:space:]]+")[[1L]][[1L]]
+}
+
+with_controlled_checksum_path <- function(bin_dir, artifact_path, fn) {
+  old_path <- Sys.getenv("PATH", unset = NA_character_)
+  old_artifact <- Sys.getenv(
+    "SOP_GEO_TEST_CHECKSUM_PATH", unset = NA_character_
+  )
+  on.exit({
+    if (is.na(old_path)) Sys.unsetenv("PATH") else Sys.setenv(PATH = old_path)
+    if (is.na(old_artifact)) {
+      Sys.unsetenv("SOP_GEO_TEST_CHECKSUM_PATH")
+    } else {
+      Sys.setenv(SOP_GEO_TEST_CHECKSUM_PATH = old_artifact)
+    }
+  }, add = TRUE)
+  Sys.setenv(
+    PATH = bin_dir,
+    SOP_GEO_TEST_CHECKSUM_PATH = artifact_path
+  )
+  fn()
+}
+
+write_checksum_shim <- function(
+    bin_dir, backend, mode, digest = NULL, marker_path = NULL) {
+  backend <- match.arg(backend, c("sha256sum", "shasum"))
+  mode <- match.arg(
+    mode, c("success", "failure", "empty", "invalid", "multiline")
+  )
+  dir.create(bin_dir, recursive = TRUE, showWarnings = FALSE)
+  shim_path <- file.path(bin_dir, backend)
+  argument_check <- if (identical(backend, "sha256sum")) {
+    paste0(
+      'if [ "$#" -ne 1 ] || [ "$1" != ',
+      '"$SOP_GEO_TEST_CHECKSUM_PATH" ]; then exit 41; fi'
+    )
+  } else {
+    paste0(
+      'if [ "$#" -ne 3 ] || [ "$1" != "-a" ] || ',
+      '[ "$2" != "256" ] || [ "$3" != ',
+      '"$SOP_GEO_TEST_CHECKSUM_PATH" ]; then exit 42; fi'
+    )
+  }
+  artifact_argument <- if (identical(backend, "sha256sum")) {
+    '"$1"'
+  } else {
+    '"$3"'
+  }
+  marker_line <- if (!is.null(marker_path)) {
+    sprintf("printf 'called\\n' > %s", shQuote(marker_path))
+  } else {
+    character()
+  }
+  result <- switch(
+    mode,
+    success = sprintf(
+      "printf '%%s  %%s\\n' '%s' %s", digest, artifact_argument
+    ),
+    failure = c(
+      "printf '%s\\n' 'synthetic checksum backend failure' >&2",
+      "exit 23"
+    ),
+    empty = "exit 0",
+    invalid = sprintf(
+      "printf '%%s  %%s\\n' 'not-a-sha256' %s", artifact_argument
+    ),
+    multiline = c(
+      sprintf(
+        "printf '%%s  %%s\\n' '%s' %s",
+        paste(rep("0", 64L), collapse = ""), artifact_argument
+      ),
+      sprintf(
+        "printf '%%s  %%s\\n' '%s' %s",
+        paste(rep("1", 64L), collapse = ""), artifact_argument
+      )
+    )
+  )
+  writeLines(
+    c("#!/bin/sh", argument_check, marker_line, result), shim_path
+  )
+  Sys.chmod(shim_path, mode = "0755")
+  shim_path
 }
 
 REFERENCE_CANONICAL <- api$ANNOTATION_REFERENCE_CANONICAL_FILES
@@ -713,6 +794,164 @@ run_test("current CLI help/version and invalid argument statuses are stable", fu
     expect_true(length(status) > 0L, "Invalid CLI emitted no diagnostic.")
   }
 })
+
+run_test(
+  "engine SHA-256 helper selects portable backends and normalizes output",
+  function() {
+    root <- tempfile("current_checksum_backends_")
+    dir.create(root)
+    on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+    artifact <- file.path(root, "artifact with spaces.txt")
+    writeLines("portable checksum fixture", artifact, useBytes = TRUE)
+    # SHA-256 of the exact UTF-8 bytes "portable checksum fixture\n".
+    expected <-
+      "a583af206ec9aaef88f36b9beffb4f51802b2cfff67c6e0dd41577a7d492fab4"
+
+    sha256sum_bin <- file.path(root, "sha256sum-only")
+    write_checksum_shim(
+      sha256sum_bin, "sha256sum", "success", expected
+    )
+    sha256sum_result <- with_controlled_checksum_path(
+      sha256sum_bin, artifact,
+      function() api$sha256_file_machine(artifact)
+    )
+    expect_identical(
+      sha256sum_result, expected,
+      "sha256sum-only checksum or spaced-path handling changed."
+    )
+
+    shasum_bin <- file.path(root, "shasum-only")
+    write_checksum_shim(
+      shasum_bin, "shasum", "success", toupper(expected)
+    )
+    shasum_result <- with_controlled_checksum_path(
+      shasum_bin, artifact,
+      function() api$sha256_file_machine(artifact)
+    )
+    expect_identical(
+      shasum_result, expected,
+      "shasum-only checksum, -a 256 arguments or normalization changed."
+    )
+
+    both_bin <- file.path(root, "both-backends")
+    sha256sum_marker <- file.path(root, "sha256sum.called")
+    shasum_marker <- file.path(root, "shasum.called")
+    write_checksum_shim(
+      both_bin, "sha256sum", "success", expected, sha256sum_marker
+    )
+    write_checksum_shim(
+      both_bin, "shasum", "success", paste(rep("f", 64L), collapse = ""),
+      shasum_marker
+    )
+    preferred_result <- with_controlled_checksum_path(
+      both_bin, artifact,
+      function() api$sha256_file_machine(artifact)
+    )
+    expect_identical(
+      preferred_result, expected,
+      "sha256sum was not preferred when both checksum backends were present."
+    )
+    expect_identical(
+      readLines(sha256sum_marker, warn = FALSE), "called",
+      "Preferred sha256sum backend did not execute exactly once."
+    )
+    expect_true(
+      !file.exists(shasum_marker),
+      "Fallback shasum backend executed even though sha256sum was available."
+    )
+  }
+)
+
+run_test(
+  "engine SHA-256 helper rejects unavailable or malformed backends",
+  function() {
+    root <- tempfile("current_checksum_failures_")
+    dir.create(root)
+    on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+    artifact <- file.path(root, "invalid backend artifact.txt")
+    writeLines("checksum failure fixture", artifact)
+
+    no_backend_bin <- file.path(root, "no-backend")
+    dir.create(no_backend_bin)
+    unavailable <- expect_error(
+      function() with_controlled_checksum_path(
+        no_backend_bin, artifact,
+        function() api$sha256_file_machine(artifact)
+      ),
+      "Missing checksum backends did not stop."
+    )
+    unavailable_message <- conditionMessage(unavailable)
+    expect_true(
+      grepl("sha256sum", unavailable_message, fixed = TRUE) &&
+        grepl("shasum", unavailable_message, fixed = TRUE),
+      "Missing-backend error does not identify both supported commands."
+    )
+
+    expected_fragments <- c(
+      failure = "failed", empty = "no checksum output",
+      invalid = "non-canonical", multiline = "non-canonical"
+    )
+    for (backend in c("sha256sum", "shasum")) {
+      for (mode in names(expected_fragments)) {
+        bin_dir <- file.path(root, paste(backend, mode, sep = "-"))
+        write_checksum_shim(bin_dir, backend, mode)
+        error <- expect_error(
+          function() with_controlled_checksum_path(
+            bin_dir, artifact,
+            function() api$sha256_file_machine(artifact)
+          ),
+          paste0(backend, " ", mode, " output did not stop.")
+        )
+        message <- tolower(conditionMessage(error))
+        expect_true(
+          grepl(backend, message, fixed = TRUE) &&
+            grepl(expected_fragments[[mode]], message, fixed = TRUE),
+          paste0(backend, " ", mode, " error is not diagnostic: ", message)
+        )
+      }
+    }
+
+    execution_bin <- file.path(root, "execution-exception")
+    write_checksum_shim(
+      execution_bin, "sha256sum", "success",
+      "a583af206ec9aaef88f36b9beffb4f51802b2cfff67c6e0dd41577a7d492fab4"
+    )
+    system2_was_local <- exists("system2", envir = api, inherits = FALSE)
+    original_system2 <- if (system2_was_local) {
+      get("system2", envir = api, inherits = FALSE)
+    } else {
+      NULL
+    }
+    on.exit({
+      if (system2_was_local) {
+        assign("system2", original_system2, envir = api)
+      } else if (exists("system2", envir = api, inherits = FALSE)) {
+        rm(list = "system2", envir = api)
+      }
+    }, add = TRUE)
+    assign(
+      "system2",
+      function(...) stop(
+        "SYNTHETIC_SYSTEM2_EXECUTION_EXCEPTION", call. = FALSE
+      ),
+      envir = api
+    )
+    execution_error <- expect_error(
+      function() with_controlled_checksum_path(
+        execution_bin, artifact,
+        function() api$sha256_file_machine(artifact)
+      ),
+      "A system2 execution exception did not stop checksum processing."
+    )
+    expect_true(
+      grepl("sha256sum could not be executed", conditionMessage(execution_error),
+            fixed = TRUE) &&
+        grepl("SYNTHETIC_SYSTEM2_EXECUTION_EXCEPTION",
+              conditionMessage(execution_error), fixed = TRUE),
+      "system2 execution exception lost its backend or original diagnostic."
+    )
+  }
+)
 
 run_test("normalized valid accession consumes SUCCESS once and errors propagate", function() {
   home_directory <- normalizePath(
@@ -2622,6 +2861,153 @@ run_test("accepted NCBI count and annotation source files remain nonempty in sou
     "A derived object replaced or accompanied retained source files."
   )
 })
+
+run_test(
+  "failure retention is registered before current-script capture",
+  function() {
+    candidate_lines <- trimws(readLines(CANDIDATE, warn = FALSE))
+    context_line <- which(
+      candidate_lines == "failure_context <- new.env(parent = emptyenv())"
+    )
+    capture_line <- which(
+      candidate_lines ==
+        "script_identity <- capture_current_script(project_dir)"
+    )
+    handler_line <- grep(
+      "prepare_failed_run(failure_context, close_logging)",
+      candidate_lines, fixed = TRUE
+    )
+    expect_identical(
+      length(context_line), 1L,
+      "Expected one main failure_context initialization."
+    )
+    expect_identical(
+      length(capture_line), 1L,
+      "Expected one current-script capture in main."
+    )
+    expect_identical(
+      length(handler_line), 1L,
+      "Expected one main failure-retention handler registration."
+    )
+    expect_true(
+      context_line < handler_line && handler_line < capture_line,
+      paste0(
+        "Failure retention is not registered before current-script capture: ",
+        "context=", context_line, ", handler=", handler_line,
+        ", capture=", capture_line, "."
+      )
+    )
+  }
+)
+
+run_test(
+  "capture failure after RUNNING enters retained failure flow",
+  function() {
+    root <- tempfile("current_early_capture_failure_")
+    accession <- "GSE900305"
+    original_capture <- api$capture_current_script
+    original_lab_root <- api$LAB_PROJECT_ROOT
+    original_preserve <- api$PRESERVE_FAILED_RUNS
+    original_replace <- api$REPLACE_EXISTING_PROJECT
+    on.exit({
+      assign("capture_current_script", original_capture, envir = api)
+      assign("LAB_PROJECT_ROOT", original_lab_root, envir = api)
+      assign("PRESERVE_FAILED_RUNS", original_preserve, envir = api)
+      assign("REPLACE_EXISTING_PROJECT", original_replace, envir = api)
+      unlink(root, recursive = TRUE, force = TRUE)
+    }, add = TRUE)
+    assign(
+      "capture_current_script",
+      function(project_root) {
+        stop("SYNTHETIC_EARLY_SCRIPT_CAPTURE_FAILURE", call. = FALSE)
+      },
+      envir = api
+    )
+    assign("LAB_PROJECT_ROOT", root, envir = api)
+    assign("PRESERVE_FAILED_RUNS", TRUE, envir = api)
+    assign("REPLACE_EXISTING_PROJECT", FALSE, envir = api)
+
+    messages <- capture.output(
+      error <- tryCatch(
+        api$execute_pipeline(accession), error = identity
+      ),
+      type = "message"
+    )
+    expect_true(
+      inherits(error, "error"),
+      "Synthetic early script-capture failure was swallowed."
+    )
+    expect_true(
+      any(grepl(
+        "SYNTHETIC_EARLY_SCRIPT_CAPTURE_FAILURE", messages, fixed = TRUE
+      )),
+      "Original early script-capture error was not reported."
+    )
+
+    admin_root <- file.path(root, "Public_GEO", "_runs")
+    staging_root <- file.path(admin_root, "staging")
+    failed_root <- file.path(admin_root, "failed")
+    staging_runs <- list.dirs(
+      staging_root, recursive = FALSE, full.names = TRUE
+    )
+    failed_runs <- list.dirs(
+      failed_root, recursive = FALSE, full.names = TRUE
+    )
+    expect_identical(
+      staging_runs, character(),
+      "Early capture failure left an unmanaged staging directory."
+    )
+    expect_identical(
+      length(failed_runs), 1L,
+      "Early capture failure did not retain exactly one failed run."
+    )
+    retained <- failed_runs[[1L]]
+    expect_true(
+      !file.exists(file.path(retained, "RUNNING")),
+      "Retained early failure still has a RUNNING marker."
+    )
+    expect_true(
+      file.exists(file.path(retained, "FAILED")),
+      "Retained early failure has no FAILED record."
+    )
+    expect_true(
+      !dir.exists(file.path(root, "Public_GEO", accession)),
+      "Early capture failure published a final project."
+    )
+    failed_record <- readLines(
+      file.path(retained, "FAILED"), warn = FALSE
+    )
+    expect_true(
+      any(grepl(
+        "error_message: SYNTHETIC_EARLY_SCRIPT_CAPTURE_FAILURE",
+        failed_record, fixed = TRUE
+      )),
+      "FAILED record did not preserve the original early error."
+    )
+
+    before_doctor <- doctor_tree_snapshot(retained)
+    doctor_output <- capture.output(
+      doctor_status <- api$doctor_run(failed_root = failed_root)
+    )
+    expect_identical(
+      doctor_status, 1L,
+      "Incomplete early failed run no longer has Doctor status 1."
+    )
+    expect_true(
+      any(grepl(paste0("Dataset: ", accession), doctor_output, fixed = TRUE)) &&
+        any(grepl("Retained failure:", doctor_output, fixed = TRUE)) &&
+        any(grepl(
+          "Actual error: SYNTHETIC_EARLY_SCRIPT_CAPTURE_FAILURE",
+          doctor_output, fixed = TRUE
+        )),
+      "Doctor did not discover or diagnose the retained early failure."
+    )
+    expect_identical(
+      doctor_tree_snapshot(retained), before_doctor,
+      "Doctor mutated the retained early failed run."
+    )
+  }
+)
 
 make_failure_fixture <- function(accession = "GSE900301") {
   root <- tempfile("current_failure_staging_")

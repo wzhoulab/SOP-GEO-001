@@ -2749,17 +2749,57 @@ sha256_file_machine <- function(path) {
   if (!file.exists(path) || dir.exists(path)) {
     stop("Cannot checksum missing or non-file artifact: ", path)
   }
-  output <- suppressWarnings(system2(
-    "sha256sum", shQuote(path), stdout = TRUE, stderr = TRUE
-  ))
+  sha256sum_path <- unname(Sys.which("sha256sum"))
+  shasum_path <- unname(Sys.which("shasum"))
+  if (nzchar(sha256sum_path)) {
+    backend <- "sha256sum"
+    command <- sha256sum_path
+    arguments <- shQuote(path)
+  } else if (nzchar(shasum_path)) {
+    backend <- "shasum"
+    command <- shasum_path
+    arguments <- c("-a", "256", shQuote(path))
+  } else {
+    stop(
+      paste0(
+        "No supported SHA-256 backend is available: neither sha256sum nor ",
+        "shasum was found on PATH."
+      ),
+      call. = FALSE
+    )
+  }
+  output <- tryCatch(
+    suppressWarnings(system2(
+      command, arguments, stdout = TRUE, stderr = TRUE
+    )),
+    error = function(error) {
+      stop(
+        backend, " could not be executed for project artifact: ",
+        conditionMessage(error), call. = FALSE
+      )
+    }
+  )
   status <- attr(output, "status")
   if (!is.null(status) && status != 0L) {
-    stop("sha256sum failed for project artifact.")
+    stop(
+      backend, " failed for project artifact with exit status ", status, ".",
+      call. = FALSE
+    )
+  }
+  if (!length(output) || all(!nzchar(trimws(output)))) {
+    stop(backend, " returned no checksum output.", call. = FALSE)
+  }
+  if (length(output) != 1L) {
+    stop(
+      backend, " returned non-canonical SHA-256 output.", call. = FALSE
+    )
   }
   checksum <- strsplit(output[[1L]], "[[:space:]]+")[[1L]][[1L]]
   checksum <- tolower(checksum)
   if (!grepl("^[0-9a-f]{64}$", checksum)) {
-    stop("sha256sum returned a non-canonical digest.")
+    stop(
+      backend, " returned a non-canonical SHA-256 digest.", call. = FALSE
+    )
   }
   checksum
 }
@@ -4048,6 +4088,23 @@ write_failure_machine_records <- function(
   dir.create(dirname(paths$run_manifest), recursive = TRUE, showWarnings = FALSE)
   dir.create(dirname(paths$final_session_info), recursive = TRUE,
              showWarnings = FALSE)
+  writeLines(
+    c(
+      paste0("status: ", classification$run_status),
+      paste0("pipeline: ", failure_context$pipeline_name, " v",
+             failure_context$pipeline_version),
+      paste0("gse_id: ", gse_id),
+      paste0("run_id: ", failure_context$run_id),
+      paste0(
+        "time: ",
+        format(failure_context$run_completed_at, "%Y-%m-%d %H:%M:%S %Z")
+      ),
+      paste0("failure_reason_code: ", classification$failure_reason_code),
+      paste0("error_message: ", gsub("[\t\r\n]+", " ", actual_error))
+    ),
+    paths$failed,
+    useBytes = TRUE
+  )
 
   configuration <- build_configuration_snapshot(
     accession = gse_id,
@@ -4140,23 +4197,6 @@ write_failure_machine_records <- function(
     run_log_path = run_log_relative
   )
   write_canonical_tsv(manifest, paths$run_manifest)
-  writeLines(
-    c(
-      paste0("status: ", classification$run_status),
-      paste0("pipeline: ", failure_context$pipeline_name, " v",
-             failure_context$pipeline_version),
-      paste0("gse_id: ", gse_id),
-      paste0("run_id: ", failure_context$run_id),
-      paste0(
-        "time: ",
-        format(failure_context$run_completed_at, "%Y-%m-%d %H:%M:%S %Z")
-      ),
-      paste0("failure_reason_code: ", classification$failure_reason_code),
-      paste0("error_message: ", gsub("[\t\r\n]+", " ", actual_error))
-    ),
-    paths$failed,
-    useBytes = TRUE
-  )
   writeLines(
     build_failure_readme(
       gse_id = gse_id,
@@ -4434,8 +4474,6 @@ write_status <- function(status, root = project_dir, extra = character()) {
   )
 }
 
-write_status("RUNNING", extra = paste0("target: ", final_project_dir))
-
 logging_active <- FALSE
 log_con <- NULL
 close_logging <- function() {
@@ -4448,12 +4486,11 @@ close_logging <- function() {
   invisible(TRUE)
 }
 
-script_identity <- capture_current_script(project_dir)
 failure_context <- new.env(parent = emptyenv())
 failure_context$pipeline_name <- PIPELINE_NAME
 failure_context$pipeline_version <- PIPELINE_VERSION
-failure_context$script_filename <- script_identity$filename
-failure_context$script_sha256 <- script_identity$sha256
+failure_context$script_filename <- CURRENT_SCRIPT_FILENAME
+failure_context$script_sha256 <- NA_character_
 failure_context$gse_id <- gse_id
 failure_context$run_id <- run_id
 failure_context$run_started_at <- run_started_at
@@ -4486,6 +4523,11 @@ on.exit({
     close_logging()
   }
 }, add = TRUE)
+
+write_status("RUNNING", extra = paste0("target: ", final_project_dir))
+script_identity <- capture_current_script(project_dir)
+failure_context$script_filename <- script_identity$filename
+failure_context$script_sha256 <- script_identity$sha256
 
 if (file.exists(final_project_dir) && !isTRUE(REPLACE_EXISTING_PROJECT)) {
   stop(
