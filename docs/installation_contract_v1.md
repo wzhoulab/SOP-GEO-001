@@ -27,6 +27,9 @@ SOP-GEO-001-v0.7.1/
 - `INSTALL_MANIFEST.json` records a fixed schema version, product/version,
   home-relative paths, and SHA-256 identities for the installed launcher,
   engine, and uninstaller.
+- Those three payloads plus `INSTALL_MANIFEST.json` itself are the exact four
+  managed installation files. Installer, uninstaller, and regression-test
+  inventories must remain aligned when this set changes.
 - Installed-manifest paths are records, not deletion instructions. The
   uninstaller uses only paths compiled into its approved script.
 
@@ -35,6 +38,8 @@ SOP-GEO-001-v0.7.1/
 | Observed state | Required behavior |
 |---|---|
 | Bundle file is missing, unsafe, or checksum-invalid | Stop before writing. |
+| `HOME` is empty, relative, `/`, non-directory, a symlink, non-canonical through `.`/`..`, or contains an unsafe control component | Stop before writing. |
+| An existing installation parent component is a symlink, not a directory, or lacks required access | Stop before writing. |
 | `HOME`, a supported SHA-256 backend, a required install command, or `Rscript` is unavailable | Stop before writing with a specific diagnostic. |
 | No destination files exist | Install engine, uninstaller, manifest, then launcher; run `--version`. |
 | Every destination has the approved identity | Verify and succeed without overwriting. |
@@ -43,13 +48,15 @@ SOP-GEO-001-v0.7.1/
 
 Installation remains entirely within `$HOME`. The installer never uses
 `sudo`, edits shell profiles, installs or updates R/packages, contacts GitHub,
-scans versions, or touches `~/Lab_Project`.
+scans versions, or touches `~/Lab_Project`. It requires Bash 3.2 or newer,
+accepts `sha256sum` or `shasum -a 256`, validates all four fixed destinations,
+and rejects symlinks in every installation-controlled parent component.
 
 ## Uninstallation states
 
 | Observed state | Required behavior |
 |---|---|
-| `HOME` is empty, relative, `/`, non-directory, non-canonical through `.`/`..`, or an installed parent component is a symlink | Stop before confirmation and deletion. |
+| `HOME` is empty, relative, `/`, non-directory, a symlink, non-canonical through `.`/`..`, or an installed parent component is a symlink | Stop before confirmation and deletion. |
 | Launcher and product root are both absent | Report already uninstalled and exit successfully without requiring a checksum backend. |
 | Installed manifest is missing, unsafe, or unsupported | Stop without deletion. |
 | Existing program file matches its recorded SHA-256 | Eligible for deletion after confirmation. |
@@ -63,8 +70,8 @@ scans versions, or touches `~/Lab_Project`.
 
 The uninstaller requires Bash 3.2 or newer and selects either `sha256sum` or
 `shasum -a 256`. It revalidates fixed parent components, the manifest, and all
-remaining managed-file identities after confirmation and immediately before
-the first deletion. It does not use recursive deletion. It may attempt
+remaining managed-file identities after confirmation and before every managed
+file removal. It does not use recursive deletion. It may attempt
 `rmdir` only for the exact release directory, releases directory, and product
 directory. It never removes the shared `~/.local/bin`, `~/.local/share`,
 `~/.local`, HOME, or any analysis data.

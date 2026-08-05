@@ -2,21 +2,22 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
-## 0.8.0-dev - macOS uninstaller portability and deletion safety
+## 0.8.0-dev - macOS installation portability and deletion safety
 
 - Added Bash 3.2-compatible `sha256sum`/`shasum -a 256` selection and explicit
-  command preflight to the fixed v0.7.1-layout uninstaller.
-- Added safe absolute-HOME and installed-parent-component checks, launcher
-  rejection of an installed uninstaller symlink, and a complete recheck after
-  confirmation immediately before deletion.
+  command preflight to the fixed v0.7.1-layout installer and uninstaller.
+- Added safe absolute, non-symlink HOME checks; fixed managed-path validation;
+  installed-parent-component checks; launcher rejection of an installed
+  uninstaller symlink; and a complete state recheck before every deletion.
 - Defined narrow already-uninstalled behavior, deterministic partial-removal
   diagnostics, retained-directory notices, and failure for an empty directory
   that cannot be removed. Recursive deletion, unknown-file deletion, update,
   migration and manifest signing remain excluded.
-- Added synthetic checksum, path, state-matrix, deletion-fault and directory
-  cleanup contracts for a not-for-release macOS pilot. The R engine, scientific
-  behavior, VERSION, formal v0.7.1 tag/Release and historical assets are
-  unchanged.
+- Added synthetic checksum, abnormal-path, symlink, repeated-uninstall,
+  four-file inventory, data-retention, state-matrix, deletion-fault and
+  directory-cleanup contracts for a not-for-release macOS pilot. The R engine,
+  scientific behavior, VERSION, formal v0.7.1 tag/Release and historical assets
+  are unchanged.
 
 ## 0.7.1 - 2026-08-02
 
