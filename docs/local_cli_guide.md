@@ -53,7 +53,7 @@ archive SHA-256 file. It does not commit, tag, push or contact GitHub.
 ## Source verification versus release installation
 
 An exported repository source snapshot may contain implementation, docs and
-tests and can run the required `231/231` offline suite. It is not a frozen
+tests and can run the required `234/234` offline suite. It is not a frozen
 six-file release asset. The independent `12/12` historical identity gate
 requires the authoritative repository containing the fixed annotated tags and
 their Git objects.

@@ -878,6 +878,53 @@ new_network_access_condition <- function(resource_role, info, detail) {
   )
 }
 
+new_dependency_failure_condition <- function(..., packages = character(),
+                                             cause = NULL) {
+  structure(
+    list(
+      message = paste0(..., collapse = ""),
+      call = NULL,
+      packages = unique(as.character(packages)),
+      cause = cause
+    ),
+    class = c("sop_geo_dependency_failure", "error", "condition")
+  )
+}
+
+is_dependency_failure_condition <- function(error) {
+  if (!inherits(error, "condition")) return(FALSE)
+  if (inherits(error, c(
+    "sop_geo_dependency_failure", "packageNotFoundError",
+    "namespaceNotFoundError"
+  ))) {
+    return(TRUE)
+  }
+  call <- conditionCall(error)
+  if (!is.call(call)) return(FALSE)
+  head <- call[[1L]]
+  function_name <- if (is.symbol(head)) {
+    as.character(head)
+  } else if (is.call(head) && length(head) >= 3L &&
+             head[[1L]] %in% c(as.name("::"), as.name(":::"))) {
+    as.character(head[[3L]])
+  } else {
+    ""
+  }
+  function_name %in% c("loadNamespace", "requireNamespace", "library")
+}
+
+capture_acquisition_result <- function(operation_fn) {
+  if (!is.function(operation_fn)) {
+    stop("Acquisition operation must be a function.")
+  }
+  result <- tryCatch(operation_fn(), error = identity)
+  if (inherits(result, "error") &&
+      is_dependency_failure_condition(result)) {
+    stop(result)
+  }
+  result
+}
+
 network_acquisition_log_line <- function(resource_role, attempt, result,
                                          http_status = NA_integer_) {
   paste0(
@@ -2435,7 +2482,9 @@ run_ncbi_expected_sample_gates <- function(expected_gsm, raw_count_url,
   for (callback in list(read_header_fn, retrieve_ncbi_fn, extract_payload_fn)) {
     if (!is.function(callback)) stop("NCBI gate dependencies must be functions.")
   }
-  header_result <- tryCatch(read_header_fn(raw_count_url), error = identity)
+  header_result <- capture_acquisition_result(
+    function() read_header_fn(raw_count_url)
+  )
   if (inherits(header_result, "error")) {
     return(make_route_result(
       "blocked",
@@ -2445,8 +2494,8 @@ run_ncbi_expected_sample_gates <- function(expected_gsm, raw_count_url,
       conditionMessage(header_result)
     ))
   }
-  header_audit <- tryCatch(
-    parse_ncbi_standardized_count_header(header_result), error = identity
+  header_audit <- capture_acquisition_result(
+    function() parse_ncbi_standardized_count_header(header_result)
   )
   if (inherits(header_audit, "error")) {
     return(make_route_result(
@@ -2503,7 +2552,7 @@ run_ncbi_expected_sample_gates <- function(expected_gsm, raw_count_url,
     ))
   }
 
-  ncbi_object <- tryCatch(retrieve_ncbi_fn(), error = identity)
+  ncbi_object <- capture_acquisition_result(retrieve_ncbi_fn)
   if (inherits(ncbi_object, "error")) {
     return(make_route_result(
       "blocked",
@@ -2514,7 +2563,9 @@ run_ncbi_expected_sample_gates <- function(expected_gsm, raw_count_url,
       coverage_audits = list(gate1)
     ))
   }
-  ncbi_payload <- tryCatch(extract_payload_fn(ncbi_object), error = identity)
+  ncbi_payload <- capture_acquisition_result(
+    function() extract_payload_fn(ncbi_object)
+  )
   if (inherits(ncbi_payload, "error")) {
     return(make_route_result(
       "blocked", "object_parse_failed", conditionMessage(ncbi_payload),
@@ -2919,8 +2970,12 @@ classify_failure_record <- function(reason, requested_status = NULL,
   } else {
     machine_scalar(requested_status, "requested failure status")
   }
-  review <- inherits(error, "sop_geo_scientific_review_stop") ||
-    identical(requested_status, "STOPPED_FOR_REVIEW")
+  dependency_condition <- !is.null(error) &&
+    is_dependency_failure_condition(error)
+  review <- !dependency_condition && (
+    inherits(error, "sop_geo_scientific_review_stop") ||
+      identical(requested_status, "STOPPED_FOR_REVIEW")
+  )
   external_condition <- !is.null(error) && inherits(
     error,
     c(
@@ -2928,7 +2983,7 @@ classify_failure_record <- function(reason, requested_status = NULL,
       "httr2_failure", "curl_error"
     )
   )
-  external <- external_condition || grepl(
+  external <- !dependency_condition && (external_condition || grepl(
     paste(
       c(
         "could not resolve host", "timed? out", "connection",
@@ -2938,8 +2993,8 @@ classify_failure_record <- function(reason, requested_status = NULL,
       collapse = "|"
     ),
     reason, ignore.case = TRUE
-  )
-  environment <- grepl(
+  ))
+  environment <- dependency_condition || grepl(
     paste(
       c(
         "package.*unavailable", "package.*install", "namespace",
@@ -4631,10 +4686,11 @@ log_stage("Checking R dependencies and GEOquery capabilities...")
 #   specific missing APIs produce a warning now and a stop later only if that
 #   route is actually required.
 # ----------------------------------------------------------------------------
-cran_packages <- c("data.table", "readxl")
-bioc_packages <- c("GEOquery", "Biobase", "SummarizedExperiment")
+cran_packages <- c("data.table", "httr2", "readxl", "rvest", "xml2")
+bioc_packages <- c("Biobase", "GEOquery", "S4Vectors", "SummarizedExperiment")
+bootstrap_packages <- "BiocManager"
 required_packages <- c(cran_packages, bioc_packages)
-version_tracked_packages <- unique(c("BiocManager", required_packages))
+version_tracked_packages <- unique(c(bootstrap_packages, required_packages))
 
 package_is_available <- function(pkg) {
   requireNamespace(pkg, quietly = TRUE)
@@ -4664,56 +4720,88 @@ ensure_biocmanager <- function() {
     tryCatch(
       utils::install.packages("BiocManager", repos = "https://cloud.r-project.org"),
       error = function(e) {
-        stop("Failed to install BiocManager. ", conditionMessage(e))
+        stop(new_dependency_failure_condition(
+          "Failed to install BiocManager. ", conditionMessage(e),
+          packages = "BiocManager", cause = e
+        ))
       }
     )
   }
   if (!requireNamespace("BiocManager", quietly = TRUE)) {
-    stop("BiocManager remains unavailable after automatic installation.")
+    stop(new_dependency_failure_condition(
+      "BiocManager remains unavailable after automatic installation.",
+      packages = "BiocManager"
+    ))
   }
   invisible(TRUE)
 }
 
-install_missing_packages <- function(cran, bioc) {
-  missing_cran <- cran[!vapply(cran, package_is_available, logical(1))]
+install_missing_packages <- function(
+    cran, bioc, package_available_fn = package_is_available,
+    install_cran_fn = function(packages) {
+      utils::install.packages(
+        packages, dependencies = NA, repos = "https://cloud.r-project.org"
+      )
+    },
+    ensure_biocmanager_fn = ensure_biocmanager,
+    install_bioc_fn = function(packages) {
+      BiocManager::install(
+        packages, ask = FALSE, update = FALSE, dependencies = NA
+      )
+    }) {
+  missing_cran <- cran[!vapply(cran, package_available_fn, logical(1))]
   if (length(missing_cran)) {
     log_message("INFO", "Installing missing CRAN package(s): ",
                 paste(missing_cran, collapse = ", "))
     tryCatch(
-      utils::install.packages(missing_cran, dependencies = NA,
-                              repos = "https://cloud.r-project.org"),
+      install_cran_fn(missing_cran),
       error = function(e) {
-        stop("Failed to install CRAN package(s): ",
-             paste(missing_cran, collapse = ", "), ". ", conditionMessage(e))
+        stop(new_dependency_failure_condition(
+          "Failed to install CRAN package(s): ",
+          paste(missing_cran, collapse = ", "), ". ", conditionMessage(e),
+          packages = missing_cran, cause = e
+        ))
       }
     )
   }
 
-  ensure_biocmanager()
-  missing_bioc <- bioc[!vapply(bioc, package_is_available, logical(1))]
+  tryCatch(
+    ensure_biocmanager_fn(),
+    error = function(e) {
+      if (is_dependency_failure_condition(e)) stop(e)
+      stop(new_dependency_failure_condition(
+        "Failed to prepare BiocManager. ", conditionMessage(e),
+        packages = "BiocManager", cause = e
+      ))
+    }
+  )
+  missing_bioc <- bioc[!vapply(bioc, package_available_fn, logical(1))]
   if (length(missing_bioc)) {
     log_message("INFO", "Installing missing Bioconductor package(s): ",
                 paste(missing_bioc, collapse = ", "))
     tryCatch(
-      BiocManager::install(
-        missing_bioc, ask = FALSE, update = FALSE, dependencies = NA
-      ),
+      install_bioc_fn(missing_bioc),
       error = function(e) {
-        stop("Failed to install Bioconductor package(s): ",
-             paste(missing_bioc, collapse = ", "), ". ", conditionMessage(e))
+        stop(new_dependency_failure_condition(
+          "Failed to install Bioconductor package(s): ",
+          paste(missing_bioc, collapse = ", "), ". ", conditionMessage(e),
+          packages = missing_bioc, cause = e
+        ))
       }
     )
   }
 
-  still_missing <- required_packages[
-    !vapply(required_packages, package_is_available, logical(1))
+  required <- unique(c(cran, bioc))
+  still_missing <- required[
+    !vapply(required, package_available_fn, logical(1))
   ]
   if (length(still_missing)) {
-    stop(
+    stop(new_dependency_failure_condition(
       "The following package(s) are still unavailable after automatic installation: ",
       paste(still_missing, collapse = ", "),
-      ". Check internet access, repository settings and installation permissions."
-    )
+      ". Check internet access, repository settings and installation permissions.",
+      packages = still_missing
+    ))
   }
   invisible(TRUE)
 }
@@ -6251,8 +6339,8 @@ get_geo_series_objects <- function(accession, destination) {
       matrix_without_gpl
     }
     gpl_id <- geo_platform_id(matrix_object)
-    gpl_result <- tryCatch(
-      {
+    gpl_result <- capture_acquisition_result(
+      function() {
         if (is.na(gpl_id) || !grepl("^GPL[0-9]+$", gpl_id)) {
           stop("Series Matrix did not identify one valid GPL accession.")
         }
@@ -6264,8 +6352,7 @@ get_geo_series_objects <- function(accession, destination) {
         GEOquery::getGEO(
           filename = matrix_path, destdir = destination, getGPL = TRUE
         )
-      },
-      error = identity
+      }
     )
     if (inherits(gpl_result, "sop_geo_external_access_failure")) {
       stop(gpl_result)
@@ -7224,9 +7311,8 @@ retrieve_gsm_value_descriptions <- function(
       "INFO", "Inspecting GSM VALUE definition ", i, "/", nrow(audit),
       ": ", gsm_id
     )
-    gsm_object <- tryCatch(
-      retrieve_gsm_fn(gsm_id, destination),
-      error = function(e) e
+    gsm_object <- capture_acquisition_result(
+      function() retrieve_gsm_fn(gsm_id, destination)
     )
     if (inherits(gsm_object, "error")) {
       if (inherits(gsm_object, "sop_geo_external_access_failure")) {
@@ -7249,9 +7335,8 @@ retrieve_gsm_value_descriptions <- function(
       next
     }
 
-    value_definition <- tryCatch(
-      extract_gsm_value_description(gsm_object),
-      error = function(e) e
+    value_definition <- capture_acquisition_result(
+      function() extract_gsm_value_description(gsm_object)
     )
     if (inherits(value_definition, "error")) {
       audit$retrieval_status[i] <- "parse_failed"
@@ -7320,14 +7405,18 @@ retrieve_gsm_value_descriptions <- function(
 # ----------------------------------------------------------------------------
 log_stage("Discovering and validating expression sources...")
 log_message("INFO", "Downloading GEO Series Matrix metadata/expression objects...")
-gse_list <- tryCatch(
-  get_geo_series_objects(gse_id, dirs$source),
-  error = function(e) {
-    if (inherits(e, "sop_geo_external_access_failure")) stop(e)
-    log_message("ERROR", "getGEO failed: ", conditionMessage(e))
-    NULL
-  }
+gse_result <- capture_acquisition_result(
+  function() get_geo_series_objects(gse_id, dirs$source)
 )
+gse_list <- if (inherits(gse_result, "error")) {
+  if (inherits(gse_result, "sop_geo_external_access_failure")) {
+    stop(gse_result)
+  }
+  log_message("ERROR", "getGEO failed: ", conditionMessage(gse_result))
+  NULL
+} else {
+  gse_result
+}
 if (is.null(gse_list)) gse_list <- list()
 geo_gpl_annotation_mode <- attr(gse_list, "sop_gpl_annotation_mode") %||%
   "SeriesMatrix_unavailable"
@@ -7388,13 +7477,12 @@ if (isTRUE(skip_rnaseq_discovery)) {
   )
 } else {
   log_message("INFO", "Retrieving full-Series SOFT header evidence...")
-  soft_file <- tryCatch(
-    download_network_file(
+  soft_file <- capture_acquisition_result(
+    function() download_network_file(
       geo_full_series_soft_url(gse_id),
       file.path(dirs$source, paste0(gse_id, ".soft.gz")),
       resource_role = "series_soft", logger_fn = network_log
-    ),
-    error = identity
+    )
   )
   if (inherits(soft_file, "error")) {
     error_text <- gsub("[\t\r\n]+", " ", conditionMessage(soft_file))
@@ -7420,9 +7508,8 @@ if (isTRUE(skip_rnaseq_discovery)) {
       )
       log_message("WARNING", error_text)
     } else {
-      parsed_header <- tryCatch(
-        read_series_soft_header(series_soft$path, gse_id),
-        error = identity
+      parsed_header <- capture_acquisition_result(
+        function() read_series_soft_header(series_soft$path, gse_id)
       )
       if (inherits(parsed_header, "error")) {
         error_text <- gsub(
@@ -7504,16 +7591,15 @@ ncbi_probe <- list(
   annotation_url_count = 0L
 )
 if (rnaseq_geoquery_api_available && !isTRUE(skip_ncbi_link_probe)) {
-  link_result <- tryCatch(
-    retry_network_request(
+  link_result <- capture_acquisition_result(
+    function() retry_network_request(
       resource_role = "ncbi_link_inventory",
       url = ncbi_geo_download_page_url(gse_id),
       operation_fn = function(attempt) {
         get_gse_download_page_urls_once(gse_id)
       },
       logger_fn = network_log
-    ),
-    error = identity
+    )
   )
   if (inherits(link_result, "error")) {
     error_text <- conditionMessage(link_result)
@@ -8880,9 +8966,8 @@ validate_supplementary_candidate <- function(
     candidate_specific_authoritative = FALSE,
     candidate_evidence_detail = "") {
   file_name <- basename(path)
-  parsed <- tryCatch(
-    parse_expression_table(path, metadata = metadata),
-    error = function(e) e
+  parsed <- capture_acquisition_result(
+    function() parse_expression_table(path, metadata = metadata)
   )
 
   if (inherits(parsed, "error")) {
@@ -9154,20 +9239,18 @@ if (study_class$technology == "microarray") {
       ),
       evidence_paths$gsematrix_roster_crosscheck
     )
-    series_soft_metadata_result <- tryCatch(
-      read_series_soft_sample_metadata(
+    series_soft_metadata_result <- capture_acquisition_result(
+      function() read_series_soft_sample_metadata(
         series_soft$path, full_expected_gsm
-      ),
-      error = identity
+      )
     )
     if (inherits(series_soft_metadata_result, "error")) {
       roster_error <- series_soft_metadata_result
     } else {
-      assay_roster_result <- tryCatch(
-        classify_series_soft_sample_assay_roster(
+      assay_roster_result <- capture_acquisition_result(
+        function() classify_series_soft_sample_assay_roster(
           series_soft_metadata_result$metadata, full_expected_gsm
-        ),
-        error = identity
+        )
       )
       if (inherits(assay_roster_result, "error")) {
         roster_error <- assay_roster_result
@@ -9531,9 +9614,8 @@ if (study_class$technology == "microarray") {
         candidate_evidence <- bind_supplementary_candidate_evidence(
           candidate, study_class$processing_entries %||% character()
         )
-        candidate_path <- tryCatch(
-          download_supplementary_file(candidate),
-          error = function(e) e
+        candidate_path <- capture_acquisition_result(
+          function() download_supplementary_file(candidate)
         )
         if (inherits(
           candidate_path, "sop_geo_external_access_failure"
@@ -9838,7 +9920,9 @@ if (study_class$technology == "microarray") {
     )
     route_result <- ncbi_result
   } else if (identical(ncbi_result$outcome, "available")) {
-    route_result <- tryCatch(accept_ncbi_route(ncbi_result), error = identity)
+    route_result <- capture_acquisition_result(
+      function() accept_ncbi_route(ncbi_result)
+    )
     if (inherits(route_result, "error")) {
       route_result <- make_route_result(
         "blocked", "validation_failed", conditionMessage(route_result),
@@ -9867,7 +9951,7 @@ if (study_class$technology == "microarray") {
         !isTRUE(fallback_from_incomplete_ncbi)) {
       stop("RNA-seq routing received an invalid NCBI route outcome.")
     }
-    route_result <- tryCatch(supplementary_route(), error = identity)
+    route_result <- capture_acquisition_result(supplementary_route)
     if (inherits(route_result, "error")) {
       route_result <- make_route_result(
         "blocked", "supplementary_route_failed",
@@ -9876,7 +9960,7 @@ if (study_class$technology == "microarray") {
     }
     if (!identical(route_result$outcome, "selected") &&
         !identical(route_result$outcome, "blocked")) {
-      route_result <- tryCatch(series_matrix_route(), error = identity)
+      route_result <- capture_acquisition_result(series_matrix_route)
       if (inherits(route_result, "error")) {
         route_result <- make_route_result(
           "blocked", "series_matrix_route_failed",

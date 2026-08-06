@@ -31,10 +31,16 @@ All notable repository-governance and pipeline changes will be documented here.
   tests now prove that a stage is readable while a controlled delayed process
   is still running and before final `SUCCESS`; outcome and machine-record
   contracts are unchanged.
+- Declared every directly used non-base namespace, including mandatory CRAN
+  `httr2`, `rvest`, and `xml2` and Bioconductor `S4Vectors`, so dependency
+  preflight, bootstrap, version capture, and provenance cover the acquisition
+  implementation. Package and namespace-load failures now retain the existing
+  technical `FAILED / ENVIRONMENT_SETUP / ENVIRONMENT_FAILURE` contract across
+  acquisition catch boundaries instead of becoming scientific review stops.
 - The formal v0.7.1 tag, Release, engine SHA-256, historical identity gate and
   published assets remain unchanged. No formal v0.8.0 RC or release is claimed
   by this development entry.
-- Passed all five current offline suites, `231/231`: 85 engine, 37 launcher,
+- Passed all five current offline suites, `234/234`: 88 engine, 37 launcher,
   and 109 installation/packaging contracts. The independent historical
   identity gate remains `12/12` through v0.7.1.
 

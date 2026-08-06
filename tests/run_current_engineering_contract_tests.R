@@ -16,9 +16,9 @@ Sys.setenv(TZ = "UTC")
 CANDIDATE_NAME <- "SOP_GEO_001_v0.8.0.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.8.0"
-EXPECTED_LINE_COUNT <- 13611L
+EXPECTED_LINE_COUNT <- 13695L
 EXPECTED_SHA256 <-
-  "22cfea774d1c6fce3bcd8bcbac46dc0c147877e28d0783a8978b344224219c31"
+  "93cf404c092d8c4a8f239804a7e94b1cc8f651e409c319a50e772c07e56dcb9f"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -3329,6 +3329,374 @@ make_failure_fixture <- function(accession = "GSE900301") {
     context = context, log_path = log_path
   )
 }
+
+run_test(
+  "direct namespace calls are covered by declared dependency contracts",
+  function() {
+    collect_calls <- function(node, operator) {
+      found <- list()
+      visit <- function(value) {
+        if (!is.recursive(value)) return(invisible(NULL))
+        if (is.call(value) && identical(value[[1L]], as.name(operator))) {
+          found[[length(found) + 1L]] <<- value
+        }
+        for (index in seq_along(value)) visit(value[[index]])
+        invisible(NULL)
+      }
+      visit(node)
+      found
+    }
+    main_binding <- function(name, required = TRUE) {
+      hits <- Filter(
+        function(expr) {
+          is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
+            identical(as.character(expr[[2L]]), name)
+        },
+        main_expressions
+      )
+      if (length(hits) == 0L && !required) return(character())
+      expect_identical(
+        length(hits), 1L,
+        paste0("Expected exactly one main-local ", name, " declaration.")
+      )
+      eval(hits[[1L]][[3L]], envir = new.env(parent = baseenv()))
+    }
+
+    production_source <- parse(file = CANDIDATE, keep.source = FALSE)
+    namespace_calls <- c(
+      collect_calls(production_source, "::"),
+      collect_calls(production_source, ":::")
+    )
+    direct_packages <- sort(unique(vapply(
+      namespace_calls,
+      function(call) as.character(call[[2L]]),
+      character(1)
+    )))
+    base_and_recommended <- c(
+      "base", "compiler", "datasets", "graphics", "grDevices", "grid",
+      "methods", "parallel", "splines", "stats", "stats4", "tcltk",
+      "tools", "utils"
+    )
+    mandatory <- unique(c(
+      main_binding("cran_packages"), main_binding("bioc_packages")
+    ))
+    optional <- main_binding("bootstrap_packages", required = FALSE)
+    uncovered <- setdiff(
+      direct_packages, c(base_and_recommended, mandatory, optional)
+    )
+    expect_identical(
+      uncovered, character(),
+      paste0(
+        "Direct namespace calls lack a dependency declaration: ",
+        paste(uncovered, collapse = ", ")
+      )
+    )
+    expect_true(
+      "httr2" %in% mandatory,
+      "Unconditional httr2 acquisition calls are not a mandatory dependency."
+    )
+
+    require_namespace_calls <- collect_calls(body(api$main), "requireNamespace")
+    guarded_packages <- unique(unlist(lapply(require_namespace_calls, function(call) {
+      if (length(call) >= 2L && is.character(call[[2L]])) call[[2L]] else character()
+    })))
+    expect_true(
+      all(optional %in% guarded_packages),
+      paste0(
+        "Optional/bootstrap dependencies lack a capability guard: ",
+        paste(setdiff(optional, guarded_packages), collapse = ", ")
+      )
+    )
+  }
+)
+
+run_test(
+  "missing mandatory dependency bootstraps then retains a technical failure",
+  function() {
+    expect_true(
+      exists("new_dependency_failure_condition", envir = api, inherits = FALSE),
+      "Production API lacks a structured dependency failure condition."
+    )
+
+    dependency_api <- new.env(parent = environment(api$main))
+    extract_dependency_local <- function(name) {
+      hits <- Filter(
+        function(expr) {
+          is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
+            identical(as.character(expr[[2L]]), name)
+        },
+        main_expressions
+      )
+      expect_identical(
+        length(hits), 1L,
+        paste0("Expected one dependency preflight binding for ", name, ".")
+      )
+      eval(hits[[1L]], envir = dependency_api)
+    }
+    for (name in c(
+      "cran_packages", "bioc_packages", "required_packages",
+      "package_is_available", "ensure_biocmanager", "install_missing_packages"
+    )) {
+      extract_dependency_local(name)
+    }
+
+    install_requests <- list(cran = character(), bioc = character())
+    dependency_logs <- character()
+    dependency_api$log_message <- function(level, ...) {
+      dependency_logs <<- c(
+        dependency_logs, paste(level, paste0(..., collapse = ""))
+      )
+      invisible(NULL)
+    }
+    unavailable_httr2 <- function(package) !identical(package, "httr2")
+    failure <- expect_error(
+      function() dependency_api$install_missing_packages(
+        dependency_api$cran_packages,
+        dependency_api$bioc_packages,
+        package_available_fn = unavailable_httr2,
+        install_cran_fn = function(packages) {
+          install_requests$cran <<- c(install_requests$cran, packages)
+          invisible(NULL)
+        },
+        ensure_biocmanager_fn = function() invisible(TRUE),
+        install_bioc_fn = function(packages) {
+          install_requests$bioc <<- c(install_requests$bioc, packages)
+          invisible(NULL)
+        }
+      ),
+      "An unavailable httr2 dependency did not fail the preflight."
+    )
+    expect_true(
+      "httr2" %in% install_requests$cran,
+      paste0(
+        "The existing CRAN bootstrap was not invoked for missing httr2; ",
+        "requested=", paste(install_requests$cran, collapse = ","),
+        "; failure=", conditionMessage(failure)
+      )
+    )
+    expect_true(
+      inherits(failure, "sop_geo_dependency_failure"),
+      "Failed dependency bootstrap did not preserve a technical condition."
+    )
+    expect_true(
+      !any(grepl(
+        "All required packages are available", dependency_logs, fixed = TRUE
+      )),
+      "Dependency preflight logged success after httr2 remained unavailable."
+    )
+
+    classification <- api$classify_failure_record(
+      conditionMessage(failure), error = failure
+    )
+    expect_identical(
+      unname(classification[c(
+        "run_status", "failure_stage", "failure_reason_code",
+        "action_required_code"
+      )]),
+      list(
+        "FAILED", "ENVIRONMENT_SETUP", "ENVIRONMENT_FAILURE",
+        "RERUN_AFTER_ENVIRONMENT_FIX"
+      ),
+      "Missing httr2 was not classified as the existing technical failure."
+    )
+
+    fixture <- make_failure_fixture("GSE900304")
+    on.exit(unlink(
+      c(fixture$root, fixture$failed, fixture$final),
+      recursive = TRUE, force = TRUE
+    ), add = TRUE)
+    writeLines(conditionMessage(failure), fixture$log_path)
+    retained <- api$prepare_failed_run(
+      fixture$context, close_logging_fn = function() invisible(NULL)
+    )
+    fixture$context$run_completed_at <- as.POSIXct(
+      "2026-08-05 12:01:00", tz = "UTC"
+    )
+    api$write_failure_machine_records(
+      fixture$context, retained, classification, conditionMessage(failure)
+    )
+    manifest <- api$validate_machine_record_schema(
+      retained, fixture$context$gse_id
+    )$run_manifest
+    expect_identical(manifest$run_status, "FAILED", "Retained status changed.")
+    expect_identical(
+      manifest$failure_stage, "ENVIRONMENT_SETUP",
+      "Retained dependency failure stage changed."
+    )
+    expect_identical(
+      manifest$failure_reason_code, "ENVIRONMENT_FAILURE",
+      "Retained dependency reason code changed."
+    )
+    expect_identical(
+      manifest$action_required_code, "RERUN_AFTER_ENVIRONMENT_FIX",
+      "Retained dependency action code changed."
+    )
+    expect_true(
+      !identical(manifest$run_status, "STOPPED_FOR_REVIEW"),
+      "Missing dependency was retained as a scientific review stop."
+    )
+
+    installer_failure <- expect_error(
+      function() dependency_api$install_missing_packages(
+        dependency_api$cran_packages,
+        dependency_api$bioc_packages,
+        package_available_fn = unavailable_httr2,
+        install_cran_fn = function(packages) {
+          stop("Synthetic package bootstrap failure.")
+        },
+        ensure_biocmanager_fn = function() invisible(TRUE),
+        install_bioc_fn = function(packages) invisible(NULL)
+      ),
+      "A failed package bootstrap did not stop dependency preflight."
+    )
+    expect_true(
+      inherits(installer_failure, "sop_geo_dependency_failure"),
+      "Package bootstrap error did not become a technical condition."
+    )
+
+    process_root <- tempfile("dependency_exit_contract_")
+    dir.create(process_root)
+    on.exit(unlink(process_root, recursive = TRUE, force = TRUE), add = TRUE)
+    harness <- file.path(process_root, "dependency_exit.R")
+    stdout_path <- file.path(process_root, "stdout.txt")
+    stderr_path <- file.path(process_root, "stderr.txt")
+    writeLines(c(
+      "api <- new.env(parent = globalenv())",
+      paste0(
+        "sys.source(", encodeString(CANDIDATE, quote = "\""),
+        ", envir = api)"
+      ),
+      "setwd(Sys.getenv('HOME'))",
+      paste0(
+        "dependency <- api$new_dependency_failure_condition(",
+        "'Synthetic unavailable mandatory package.', packages = 'httr2')"
+      ),
+      paste0(
+        "api$cli_entry('GSE900304', runner = function(...) ",
+        "stop(dependency))"
+      )
+    ), harness)
+    exit_status <- suppressWarnings(system2(
+      file.path(R.home("bin"), "Rscript"),
+      c("--vanilla", shQuote(harness)),
+      stdout = stdout_path, stderr = stderr_path,
+      env = paste0("HOME=", shQuote(process_root))
+    ))
+    expect_identical(
+      as.integer(exit_status), 1L,
+      "Technical dependency failure did not retain CLI exit status 1."
+    )
+    process_output <- paste(c(
+      readLines(stdout_path, warn = FALSE),
+      readLines(stderr_path, warn = FALSE)
+    ), collapse = "\n")
+    expect_true(
+      !grepl("SCIENTIFIC_REVIEW", process_output, fixed = TRUE) &&
+        !grepl("STOPPED_FOR_REVIEW", process_output, fixed = TRUE),
+      "Technical dependency exit was presented as scientific review."
+    )
+  }
+)
+
+run_test(
+  "acquisition capture rethrows dependency failures without flattening other classes",
+  function() {
+    expect_true(
+      exists("capture_acquisition_result", envir = api, inherits = FALSE),
+      "Production API lacks the acquisition dependency boundary."
+    )
+    package_error <- structure(
+      list(
+        message = "there is no package called 'httr2'",
+        call = quote(loadNamespace("httr2")), package = "httr2"
+      ),
+      class = c("packageNotFoundError", "error", "condition")
+    )
+    propagated <- expect_error(
+      function() api$capture_acquisition_result(function() stop(package_error)),
+      "Acquisition swallowed a package namespace failure."
+    )
+    expect_true(
+      inherits(propagated, "packageNotFoundError"),
+      "Acquisition replaced the original package condition."
+    )
+    expect_identical(
+      api$classify_failure_record(
+        conditionMessage(propagated), error = propagated
+      )$failure_reason_code,
+      "ENVIRONMENT_FAILURE",
+      "Acquisition package failure did not remain technical."
+    )
+    namespace_error <- simpleError(
+      "Synthetic namespace initialization failure.",
+      call = quote(loadNamespace("httr2"))
+    )
+    propagated_namespace <- expect_error(
+      function() api$capture_acquisition_result(
+        function() stop(namespace_error)
+      ),
+      "Acquisition swallowed a namespace load failure."
+    )
+    expect_identical(
+      api$classify_failure_record(
+        conditionMessage(propagated_namespace), error = propagated_namespace
+      )$failure_reason_code,
+      "ENVIRONMENT_FAILURE",
+      "Namespace initialization failure did not remain technical."
+    )
+
+    external <- api$new_network_access_condition(
+      "series_soft",
+      list(
+        resource_absent = FALSE, hostname = "ftp.ncbi.nlm.nih.gov",
+        category = "timeout", http_status = NA_integer_, retryable = TRUE,
+        url = official_url
+      ),
+      "Synthetic timeout."
+    )
+    captured_external <- api$capture_acquisition_result(
+      function() stop(external)
+    )
+    expect_true(
+      inherits(captured_external, "sop_geo_external_access_failure"),
+      "Acquisition boundary changed external-access handling."
+    )
+    review <- api$new_scientific_review_condition(
+      "Synthetic scientific uncertainty."
+    )
+    captured_review <- api$capture_acquisition_result(function() stop(review))
+    expect_true(
+      inherits(captured_review, "sop_geo_scientific_review_stop"),
+      "Acquisition boundary changed scientific-review handling."
+    )
+
+    capture_calls <- list()
+    visit <- function(node) {
+      if (!is.recursive(node)) return(invisible(NULL))
+      if (is.call(node) && identical(
+        node[[1L]], as.name("capture_acquisition_result")
+      )) {
+        capture_calls[[length(capture_calls) + 1L]] <<- node
+      }
+      for (index in seq_along(node)) visit(node[[index]])
+      invisible(NULL)
+    }
+    visit(body(api$main))
+    wrapped_call_text <- vapply(
+      capture_calls, function(call) paste(deparse(call), collapse = " "),
+      character(1)
+    )
+    for (operation in c(
+      "get_geo_series_objects", "download_network_file",
+      "retry_network_request"
+    )) {
+      expect_true(
+        any(grepl(operation, wrapped_call_text, fixed = TRUE)),
+        paste0("Acquisition dependency boundary does not wrap ", operation, ".")
+      )
+    }
+  }
+)
 
 run_test(
   paste0(
