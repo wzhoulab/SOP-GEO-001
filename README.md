@@ -10,9 +10,9 @@ The current development identity is SOP-GEO-001 v0.8.0. Its candidate engine,
 This identity is not a formal release, frozen RC, tag, or published asset.
 
 - `VERSION` records `0.8.0`.
-- The candidate engine is 14,132 lines with SHA-256
-  `7ea88f1c86b981df875ac2ff2cae643bcb4339f0f4876de39ccd902d414ed071`.
-- The five required offline suites pass `236/236`: 90 engine, 37 launcher, and
+- The candidate engine is 14,775 lines with SHA-256
+  `169404417954eaff2c4cb247d6e9da9e15ed2650c07129bba9f39957fa13de07`.
+- The five required offline suites pass `238/238`: 92 engine, 37 launcher, and
   109 installation/packaging contracts.
 - The independent historical identity gate passes `12/12` through annotated
   v0.7.1.
@@ -72,6 +72,12 @@ in clean child processes using the same R executable, HOME and user-library
 precedence as the analysis. The production process loads analysis namespaces
 only after fresh-process validation, so a dependency upgraded during bootstrap
 cannot leave a stale pre-install namespace active for acquisition.
+Namespace availability alone is not treated as package-set compatibility: the
+candidate applies explicit version rules to the dplyr/vctrs/tibble runtime set
+and runs a small, offline dplyr mutate operation in a fresh process. A required
+repair is installed only into the product-controlled user library; system
+libraries are not modified. Failed validation remains an environment failure,
+and its original condition class, call and message are retained for diagnosis.
 
 Installation, uninstallation, bundle verification, maintainer build usage, and
 platform limits are in the [local CLI guide](docs/local_cli_guide.md). Fixed

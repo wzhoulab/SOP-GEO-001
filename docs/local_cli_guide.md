@@ -53,7 +53,7 @@ archive SHA-256 file. It does not commit, tag, push or contact GitHub.
 ## Source verification versus release installation
 
 An exported repository source snapshot may contain implementation, docs and
-tests and can run the required `236/236` offline suite. It is not a frozen
+tests and can run the required `238/238` offline suite. It is not a frozen
 six-file release asset. The independent `12/12` historical identity gate
 requires the authoritative repository containing the fixed annotated tags and
 their Git objects.
@@ -81,6 +81,13 @@ HOME and user-library precedence as the analysis. Missing packages may therefore
 require repository access at that time; package installation is not part of the
 shell installer. A failed child-process validation remains a technical
 environment failure and does not proceed to GEO acquisition.
+
+An individually loadable namespace is not sufficient evidence that the runtime
+package set is compatible. Current dplyr, vctrs and tibble constraints are
+checked together, followed by an offline dplyr mutate smoke test in another
+clean process. Any bounded repair is installed into the user's first
+`R_LIBS_USER` library; system libraries are never overwritten. Failure output
+retains the original condition class, call and message for `--doctor` review.
 
 ## Install
 

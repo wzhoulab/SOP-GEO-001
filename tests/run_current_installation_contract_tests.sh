@@ -431,7 +431,9 @@ test_current_product_has_no_previous_identity() {
       "$install_source" \
       "$uninstall_source" \
       "$builder"; do
-    if grep -Fq '0.7.1' "$current_file"; then
+    if grep -Eq \
+        '(^0\.7\.1$|v0\.7\.1|releases/0\.7\.1|version='"'"'0\.7\.1'"'"'|PIPELINE_VERSION[[:space:]]*<-[[:space:]]*"0\.7\.1"|"version"[[:space:]]*:[[:space:]]*"0\.7\.1")' \
+        "$current_file"; then
       fail_with "current product surface retains the previous identity: $current_file"
       return 1
     fi

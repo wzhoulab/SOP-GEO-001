@@ -16,9 +16,9 @@ Sys.setenv(TZ = "UTC")
 CANDIDATE_NAME <- "SOP_GEO_001_v0.8.0.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.8.0"
-EXPECTED_LINE_COUNT <- 14132L
+EXPECTED_LINE_COUNT <- 14775L
 EXPECTED_SHA256 <-
-  "7ea88f1c86b981df875ac2ff2cae643bcb4339f0f4876de39ccd902d414ed071"
+  "169404417954eaff2c4cb247d6e9da9e15ed2650c07129bba9f39957fa13de07"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -4623,6 +4623,502 @@ run_test("authoritative external-count failure remains blocking", function() {
   expect_identical(
     result$status, "EXTERNAL_ACCESS_FAILURE",
     "External count failure status changed."
+  )
+})
+
+run_test(
+  "dependency policy repairs a loadable but functionally incompatible package set",
+  function() {
+    fixture_root <- tempfile("dependency_compatibility_fixture_")
+    dir.create(fixture_root)
+    on.exit(unlink(fixture_root, recursive = TRUE, force = TRUE), add = TRUE)
+    harness_path <- file.path(fixture_root, "compatibility_harness.R")
+    stdout_path <- file.path(fixture_root, "stdout.txt")
+    stderr_path <- file.path(fixture_root, "stderr.txt")
+    fixture_harness <- function(engine_path, fixture_root) {
+      fail <- function(...) stop(paste0(..., collapse = ""), call. = FALSE)
+      check <- function(value, ...) if (!isTRUE(value)) fail(...)
+      source_root <- file.path(fixture_root, "source")
+      system_library <- file.path(fixture_root, "system-library")
+      user_library <- file.path(fixture_root, "user-library")
+      dir.create(source_root, recursive = TRUE)
+      dir.create(system_library, recursive = TRUE)
+      dir.create(user_library, recursive = TRUE)
+      write_package <- function(package, version, suffix, imports = NULL,
+                                namespace, code) {
+        root <- file.path(source_root, paste0(package, "-", suffix))
+        dir.create(file.path(root, "R"), recursive = TRUE)
+        description <- c(
+          paste0("Package: ", package), "Type: Package",
+          paste0("Title: Synthetic ", package),
+          "Description: Offline dependency compatibility fixture.",
+          paste0("Version: ", version),
+          paste0(
+            "Authors@R: person('SOP', 'Fixture', role = c('aut', 'cre'), ",
+            "email = 'fixture@example.invalid')"
+          ),
+          "License: MIT", "Encoding: UTF-8"
+        )
+        if (!is.null(imports)) {
+          description <- c(description, paste0("Imports: ", imports))
+        }
+        writeLines(description, file.path(root, "DESCRIPTION"))
+        writeLines(namespace, file.path(root, "NAMESPACE"))
+        writeLines(code, file.path(root, "R", "fixture.R"))
+        root
+      }
+      old_vctrs <- write_package(
+        "vctrs", "0.6.5", "old",
+        namespace = "export(vec_is_vector)",
+        code = "vec_is_vector <- function(x) TRUE"
+      )
+      new_vctrs <- write_package(
+        "vctrs", "0.7.3", "new",
+        namespace = "export(vec_is_vector)",
+        code = paste0(
+          "vec_is_vector <- function(x) stop(",
+          "'vec_is_vector() is defunct.', call. = FALSE)"
+        )
+      )
+      tibble_package <- write_package(
+        "tibble", "3.3.1", "compatible",
+        namespace = "export(as_tibble)",
+        code = paste0(
+          "as_tibble <- function(x) { class(x) <- unique(c(",
+          "'tbl_df', 'tbl', class(x))); x }"
+        )
+      )
+      old_dplyr <- write_package(
+        "dplyr", "1.0.8", "old", imports = "vctrs",
+        namespace = c("importFrom(vctrs,vec_is_vector)", "export(mutate)"),
+        code = paste0(
+          "mutate <- function(.data, accession) { tryCatch(",
+          "vec_is_vector(.data), error = function(parent) stop(structure(",
+          "list(message = conditionMessage(parent), ",
+          "call = quote(dplyr::mutate(.data, accession = rownames(.data))), ",
+          "parent = parent), class = c('dplyr:::mutate_error', ",
+          "'rlang_error', 'error', 'condition')))); ",
+          ".data$accession <- accession; .data }"
+        )
+      )
+      compatible_dplyr <- write_package(
+        "dplyr", "1.2.1", "compatible", imports = "vctrs",
+        namespace = c("importFrom(vctrs,vec_is_vector)", "export(mutate)"),
+        code = paste0(
+          "mutate <- function(.data, accession) { ",
+          ".data$accession <- accession; .data }"
+        )
+      )
+      r_command <- normalizePath(file.path(R.home("bin"), "R"), mustWork = TRUE)
+      rscript_command <- normalizePath(
+        file.path(R.home("bin"), "Rscript"), mustWork = TRUE
+      )
+      install_package <- function(path, library, user = library,
+                                  site = system_library) {
+        output <- suppressWarnings(system2(
+          r_command,
+          c(
+            "CMD", "INSTALL", "--no-multiarch", "--no-test-load",
+            paste0("--library=", shQuote(library)), shQuote(path)
+          ),
+          stdout = TRUE, stderr = TRUE,
+          env = c(
+            paste0("R_LIBS_USER=", shQuote(user)),
+            paste0("R_LIBS_SITE=", shQuote(site))
+          )
+        ))
+        status <- attr(output, "status")
+        if (is.null(status)) status <- 0L
+        check(
+          identical(as.integer(status), 0L),
+          "Could not install fixture ", basename(path), ": ",
+          paste(output, collapse = " | ")
+        )
+      }
+      install_package(old_vctrs, system_library)
+      install_package(tibble_package, system_library)
+      install_package(old_dplyr, system_library)
+      install_package(new_vctrs, user_library)
+      library_paths <- c(user_library, system_library, .Library)
+      api <- new.env(parent = globalenv())
+      sys.source(engine_path, envir = api)
+
+      manual_path <- file.path(fixture_root, "manual-smoke.R")
+      manual_result <- file.path(fixture_root, "manual-smoke.rds")
+      writeLines(c(
+        "args <- commandArgs(trailingOnly = TRUE)",
+        ".libPaths(strsplit(args[[1L]], .Platform$path.sep, fixed = TRUE)[[1L]])",
+        "frame <- data.frame(value = 1:2, row.names = c('GSM1', 'GSM2'))",
+        "result <- tryCatch(dplyr::mutate(frame, accession = rownames(frame)), error = identity)",
+        "saveRDS(result, args[[2L]])"
+      ), manual_path)
+      manual_status <- system2(
+        rscript_command,
+        c(
+          "--vanilla", shQuote(manual_path),
+          shQuote(paste(library_paths, collapse = .Platform$path.sep)),
+          shQuote(manual_result)
+        ),
+        stdout = TRUE, stderr = TRUE
+      )
+      check(is.null(attr(manual_status, "status")), "Manual smoke process failed.")
+      original_error <- readRDS(manual_result)
+      check(
+        inherits(original_error, "dplyr:::mutate_error") &&
+          grepl("vec_is_vector() is defunct", conditionMessage(original_error),
+                fixed = TRUE),
+        "Synthetic old-dplyr/new-vctrs failure was not reproduced."
+      )
+      required_api <- c(
+        "dependency_compatibility_rules", "dependency_functional_checks",
+        "run_dependency_functional_checks_fresh",
+        "evaluate_dependency_compatibility",
+        "build_dependency_installation_plan"
+      )
+      missing_api <- required_api[!vapply(
+        required_api, exists, logical(1), envir = api, inherits = FALSE
+      )]
+      check(
+        !length(missing_api),
+        "Production lacks version/functional compatibility API(s): ",
+        paste(missing_api, collapse = ", "), "; reproduced_condition=",
+        paste(class(original_error), collapse = "/"), ": ",
+        conditionMessage(original_error)
+      )
+      parent_before <- loadedNamespaces()
+      probe <- api$probe_dependency_namespaces_fresh(
+        c("dplyr", "vctrs", "tibble"),
+        engine_path = engine_path, rscript_path = rscript_command,
+        library_paths = library_paths
+      )
+      check(
+        identical(parent_before, loadedNamespaces()) &&
+          all(probe$records$available),
+        "Namespace probe did not remain clean or packages were not loadable."
+      )
+      functional <- api$run_dependency_functional_checks_fresh(
+        api$dependency_functional_checks(),
+        engine_path = engine_path, rscript_path = rscript_command,
+        library_paths = library_paths
+      )
+      check(
+        !all(functional$records$passed) &&
+          inherits(functional$conditions[[1L]], "dplyr:::mutate_error") &&
+          identical(
+            functional$records$condition_message[[1L]],
+            conditionMessage(functional$conditions[[1L]])
+          ),
+        "Fresh functional validation accepted the incompatible package set."
+      )
+      missing_rows <- probe$records[rep(1L, 2L), , drop = FALSE]
+      missing_rows$package <- c("httr2", "rvest")
+      missing_rows$available <- FALSE
+      missing_rows$condition_class <- "packageNotFoundError/error/condition"
+      missing_rows$condition_message <- paste0(
+        "there is no package called '", missing_rows$package, "'"
+      )
+      missing_rows$condition_package <- missing_rows$package
+      missing_rows$loaded_version <- NA_character_
+      missing_rows$loaded_path <- NA_character_
+      missing_rows$disk_version <- NA_character_
+      missing_rows$disk_path <- NA_character_
+      combined_probe <- probe
+      combined_probe$records <- rbind(probe$records, missing_rows)
+      combined_probe$conditions <- c(
+        probe$conditions,
+        lapply(missing_rows$package, function(package) structure(
+          list(
+            message = paste0("there is no package called '", package, "'"),
+            call = quote(loadNamespace(package)), package = package
+          ),
+          class = c("packageNotFoundError", "error", "condition")
+        ))
+      )
+      compatibility <- api$evaluate_dependency_compatibility(
+        combined_probe, api$dependency_compatibility_rules()
+      )
+      plan <- api$build_dependency_installation_plan(
+        cran = c("dplyr", "vctrs", "tibble", "httr2", "rvest"),
+        bioc = character(), bootstrap = character(),
+        probe = combined_probe, compatibility = compatibility,
+        functional = functional,
+        functional_checks = api$dependency_functional_checks(),
+        update = FALSE
+      )
+      check(
+        all(c("dplyr", "httr2", "rvest") %in% plan$cran) &&
+          !"sopunrelated" %in% plan$cran,
+        "Repair plan did not include the bounded compatibility repair."
+      )
+      rules <- api$dependency_compatibility_rules()
+      check(
+        all(c("dplyr", "vctrs", "tibble") %in% rules$package) &&
+          all(rules$source == "CRAN") &&
+          all(nzchar(rules$minimum_version)) && all(nzchar(rules$reason)),
+        "Compatibility rules lack source, version or rationale."
+      )
+
+      install_package(
+        compatible_dplyr, user_library,
+        user = user_library, site = system_library
+      )
+      final_probe <- api$probe_dependency_namespaces_fresh(
+        c("dplyr", "vctrs", "tibble"),
+        engine_path = engine_path, rscript_path = rscript_command,
+        library_paths = library_paths
+      )
+      final_functional <- api$run_dependency_functional_checks_fresh(
+        api$dependency_functional_checks(),
+        engine_path = engine_path, rscript_path = rscript_command,
+        library_paths = library_paths
+      )
+      final_compatibility <- api$evaluate_dependency_compatibility(
+        final_probe, rules
+      )
+      check(
+        all(final_compatibility$satisfied) &&
+          all(final_functional$records$passed) &&
+          identical(parent_before, loadedNamespaces()),
+        "Same-run user-library repair did not pass fresh validation."
+      )
+      dplyr_row <- final_probe$records[
+        final_probe$records$package == "dplyr", , drop = FALSE
+      ]
+      check(
+        identical(dplyr_row$loaded_version, "1.2.1") &&
+          identical(
+            normalizePath(dplyr_row$loaded_path, mustWork = TRUE),
+            normalizePath(file.path(user_library, "dplyr"), mustWork = TRUE)
+          ),
+        "Compatible dplyr was not selected from the user library."
+      )
+      check(
+        identical(
+          as.character(utils::packageVersion(
+            "dplyr", lib.loc = system_library
+          )),
+          "1.0.8"
+        ),
+        "Compatibility repair modified the synthetic system library."
+      )
+      final_plan <- api$build_dependency_installation_plan(
+        cran = c("dplyr", "vctrs", "tibble"), bioc = character(),
+        bootstrap = character(), probe = final_probe,
+        compatibility = final_compatibility,
+        functional = final_functional,
+        functional_checks = api$dependency_functional_checks(),
+        update = FALSE
+      )
+      check(
+        !length(final_plan$cran),
+        "A known compatible package set was scheduled for reinstallation."
+      )
+      source_text <- paste(readLines(engine_path, warn = FALSE), collapse = "\n")
+      check(
+        !grepl("update.packages(", source_text, fixed = TRUE),
+        "Production introduced unbounded package updates."
+      )
+      cat("PACKAGE_COMPATIBILITY_FIXTURE_OK\n")
+      invisible(TRUE)
+    }
+    writeLines(c(
+      paste0(
+        "fixture_harness <- ",
+        paste(deparse(fixture_harness, width.cutoff = 120L), collapse = "\n")
+      ),
+      "args <- commandArgs(trailingOnly = TRUE)",
+      "fixture_harness(args[[1L]], args[[2L]])"
+    ), harness_path)
+    status <- suppressWarnings(system2(
+      normalizePath(file.path(R.home("bin"), "Rscript"), mustWork = TRUE),
+      c(
+        "--vanilla", shQuote(harness_path), shQuote(CANDIDATE),
+        shQuote(file.path(fixture_root, "work"))
+      ),
+      stdout = stdout_path, stderr = stderr_path
+    ))
+    output <- paste(c(
+      readLines(stdout_path, warn = FALSE),
+      readLines(stderr_path, warn = FALSE)
+    ), collapse = "\n")
+    expect_identical(
+      as.integer(status), 0L,
+      paste0("Dependency compatibility fixture failed: ", output)
+    )
+    expect_true(
+      grepl("PACKAGE_COMPATIBILITY_FIXTURE_OK", output, fixed = TRUE),
+      "Dependency compatibility fixture did not reach same-run GREEN."
+    )
+  }
+)
+
+run_test("dependency condition classification is total and preserves originals", function() {
+  make_condition <- function(call = NULL, classes = c("error", "condition"),
+                             parent = NULL, message = "Synthetic condition.") {
+    structure(
+      list(message = message, call = call, parent = parent),
+      class = unique(c(classes, "error", "condition"))
+    )
+  }
+  package_error <- structure(
+    list(
+      message = "there is no package called 'httr2'",
+      call = quote(loadNamespace("httr2")), package = "httr2"
+    ),
+    class = c("packageNotFoundError", "error", "condition")
+  )
+  exact_dplyr <- make_condition(
+    call = quote(dplyr::mutate(.data, accession = rownames(.data))),
+    classes = c("dplyr:::mutate_error", "rlang_error"),
+    message = "vec_is_vector() is defunct."
+  )
+  cases <- list(
+    null = make_condition(NULL),
+    symbol = make_condition(as.name("loadNamespace")),
+    ordinary_call = make_condition(quote(loadNamespace("httr2"))),
+    namespaced_call = make_condition(quote(dplyr::mutate(x, y = 1L))),
+    language = make_condition(expression(loadNamespace("httr2"))),
+    pairlist = make_condition(pairlist(loadNamespace, "httr2")),
+    list = make_condition(list(as.name("loadNamespace"), "httr2")),
+    malformed_call = make_condition(call("::")),
+    rlang_parent = make_condition(
+      quote(dplyr::mutate(x, y = 1L)), classes = "rlang_error",
+      parent = package_error
+    ),
+    exact_dplyr = exact_dplyr
+  )
+  observed <- lapply(cases, function(condition) {
+    tryCatch(api$is_dependency_failure_condition(condition), error = identity)
+  })
+  for (name in names(observed)) {
+    expect_true(
+      is.logical(observed[[name]]) && length(observed[[name]]) == 1L &&
+        !is.na(observed[[name]]),
+      paste0(
+        "Dependency classifier was not total for ", name, ": ",
+        if (inherits(observed[[name]], "condition")) {
+          conditionMessage(observed[[name]])
+        } else {
+          paste(observed[[name]], collapse = ",")
+        }
+      )
+    )
+  }
+  expect_true(
+    isTRUE(observed$ordinary_call) && isTRUE(observed$rlang_parent) &&
+      !isTRUE(observed$namespaced_call) && !isTRUE(observed$exact_dplyr),
+    "Dependency classifier over- or under-classified call/parent conditions."
+  )
+  captured <- api$capture_acquisition_result(function() stop(exact_dplyr))
+  expect_true(
+    identical(captured, exact_dplyr),
+    "Classifier replaced the original dplyr condition during acquisition."
+  )
+  expect_true(
+    exists(
+      "classify_failure_record_safely", envir = api, inherits = FALSE
+    ),
+    "Production lacks a fail-safe outer classification boundary."
+  )
+  classifier_error <- simpleError("Synthetic classifier implementation failure.")
+  safe <- api$classify_failure_record_safely(
+    conditionMessage(exact_dplyr), error = exact_dplyr,
+    classifier_fn = function(...) stop(classifier_error)
+  )
+  expect_true(
+    is.list(safe$classification) &&
+      identical(safe$original_error, exact_dplyr) &&
+      identical(safe$classifier_error, classifier_error) &&
+      identical(safe$classification$failure_reason_code, "PIPELINE_ERROR"),
+    "Fail-safe classification did not preserve the original condition."
+  )
+
+  fixture <- make_failure_fixture("GSE900305")
+  writeLines(character(), fixture$log_path, useBytes = TRUE)
+  on.exit(unlink(
+    c(fixture$root, fixture$failed, fixture$final),
+    recursive = TRUE, force = TRUE
+  ), add = TRUE)
+  original_main <- api$main
+  original_classifier <- api$classify_failure_record
+  on.exit(assign("main", original_main, envir = api), add = TRUE)
+  on.exit(assign(
+    "classify_failure_record", original_classifier, envir = api
+  ), add = TRUE)
+  assign(
+    "main",
+    function(gse_id, run_context) {
+      run_context$failed_dir <- fixture$root
+      run_context$failure_context <- fixture$context
+      stop(exact_dplyr)
+    },
+    envir = api
+  )
+  assign(
+    "classify_failure_record",
+    function(...) stop(classifier_error),
+    envir = api
+  )
+  retained_messages <- capture.output(
+    retained_error <- tryCatch(
+      api$execute_pipeline("GSE900305"), error = identity
+    ),
+    type = "message"
+  )
+  expect_true(
+    inherits(retained_error, "error"),
+    "Fail-safe outer handling swallowed the original pipeline failure."
+  )
+  retained_log <- readLines(fixture$log_path, warn = FALSE)
+  original_line <- grep(
+    "Actual error: vec_is_vector() is defunct.", retained_log, fixed = TRUE
+  )
+  classifier_line <- grep(
+    "Failure classifier diagnostic: Synthetic classifier implementation failure.",
+    retained_log, fixed = TRUE
+  )
+  expect_true(
+    length(original_line) == 1L && length(classifier_line) == 1L &&
+      original_line < classifier_line,
+    "Retained log did not preserve the original condition before diagnostics."
+  )
+  failed_record <- readLines(fixture$paths$failed, warn = FALSE)
+  expect_true(
+    any(grepl(
+      "error_message: vec_is_vector() is defunct.",
+      failed_record, fixed = TRUE
+    )) && any(grepl(
+      paste0(
+        "error_condition_class: dplyr:::mutate_error/rlang_error/",
+        "error/condition"
+      ),
+      failed_record, fixed = TRUE
+    )) && any(grepl(
+      "error_condition_call: dplyr::mutate(.data, accession = rownames(.data))",
+      failed_record, fixed = TRUE
+    )),
+    paste0(
+      "Retained FAILED record did not preserve the original condition ",
+      "class, call and message."
+    )
+  )
+  retained_manifest <- api$validate_machine_record_schema(
+    fixture$root, fixture$context$gse_id
+  )$run_manifest
+  expect_identical(
+    retained_manifest$failure_reason_code, "PIPELINE_ERROR",
+    "Classifier fail-safe did not use the existing generic failure vocabulary."
+  )
+  expect_true(
+    any(grepl(
+      "Failed run retained", retained_messages, fixed = TRUE
+    )),
+    "Fail-safe retained failure omitted its user-facing location."
+  )
+  source_text <- paste(readLines(CANDIDATE, warn = FALSE), collapse = "\n")
+  expect_true(
+    !grepl("head[[1L]] %in%", source_text, fixed = TRUE),
+    "Classifier still compares an arbitrary language object with %in%."
   )
 })
 

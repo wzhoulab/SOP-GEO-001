@@ -71,8 +71,8 @@ engine_sha=$(sha256sum -- "$engine_source") || exit 1
 engine_sha=${engine_sha%% *}
 engine_lines=$(wc -l < "$engine_source") || exit 1
 engine_lines=${engine_lines//[[:space:]]/}
-if [[ $engine_sha != '7ea88f1c86b981df875ac2ff2cae643bcb4339f0f4876de39ccd902d414ed071' ||
-      $engine_lines != '14132' ]]; then
+if [[ $engine_sha != '169404417954eaff2c4cb247d6e9da9e15ed2650c07129bba9f39957fa13de07' ||
+      $engine_lines != '14775' ]]; then
   printf 'ERROR: v%s engine does not match the approved current identity.\n' \
     "$version" >&2
   exit 1
