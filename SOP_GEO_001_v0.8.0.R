@@ -879,13 +879,15 @@ new_network_access_condition <- function(resource_role, info, detail) {
 }
 
 new_dependency_failure_condition <- function(..., packages = character(),
-                                             cause = NULL) {
+                                             cause = NULL,
+                                             diagnostics = NULL) {
   structure(
     list(
       message = paste0(..., collapse = ""),
       call = NULL,
       packages = unique(as.character(packages)),
-      cause = cause
+      cause = cause,
+      diagnostics = diagnostics
     ),
     class = c("sop_geo_dependency_failure", "error", "condition")
   )
@@ -923,6 +925,564 @@ capture_acquisition_result <- function(operation_fn) {
     stop(result)
   }
   result
+}
+
+DEPENDENCY_WORKER_SCHEMA <- "sop-geo-001-dependency-worker-v1"
+DEPENDENCY_ENVIRONMENT_KEYS <- c(
+  "HOME", "R_USER", "R_LIBS_USER", "R_LIBS_SITE"
+)
+
+current_rscript_path <- function() {
+  candidate <- file.path(R.home("bin"), "Rscript")
+  candidate <- normalizePath(candidate, winslash = "/", mustWork = TRUE)
+  if (!file.exists(candidate) || dir.exists(candidate) ||
+      file.access(candidate, mode = 1L) != 0L) {
+    stop(new_dependency_failure_condition(
+      "The current R installation does not provide an executable Rscript: ",
+      candidate, "."
+    ))
+  }
+  candidate
+}
+
+dependency_environment_snapshot <- function() {
+  values <- Sys.getenv(
+    DEPENDENCY_ENVIRONMENT_KEYS, unset = NA_character_, names = TRUE
+  )
+  values[DEPENDENCY_ENVIRONMENT_KEYS]
+}
+
+dependency_worker_entry <- function(input_path, output_path) {
+  save_result <- function(result) {
+    saveRDS(result, output_path, version = 2L)
+    if (isTRUE(result$ok)) 0L else 1L
+  }
+  input <- tryCatch(readRDS(input_path), error = identity)
+  if (inherits(input, "error") || !is.list(input) ||
+      !identical(input$schema, DEPENDENCY_WORKER_SCHEMA)) {
+    condition <- if (inherits(input, "error")) input else
+      simpleError("Dependency worker input is invalid.")
+    return(save_result(list(
+      schema = DEPENDENCY_WORKER_SCHEMA, operation = NA_character_,
+      ok = FALSE, condition = condition, records = NULL,
+      conditions = list(), process_id = Sys.getpid(),
+      environment = dependency_environment_snapshot(),
+      library_paths = .libPaths(), r_home = R.home()
+    )))
+  }
+  requested_library_paths <- unique(as.character(input$library_paths))
+  requested_library_paths <- requested_library_paths[
+    !is.na(requested_library_paths) & nzchar(requested_library_paths)
+  ]
+  if (length(requested_library_paths)) {
+    .libPaths(requested_library_paths)
+  }
+  base_result <- list(
+    schema = DEPENDENCY_WORKER_SCHEMA,
+    operation = as.character(input$operation),
+    process_id = Sys.getpid(),
+    environment = dependency_environment_snapshot(),
+    library_paths = .libPaths(),
+    r_home = normalizePath(R.home(), winslash = "/", mustWork = TRUE)
+  )
+
+  if (identical(input$operation, "probe")) {
+    packages <- unique(as.character(input$packages))
+    packages <- packages[!is.na(packages) & nzchar(packages)]
+    conditions <- vector("list", length(packages))
+    rows <- lapply(seq_along(packages), function(index) {
+      package <- packages[[index]]
+      disk_path <- tryCatch(
+        find.package(package, quiet = TRUE), error = function(e) character()
+      )
+      if (!length(disk_path)) disk_path <- NA_character_ else
+        disk_path <- normalizePath(
+          disk_path[[1L]], winslash = "/", mustWork = TRUE
+        )
+      disk_version <- if (is.na(disk_path)) {
+        NA_character_
+      } else {
+        tryCatch(
+          as.character(utils::packageDescription(
+            package, lib.loc = dirname(disk_path), fields = "Version"
+          )),
+          error = function(e) NA_character_
+        )
+      }
+      loaded_before <- package %in% loadedNamespaces()
+      namespace <- tryCatch(loadNamespace(package), error = identity)
+      if (inherits(namespace, "error")) {
+        conditions[[index]] <<- namespace
+        condition_call <- conditionCall(namespace)
+        condition_call <- if (is.null(condition_call)) NA_character_ else
+          paste(deparse(condition_call), collapse = " ")
+        condition_package <- tryCatch(
+          as.character(namespace$package), error = function(e) character()
+        )
+        if (!length(condition_package) || is.na(condition_package[[1L]]) ||
+            !nzchar(condition_package[[1L]])) {
+          condition_package <- package
+        } else {
+          condition_package <- condition_package[[1L]]
+        }
+        return(data.frame(
+          package = package, available = FALSE,
+          condition_class = paste(class(namespace), collapse = "/"),
+          condition_message = conditionMessage(namespace),
+          condition_call = condition_call,
+          condition_package = condition_package,
+          loaded_before = loaded_before,
+          loaded_version = NA_character_, loaded_path = NA_character_,
+          disk_version = disk_version, disk_path = disk_path,
+          stringsAsFactors = FALSE
+        ))
+      }
+      loaded_path <- tryCatch(
+        getNamespaceInfo(namespace, "path"), error = function(e) NA_character_
+      )
+      loaded_path <- if (length(loaded_path) == 1L &&
+                         !is.na(loaded_path) && nzchar(loaded_path)) {
+        normalizePath(loaded_path, winslash = "/", mustWork = TRUE)
+      } else {
+        NA_character_
+      }
+      data.frame(
+        package = package, available = TRUE,
+        condition_class = NA_character_, condition_message = NA_character_,
+        condition_call = NA_character_, condition_package = package,
+        loaded_before = loaded_before,
+        loaded_version = as.character(getNamespaceVersion(namespace)),
+        loaded_path = loaded_path,
+        disk_version = disk_version, disk_path = disk_path,
+        stringsAsFactors = FALSE
+      )
+    })
+    records <- if (length(rows)) do.call(rbind, rows) else data.frame(
+      package = character(), available = logical(),
+      condition_class = character(), condition_message = character(),
+      condition_call = character(), condition_package = character(),
+      loaded_before = logical(), loaded_version = character(),
+      loaded_path = character(), disk_version = character(),
+      disk_path = character(), stringsAsFactors = FALSE
+    )
+    names(conditions) <- packages
+    return(save_result(c(base_result, list(
+      ok = TRUE, condition = NULL, records = records,
+      conditions = conditions
+    ))))
+  }
+
+  if (identical(input$operation, "install")) {
+    installation <- tryCatch({
+      install_library <- as.character(input$install_library)
+      if (length(install_library) != 1L || is.na(install_library) ||
+          !nzchar(install_library) || !dir.exists(install_library)) {
+        stop("Dependency worker install library is unavailable.")
+      }
+      cran <- unique(as.character(input$cran))
+      cran <- cran[!is.na(cran) & nzchar(cran)]
+      bioc <- unique(as.character(input$bioc))
+      bioc <- bioc[!is.na(bioc) & nzchar(bioc)]
+      bootstrap <- unique(as.character(input$bootstrap))
+      bootstrap <- bootstrap[!is.na(bootstrap) & nzchar(bootstrap)]
+      if (length(cran)) {
+        utils::install.packages(
+          cran, lib = install_library, dependencies = NA,
+          repos = "https://cloud.r-project.org"
+        )
+      }
+      if (isTRUE(input$bootstrap_needed)) {
+        utils::install.packages(
+          bootstrap, lib = install_library,
+          repos = "https://cloud.r-project.org"
+        )
+      }
+      if (length(bioc)) {
+        if (!length(bootstrap)) {
+          stop("Bioconductor installation requires one bootstrap package.")
+        }
+        manager <- loadNamespace(bootstrap[[1L]])
+        installer <- getExportedValue(bootstrap[[1L]], "install")
+        installer(
+          bioc, lib = install_library, ask = FALSE,
+          update = FALSE, dependencies = NA, force = FALSE
+        )
+      }
+      list(ok = TRUE, condition = NULL)
+    }, error = function(e) list(ok = FALSE, condition = e))
+    return(save_result(c(base_result, list(
+      ok = installation$ok, condition = installation$condition,
+      records = NULL, conditions = list()
+    ))))
+  }
+
+  save_result(c(base_result, list(
+    ok = FALSE,
+    condition = simpleError("Dependency worker operation is invalid."),
+    records = NULL, conditions = list()
+  )))
+}
+
+run_dependency_worker <- function(
+    operation, payload, engine_path, rscript_path = current_rscript_path(),
+    logger_fn = NULL, system2_fn = system2) {
+  if (!is.function(system2_fn) ||
+      (!is.null(logger_fn) && !is.function(logger_fn))) {
+    stop("Dependency worker dependencies must be functions or NULL.")
+  }
+  engine_path <- normalizePath(
+    engine_path, winslash = "/", mustWork = TRUE
+  )
+  rscript_path <- normalizePath(
+    rscript_path, winslash = "/", mustWork = TRUE
+  )
+  worker_root <- tempfile("sop_geo_dependency_worker_")
+  dir.create(worker_root, recursive = TRUE, showWarnings = FALSE)
+  if (!dir.exists(worker_root)) {
+    stop(new_dependency_failure_condition(
+      "Could not create the dependency-worker directory."
+    ))
+  }
+  on.exit(unlink(worker_root, recursive = TRUE, force = TRUE), add = TRUE)
+  input_path <- file.path(worker_root, "input.rds")
+  output_path <- file.path(worker_root, "output.rds")
+  wrapper_path <- file.path(worker_root, "worker.R")
+  stdout_path <- file.path(worker_root, "stdout.log")
+  stderr_path <- file.path(worker_root, "stderr.log")
+  input <- c(list(
+    schema = DEPENDENCY_WORKER_SCHEMA,
+    operation = operation,
+    expected_environment = dependency_environment_snapshot()
+  ), payload)
+  saveRDS(input, input_path, version = 2L)
+  writeLines(c(
+    "args <- commandArgs(trailingOnly = TRUE)",
+    "api <- new.env(parent = globalenv())",
+    "sys.source(args[[1L]], envir = api)",
+    "status <- api$dependency_worker_entry(args[[2L]], args[[3L]])",
+    "quit(save = 'no', status = status, runLast = FALSE)"
+  ), wrapper_path)
+  launch <- tryCatch(
+    list(status = suppressWarnings(system2_fn(
+      rscript_path,
+      c(
+        "--vanilla", shQuote(wrapper_path), shQuote(engine_path),
+        shQuote(input_path), shQuote(output_path)
+      ),
+      stdout = stdout_path, stderr = stderr_path
+    ))),
+    error = function(e) list(error = e)
+  )
+  stdout_lines <- if (file.exists(stdout_path)) {
+    readLines(stdout_path, warn = FALSE)
+  } else character()
+  stderr_lines <- if (file.exists(stderr_path)) {
+    readLines(stderr_path, warn = FALSE)
+  } else character()
+  if (!is.null(logger_fn)) {
+    for (line in stdout_lines) {
+      logger_fn("INFO", "Dependency worker stdout: ", line)
+    }
+    for (line in stderr_lines) {
+      logger_fn("INFO", "Dependency worker stderr: ", line)
+    }
+  }
+  if (inherits(launch$error, "condition")) {
+    stop(new_dependency_failure_condition(
+      "Could not launch the clean R dependency worker: ",
+      paste(class(launch$error), collapse = "/"), ": ",
+      conditionMessage(launch$error),
+      cause = launch$error,
+      diagnostics = list(stdout = stdout_lines, stderr = stderr_lines)
+    ))
+  }
+  status <- if (is.null(launch$status)) 0L else as.integer(launch$status)
+  if (!file.exists(output_path)) {
+    stop(new_dependency_failure_condition(
+      "Dependency worker exited with status ", status,
+      " without a structured result.",
+      diagnostics = list(stdout = stdout_lines, stderr = stderr_lines)
+    ))
+  }
+  result <- tryCatch(readRDS(output_path), error = identity)
+  if (inherits(result, "error") || !is.list(result) ||
+      !identical(result$schema, DEPENDENCY_WORKER_SCHEMA) ||
+      !identical(result$operation, operation)) {
+    stop(new_dependency_failure_condition(
+      "Dependency worker returned an invalid structured result.",
+      cause = if (inherits(result, "error")) result else NULL,
+      diagnostics = list(stdout = stdout_lines, stderr = stderr_lines)
+    ))
+  }
+  if (!identical(
+    unname(result$environment[DEPENDENCY_ENVIRONMENT_KEYS]),
+    unname(input$expected_environment[DEPENDENCY_ENVIRONMENT_KEYS])
+  )) {
+    stop(new_dependency_failure_condition(
+      "Dependency worker did not preserve HOME/R library environment.",
+      diagnostics = list(
+        expected = input$expected_environment,
+        observed = result$environment
+      )
+    ))
+  }
+  if (!identical(
+    normalizePath(result$r_home, winslash = "/", mustWork = TRUE),
+    normalizePath(R.home(), winslash = "/", mustWork = TRUE)
+  )) {
+    stop(new_dependency_failure_condition(
+      "Dependency worker used a different R installation."
+    ))
+  }
+  list(
+    status = status, result = result,
+    stdout = stdout_lines, stderr = stderr_lines,
+    rscript_path = rscript_path
+  )
+}
+
+probe_dependency_namespaces_fresh <- function(
+    packages, engine_path, rscript_path = current_rscript_path(),
+    library_paths = .libPaths(), logger_fn = NULL,
+    system2_fn = system2) {
+  packages <- unique(as.character(packages))
+  packages <- packages[!is.na(packages) & nzchar(packages)]
+  worker <- run_dependency_worker(
+    "probe",
+    list(packages = packages, library_paths = library_paths),
+    engine_path = engine_path, rscript_path = rscript_path,
+    logger_fn = logger_fn, system2_fn = system2_fn
+  )
+  if (worker$status != 0L || !isTRUE(worker$result$ok) ||
+      !is.data.frame(worker$result$records)) {
+    stop(new_dependency_failure_condition(
+      "Fresh dependency probe failed before returning package records.",
+      cause = worker$result$condition,
+      diagnostics = worker$result
+    ))
+  }
+  list(
+    records = worker$result$records,
+    conditions = worker$result$conditions,
+    rscript_path = worker$rscript_path,
+    library_paths = worker$result$library_paths,
+    environment = worker$result$environment,
+    process_id = worker$result$process_id
+  )
+}
+
+install_dependencies_fresh <- function(
+    cran, bioc, bootstrap, bootstrap_needed, install_library,
+    engine_path, rscript_path = current_rscript_path(),
+    library_paths = .libPaths(), logger_fn = NULL,
+    system2_fn = system2) {
+  worker <- run_dependency_worker(
+    "install",
+    list(
+      cran = cran, bioc = bioc, bootstrap = bootstrap,
+      bootstrap_needed = isTRUE(bootstrap_needed),
+      install_library = install_library,
+      library_paths = library_paths
+    ),
+    engine_path = engine_path, rscript_path = rscript_path,
+    logger_fn = logger_fn, system2_fn = system2_fn
+  )
+  list(
+    ok = worker$status == 0L && isTRUE(worker$result$ok),
+    condition = worker$result$condition,
+    status = worker$status, stdout = worker$stdout, stderr = worker$stderr,
+    rscript_path = worker$rscript_path,
+    library_paths = worker$result$library_paths,
+    environment = worker$result$environment,
+    process_id = worker$result$process_id
+  )
+}
+
+validate_dependency_probe_result <- function(probe, packages) {
+  required_columns <- c(
+    "package", "available", "condition_class", "condition_message",
+    "condition_call", "condition_package", "loaded_before",
+    "loaded_version", "loaded_path", "disk_version", "disk_path"
+  )
+  if (!is.list(probe) || !is.data.frame(probe$records) ||
+      !all(required_columns %in% colnames(probe$records)) ||
+      anyDuplicated(probe$records$package) ||
+      !setequal(probe$records$package, packages)) {
+    stop(new_dependency_failure_condition(
+      "Dependency probe result does not cover the declared package set."
+    ))
+  }
+  invisible(probe)
+}
+
+format_dependency_probe_failures <- function(probe) {
+  failed <- probe$records[!probe$records$available, , drop = FALSE]
+  if (!nrow(failed)) return(character())
+  vapply(seq_len(nrow(failed)), function(index) {
+    row <- failed[index, , drop = FALSE]
+    paste0(
+      "package=", row$package,
+      "; condition_class=", row$condition_class,
+      "; condition_message=", row$condition_message,
+      "; condition_package=", row$condition_package,
+      "; loaded_version=", row$loaded_version,
+      "; loaded_path=", row$loaded_path,
+      "; disk_version=", row$disk_version,
+      "; disk_path=", row$disk_path
+    )
+  }, character(1))
+}
+
+bootstrap_dependencies_clean <- function(
+    cran, bioc, bootstrap, engine_path,
+    update = FALSE, rscript_path = current_rscript_path(),
+    library_paths = .libPaths(), install_library = library_paths[[1L]],
+    probe_fn = probe_dependency_namespaces_fresh,
+    install_fn = install_dependencies_fresh,
+    loaded_namespaces_fn = loadedNamespaces,
+    logger_fn = NULL) {
+  for (callback in list(probe_fn, install_fn, loaded_namespaces_fn)) {
+    if (!is.function(callback)) {
+      stop("Dependency bootstrap callbacks must be functions.")
+    }
+  }
+  packages <- unique(c(cran, bioc, bootstrap))
+  mandatory <- unique(c(cran, bioc))
+  already_loaded <- intersect(mandatory, loaded_namespaces_fn())
+  if (length(already_loaded)) {
+    stop(new_dependency_failure_condition(
+      "Mandatory namespace(s) were loaded before clean dependency bootstrap: ",
+      paste(already_loaded, collapse = ", "), ".",
+      packages = already_loaded
+    ))
+  }
+  initial <- probe_fn(
+    packages, engine_path = engine_path, rscript_path = rscript_path,
+    library_paths = library_paths, logger_fn = logger_fn
+  )
+  validate_dependency_probe_result(initial, packages)
+  unavailable <- initial$records$package[!initial$records$available]
+  cran_install <- if (isTRUE(update)) cran else intersect(cran, unavailable)
+  bioc_install <- if (isTRUE(update)) bioc else intersect(bioc, unavailable)
+  bootstrap_needed <- length(intersect(bootstrap, unavailable)) > 0L
+  installed <- length(cran_install) || length(bioc_install) || bootstrap_needed
+  final <- initial
+  if (isTRUE(installed)) {
+    if (!is.null(logger_fn)) {
+      if (length(cran_install)) {
+        logger_fn(
+          "INFO", "Installing CRAN package(s) in a clean R process: ",
+          paste(cran_install, collapse = ", ")
+        )
+      }
+      if (isTRUE(bootstrap_needed)) {
+        logger_fn(
+          "INFO", "Installing dependency bootstrap package in a clean R process: ",
+          paste(bootstrap, collapse = ", ")
+        )
+      }
+      if (length(bioc_install)) {
+        logger_fn(
+          "INFO", "Installing Bioconductor package(s) in a clean R process: ",
+          paste(bioc_install, collapse = ", ")
+        )
+      }
+    }
+    installation <- install_fn(
+      cran = cran_install, bioc = bioc_install, bootstrap = bootstrap,
+      bootstrap_needed = bootstrap_needed,
+      install_library = install_library,
+      engine_path = engine_path, rscript_path = rscript_path,
+      library_paths = library_paths, logger_fn = logger_fn
+    )
+    if (!is.list(installation) || !isTRUE(installation$ok)) {
+      cause <- if (is.list(installation)) installation$condition else NULL
+      detail <- if (inherits(cause, "condition")) {
+        paste0(
+          paste(class(cause), collapse = "/"), ": ",
+          conditionMessage(cause)
+        )
+      } else {
+        "dependency installer returned no condition"
+      }
+      stop(new_dependency_failure_condition(
+        "Fresh dependency installation failed: ", detail,
+        packages = unique(c(cran_install, bioc_install, bootstrap)),
+        cause = cause, diagnostics = installation
+      ))
+    }
+    final <- probe_fn(
+      packages, engine_path = engine_path, rscript_path = rscript_path,
+      library_paths = library_paths, logger_fn = logger_fn
+    )
+    validate_dependency_probe_result(final, packages)
+  }
+  failed <- final$records$package[!final$records$available]
+  if (length(failed)) {
+    failed_index <- match(failed[[1L]], final$records$package)
+    cause <- final$conditions[[failed_index]]
+    detail <- format_dependency_probe_failures(final)
+    stop(new_dependency_failure_condition(
+      "Fresh-process dependency validation failed: ",
+      paste(detail, collapse = " | "),
+      packages = failed, cause = cause, diagnostics = final$records
+    ))
+  }
+  loaded_after <- intersect(mandatory, loaded_namespaces_fn())
+  if (length(loaded_after)) {
+    stop(new_dependency_failure_condition(
+      "Dependency bootstrap polluted the production process namespace state: ",
+      paste(loaded_after, collapse = ", "), ".",
+      packages = loaded_after
+    ))
+  }
+  list(initial = initial, final = final, installed = isTRUE(installed))
+}
+
+dependency_versions_from_probe <- function(probe, packages) {
+  validate_dependency_probe_result(probe, unique(probe$records$package))
+  index <- match(packages, probe$records$package)
+  if (anyNA(index)) {
+    stop(new_dependency_failure_condition(
+      "Dependency probe omitted package-version records for: ",
+      paste(packages[is.na(index)], collapse = ", "), ".",
+      packages = packages[is.na(index)]
+    ))
+  }
+  data.frame(
+    package = packages,
+    version = probe$records$loaded_version[index],
+    stringsAsFactors = FALSE
+  )
+}
+
+dependency_library_context <- function() {
+  user_spec <- Sys.getenv("R_LIBS_USER", unset = "")
+  candidates <- strsplit(user_spec, .Platform$path.sep, fixed = TRUE)[[1L]]
+  candidates <- path.expand(candidates[nzchar(candidates)])
+  if (!length(candidates)) {
+    stop(new_dependency_failure_condition(
+      "R_LIBS_USER does not identify a user package library."
+    ))
+  }
+  user_library <- candidates[[1L]]
+  if (!grepl("^/", user_library)) {
+    stop(new_dependency_failure_condition(
+      "R_LIBS_USER must resolve to an absolute package-library path."
+    ))
+  }
+  dir.create(user_library, recursive = TRUE, showWarnings = FALSE)
+  if (!dir.exists(user_library) || file.access(user_library, mode = 2L) != 0L) {
+    stop(new_dependency_failure_condition(
+      "R user package library is unavailable or unwritable: ", user_library,
+      "."
+    ))
+  }
+  user_library <- normalizePath(
+    user_library, winslash = "/", mustWork = TRUE
+  )
+  .libPaths(unique(c(user_library, .libPaths())))
+  list(user_library = user_library, library_paths = .libPaths())
 }
 
 network_acquisition_log_line <- function(resource_role, attempt, result,
@@ -4692,159 +5252,22 @@ bootstrap_packages <- "BiocManager"
 required_packages <- c(cran_packages, bioc_packages)
 version_tracked_packages <- unique(c(bootstrap_packages, required_packages))
 
-package_is_available <- function(pkg) {
-  requireNamespace(pkg, quietly = TRUE)
-}
-
-get_package_versions <- function(packages) {
-  data.frame(
-    package = packages,
-    version = vapply(
-      packages,
-      function(pkg) {
-        if (requireNamespace(pkg, quietly = TRUE)) {
-          as.character(utils::packageVersion(pkg))
-        } else {
-          NA_character_
-        }
-      },
-      character(1)
-    ),
-    stringsAsFactors = FALSE
-  )
-}
-
-ensure_biocmanager <- function() {
-  if (!requireNamespace("BiocManager", quietly = TRUE)) {
-    log_message("INFO", "Installing BiocManager from CRAN.")
-    tryCatch(
-      utils::install.packages("BiocManager", repos = "https://cloud.r-project.org"),
-      error = function(e) {
-        stop(new_dependency_failure_condition(
-          "Failed to install BiocManager. ", conditionMessage(e),
-          packages = "BiocManager", cause = e
-        ))
-      }
-    )
-  }
-  if (!requireNamespace("BiocManager", quietly = TRUE)) {
-    stop(new_dependency_failure_condition(
-      "BiocManager remains unavailable after automatic installation.",
-      packages = "BiocManager"
-    ))
-  }
-  invisible(TRUE)
-}
-
-install_missing_packages <- function(
-    cran, bioc, package_available_fn = package_is_available,
-    install_cran_fn = function(packages) {
-      utils::install.packages(
-        packages, dependencies = NA, repos = "https://cloud.r-project.org"
-      )
-    },
-    ensure_biocmanager_fn = ensure_biocmanager,
-    install_bioc_fn = function(packages) {
-      BiocManager::install(
-        packages, ask = FALSE, update = FALSE, dependencies = NA
-      )
-    }) {
-  missing_cran <- cran[!vapply(cran, package_available_fn, logical(1))]
-  if (length(missing_cran)) {
-    log_message("INFO", "Installing missing CRAN package(s): ",
-                paste(missing_cran, collapse = ", "))
-    tryCatch(
-      install_cran_fn(missing_cran),
-      error = function(e) {
-        stop(new_dependency_failure_condition(
-          "Failed to install CRAN package(s): ",
-          paste(missing_cran, collapse = ", "), ". ", conditionMessage(e),
-          packages = missing_cran, cause = e
-        ))
-      }
-    )
-  }
-
-  tryCatch(
-    ensure_biocmanager_fn(),
-    error = function(e) {
-      if (is_dependency_failure_condition(e)) stop(e)
-      stop(new_dependency_failure_condition(
-        "Failed to prepare BiocManager. ", conditionMessage(e),
-        packages = "BiocManager", cause = e
-      ))
-    }
-  )
-  missing_bioc <- bioc[!vapply(bioc, package_available_fn, logical(1))]
-  if (length(missing_bioc)) {
-    log_message("INFO", "Installing missing Bioconductor package(s): ",
-                paste(missing_bioc, collapse = ", "))
-    tryCatch(
-      install_bioc_fn(missing_bioc),
-      error = function(e) {
-        stop(new_dependency_failure_condition(
-          "Failed to install Bioconductor package(s): ",
-          paste(missing_bioc, collapse = ", "), ". ", conditionMessage(e),
-          packages = missing_bioc, cause = e
-        ))
-      }
-    )
-  }
-
-  required <- unique(c(cran, bioc))
-  still_missing <- required[
-    !vapply(required, package_available_fn, logical(1))
-  ]
-  if (length(still_missing)) {
-    stop(new_dependency_failure_condition(
-      "The following package(s) are still unavailable after automatic installation: ",
-      paste(still_missing, collapse = ", "),
-      ". Check internet access, repository settings and installation permissions.",
-      packages = still_missing
-    ))
-  }
-  invisible(TRUE)
-}
-
-update_pipeline_packages <- function(cran, bioc) {
-  log_message("WARNING", "Package maintenance mode is enabled.")
-  log_message("INFO", "Updating only the packages used directly by this SOP: ",
-              paste(c(cran, bioc), collapse = ", "))
-
-  if (length(cran)) {
-    tryCatch(
-      utils::install.packages(cran, dependencies = NA,
-                              repos = "https://cloud.r-project.org"),
-      error = function(e) {
-        stop("Failed while updating CRAN pipeline packages. ", conditionMessage(e))
-      }
-    )
-  }
-
-  ensure_biocmanager()
-  if (length(bioc)) {
-    tryCatch(
-      BiocManager::install(
-        bioc,
-        ask = FALSE,
-        update = FALSE,
-        dependencies = NA,
-        force = FALSE
-      ),
-      error = function(e) {
-        stop("Failed while updating Bioconductor pipeline packages. ",
-             conditionMessage(e))
-      }
-    )
-  }
-  invisible(TRUE)
-}
-
-# Always make sure required packages exist first.
-install_missing_packages(cran_packages, bioc_packages)
+dependency_context <- dependency_library_context()
+dependency_engine_path <- file.path(project_dir, script_identity$relative_path)
+dependency_state <- bootstrap_dependencies_clean(
+  cran = cran_packages,
+  bioc = bioc_packages,
+  bootstrap = bootstrap_packages,
+  engine_path = dependency_engine_path,
+  update = FALSE,
+  library_paths = dependency_context$library_paths,
+  install_library = dependency_context$user_library,
+  logger_fn = log_message
+)
 
 if (isTRUE(UPDATE_PIPELINE_PACKAGES)) {
-  package_versions_before_update <- get_package_versions(
+  package_versions_before_update <- dependency_versions_from_probe(
+    dependency_state$final,
     version_tracked_packages
   )
   before_update_path <- file.path(
@@ -4869,8 +5292,19 @@ if (isTRUE(UPDATE_PIPELINE_PACKAGES)) {
     )
   }
 
-  update_pipeline_packages(cran_packages, bioc_packages)
-  install_missing_packages(cran_packages, bioc_packages)
+  log_message("WARNING", "Package maintenance mode is enabled.")
+  log_message("INFO", "Updating only the packages used directly by this SOP: ",
+              paste(c(cran_packages, bioc_packages), collapse = ", "))
+  dependency_state <- bootstrap_dependencies_clean(
+    cran = cran_packages,
+    bioc = bioc_packages,
+    bootstrap = bootstrap_packages,
+    engine_path = dependency_engine_path,
+    update = TRUE,
+    library_paths = dependency_context$library_paths,
+    install_library = dependency_context$user_library,
+    logger_fn = log_message
+  )
 }
 
 suppressPackageStartupMessages({
@@ -4960,7 +5394,10 @@ if (!gsm_header_geoquery_api_available) {
   )
 }
 
-package_versions <- get_package_versions(version_tracked_packages)
+package_versions <- dependency_versions_from_probe(
+  dependency_state$final,
+  version_tracked_packages
+)
 if (isTRUE(UPDATE_PIPELINE_PACKAGES)) {
   utils::write.table(
     package_versions,

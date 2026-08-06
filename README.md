@@ -10,9 +10,9 @@ The current development identity is SOP-GEO-001 v0.8.0. Its candidate engine,
 This identity is not a formal release, frozen RC, tag, or published asset.
 
 - `VERSION` records `0.8.0`.
-- The candidate engine is 13,695 lines with SHA-256
-  `93cf404c092d8c4a8f239804a7e94b1cc8f651e409c319a50e772c07e56dcb9f`.
-- The five required offline suites pass `234/234`: 88 engine, 37 launcher, and
+- The candidate engine is 14,132 lines with SHA-256
+  `7ea88f1c86b981df875ac2ff2cae643bcb4339f0f4876de39ccd902d414ed071`.
+- The five required offline suites pass `236/236`: 90 engine, 37 launcher, and
   109 installation/packaging contracts.
 - The independent historical identity gate passes `12/12` through annotated
   v0.7.1.
@@ -66,6 +66,12 @@ Analysis runs emit coarse, unnumbered `[STAGE]` boundaries on stderr before
 long operations and flush them immediately. Final `SUCCESS`,
 `STOPPED_FOR_REVIEW`, and failure outcomes and their exit statuses are
 unchanged; the stages do not claim a percentage or estimated completion time.
+
+Mandatory package availability, installation and final loadability are handled
+in clean child processes using the same R executable, HOME and user-library
+precedence as the analysis. The production process loads analysis namespaces
+only after fresh-process validation, so a dependency upgraded during bootstrap
+cannot leave a stale pre-install namespace active for acquisition.
 
 Installation, uninstallation, bundle verification, maintainer build usage, and
 platform limits are in the [local CLI guide](docs/local_cli_guide.md). Fixed

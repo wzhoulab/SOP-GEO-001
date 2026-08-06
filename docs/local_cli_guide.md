@@ -53,7 +53,7 @@ archive SHA-256 file. It does not commit, tag, push or contact GitHub.
 ## Source verification versus release installation
 
 An exported repository source snapshot may contain implementation, docs and
-tests and can run the required `234/234` offline suite. It is not a frozen
+tests and can run the required `236/236` offline suite. It is not a frozen
 six-file release asset. The independent `12/12` historical identity gate
 requires the authoritative repository containing the fixed annotated tags and
 their Git objects.
@@ -74,6 +74,13 @@ step uses `sudo`, installs R or R packages, changes a shell profile or accesses
 the network. Analysis runs still require external access to GEO/NCBI. The fixed
 annotation bundle may also be acquired when controlled reference installation
 is required.
+
+At analysis startup, mandatory package probing, installation and final
+loadability validation run in clean child processes using the same R executable,
+HOME and user-library precedence as the analysis. Missing packages may therefore
+require repository access at that time; package installation is not part of the
+shell installer. A failed child-process validation remains a technical
+environment failure and does not proceed to GEO acquisition.
 
 ## Install
 

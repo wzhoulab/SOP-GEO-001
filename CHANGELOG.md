@@ -37,10 +37,17 @@ All notable repository-governance and pipeline changes will be documented here.
   implementation. Package and namespace-load failures now retain the existing
   technical `FAILED / ENVIRONMENT_SETUP / ENVIRONMENT_FAILURE` contract across
   acquisition catch boundaries instead of becoming scientific review stops.
+- Moved dependency probing, installation and final namespace validation to
+  structured child processes using the same R, HOME and library precedence.
+  The production process no longer loads pre-install namespaces, so installing
+  a package such as `rvest` together with a newer dependency such as `xml2`
+  cannot leave acquisition bound to the older in-memory namespace. Original
+  namespace condition classes, messages, package paths and versions remain
+  available to technical failure diagnostics.
 - The formal v0.7.1 tag, Release, engine SHA-256, historical identity gate and
   published assets remain unchanged. No formal v0.8.0 RC or release is claimed
   by this development entry.
-- Passed all five current offline suites, `234/234`: 88 engine, 37 launcher,
+- Passed all five current offline suites, `236/236`: 90 engine, 37 launcher,
   and 109 installation/packaging contracts. The independent historical
   identity gate remains `12/12` through v0.7.1.
 

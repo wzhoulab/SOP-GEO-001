@@ -19,12 +19,12 @@ The runner targets `SOP_GEO_001_v0.8.0.R` and executes these suites in order:
 | Suite | Command | Contracts |
 | --- | --- | ---: |
 | Scientific and reporting | `bash tests/run_current_scientific_reporting_tests.sh` | 25 |
-| Engineering | `bash tests/run_current_engineering_contract_tests.sh` | 44 |
+| Engineering | `bash tests/run_current_engineering_contract_tests.sh` | 46 |
 | Machine record | `bash tests/run_current_machine_record_tests.sh` | 19 |
 | Launcher | `bash tests/run_current_launcher_contract_tests.sh` | 37 |
 | Installation and packaging | `bash tests/run_current_installation_contract_tests.sh` | 109 |
 
-The required development-branch total is `234/234`. The runner does not
+The required development-branch total is `236/236`. The runner does not
 validate historical tag identity, access the network, install packages, or run
 a real GEO accession. Current-suite entry points resolve the project root from
 their own paths and do not require `.git` metadata.
@@ -46,7 +46,7 @@ and current human reporting contracts.
 bash tests/run_current_engineering_contract_tests.sh
 ```
 
-This 44-case suite covers source-safe CLI behavior, structured-result
+This 46-case suite covers source-safe CLI behavior, structured-result
 diagnostics and process exits, stage reporting (including temporal stderr
 visibility during redirected direct and launcher runs), fixed-home output and
 Doctor lookup, snapshot hygiene, bounded requests and downloads, source
@@ -54,7 +54,11 @@ inventory and selection safety, retained source files, review finalization,
 and the failure/publication lifecycle. It also verifies that direct namespace
 calls are declared dependencies, missing mandatory packages retain technical
 failure records, and acquisition catches do not convert dependency failures to
-scientific review. It owns the stable `--help` contract.
+scientific review. Local package fixtures reproduce an old-loaded/new-installed
+dependency conflict and verify clean-process probing, installation orchestration,
+fresh validation, environment/library inheritance and original namespace
+diagnostics without changing the test machine's R libraries. It owns the stable
+`--help` contract.
 
 ## Machine-record contracts
 
@@ -116,6 +120,6 @@ never sources or executes a historical production script, installs packages,
 accesses the network, or runs real GEO data.
 
 The historical `12/12` gate is separate from the required development-branch
-`234/234` suite. The formal v0.7.1 release record remains `150/150`. An exported
+`236/236` suite. The formal v0.7.1 release record remains `150/150`. An exported
 implementation snapshot intentionally lacks Git tag and object history, so
 historical identity verification must run in the authoritative repository.
