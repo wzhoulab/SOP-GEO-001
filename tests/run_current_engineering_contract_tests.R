@@ -13,12 +13,12 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE_NAME <- "SOP_GEO_001_v0.8.0.R"
+CANDIDATE_NAME <- "SOP_GEO_001_v0.8.1.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
-EXPECTED_VERSION <- "0.8.0"
+EXPECTED_VERSION <- "0.8.1"
 EXPECTED_LINE_COUNT <- 14775L
 EXPECTED_SHA256 <-
-  "169404417954eaff2c4cb247d6e9da9e15ed2650c07129bba9f39957fa13de07"
+  "0bba986918ddff00100c08952442a42f4de2340b82d3c7132805a1adcc9d68be"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -749,7 +749,7 @@ run_test("stage output is readable before a redirected delayed process exits", f
 
   launcher_home <- file.path(probe_root, "launcher-home")
   installed_engine <- file.path(
-    launcher_home, ".local", "share", "SOP-GEO-001", "releases", "0.8.0",
+    launcher_home, ".local", "share", "SOP-GEO-001", "releases", "0.8.1",
     CANDIDATE_NAME
   )
   dir.create(dirname(installed_engine), recursive = TRUE)

@@ -2,7 +2,42 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
-## 0.8.0-dev - macOS installation portability and deletion safety
+## 0.8.1 - Metadata and governance correction
+
+- Corrected post-v0.8.0 current-product metadata and synchronized `VERSION`,
+  the sole root engine, launcher, installer, uninstaller, release-bundle
+  builder, manifests, current tests, and release-facing documentation to the
+  v0.8.1 source identity.
+- Added a local formal-release metadata consistency gate. It verifies internal
+  source, packaging, documentation, test, and historical-manifest consistency;
+  it does not claim or verify an annotated tag, GitHub Release, or published
+  Release asset.
+- Extended immutable historical release identity coverage from `12/12` through
+  v0.7.1 to `13/13` through formal v0.8.0. The current-source contract covers
+  every formal release before v0.8.1 and does not pre-register a v0.8.1 tag.
+- Renamed the current engine to `SOP_GEO_001_v0.8.1.R` and changed only its
+  version/header/current-filename metadata. Scientific decision logic,
+  acquisition, mapping, collapse, classification, bootstrap behavior, route
+  eligibility, terminal states, and output semantics are unchanged.
+- Formal v0.8.1 identity is not inferred from these source edits. It can be
+  established only by the separately authorized formal merge, annotated tag,
+  GitHub Release, and Release-asset readback.
+
+## 0.8.0 - Internal Stable Production Release
+
+- Released from normal merge commit
+  `a0dcbc2c9f054a1b5df8bb8eb973857d0fe45fe0` with release tree
+  `7b8e0606a3bc011d0531bd38ca6d53a6129b74da` under immutable annotated tag
+  object `ad858ee11b9d91238fe8495b709a91b46e732e6d` (`v0.8.0`) and published the
+  formal [GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.8.0).
+- Established `SOP_GEO_001_v0.8.0.R` as the formal executable: 14,775 lines,
+  SHA-256
+  `169404417954eaff2c4cb247d6e9da9e15ed2650c07129bba9f39957fa13de07`.
+- Published the 129,199-byte formal archive with SHA-256
+  `5c8768793d0949a45916e3c9e4eea5b7348a5d35461be70163112eb9b0395a88`.
+- The frozen release passed the WSL current offline gate `238/238`, the
+  pre-registration historical gate `12/12`, macOS Apple Silicon host and
+  x86_64 R cold-start validation, and one approved GSE325374 production run.
 
 - Added Bash 3.2-compatible `sha256sum`/`shasum -a 256` selection and explicit
   command preflight to the fixed v0.8.0-layout installer and uninstaller.
@@ -58,8 +93,7 @@ All notable repository-governance and pipeline changes will be documented here.
   vocabulary without replacing the original condition; retained diagnostics
   preserve its class, call and message.
 - The formal v0.7.1 tag, Release, engine SHA-256, historical identity gate and
-  published assets remain unchanged. No formal v0.8.0 RC or release is claimed
-  by this development entry.
+  published assets remain unchanged.
 - Passed all five current offline suites, `238/238`: 92 engine, 37 launcher,
   and 109 installation/packaging contracts. The independent historical
   identity gate remains `12/12` through v0.7.1.

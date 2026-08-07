@@ -1,62 +1,74 @@
 # Local CLI guide
 
-This guide describes the SOP-GEO-001 v0.8.0 development-candidate command-line
-distribution for WSL2, ordinary Linux, and macOS Bash. It is not a formal
-release or frozen RC asset. Native Windows CMD/PowerShell remains outside the
-current platform contract.
+This guide describes the SOP-GEO-001 v0.8.1 current-source command-line
+distribution for WSL2, ordinary Linux, and macOS Bash. A source-built archive
+has only local validation identity. Formal release identity is established
+separately by the corresponding formal merge, annotated tag, GitHub Release,
+and asset readback. Native Windows CMD/PowerShell remains outside the current
+platform contract.
 
-## NOT-FOR-RELEASE candidate bundle
+## Current source bundle
 
 The release builder creates this user-facing directory and matching `.tar.gz`
 asset:
 
 ```text
-SOP-GEO-001-v0.8.0/
+SOP-GEO-001-v0.8.1/
 ├── install.sh
 ├── uninstall.sh
 ├── bin/
 │   └── SOP-GEO-001
 ├── engine/
-│   └── SOP_GEO_001_v0.8.0.R
+│   └── SOP_GEO_001_v0.8.1.R
 ├── SHA256SUMS
 └── RELEASE_MANIFEST.json
 ```
 
-No formal v0.8.0 distribution source has been published. The latest formal
-distribution remains the historical
-[v0.7.1 GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.1);
-it must not be treated as a source for the v0.8.0 candidate.
+The latest established formal distribution is the immutable
+[v0.8.0 GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.8.0).
+It remains the source for its own published assets and must not be relabeled or
+rebuilt as v0.8.1.
 
 Place the archive and its external `.sha256` file in the same directory, then
 verify before extraction:
 
 ```bash
-sha256sum -c SOP-GEO-001-v0.8.0.tar.gz.sha256
-tar -xzf SOP-GEO-001-v0.8.0.tar.gz
-cd SOP-GEO-001-v0.8.0
+sha256sum -c SOP-GEO-001-v0.8.1.tar.gz.sha256
+tar -xzf SOP-GEO-001-v0.8.1.tar.gz
+cd SOP-GEO-001-v0.8.1
 sha256sum -c SHA256SUMS
 ```
 
 On macOS, use `shasum -a 256 -c` in place of `sha256sum -c`.
 
-Repository maintainers can build a candidate asset offline with:
+Repository maintainers can build a source-validation asset offline with:
 
 ```bash
 bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY
 ```
 
-The builder refuses existing outputs, verifies the approved current v0.8.0
+The builder refuses existing outputs, verifies the fixed current v0.8.1
 engine identity, renders the launcher from `VERSION` and the engine-owned
 `CLI_USAGE`, emits an internally checksummed bundle and writes a separate
 archive SHA-256 file. It does not commit, tag, push or contact GitHub.
 
+Run the local formal-release metadata consistency gate with:
+
+```bash
+bash tests/run_current_metadata_consistency_tests.sh
+```
+
+This gate proves internal source, packaging, documentation, test, and
+historical-manifest consistency. It does not prove an annotated tag, GitHub Release, or published Release asset; those identities belong to a separate
+post-release readback gate.
+
 ## Source verification versus release installation
 
 An exported repository source snapshot may contain implementation, docs and
-tests and can run the required `238/238` offline suite. It is not a frozen
-six-file release asset. The independent `12/12` historical identity gate
-requires the authoritative repository containing the fixed annotated tags and
-their Git objects.
+tests and can run the required offline suite. It is distinct from the
+checksummed six-file release bundle. The independent `13/13` historical
+identity gate requires the authoritative repository containing the fixed
+annotated tags and their Git objects.
 
 The release bundle contains only the six files above. It does not contain Git
 history or repository tests; verify it with the external archive checksum and
@@ -108,8 +120,8 @@ The installed layout is:
 ```text
 ~/.local/bin/SOP-GEO-001
 ~/.local/share/SOP-GEO-001/
-├── releases/0.8.0/
-│   └── SOP_GEO_001_v0.8.0.R
+├── releases/0.8.1/
+│   └── SOP_GEO_001_v0.8.1.R
 ├── uninstall.sh
 └── INSTALL_MANIFEST.json
 ```

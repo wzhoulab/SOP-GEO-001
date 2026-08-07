@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 
-# Safe user-space uninstaller for SOP-GEO-001 0.8.0. Paths are fixed by
+# Safe user-space uninstaller for SOP-GEO-001 0.8.1. Paths are fixed by
 # this script; the manifest supplies identities but never arbitrary deletion
 # targets. Analysis data, R and other software are outside this script's scope.
 
 set -uo pipefail
 
 product='SOP-GEO-001'
-version='0.8.0'
+version='0.8.1'
 installed_launcher_relative='.local/bin/SOP-GEO-001'
-installed_engine_relative='.local/share/SOP-GEO-001/releases/0.8.0/SOP_GEO_001_v0.8.0.R'
+installed_engine_relative='.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R'
 installed_uninstaller_relative='.local/share/SOP-GEO-001/uninstall.sh'
 installed_manifest_relative='.local/share/SOP-GEO-001/INSTALL_MANIFEST.json'
 
@@ -63,7 +63,7 @@ launcher="$HOME/$installed_launcher_relative"
 engine="$HOME/$installed_engine_relative"
 installed_uninstaller="$HOME/$installed_uninstaller_relative"
 manifest="$HOME/$installed_manifest_relative"
-release_dir="$HOME/.local/share/SOP-GEO-001/releases/0.8.0"
+release_dir="$HOME/.local/share/SOP-GEO-001/releases/0.8.1"
 releases_dir="$HOME/.local/share/SOP-GEO-001/releases"
 product_root="$HOME/.local/share/SOP-GEO-001"
 
@@ -114,7 +114,7 @@ validate_installation_paths
 # valid manifest and is treated as an unknown or incomplete state.
 if [[ ! -e $launcher && ! -L $launcher &&
       ! -e $product_root && ! -L $product_root ]]; then
-  printf 'SUCCESS: SOP-GEO-001 0.8.0 is already uninstalled.\n'
+  printf 'SUCCESS: SOP-GEO-001 0.8.1 is already uninstalled.\n'
   exit 0
 fi
 
@@ -195,10 +195,10 @@ verify_installation_state() {
 
   require_manifest_value schema_version 'sop-geo-001-install-manifest-v1'
   require_manifest_value product 'SOP-GEO-001'
-  require_manifest_value version '0.8.0'
+  require_manifest_value version '0.8.1'
   require_manifest_value install_scope 'user'
   require_manifest_value launcher_path '.local/bin/SOP-GEO-001'
-  require_manifest_value engine_path '.local/share/SOP-GEO-001/releases/0.8.0/SOP_GEO_001_v0.8.0.R'
+  require_manifest_value engine_path '.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R'
   require_manifest_value uninstaller_path '.local/share/SOP-GEO-001/uninstall.sh'
 
   launcher_sha=$(manifest_value launcher_sha256) || \
@@ -224,7 +224,7 @@ verify_installation_state() {
 # copy can recover a partially damaged installation.
 verify_installation_state
 
-printf 'This will uninstall SOP-GEO-001 v0.8.0.\n' >&2
+printf 'This will uninstall SOP-GEO-001 v0.8.1.\n' >&2
 printf 'Analysis data under ~/Lab_Project will not be removed.\n' >&2
 printf 'Continue? [y/N] ' >&2
 answer=''
@@ -302,4 +302,4 @@ cleanup_known_directory "$release_dir"
 cleanup_known_directory "$releases_dir"
 cleanup_known_directory "$product_root"
 
-printf 'SUCCESS: SOP-GEO-001 0.8.0 uninstalled.\n'
+printf 'SUCCESS: SOP-GEO-001 0.8.1 uninstalled.\n'

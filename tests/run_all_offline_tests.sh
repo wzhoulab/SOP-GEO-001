@@ -18,6 +18,7 @@ cd "$repo_root" || {
   exit 1
 }
 
+bash tests/run_current_metadata_consistency_tests.sh || exit $?
 bash tests/run_current_scientific_reporting_tests.sh || exit $?
 bash tests/run_current_engineering_contract_tests.sh || exit $?
 bash tests/run_current_machine_record_tests.sh || exit $?

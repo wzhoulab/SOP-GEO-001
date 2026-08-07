@@ -4,7 +4,8 @@
 
 This is the current PI-approved annotation scientific contract. It was first
 established for v0.6.0, retained by the formal v0.7.1 release, and carried
-unchanged by the v0.8.0 candidate. Its contract identifiers are:
+unchanged through formal v0.8.0 and the v0.8.1 source. Its contract identifiers
+are:
 
 ```text
 annotation_schema_version: annotation_contract_v1

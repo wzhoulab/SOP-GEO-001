@@ -1,28 +1,30 @@
 # SOP-GEO-001 installation contract v1
 
-This contract records the fixed v0.8.0 candidate user-level installation
-layout and its program-file lifecycle for WSL/Linux and macOS Bash. It is a
-development contract, not a formal release or frozen RC claim. Formal v0.7.1
+This contract records the fixed v0.8.1 current-source user-level installation
+layout and its program-file lifecycle for WSL/Linux and macOS Bash. Source,
+packaging, and documentation consistency does not establish remote release
+identity; a formal version is established separately by its formal merge,
+annotated tag, GitHub Release, and asset readback. Formal v0.8.0 and earlier
 release records and assets remain immutable. Neither identity alters or
 interprets scientific input, results, terminal states, reports, or the machine
 schema.
 
 ## Release inventory and fixed identities
 
-The candidate bundle contains exactly six user-facing files:
+The current source bundle contains exactly six user-facing files:
 
 ```text
-SOP-GEO-001-v0.8.0/
+SOP-GEO-001-v0.8.1/
 ├── install.sh
 ├── uninstall.sh
 ├── bin/SOP-GEO-001
-├── engine/SOP_GEO_001_v0.8.0.R
+├── engine/SOP_GEO_001_v0.8.1.R
 ├── SHA256SUMS
 └── RELEASE_MANIFEST.json
 ```
 
-- The candidate is built from one approved launcher and the fixed current
-  v0.8.0 R engine; runtime version discovery is prohibited.
+- The bundle is built from one fixed launcher and the fixed current v0.8.1 R
+  engine; runtime version discovery is prohibited.
 - `SHA256SUMS` and `RELEASE_MANIFEST.json` bind the payload identities. The
   `.tar.gz` asset has a separate SHA-256 file for download verification.
 - `INSTALL_MANIFEST.json` records a fixed schema version, product/version,
@@ -79,18 +81,19 @@ directory. It never removes the shared `~/.local/bin`, `~/.local/share`,
 
 ## Version and platform boundary
 
-The current product version is `0.8.0`, and the approved candidate launcher
+The current product version is `0.8.1`, and the fixed current launcher
 targets exactly:
 
 ```text
-~/.local/share/SOP-GEO-001/releases/0.8.0/SOP_GEO_001_v0.8.0.R
+~/.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R
 ```
 
-The candidate manifest identifies WSL/Linux and macOS Bash. Native macOS
-evidence remains development/pre-release evidence until a later release gate;
-it does not rewrite the formal v0.7.1 WSL/Linux contract. Native Windows
-shells, bundled R runtimes, automatic update, upgrade, rollback, and
-private-GitHub authentication remain outside this contract.
+The manifest identifies WSL/Linux and macOS Bash. Formal v0.8.0 retains its
+Apple Silicon host and x86_64 R cold-start evidence. Native arm64 R validation
+remains a later v0.8 exit requirement and is not part of this metadata
+correction. Native Windows shells, bundled R runtimes, automatic update,
+upgrade, rollback, and private-GitHub authentication remain outside this
+contract.
 
 The installed launcher handles only exact single-argument `--help` and
 `--version` before HOME, engine, and Rscript checks. Those static commands do
