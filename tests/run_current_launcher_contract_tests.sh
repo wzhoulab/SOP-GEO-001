@@ -31,6 +31,9 @@ if [[ ${0##*/} == 'Rscript' ]]; then
 fi
 
 if [[ ${0##*/} == 'uninstall.sh' ]]; then
+  if [[ -n ${FAKE_UNINSTALL_CALLED_FILE:-} ]]; then
+    printf 'called\n' > "$FAKE_UNINSTALL_CALLED_FILE"
+  fi
   if [[ -n ${FAKE_UNINSTALL_CWD_FILE:-} ]]; then
     pwd > "$FAKE_UNINSTALL_CWD_FILE"
   fi
@@ -60,9 +63,9 @@ repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd) || {
 }
 
 launcher="$repo_root/bin/SOP-GEO-001"
-engine_relative='.local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R'
-engine_display='~/.local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R'
-engine_source="$repo_root/SOP_GEO_001_v0.7.1.R"
+engine_relative='.local/share/SOP-GEO-001/releases/0.8.0/SOP_GEO_001_v0.8.0.R'
+engine_display='~/.local/share/SOP-GEO-001/releases/0.8.0/SOP_GEO_001_v0.8.0.R'
+engine_source="$repo_root/SOP_GEO_001_v0.8.0.R"
 
 test_root=$(mktemp -d "${TMPDIR:-/tmp}/sop-geo-001-launcher-tests.XXXXXX") || {
   printf 'ERROR: could not create the launcher-test workspace\n' >&2
@@ -298,7 +301,7 @@ test_path_smoke() {
   chmod 755 "$installed_bin/SOP-GEO-001"
   ln -s -- "$fake_bin/Rscript" "$installed_bin/Rscript"
   ln -s -- "$(command -v bash)" "$installed_bin/bash"
-  printf 'SOP-GEO-001 0.7.1\n' > "$expected"
+  printf 'SOP-GEO-001 0.8.0\n' > "$expected"
 
   (
     cd "$case_dir" || exit 98
@@ -327,7 +330,7 @@ test_static_fast_path_bypasses_failing_rscript() {
   expected="$case_dir/expected"
   prepare_home "$home_dir" "$fake_bin"
   if [[ $option == '--version' ]]; then
-    printf 'SOP-GEO-001 0.7.1\n' > "$expected"
+    printf 'SOP-GEO-001 0.8.0\n' > "$expected"
   else
     cp -- "$help_expected" "$expected"
   fi
@@ -360,7 +363,7 @@ test_static_fast_path_without_rscript() {
   mkdir -p -- "$home_dir" "$no_r_bin"
   ln -s -- "$(command -v bash)" "$no_r_bin/bash"
   if [[ $option == '--version' ]]; then
-    printf 'SOP-GEO-001 0.7.1\n' > "$expected"
+    printf 'SOP-GEO-001 0.8.0\n' > "$expected"
   else
     cp -- "$help_expected" "$expected"
   fi
@@ -591,6 +594,33 @@ test_exact_uninstall_routing() {
   assert_empty "$stderr_file"
 }
 
+test_uninstaller_symlink_is_rejected() {
+  local case_dir home_dir fake_bin uninstaller outside called stdout_file stderr_file status
+  case_dir=$(new_case_dir uninstall-symlink)
+  home_dir="$case_dir/home"
+  fake_bin="$case_dir/bin"
+  uninstaller="$home_dir/.local/share/SOP-GEO-001/uninstall.sh"
+  outside="$case_dir/outside-uninstaller"
+  called="$case_dir/uninstaller.called"
+  stdout_file="$case_dir/stdout"
+  stderr_file="$case_dir/stderr"
+  mkdir -p -- "$(dirname -- "$uninstaller")" "$fake_bin"
+  cp -- "$repo_root/tests/run_current_launcher_contract_tests.sh" "$outside"
+  chmod 755 "$outside"
+  ln -s -- "$outside" "$uninstaller"
+  ln -s -- "$(command -v bash)" "$fake_bin/bash"
+
+  env HOME="$home_dir" PATH="$fake_bin" FAKE_UNINSTALL_CALLED_FILE="$called" \
+    "$launcher" --uninstall > "$stdout_file" 2> "$stderr_file"
+  status=$?
+
+  assert_status 126 "$status" || return 1
+  assert_empty "$stdout_file" || return 1
+  [[ ! -e $called ]] || fail_with 'launcher followed and executed the installed uninstaller symlink' || return 1
+  grep -Fq 'ERROR: installed SOP-GEO-001 uninstaller is unusable:' "$stderr_file" || \
+    fail_with 'launcher did not report the symlinked uninstaller as unusable'
+}
+
 test_nonexact_uninstall_is_forwarded() {
   local case_dir home_dir fake_bin args_file expected_args stdout_file stderr_file status
   case_dir=$(new_case_dir uninstall-not-exact)
@@ -700,6 +730,7 @@ record_case 'unset HOME fails before runtime bootstrap' test_home_unset
 record_case 'empty HOME fails before runtime bootstrap' test_home_empty
 record_case 'an inaccessible HOME fails with exit 2' test_home_invalid
 record_case 'exact single --uninstall bypasses engine and Rscript' test_exact_uninstall_routing
+record_case 'exact --uninstall rejects an installed uninstaller symlink' test_uninstaller_symlink_is_rejected
 record_case 'nonexact --uninstall input is forwarded to the engine' test_nonexact_uninstall_is_forwarded
 
 record_case 'direct parity: synthetic GSE SUCCESS' test_parity_case success 0 \

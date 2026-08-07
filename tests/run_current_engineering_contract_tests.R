@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 
-# Long-term current-release CLI, repository, acquisition and failure contracts.
+# Long-term current-product CLI, repository, acquisition and failure contracts.
 # All external operations are injected local fakes. No real GEO or network call.
 
 script_arg <- grep("^--file=", commandArgs(FALSE), value = TRUE)
@@ -13,12 +13,12 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE_NAME <- "SOP_GEO_001_v0.7.1.R"
+CANDIDATE_NAME <- "SOP_GEO_001_v0.8.0.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
-EXPECTED_VERSION <- "0.7.1"
-EXPECTED_LINE_COUNT <- 13553L
+EXPECTED_VERSION <- "0.8.0"
+EXPECTED_LINE_COUNT <- 14775L
 EXPECTED_SHA256 <-
-  "7473fbb1f903ccca570832f8584189d54d1be7caa5e3b1dd0ef44b823e48d42b"
+  "169404417954eaff2c4cb247d6e9da9e15ed2650c07129bba9f39957fa13de07"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -190,6 +190,87 @@ sha256_path <- function(path) {
   strsplit(output[[1L]], "[[:space:]]+")[[1L]][[1L]]
 }
 
+with_controlled_checksum_path <- function(bin_dir, artifact_path, fn) {
+  old_path <- Sys.getenv("PATH", unset = NA_character_)
+  old_artifact <- Sys.getenv(
+    "SOP_GEO_TEST_CHECKSUM_PATH", unset = NA_character_
+  )
+  on.exit({
+    if (is.na(old_path)) Sys.unsetenv("PATH") else Sys.setenv(PATH = old_path)
+    if (is.na(old_artifact)) {
+      Sys.unsetenv("SOP_GEO_TEST_CHECKSUM_PATH")
+    } else {
+      Sys.setenv(SOP_GEO_TEST_CHECKSUM_PATH = old_artifact)
+    }
+  }, add = TRUE)
+  Sys.setenv(
+    PATH = bin_dir,
+    SOP_GEO_TEST_CHECKSUM_PATH = artifact_path
+  )
+  fn()
+}
+
+write_checksum_shim <- function(
+    bin_dir, backend, mode, digest = NULL, marker_path = NULL) {
+  backend <- match.arg(backend, c("sha256sum", "shasum"))
+  mode <- match.arg(
+    mode, c("success", "failure", "empty", "invalid", "multiline")
+  )
+  dir.create(bin_dir, recursive = TRUE, showWarnings = FALSE)
+  shim_path <- file.path(bin_dir, backend)
+  argument_check <- if (identical(backend, "sha256sum")) {
+    paste0(
+      'if [ "$#" -ne 1 ] || [ "$1" != ',
+      '"$SOP_GEO_TEST_CHECKSUM_PATH" ]; then exit 41; fi'
+    )
+  } else {
+    paste0(
+      'if [ "$#" -ne 3 ] || [ "$1" != "-a" ] || ',
+      '[ "$2" != "256" ] || [ "$3" != ',
+      '"$SOP_GEO_TEST_CHECKSUM_PATH" ]; then exit 42; fi'
+    )
+  }
+  artifact_argument <- if (identical(backend, "sha256sum")) {
+    '"$1"'
+  } else {
+    '"$3"'
+  }
+  marker_line <- if (!is.null(marker_path)) {
+    sprintf("printf 'called\\n' > %s", shQuote(marker_path))
+  } else {
+    character()
+  }
+  result <- switch(
+    mode,
+    success = sprintf(
+      "printf '%%s  %%s\\n' '%s' %s", digest, artifact_argument
+    ),
+    failure = c(
+      "printf '%s\\n' 'synthetic checksum backend failure' >&2",
+      "exit 23"
+    ),
+    empty = "exit 0",
+    invalid = sprintf(
+      "printf '%%s  %%s\\n' 'not-a-sha256' %s", artifact_argument
+    ),
+    multiline = c(
+      sprintf(
+        "printf '%%s  %%s\\n' '%s' %s",
+        paste(rep("0", 64L), collapse = ""), artifact_argument
+      ),
+      sprintf(
+        "printf '%%s  %%s\\n' '%s' %s",
+        paste(rep("1", 64L), collapse = ""), artifact_argument
+      )
+    )
+  )
+  writeLines(
+    c("#!/bin/sh", argument_check, marker_line, result), shim_path
+  )
+  Sys.chmod(shim_path, mode = "0755")
+  shim_path
+}
+
 REFERENCE_CANONICAL <- api$ANNOTATION_REFERENCE_CANONICAL_FILES
 REFERENCE_FIXTURE_ROOT <- file.path(
   "tests", "fixtures", "annotation_reference"
@@ -297,11 +378,11 @@ copy_bundle_downloader <- function(bundle_path, counter = NULL) {
   }
 }
 
-run_test("current formal release parses and sources without side effects", function() {
+run_test("current candidate parses and sources without side effects", function() {
   parsed_candidate <- parse(CANDIDATE)
   expect_true(
     length(parsed_candidate) > 0L,
-    "Current formal release parsed to no expressions."
+    "Current candidate parsed to no expressions."
   )
   expect_identical(source_output, character(), "Sourcing wrote stdout.")
   expect_identical(source_messages, character(), "Sourcing wrote messages.")
@@ -313,20 +394,20 @@ run_test("current formal release parses and sources without side effects", funct
   )
   expect_identical(
     length(readLines(CANDIDATE, warn = FALSE)), EXPECTED_LINE_COUNT,
-    "Formal release line count changed."
+    "Current candidate line count changed."
   )
   expect_identical(
     sha256_path(CANDIDATE), EXPECTED_SHA256,
-    "Formal release SHA-256 changed."
+    "Current candidate SHA-256 changed."
   )
   repository_version <- readLines("VERSION", warn = FALSE)
   expect_identical(
     repository_version, EXPECTED_VERSION,
-    "VERSION does not match the formal release."
+    "VERSION does not match the current candidate."
   )
   expect_true(
     !grepl("-dev", api$PIPELINE_VERSION, fixed = TRUE),
-    "Formal release retains a development runtime suffix."
+    "Current candidate retains a development runtime suffix."
   )
   collect_paste0_calls <- function(node) {
     if (!is.call(node) && !is.expression(node) && !is.pairlist(node)) {
@@ -439,9 +520,255 @@ run_test("stage logger mirrors one unnumbered stage to the run log and stderr", 
   )
 })
 
+run_test("stage output is readable before a redirected delayed process exits", function() {
+  probe_root <- tempfile("current_stage_temporal_")
+  dir.create(probe_root)
+  on.exit(unlink(probe_root, recursive = TRUE, force = TRUE), add = TRUE)
+
+  probe_script <- file.path(probe_root, "progress_probe.R")
+  writeLines(
+    c(
+      'engine_path <- Sys.getenv("SOP_GEO_PROGRESS_ENGINE")',
+      'probe_log_path <- Sys.getenv("SOP_GEO_PROGRESS_LOG")',
+      'running_path <- Sys.getenv("SOP_GEO_PROGRESS_RUNNING")',
+      'api <- new.env(parent = globalenv())',
+      'sys.source(engine_path, envir = api)',
+      'expressions <- as.list(body(api$main))[-1L]',
+      'stage_assignments <- Filter(function(expr) {',
+      '  is.call(expr) && identical(expr[[1L]], as.name("<-")) &&',
+      '    identical(as.character(expr[[2L]]), "log_stage")',
+      '}, expressions)',
+      'console_assignments <- Filter(function(expr) {',
+      '  is.call(expr) && identical(expr[[1L]], as.name("<-")) &&',
+      '    identical(as.character(expr[[2L]]), "console_stderr") &&',
+      '    any(grepl("/dev/stderr", deparse(expr), fixed = TRUE))',
+      '}, expressions)',
+      'if (length(stage_assignments) != 1L || length(console_assignments) != 1L) {',
+      '  stop("Could not resolve the production stage-output expressions.")',
+      '}',
+      'probe <- new.env(parent = environment(api$main))',
+      'eval(console_assignments[[1L]], envir = probe)',
+      'probe$log_con <- file(probe_log_path, open = "wt")',
+      'output_sunk <- FALSE',
+      'message_sunk <- FALSE',
+      'cleanup <- function() {',
+      '  if (isTRUE(message_sunk)) {',
+      '    try(sink(type = "message"), silent = TRUE)',
+      '    message_sunk <<- FALSE',
+      '  }',
+      '  if (isTRUE(output_sunk)) {',
+      '    try(sink(type = "output"), silent = TRUE)',
+      '    output_sunk <<- FALSE',
+      '  }',
+      '  try(close(probe$log_con), silent = TRUE)',
+      '  try(close(probe$console_stderr), silent = TRUE)',
+      '}',
+      'on.exit(cleanup(), add = TRUE)',
+      'sink(probe$log_con, type = "output", split = TRUE)',
+      'output_sunk <- TRUE',
+      'sink(probe$log_con, type = "message", append = TRUE)',
+      'message_sunk <- TRUE',
+      'probe$log_message <- function(level = "INFO", ...) {',
+      '  message(sprintf("[PROBE] [%s] %s", level, paste0(..., collapse = "")))',
+      '}',
+      'eval(stage_assignments[[1L]], envir = probe)',
+      'writeLines("running", running_path)',
+      'on.exit(unlink(running_path, force = TRUE), add = TRUE)',
+      'probe$log_stage("Controlled delayed operation started.")',
+      'Sys.sleep(3)',
+      'cleanup()',
+      'unlink(running_path, force = TRUE)',
+      'writeLines("[SUCCESS] controlled probe", con = stdout(), useBytes = TRUE)',
+      'flush(stdout())'
+    ),
+    probe_script,
+    useBytes = TRUE
+  )
+
+  runner_script <- file.path(probe_root, "run_probe.sh")
+  writeLines(
+    c(
+      "#!/usr/bin/env bash",
+      "set -u",
+      'printf \'%s\\n\' "$$" > "$SOP_GEO_PROGRESS_WRAPPER_PID"',
+      '"$@" &',
+      "child_pid=$!",
+      'printf \'%s\\n\' "$child_pid" > "$SOP_GEO_PROGRESS_PID"',
+      "set +e",
+      'wait "$child_pid"',
+      "status=$?",
+      'printf \'%s\\n\' "$status" > "$SOP_GEO_PROGRESS_STATUS"',
+      'exit "$status"'
+    ),
+    runner_script,
+    useBytes = TRUE
+  )
+  Sys.chmod(runner_script, mode = "0755")
+
+  wait_until <- function(predicate, timeout_seconds, failure_message) {
+    deadline <- Sys.time() + timeout_seconds
+    while (!isTRUE(predicate()) && Sys.time() < deadline) Sys.sleep(0.05)
+    expect_true(predicate(), failure_message)
+  }
+  read_if_present <- function(path) {
+    if (!file.exists(path)) character() else readLines(path, warn = FALSE)
+  }
+  process_is_alive <- function(pid) {
+    isTRUE(tryCatch(tools::pskill(pid, signal = 0L), error = function(e) FALSE))
+  }
+  stop_process <- function(pid) {
+    if (!is.na(pid) && process_is_alive(pid)) {
+      try(tools::pskill(pid, signal = 15L), silent = TRUE)
+    }
+    invisible(NULL)
+  }
+
+  run_temporal_case <- function(case_name, command, arguments, home_dir) {
+    case_root <- file.path(probe_root, case_name)
+    dir.create(case_root, recursive = TRUE)
+    dir.create(home_dir, recursive = TRUE, showWarnings = FALSE)
+    stdout_path <- file.path(case_root, "stdout.txt")
+    stderr_path <- file.path(case_root, "stderr.txt")
+    log_path <- file.path(case_root, "run.log")
+    running_path <- file.path(case_root, "RUNNING")
+    child_pid_path <- file.path(case_root, "child.pid")
+    wrapper_pid_path <- file.path(case_root, "wrapper.pid")
+    status_path <- file.path(case_root, "status.txt")
+    child_pid <- NA_integer_
+    wrapper_pid <- NA_integer_
+    on.exit({
+      stop_process(child_pid)
+      stop_process(wrapper_pid)
+    }, add = TRUE)
+
+    environment_names <- c(
+      "HOME", "SOP_GEO_PROGRESS_ENGINE", "SOP_GEO_PROGRESS_LOG",
+      "SOP_GEO_PROGRESS_RUNNING", "SOP_GEO_PROGRESS_PID",
+      "SOP_GEO_PROGRESS_WRAPPER_PID", "SOP_GEO_PROGRESS_STATUS"
+    )
+    old_environment <- Sys.getenv(environment_names, unset = NA_character_)
+    on.exit({
+      for (index in seq_along(environment_names)) {
+        name <- environment_names[[index]]
+        value <- old_environment[[index]]
+        if (is.na(value)) {
+          Sys.unsetenv(name)
+        } else {
+          do.call(Sys.setenv, setNames(list(value), name))
+        }
+      }
+    }, add = TRUE)
+    do.call(
+      Sys.setenv,
+      list(
+        HOME = home_dir,
+        SOP_GEO_PROGRESS_ENGINE = CANDIDATE,
+        SOP_GEO_PROGRESS_LOG = log_path,
+        SOP_GEO_PROGRESS_RUNNING = running_path,
+        SOP_GEO_PROGRESS_PID = child_pid_path,
+        SOP_GEO_PROGRESS_WRAPPER_PID = wrapper_pid_path,
+        SOP_GEO_PROGRESS_STATUS = status_path
+      )
+    )
+
+    start_status <- system2(
+      runner_script,
+      c(shQuote(command), vapply(arguments, shQuote, character(1))),
+      stdout = stdout_path,
+      stderr = stderr_path,
+      wait = FALSE
+    )
+    expect_identical(start_status, 0L, paste0(case_name, " probe did not start."))
+    wait_until(
+      function() file.exists(child_pid_path) && file.exists(wrapper_pid_path),
+      3,
+      paste0(case_name, " probe did not publish process identifiers.")
+    )
+    child_pid <- as.integer(readLines(child_pid_path, warn = FALSE)[[1L]])
+    wrapper_pid <- as.integer(readLines(wrapper_pid_path, warn = FALSE)[[1L]])
+    stage_line <- "[STAGE] Controlled delayed operation started."
+    wait_until(
+      function() {
+        file.exists(running_path) && stage_line %in% read_if_present(stderr_path)
+      },
+      3,
+      paste0(case_name, " stage was not readable during the delayed operation.")
+    )
+    expect_true(
+      process_is_alive(child_pid),
+      paste0(case_name, " process exited before the stage observation.")
+    )
+    expect_true(
+      !any(grepl("SUCCESS", read_if_present(stdout_path), fixed = TRUE)),
+      paste0(case_name, " emitted SUCCESS before the delayed operation ended.")
+    )
+    expect_identical(
+      read_if_present(stderr_path), stage_line,
+      paste0(case_name, " stderr contained warnings or non-stage output.")
+    )
+    expect_true(
+      !any(grepl("[STAGE]", read_if_present(stdout_path), fixed = TRUE)),
+      paste0(case_name, " stage output polluted stdout.")
+    )
+
+    wait_until(
+      function() file.exists(status_path),
+      8,
+      paste0(case_name, " probe did not finish.")
+    )
+    expect_identical(
+      readLines(status_path, warn = FALSE), "0",
+      paste0(case_name, " final exit status changed.")
+    )
+    expect_identical(
+      read_if_present(stdout_path), "[SUCCESS] controlled probe",
+      paste0(case_name, " final stdout contract changed.")
+    )
+    expect_identical(
+      read_if_present(stderr_path), stage_line,
+      paste0(case_name, " final stderr contract changed.")
+    )
+    expect_true(
+      !file.exists(running_path),
+      paste0(case_name, " delayed-operation sentinel was not cleaned.")
+    )
+    expect_identical(
+      read_if_present(log_path),
+      "[PROBE] [INFO] [STAGE] Controlled delayed operation started.",
+      paste0(case_name, " run-log stage contract changed.")
+    )
+  }
+
+  direct_home <- file.path(probe_root, "direct-home")
+  run_temporal_case(
+    "direct",
+    file.path(R.home("bin"), "Rscript"),
+    c("--vanilla", probe_script),
+    direct_home
+  )
+
+  launcher_home <- file.path(probe_root, "launcher-home")
+  installed_engine <- file.path(
+    launcher_home, ".local", "share", "SOP-GEO-001", "releases", "0.8.0",
+    CANDIDATE_NAME
+  )
+  dir.create(dirname(installed_engine), recursive = TRUE)
+  expect_true(
+    file.copy(probe_script, installed_engine),
+    "Could not create the isolated launcher progress probe."
+  )
+  run_temporal_case(
+    "launcher",
+    file.path(repo_root, "bin", "SOP-GEO-001"),
+    "GSE900001",
+    launcher_home
+  )
+})
+
 run_test("coarse stage call sites follow the real successful control flow", function() {
   candidate_lines <- readLines(CANDIDATE, warn = FALSE)
   stage_text <- c(
+    dependencies = "Checking R dependencies and GEOquery capabilities...",
     source = "Discovering and validating expression sources...",
     mapping = "Verifying sample mapping...",
     annotation = "Resolving feature annotation...",
@@ -472,6 +799,16 @@ run_test("coarse stage call sites follow the real successful control flow", func
     )
     hits[[1L]]
   }
+  package_check_lines <- grep(
+    "dependency_state <- bootstrap_dependencies_clean(",
+    candidate_lines,
+    fixed = TRUE
+  )
+  expect_true(
+    length(package_check_lines) >= 1L &&
+      all(stage_lines[["dependencies"]] < package_check_lines),
+    "Dependency stage no longer precedes package availability checks."
+  )
   expect_true(
     stage_lines[["source"]] <
       line_of("get_geo_series_objects(gse_id, dirs$source)"),
@@ -518,7 +855,7 @@ run_test("coarse stage call sites follow the real successful control flow", func
     "Production code contains a numbered progress fraction."
   )
   expect_identical(
-    length(grep("log_stage\\(", candidate_lines)), 5L,
+    length(grep("log_stage\\(", candidate_lines)), 6L,
     "Production code contains an unexpected number of stage calls."
   )
 })
@@ -713,6 +1050,164 @@ run_test("current CLI help/version and invalid argument statuses are stable", fu
     expect_true(length(status) > 0L, "Invalid CLI emitted no diagnostic.")
   }
 })
+
+run_test(
+  "engine SHA-256 helper selects portable backends and normalizes output",
+  function() {
+    root <- tempfile("current_checksum_backends_")
+    dir.create(root)
+    on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+    artifact <- file.path(root, "artifact with spaces.txt")
+    writeLines("portable checksum fixture", artifact, useBytes = TRUE)
+    # SHA-256 of the exact UTF-8 bytes "portable checksum fixture\n".
+    expected <-
+      "a583af206ec9aaef88f36b9beffb4f51802b2cfff67c6e0dd41577a7d492fab4"
+
+    sha256sum_bin <- file.path(root, "sha256sum-only")
+    write_checksum_shim(
+      sha256sum_bin, "sha256sum", "success", expected
+    )
+    sha256sum_result <- with_controlled_checksum_path(
+      sha256sum_bin, artifact,
+      function() api$sha256_file_machine(artifact)
+    )
+    expect_identical(
+      sha256sum_result, expected,
+      "sha256sum-only checksum or spaced-path handling changed."
+    )
+
+    shasum_bin <- file.path(root, "shasum-only")
+    write_checksum_shim(
+      shasum_bin, "shasum", "success", toupper(expected)
+    )
+    shasum_result <- with_controlled_checksum_path(
+      shasum_bin, artifact,
+      function() api$sha256_file_machine(artifact)
+    )
+    expect_identical(
+      shasum_result, expected,
+      "shasum-only checksum, -a 256 arguments or normalization changed."
+    )
+
+    both_bin <- file.path(root, "both-backends")
+    sha256sum_marker <- file.path(root, "sha256sum.called")
+    shasum_marker <- file.path(root, "shasum.called")
+    write_checksum_shim(
+      both_bin, "sha256sum", "success", expected, sha256sum_marker
+    )
+    write_checksum_shim(
+      both_bin, "shasum", "success", paste(rep("f", 64L), collapse = ""),
+      shasum_marker
+    )
+    preferred_result <- with_controlled_checksum_path(
+      both_bin, artifact,
+      function() api$sha256_file_machine(artifact)
+    )
+    expect_identical(
+      preferred_result, expected,
+      "sha256sum was not preferred when both checksum backends were present."
+    )
+    expect_identical(
+      readLines(sha256sum_marker, warn = FALSE), "called",
+      "Preferred sha256sum backend did not execute exactly once."
+    )
+    expect_true(
+      !file.exists(shasum_marker),
+      "Fallback shasum backend executed even though sha256sum was available."
+    )
+  }
+)
+
+run_test(
+  "engine SHA-256 helper rejects unavailable or malformed backends",
+  function() {
+    root <- tempfile("current_checksum_failures_")
+    dir.create(root)
+    on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+    artifact <- file.path(root, "invalid backend artifact.txt")
+    writeLines("checksum failure fixture", artifact)
+
+    no_backend_bin <- file.path(root, "no-backend")
+    dir.create(no_backend_bin)
+    unavailable <- expect_error(
+      function() with_controlled_checksum_path(
+        no_backend_bin, artifact,
+        function() api$sha256_file_machine(artifact)
+      ),
+      "Missing checksum backends did not stop."
+    )
+    unavailable_message <- conditionMessage(unavailable)
+    expect_true(
+      grepl("sha256sum", unavailable_message, fixed = TRUE) &&
+        grepl("shasum", unavailable_message, fixed = TRUE),
+      "Missing-backend error does not identify both supported commands."
+    )
+
+    expected_fragments <- c(
+      failure = "failed", empty = "no checksum output",
+      invalid = "non-canonical", multiline = "non-canonical"
+    )
+    for (backend in c("sha256sum", "shasum")) {
+      for (mode in names(expected_fragments)) {
+        bin_dir <- file.path(root, paste(backend, mode, sep = "-"))
+        write_checksum_shim(bin_dir, backend, mode)
+        error <- expect_error(
+          function() with_controlled_checksum_path(
+            bin_dir, artifact,
+            function() api$sha256_file_machine(artifact)
+          ),
+          paste0(backend, " ", mode, " output did not stop.")
+        )
+        message <- tolower(conditionMessage(error))
+        expect_true(
+          grepl(backend, message, fixed = TRUE) &&
+            grepl(expected_fragments[[mode]], message, fixed = TRUE),
+          paste0(backend, " ", mode, " error is not diagnostic: ", message)
+        )
+      }
+    }
+
+    execution_bin <- file.path(root, "execution-exception")
+    write_checksum_shim(
+      execution_bin, "sha256sum", "success",
+      "a583af206ec9aaef88f36b9beffb4f51802b2cfff67c6e0dd41577a7d492fab4"
+    )
+    system2_was_local <- exists("system2", envir = api, inherits = FALSE)
+    original_system2 <- if (system2_was_local) {
+      get("system2", envir = api, inherits = FALSE)
+    } else {
+      NULL
+    }
+    on.exit({
+      if (system2_was_local) {
+        assign("system2", original_system2, envir = api)
+      } else if (exists("system2", envir = api, inherits = FALSE)) {
+        rm(list = "system2", envir = api)
+      }
+    }, add = TRUE)
+    assign(
+      "system2",
+      function(...) stop(
+        "SYNTHETIC_SYSTEM2_EXECUTION_EXCEPTION", call. = FALSE
+      ),
+      envir = api
+    )
+    execution_error <- expect_error(
+      function() with_controlled_checksum_path(
+        execution_bin, artifact,
+        function() api$sha256_file_machine(artifact)
+      ),
+      "A system2 execution exception did not stop checksum processing."
+    )
+    expect_true(
+      grepl("sha256sum could not be executed", conditionMessage(execution_error),
+            fixed = TRUE) &&
+        grepl("SYNTHETIC_SYSTEM2_EXECUTION_EXCEPTION",
+              conditionMessage(execution_error), fixed = TRUE),
+      "system2 execution exception lost its backend or original diagnostic."
+    )
+  }
+)
 
 run_test("normalized valid accession consumes SUCCESS once and errors propagate", function() {
   home_directory <- normalizePath(
@@ -2623,6 +3118,153 @@ run_test("accepted NCBI count and annotation source files remain nonempty in sou
   )
 })
 
+run_test(
+  "failure retention is registered before current-script capture",
+  function() {
+    candidate_lines <- trimws(readLines(CANDIDATE, warn = FALSE))
+    context_line <- which(
+      candidate_lines == "failure_context <- new.env(parent = emptyenv())"
+    )
+    capture_line <- which(
+      candidate_lines ==
+        "script_identity <- capture_current_script(project_dir)"
+    )
+    handler_line <- grep(
+      "prepare_failed_run(failure_context, close_logging)",
+      candidate_lines, fixed = TRUE
+    )
+    expect_identical(
+      length(context_line), 1L,
+      "Expected one main failure_context initialization."
+    )
+    expect_identical(
+      length(capture_line), 1L,
+      "Expected one current-script capture in main."
+    )
+    expect_identical(
+      length(handler_line), 1L,
+      "Expected one main failure-retention handler registration."
+    )
+    expect_true(
+      context_line < handler_line && handler_line < capture_line,
+      paste0(
+        "Failure retention is not registered before current-script capture: ",
+        "context=", context_line, ", handler=", handler_line,
+        ", capture=", capture_line, "."
+      )
+    )
+  }
+)
+
+run_test(
+  "capture failure after RUNNING enters retained failure flow",
+  function() {
+    root <- tempfile("current_early_capture_failure_")
+    accession <- "GSE900305"
+    original_capture <- api$capture_current_script
+    original_lab_root <- api$LAB_PROJECT_ROOT
+    original_preserve <- api$PRESERVE_FAILED_RUNS
+    original_replace <- api$REPLACE_EXISTING_PROJECT
+    on.exit({
+      assign("capture_current_script", original_capture, envir = api)
+      assign("LAB_PROJECT_ROOT", original_lab_root, envir = api)
+      assign("PRESERVE_FAILED_RUNS", original_preserve, envir = api)
+      assign("REPLACE_EXISTING_PROJECT", original_replace, envir = api)
+      unlink(root, recursive = TRUE, force = TRUE)
+    }, add = TRUE)
+    assign(
+      "capture_current_script",
+      function(project_root) {
+        stop("SYNTHETIC_EARLY_SCRIPT_CAPTURE_FAILURE", call. = FALSE)
+      },
+      envir = api
+    )
+    assign("LAB_PROJECT_ROOT", root, envir = api)
+    assign("PRESERVE_FAILED_RUNS", TRUE, envir = api)
+    assign("REPLACE_EXISTING_PROJECT", FALSE, envir = api)
+
+    messages <- capture.output(
+      error <- tryCatch(
+        api$execute_pipeline(accession), error = identity
+      ),
+      type = "message"
+    )
+    expect_true(
+      inherits(error, "error"),
+      "Synthetic early script-capture failure was swallowed."
+    )
+    expect_true(
+      any(grepl(
+        "SYNTHETIC_EARLY_SCRIPT_CAPTURE_FAILURE", messages, fixed = TRUE
+      )),
+      "Original early script-capture error was not reported."
+    )
+
+    admin_root <- file.path(root, "Public_GEO", "_runs")
+    staging_root <- file.path(admin_root, "staging")
+    failed_root <- file.path(admin_root, "failed")
+    staging_runs <- list.dirs(
+      staging_root, recursive = FALSE, full.names = TRUE
+    )
+    failed_runs <- list.dirs(
+      failed_root, recursive = FALSE, full.names = TRUE
+    )
+    expect_identical(
+      staging_runs, character(),
+      "Early capture failure left an unmanaged staging directory."
+    )
+    expect_identical(
+      length(failed_runs), 1L,
+      "Early capture failure did not retain exactly one failed run."
+    )
+    retained <- failed_runs[[1L]]
+    expect_true(
+      !file.exists(file.path(retained, "RUNNING")),
+      "Retained early failure still has a RUNNING marker."
+    )
+    expect_true(
+      file.exists(file.path(retained, "FAILED")),
+      "Retained early failure has no FAILED record."
+    )
+    expect_true(
+      !dir.exists(file.path(root, "Public_GEO", accession)),
+      "Early capture failure published a final project."
+    )
+    failed_record <- readLines(
+      file.path(retained, "FAILED"), warn = FALSE
+    )
+    expect_true(
+      any(grepl(
+        "error_message: SYNTHETIC_EARLY_SCRIPT_CAPTURE_FAILURE",
+        failed_record, fixed = TRUE
+      )),
+      "FAILED record did not preserve the original early error."
+    )
+
+    before_doctor <- doctor_tree_snapshot(retained)
+    doctor_output <- capture.output(
+      doctor_status <- api$doctor_run(failed_root = failed_root)
+    )
+    expect_identical(
+      doctor_status, 1L,
+      "Incomplete early failed run no longer has Doctor status 1."
+    )
+    expect_true(
+      any(grepl(paste0("Dataset: ", accession), doctor_output, fixed = TRUE)) &&
+        any(grepl("Retained failure:", doctor_output, fixed = TRUE)) &&
+        any(grepl(
+          "Actual error: SYNTHETIC_EARLY_SCRIPT_CAPTURE_FAILURE",
+          doctor_output, fixed = TRUE
+        )),
+      "Doctor did not discover or diagnose the retained early failure."
+    )
+    expect_identical(
+      doctor_tree_snapshot(retained), before_doctor,
+      "Doctor mutated the retained early failed run."
+    )
+  }
+)
+
 make_failure_fixture <- function(accession = "GSE900301") {
   root <- tempfile("current_failure_staging_")
   failed <- paste0(root, "_failed")
@@ -2687,6 +3329,754 @@ make_failure_fixture <- function(accession = "GSE900301") {
     context = context, log_path = log_path
   )
 }
+
+run_test(
+  "direct namespace calls are covered by declared dependency contracts",
+  function() {
+    collect_calls <- function(node, operator) {
+      found <- list()
+      visit <- function(value) {
+        if (!is.recursive(value)) return(invisible(NULL))
+        if (is.call(value) && identical(value[[1L]], as.name(operator))) {
+          found[[length(found) + 1L]] <<- value
+        }
+        for (index in seq_along(value)) visit(value[[index]])
+        invisible(NULL)
+      }
+      visit(node)
+      found
+    }
+    main_binding <- function(name, required = TRUE) {
+      hits <- Filter(
+        function(expr) {
+          is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
+            identical(as.character(expr[[2L]]), name)
+        },
+        main_expressions
+      )
+      if (length(hits) == 0L && !required) return(character())
+      expect_identical(
+        length(hits), 1L,
+        paste0("Expected exactly one main-local ", name, " declaration.")
+      )
+      eval(hits[[1L]][[3L]], envir = new.env(parent = baseenv()))
+    }
+
+    production_source <- parse(file = CANDIDATE, keep.source = FALSE)
+    namespace_calls <- c(
+      collect_calls(production_source, "::"),
+      collect_calls(production_source, ":::")
+    )
+    direct_packages <- sort(unique(vapply(
+      namespace_calls,
+      function(call) as.character(call[[2L]]),
+      character(1)
+    )))
+    base_and_recommended <- c(
+      "base", "compiler", "datasets", "graphics", "grDevices", "grid",
+      "methods", "parallel", "splines", "stats", "stats4", "tcltk",
+      "tools", "utils"
+    )
+    mandatory <- unique(c(
+      main_binding("cran_packages"), main_binding("bioc_packages")
+    ))
+    optional <- main_binding("bootstrap_packages", required = FALSE)
+    uncovered <- setdiff(
+      direct_packages, c(base_and_recommended, mandatory, optional)
+    )
+    expect_identical(
+      uncovered, character(),
+      paste0(
+        "Direct namespace calls lack a dependency declaration: ",
+        paste(uncovered, collapse = ", ")
+      )
+    )
+    expect_true(
+      "httr2" %in% mandatory,
+      "Unconditional httr2 acquisition calls are not a mandatory dependency."
+    )
+
+    bootstrap_calls <- collect_calls(
+      body(api$main), "bootstrap_dependencies_clean"
+    )
+    guarded_packages <- unique(unlist(lapply(bootstrap_calls, function(call) {
+      arguments <- as.list(call[-1L])
+      names(arguments) <- names(as.list(call))[-1L]
+      if (identical(
+        arguments[["bootstrap"]], as.name("bootstrap_packages")
+      )) optional else character()
+    })))
+    expect_true(
+      all(optional %in% guarded_packages),
+      paste0(
+        "Optional/bootstrap dependencies lack clean-bootstrap coverage: ",
+        paste(setdiff(optional, guarded_packages), collapse = ", ")
+      )
+    )
+  }
+)
+
+run_test(
+  "fresh namespace probes avoid the loaded-old-installed-new bootstrap trap",
+  function() {
+    fixture_root <- tempfile("clean_bootstrap_fixture_process_")
+    dir.create(fixture_root)
+    on.exit(unlink(fixture_root, recursive = TRUE, force = TRUE), add = TRUE)
+    harness_path <- file.path(fixture_root, "fixture_harness.R")
+    stdout_path <- file.path(fixture_root, "stdout.txt")
+    stderr_path <- file.path(fixture_root, "stderr.txt")
+    fixture_harness <- function(engine_path, fixture_root) {
+      fail <- function(...) stop(paste0(..., collapse = ""), call. = FALSE)
+      check <- function(value, ...) if (!isTRUE(value)) fail(...)
+      source_root <- file.path(fixture_root, "source")
+      old_library <- file.path(fixture_root, "old-library")
+      user_library <- file.path(fixture_root, "user-library")
+      dir.create(source_root, recursive = TRUE)
+      dir.create(old_library, recursive = TRUE)
+      dir.create(user_library, recursive = TRUE)
+      dependency_name <- "sopstaledep"
+      consumer_name <- "sopfreshconsumer"
+      write_package <- function(root, package, version, imports = NULL,
+                                function_name, function_value) {
+        package_root <- file.path(root, paste0(package, "-", version))
+        dir.create(file.path(package_root, "R"), recursive = TRUE)
+        description <- c(
+          paste0("Package: ", package), "Type: Package",
+          paste0("Title: Synthetic ", package),
+          "Description: Offline clean-bootstrap namespace fixture.",
+          paste0("Version: ", version),
+          paste0(
+            "Authors@R: person('SOP', 'Fixture', role = c('aut', 'cre'), ",
+            "email = 'fixture@example.invalid')"
+          ),
+          "License: MIT", "Encoding: UTF-8"
+        )
+        if (!is.null(imports)) {
+          description <- c(description, paste0("Imports: ", imports))
+        }
+        writeLines(description, file.path(package_root, "DESCRIPTION"))
+        namespace <- paste0("export(", function_name, ")")
+        if (!is.null(imports)) {
+          namespace <- c(
+            paste0("importFrom(", dependency_name, ",dependency_version)"),
+            namespace
+          )
+        }
+        writeLines(namespace, file.path(package_root, "NAMESPACE"))
+        writeLines(
+          paste0(function_name, " <- function() ", encodeString(
+            function_value, quote = "\""
+          )),
+          file.path(package_root, "R", "fixture.R")
+        )
+        package_root
+      }
+      old_dependency <- write_package(
+        source_root, dependency_name, "1.0.0",
+        function_name = "dependency_version", function_value = "old-1.0.0"
+      )
+      new_dependency <- write_package(
+        source_root, dependency_name, "2.0.0",
+        function_name = "dependency_version", function_value = "new-2.0.0"
+      )
+      consumer <- write_package(
+        source_root, consumer_name, "1.0.0",
+        imports = paste0(dependency_name, " (>= 2.0.0)"),
+        function_name = "consumer_version", function_value = "consumer-1.0.0"
+      )
+      r_command <- file.path(R.home("bin"), "R")
+      rscript_command <- normalizePath(
+        file.path(R.home("bin"), "Rscript"), mustWork = TRUE
+      )
+      install_package <- function(path, library, library_user = library,
+                                  library_site = old_library) {
+        output <- suppressWarnings(system2(
+          r_command,
+          c(
+            "CMD", "INSTALL", "--no-multiarch", "--no-test-load",
+            paste0("--library=", shQuote(library)), shQuote(path)
+          ),
+          stdout = TRUE, stderr = TRUE,
+          env = c(
+            paste0("R_LIBS_USER=", shQuote(library_user)),
+            paste0("R_LIBS_SITE=", shQuote(library_site))
+          )
+        ))
+        status <- attr(output, "status")
+        if (is.null(status)) status <- 0L
+        check(
+          identical(as.integer(status), 0L),
+          "Could not install fixture ", basename(path), ": ",
+          paste(output, collapse = " | ")
+        )
+      }
+      api <- new.env(parent = globalenv())
+      sys.source(engine_path, envir = api)
+      original_library_paths <- .libPaths()
+      install_package(old_dependency, old_library)
+      .libPaths(c(user_library, old_library, original_library_paths))
+      old_namespace <- loadNamespace(dependency_name, lib.loc = old_library)
+      check(
+        identical(as.character(getNamespaceVersion(old_namespace)), "1.0.0"),
+        "Synthetic old dependency did not load."
+      )
+      install_package(new_dependency, user_library)
+      install_package(consumer, user_library)
+      same_process_error <- tryCatch({
+        loadNamespace(consumer_name)
+        NULL
+      }, error = identity)
+      check(
+        inherits(same_process_error, "error") &&
+          grepl("1.0.0", conditionMessage(same_process_error), fixed = TRUE) &&
+          grepl("2.0.0", conditionMessage(same_process_error), fixed = TRUE) &&
+          grepl(
+            dependency_name, conditionMessage(same_process_error), fixed = TRUE
+          ),
+        "Synthetic stale condition lacked version/package diagnostics."
+      )
+      child_expression <- paste0(
+        ".libPaths(c(",
+        paste(vapply(
+          .libPaths(), encodeString, character(1), quote = "\""
+        ), collapse = ","),
+        ")); ns <- loadNamespace(",
+        encodeString(consumer_name, quote = "\""),
+        "); cat(as.character(getNamespaceVersion(ns)), '\\n')"
+      )
+      fresh_output <- suppressWarnings(system2(
+        rscript_command, c("--vanilla", "-e", shQuote(child_expression)),
+        stdout = TRUE, stderr = TRUE
+      ))
+      fresh_status <- attr(fresh_output, "status")
+      if (is.null(fresh_status)) fresh_status <- 0L
+      check(
+        identical(as.integer(fresh_status), 0L) &&
+          any(trimws(fresh_output) == "1.0.0"),
+        "Independent fresh process did not load the new consumer: ",
+        paste(fresh_output, collapse = " | ")
+      )
+      check(
+        exists(
+          "probe_dependency_namespaces_fresh", envir = api, inherits = FALSE
+        ),
+        "Production lacks a clean-process probe; RC-3 same-process condition=",
+        paste(class(same_process_error), collapse = "/"), ": ",
+        conditionMessage(same_process_error)
+      )
+      namespaces_before <- loadedNamespaces()
+      probe <- api$probe_dependency_namespaces_fresh(
+        c(dependency_name, consumer_name),
+        engine_path = engine_path,
+        rscript_path = rscript_command,
+        library_paths = .libPaths()
+      )
+      check(
+        identical(loadedNamespaces(), namespaces_before),
+        "Fresh dependency probe polluted the production process."
+      )
+      check(
+        is.data.frame(probe$records) && all(probe$records$available),
+        "Fresh production probe did not validate the fixture."
+      )
+      dependency_row <- probe$records[
+        probe$records$package == dependency_name, , drop = FALSE
+      ]
+      check(
+        identical(dependency_row$loaded_version, "2.0.0"),
+        "Fresh production probe selected the stale dependency version."
+      )
+      check(
+        identical(
+          normalizePath(dependency_row$loaded_path, mustWork = TRUE),
+          normalizePath(file.path(user_library, dependency_name), mustWork = TRUE)
+        ),
+        "Fresh production probe ignored user-library precedence."
+      )
+      check(
+        identical(probe$rscript_path, rscript_command),
+        "Fresh production probe used a different Rscript."
+      )
+      expected_environment <- Sys.getenv(
+        api$DEPENDENCY_ENVIRONMENT_KEYS,
+        unset = NA_character_, names = TRUE
+      )
+      check(
+        identical(
+          unname(probe$environment[api$DEPENDENCY_ENVIRONMENT_KEYS]),
+          unname(expected_environment[api$DEPENDENCY_ENVIRONMENT_KEYS])
+        ),
+        "Fresh production probe changed HOME or the R library environment."
+      )
+
+      missing_name <- "sopfixturepackagedoesnotexist"
+      missing_probe <- api$probe_dependency_namespaces_fresh(
+        missing_name,
+        engine_path = engine_path,
+        rscript_path = rscript_command,
+        library_paths = .libPaths()
+      )
+      missing_row <- missing_probe$records[1L, , drop = FALSE]
+      missing_error <- missing_probe$conditions[[1L]]
+      check(
+        identical(missing_row$available, FALSE) &&
+          inherits(missing_error, "packageNotFoundError") &&
+          identical(missing_row$condition_package, missing_name) &&
+          identical(missing_row$condition_message, conditionMessage(missing_error)) &&
+          grepl(missing_name, conditionMessage(missing_error), fixed = TRUE),
+        "Fresh probe did not preserve the original namespace-load condition."
+      )
+      cat(
+        "STALE_CONDITION_CLASS=",
+        paste(class(same_process_error), collapse = "/"), "\n",
+        "STALE_CONDITION_MESSAGE=", conditionMessage(same_process_error), "\n",
+        "FRESH_PROBE_OK\n", sep = ""
+      )
+      invisible(TRUE)
+    }
+    writeLines(c(
+      paste0(
+        "fixture_harness <- ",
+        paste(deparse(fixture_harness, width.cutoff = 120L), collapse = "\n")
+      ),
+      "args <- commandArgs(trailingOnly = TRUE)",
+      "fixture_harness(args[[1L]], args[[2L]])"
+    ), harness_path)
+    output_status <- suppressWarnings(system2(
+      normalizePath(file.path(R.home("bin"), "Rscript"), mustWork = TRUE),
+      c(
+        "--vanilla", shQuote(harness_path), shQuote(CANDIDATE),
+        shQuote(file.path(fixture_root, "work"))
+      ),
+      stdout = stdout_path, stderr = stderr_path
+    ))
+    output <- paste(c(
+      readLines(stdout_path, warn = FALSE),
+      readLines(stderr_path, warn = FALSE)
+    ), collapse = "\n")
+    expect_identical(
+      as.integer(output_status), 0L,
+      paste0("Clean-bootstrap fixture process failed: ", output)
+    )
+    expect_true(
+      grepl("FRESH_PROBE_OK", output, fixed = TRUE),
+      "Clean-bootstrap fixture did not report a successful fresh probe."
+    )
+  }
+)
+
+run_test(
+  "clean bootstrap orchestration validates fresh before acquisition",
+  function() {
+    expect_true(
+      exists("bootstrap_dependencies_clean", envir = api, inherits = FALSE),
+      "Production lacks clean-process dependency orchestration."
+    )
+    make_probe <- function(available, condition = NULL) {
+      records <- data.frame(
+        package = "httr2", available = available,
+        condition_class = if (available) NA_character_ else
+          paste(class(condition), collapse = "/"),
+        condition_message = if (available) NA_character_ else
+          conditionMessage(condition),
+        condition_call = NA_character_, condition_package = "httr2",
+        loaded_before = FALSE,
+        loaded_version = if (available) "1.2.0" else NA_character_,
+        loaded_path = if (available) "/synthetic/user/httr2" else NA_character_,
+        disk_version = if (available) "1.2.0" else NA_character_,
+        disk_path = if (available) "/synthetic/user/httr2" else NA_character_,
+        stringsAsFactors = FALSE
+      )
+      list(
+        records = records,
+        conditions = list(if (available) NULL else condition),
+        rscript_path = "/synthetic/Rscript",
+        library_paths = "/synthetic/user",
+        environment = c(
+          HOME = "/synthetic/home", R_USER = NA_character_,
+          R_LIBS_USER = "/synthetic/user", R_LIBS_SITE = NA_character_
+        )
+      )
+    }
+    missing_condition <- structure(
+      list(
+        message = "Synthetic httr2 namespace was unavailable.",
+        call = quote(loadNamespace("httr2")), package = "httr2"
+      ),
+      class = c("packageNotFoundError", "error", "condition")
+    )
+    events <- character()
+    probe_count <- 0L
+    probe_fn <- function(...) {
+      probe_count <<- probe_count + 1L
+      events <<- c(events, paste0("probe", probe_count))
+      if (probe_count == 1L) make_probe(FALSE, missing_condition) else
+        make_probe(TRUE)
+    }
+    install_fn <- function(...) {
+      events <<- c(events, "install")
+      list(
+        ok = TRUE, condition = NULL, status = 0L,
+        stdout = character(), stderr = character(),
+        rscript_path = "/synthetic/Rscript",
+        library_paths = "/synthetic/user",
+        environment = c(
+          HOME = "/synthetic/home", R_USER = NA_character_,
+          R_LIBS_USER = "/synthetic/user", R_LIBS_SITE = NA_character_
+        )
+      )
+    }
+    log_lines <- character()
+    result <- api$bootstrap_dependencies_clean(
+      cran = "httr2", bioc = character(), bootstrap = character(),
+      engine_path = CANDIDATE,
+      probe_fn = probe_fn, install_fn = install_fn,
+      loaded_namespaces_fn = function() c("base", "utils"),
+      logger_fn = function(level, ...) {
+        log_lines <<- c(log_lines, paste(level, paste0(..., collapse = "")))
+      }
+    )
+    expect_identical(
+      events, c("probe1", "install", "probe2"),
+      "Clean bootstrap did not use probe/install/fresh-validation order."
+    )
+    expect_true(
+      isTRUE(result$installed) && all(result$final$records$available),
+      "Clean bootstrap did not return a validated final dependency state."
+    )
+    expect_true(
+      !any(grepl(
+        "All required packages are available", log_lines, fixed = TRUE
+      )),
+      "Bootstrap helper logged dependency-complete before caller validation."
+    )
+
+    final_failure <- structure(
+      list(
+        message = paste0(
+          "namespace 'xml2' 1.3.3 is already loaded, but >= 1.3.6 is required"
+        ),
+        call = quote(loadNamespace("rvest")), package = "rvest"
+      ),
+      class = c("simpleError", "error", "condition")
+    )
+    failed_probe_count <- 0L
+    failure <- expect_error(
+      function() api$bootstrap_dependencies_clean(
+        cran = "httr2", bioc = character(), bootstrap = character(),
+        engine_path = CANDIDATE,
+        probe_fn = function(...) {
+          failed_probe_count <<- failed_probe_count + 1L
+          make_probe(FALSE, if (failed_probe_count == 1L) {
+            missing_condition
+          } else {
+            final_failure
+          })
+        },
+        install_fn = install_fn,
+        loaded_namespaces_fn = function() c("base", "utils"),
+        logger_fn = function(...) invisible(NULL)
+      ),
+      "Failed fresh-process validation did not stop bootstrap."
+    )
+    expect_true(
+      inherits(failure, "sop_geo_dependency_failure") &&
+        inherits(failure$cause, "simpleError"),
+      "Fresh validation failure lost its original condition class."
+    )
+    expect_true(
+      grepl(conditionMessage(final_failure), conditionMessage(failure), fixed = TRUE),
+      "Fresh validation failure lost its original condition message."
+    )
+
+    installer_condition <- simpleError(
+      "Synthetic clean-process package installation failure."
+    )
+    installer_failure <- expect_error(
+      function() api$bootstrap_dependencies_clean(
+        cran = "httr2", bioc = character(), bootstrap = character(),
+        engine_path = CANDIDATE,
+        probe_fn = function(...) make_probe(FALSE, missing_condition),
+        install_fn = function(...) list(
+          ok = FALSE, condition = installer_condition, status = 1L,
+          stdout = character(), stderr = "synthetic installer stderr"
+        ),
+        loaded_namespaces_fn = function() c("base", "utils"),
+        logger_fn = function(...) invisible(NULL)
+      ),
+      "A failed clean-process installer did not stop bootstrap."
+    )
+    expect_true(
+      inherits(installer_failure, "sop_geo_dependency_failure") &&
+        identical(installer_failure$cause, installer_condition) &&
+        grepl(
+          conditionMessage(installer_condition),
+          conditionMessage(installer_failure), fixed = TRUE
+        ),
+      "Clean-process installation failure lost its original condition."
+    )
+    launch_condition <- simpleError("Synthetic Rscript launch failure.")
+    launch_failure <- expect_error(
+      function() api$run_dependency_worker(
+        "probe",
+        list(packages = "httr2", library_paths = .libPaths()),
+        engine_path = CANDIDATE,
+        system2_fn = function(...) stop(launch_condition)
+      ),
+      "An Rscript launch error escaped the technical dependency boundary."
+    )
+    expect_true(
+      inherits(launch_failure, "sop_geo_dependency_failure") &&
+        identical(launch_failure$cause, launch_condition) &&
+        grepl(
+          conditionMessage(launch_condition),
+          conditionMessage(launch_failure), fixed = TRUE
+        ),
+      "Rscript launch failure lost its original condition."
+    )
+    classification <- api$classify_failure_record(
+      conditionMessage(failure), error = failure
+    )
+    expect_identical(
+      unname(classification[c(
+        "run_status", "failure_stage", "failure_reason_code",
+        "action_required_code"
+      )]),
+      list(
+        "FAILED", "ENVIRONMENT_SETUP", "ENVIRONMENT_FAILURE",
+        "RERUN_AFTER_ENVIRONMENT_FIX"
+      ),
+      "Failed fresh validation did not retain the technical failure contract."
+    )
+  }
+)
+
+run_test(
+  "missing mandatory dependency bootstraps then retains a technical failure",
+  function() {
+    expect_true(
+      exists("new_dependency_failure_condition", envir = api, inherits = FALSE),
+      "Production API lacks a structured dependency failure condition."
+    )
+
+    original_condition <- structure(
+      list(
+        message = "there is no package called 'httr2'",
+        call = quote(loadNamespace("httr2")), package = "httr2"
+      ),
+      class = c("packageNotFoundError", "error", "condition")
+    )
+    failure <- api$new_dependency_failure_condition(
+      "Fresh-process dependency validation failed: package=httr2; ",
+      "condition_class=packageNotFoundError/error/condition; ",
+      "condition_message=there is no package called 'httr2'",
+      packages = "httr2", cause = original_condition,
+      diagnostics = list(package = "httr2", available = FALSE)
+    )
+    expect_true(
+      inherits(failure, "sop_geo_dependency_failure"),
+      "Failed dependency bootstrap did not preserve a technical condition."
+    )
+    expect_true(
+      identical(failure$cause, original_condition) &&
+        identical(failure$diagnostics$package, "httr2"),
+      "Dependency failure did not retain the original namespace diagnostic."
+    )
+
+    classification <- api$classify_failure_record(
+      conditionMessage(failure), error = failure
+    )
+    expect_identical(
+      unname(classification[c(
+        "run_status", "failure_stage", "failure_reason_code",
+        "action_required_code"
+      )]),
+      list(
+        "FAILED", "ENVIRONMENT_SETUP", "ENVIRONMENT_FAILURE",
+        "RERUN_AFTER_ENVIRONMENT_FIX"
+      ),
+      "Missing httr2 was not classified as the existing technical failure."
+    )
+
+    fixture <- make_failure_fixture("GSE900304")
+    on.exit(unlink(
+      c(fixture$root, fixture$failed, fixture$final),
+      recursive = TRUE, force = TRUE
+    ), add = TRUE)
+    writeLines(conditionMessage(failure), fixture$log_path)
+    retained <- api$prepare_failed_run(
+      fixture$context, close_logging_fn = function() invisible(NULL)
+    )
+    fixture$context$run_completed_at <- as.POSIXct(
+      "2026-08-05 12:01:00", tz = "UTC"
+    )
+    api$write_failure_machine_records(
+      fixture$context, retained, classification, conditionMessage(failure)
+    )
+    manifest <- api$validate_machine_record_schema(
+      retained, fixture$context$gse_id
+    )$run_manifest
+    expect_identical(manifest$run_status, "FAILED", "Retained status changed.")
+    expect_identical(
+      manifest$failure_stage, "ENVIRONMENT_SETUP",
+      "Retained dependency failure stage changed."
+    )
+    expect_identical(
+      manifest$failure_reason_code, "ENVIRONMENT_FAILURE",
+      "Retained dependency reason code changed."
+    )
+    expect_identical(
+      manifest$action_required_code, "RERUN_AFTER_ENVIRONMENT_FIX",
+      "Retained dependency action code changed."
+    )
+    expect_true(
+      !identical(manifest$run_status, "STOPPED_FOR_REVIEW"),
+      "Missing dependency was retained as a scientific review stop."
+    )
+
+    process_root <- tempfile("dependency_exit_contract_")
+    dir.create(process_root)
+    on.exit(unlink(process_root, recursive = TRUE, force = TRUE), add = TRUE)
+    harness <- file.path(process_root, "dependency_exit.R")
+    stdout_path <- file.path(process_root, "stdout.txt")
+    stderr_path <- file.path(process_root, "stderr.txt")
+    writeLines(c(
+      "api <- new.env(parent = globalenv())",
+      paste0(
+        "sys.source(", encodeString(CANDIDATE, quote = "\""),
+        ", envir = api)"
+      ),
+      "setwd(Sys.getenv('HOME'))",
+      paste0(
+        "dependency <- api$new_dependency_failure_condition(",
+        "'Synthetic unavailable mandatory package.', packages = 'httr2')"
+      ),
+      paste0(
+        "api$cli_entry('GSE900304', runner = function(...) ",
+        "stop(dependency))"
+      )
+    ), harness)
+    exit_status <- suppressWarnings(system2(
+      file.path(R.home("bin"), "Rscript"),
+      c("--vanilla", shQuote(harness)),
+      stdout = stdout_path, stderr = stderr_path,
+      env = paste0("HOME=", shQuote(process_root))
+    ))
+    expect_identical(
+      as.integer(exit_status), 1L,
+      "Technical dependency failure did not retain CLI exit status 1."
+    )
+    process_output <- paste(c(
+      readLines(stdout_path, warn = FALSE),
+      readLines(stderr_path, warn = FALSE)
+    ), collapse = "\n")
+    expect_true(
+      !grepl("SCIENTIFIC_REVIEW", process_output, fixed = TRUE) &&
+        !grepl("STOPPED_FOR_REVIEW", process_output, fixed = TRUE),
+      "Technical dependency exit was presented as scientific review."
+    )
+  }
+)
+
+run_test(
+  "acquisition capture rethrows dependency failures without flattening other classes",
+  function() {
+    expect_true(
+      exists("capture_acquisition_result", envir = api, inherits = FALSE),
+      "Production API lacks the acquisition dependency boundary."
+    )
+    package_error <- structure(
+      list(
+        message = "there is no package called 'httr2'",
+        call = quote(loadNamespace("httr2")), package = "httr2"
+      ),
+      class = c("packageNotFoundError", "error", "condition")
+    )
+    propagated <- expect_error(
+      function() api$capture_acquisition_result(function() stop(package_error)),
+      "Acquisition swallowed a package namespace failure."
+    )
+    expect_true(
+      inherits(propagated, "packageNotFoundError"),
+      "Acquisition replaced the original package condition."
+    )
+    expect_identical(
+      api$classify_failure_record(
+        conditionMessage(propagated), error = propagated
+      )$failure_reason_code,
+      "ENVIRONMENT_FAILURE",
+      "Acquisition package failure did not remain technical."
+    )
+    namespace_error <- simpleError(
+      "Synthetic namespace initialization failure.",
+      call = quote(loadNamespace("httr2"))
+    )
+    propagated_namespace <- expect_error(
+      function() api$capture_acquisition_result(
+        function() stop(namespace_error)
+      ),
+      "Acquisition swallowed a namespace load failure."
+    )
+    expect_identical(
+      api$classify_failure_record(
+        conditionMessage(propagated_namespace), error = propagated_namespace
+      )$failure_reason_code,
+      "ENVIRONMENT_FAILURE",
+      "Namespace initialization failure did not remain technical."
+    )
+
+    external <- api$new_network_access_condition(
+      "series_soft",
+      list(
+        resource_absent = FALSE, hostname = "ftp.ncbi.nlm.nih.gov",
+        category = "timeout", http_status = NA_integer_, retryable = TRUE,
+        url = official_url
+      ),
+      "Synthetic timeout."
+    )
+    captured_external <- api$capture_acquisition_result(
+      function() stop(external)
+    )
+    expect_true(
+      inherits(captured_external, "sop_geo_external_access_failure"),
+      "Acquisition boundary changed external-access handling."
+    )
+    review <- api$new_scientific_review_condition(
+      "Synthetic scientific uncertainty."
+    )
+    captured_review <- api$capture_acquisition_result(function() stop(review))
+    expect_true(
+      inherits(captured_review, "sop_geo_scientific_review_stop"),
+      "Acquisition boundary changed scientific-review handling."
+    )
+
+    capture_calls <- list()
+    visit <- function(node) {
+      if (!is.recursive(node)) return(invisible(NULL))
+      if (is.call(node) && identical(
+        node[[1L]], as.name("capture_acquisition_result")
+      )) {
+        capture_calls[[length(capture_calls) + 1L]] <<- node
+      }
+      for (index in seq_along(node)) visit(node[[index]])
+      invisible(NULL)
+    }
+    visit(body(api$main))
+    wrapped_call_text <- vapply(
+      capture_calls, function(call) paste(deparse(call), collapse = " "),
+      character(1)
+    )
+    for (operation in c(
+      "get_geo_series_objects", "download_network_file",
+      "retry_network_request"
+    )) {
+      expect_true(
+        any(grepl(operation, wrapped_call_text, fixed = TRUE)),
+        paste0("Acquisition dependency boundary does not wrap ", operation, ".")
+      )
+    }
+  }
+)
 
 run_test(
   paste0(
@@ -3233,6 +4623,502 @@ run_test("authoritative external-count failure remains blocking", function() {
   expect_identical(
     result$status, "EXTERNAL_ACCESS_FAILURE",
     "External count failure status changed."
+  )
+})
+
+run_test(
+  "dependency policy repairs a loadable but functionally incompatible package set",
+  function() {
+    fixture_root <- tempfile("dependency_compatibility_fixture_")
+    dir.create(fixture_root)
+    on.exit(unlink(fixture_root, recursive = TRUE, force = TRUE), add = TRUE)
+    harness_path <- file.path(fixture_root, "compatibility_harness.R")
+    stdout_path <- file.path(fixture_root, "stdout.txt")
+    stderr_path <- file.path(fixture_root, "stderr.txt")
+    fixture_harness <- function(engine_path, fixture_root) {
+      fail <- function(...) stop(paste0(..., collapse = ""), call. = FALSE)
+      check <- function(value, ...) if (!isTRUE(value)) fail(...)
+      source_root <- file.path(fixture_root, "source")
+      system_library <- file.path(fixture_root, "system-library")
+      user_library <- file.path(fixture_root, "user-library")
+      dir.create(source_root, recursive = TRUE)
+      dir.create(system_library, recursive = TRUE)
+      dir.create(user_library, recursive = TRUE)
+      write_package <- function(package, version, suffix, imports = NULL,
+                                namespace, code) {
+        root <- file.path(source_root, paste0(package, "-", suffix))
+        dir.create(file.path(root, "R"), recursive = TRUE)
+        description <- c(
+          paste0("Package: ", package), "Type: Package",
+          paste0("Title: Synthetic ", package),
+          "Description: Offline dependency compatibility fixture.",
+          paste0("Version: ", version),
+          paste0(
+            "Authors@R: person('SOP', 'Fixture', role = c('aut', 'cre'), ",
+            "email = 'fixture@example.invalid')"
+          ),
+          "License: MIT", "Encoding: UTF-8"
+        )
+        if (!is.null(imports)) {
+          description <- c(description, paste0("Imports: ", imports))
+        }
+        writeLines(description, file.path(root, "DESCRIPTION"))
+        writeLines(namespace, file.path(root, "NAMESPACE"))
+        writeLines(code, file.path(root, "R", "fixture.R"))
+        root
+      }
+      old_vctrs <- write_package(
+        "vctrs", "0.6.5", "old",
+        namespace = "export(vec_is_vector)",
+        code = "vec_is_vector <- function(x) TRUE"
+      )
+      new_vctrs <- write_package(
+        "vctrs", "0.7.3", "new",
+        namespace = "export(vec_is_vector)",
+        code = paste0(
+          "vec_is_vector <- function(x) stop(",
+          "'vec_is_vector() is defunct.', call. = FALSE)"
+        )
+      )
+      tibble_package <- write_package(
+        "tibble", "3.3.1", "compatible",
+        namespace = "export(as_tibble)",
+        code = paste0(
+          "as_tibble <- function(x) { class(x) <- unique(c(",
+          "'tbl_df', 'tbl', class(x))); x }"
+        )
+      )
+      old_dplyr <- write_package(
+        "dplyr", "1.0.8", "old", imports = "vctrs",
+        namespace = c("importFrom(vctrs,vec_is_vector)", "export(mutate)"),
+        code = paste0(
+          "mutate <- function(.data, accession) { tryCatch(",
+          "vec_is_vector(.data), error = function(parent) stop(structure(",
+          "list(message = conditionMessage(parent), ",
+          "call = quote(dplyr::mutate(.data, accession = rownames(.data))), ",
+          "parent = parent), class = c('dplyr:::mutate_error', ",
+          "'rlang_error', 'error', 'condition')))); ",
+          ".data$accession <- accession; .data }"
+        )
+      )
+      compatible_dplyr <- write_package(
+        "dplyr", "1.2.1", "compatible", imports = "vctrs",
+        namespace = c("importFrom(vctrs,vec_is_vector)", "export(mutate)"),
+        code = paste0(
+          "mutate <- function(.data, accession) { ",
+          ".data$accession <- accession; .data }"
+        )
+      )
+      r_command <- normalizePath(file.path(R.home("bin"), "R"), mustWork = TRUE)
+      rscript_command <- normalizePath(
+        file.path(R.home("bin"), "Rscript"), mustWork = TRUE
+      )
+      install_package <- function(path, library, user = library,
+                                  site = system_library) {
+        output <- suppressWarnings(system2(
+          r_command,
+          c(
+            "CMD", "INSTALL", "--no-multiarch", "--no-test-load",
+            paste0("--library=", shQuote(library)), shQuote(path)
+          ),
+          stdout = TRUE, stderr = TRUE,
+          env = c(
+            paste0("R_LIBS_USER=", shQuote(user)),
+            paste0("R_LIBS_SITE=", shQuote(site))
+          )
+        ))
+        status <- attr(output, "status")
+        if (is.null(status)) status <- 0L
+        check(
+          identical(as.integer(status), 0L),
+          "Could not install fixture ", basename(path), ": ",
+          paste(output, collapse = " | ")
+        )
+      }
+      install_package(old_vctrs, system_library)
+      install_package(tibble_package, system_library)
+      install_package(old_dplyr, system_library)
+      install_package(new_vctrs, user_library)
+      library_paths <- c(user_library, system_library, .Library)
+      api <- new.env(parent = globalenv())
+      sys.source(engine_path, envir = api)
+
+      manual_path <- file.path(fixture_root, "manual-smoke.R")
+      manual_result <- file.path(fixture_root, "manual-smoke.rds")
+      writeLines(c(
+        "args <- commandArgs(trailingOnly = TRUE)",
+        ".libPaths(strsplit(args[[1L]], .Platform$path.sep, fixed = TRUE)[[1L]])",
+        "frame <- data.frame(value = 1:2, row.names = c('GSM1', 'GSM2'))",
+        "result <- tryCatch(dplyr::mutate(frame, accession = rownames(frame)), error = identity)",
+        "saveRDS(result, args[[2L]])"
+      ), manual_path)
+      manual_status <- system2(
+        rscript_command,
+        c(
+          "--vanilla", shQuote(manual_path),
+          shQuote(paste(library_paths, collapse = .Platform$path.sep)),
+          shQuote(manual_result)
+        ),
+        stdout = TRUE, stderr = TRUE
+      )
+      check(is.null(attr(manual_status, "status")), "Manual smoke process failed.")
+      original_error <- readRDS(manual_result)
+      check(
+        inherits(original_error, "dplyr:::mutate_error") &&
+          grepl("vec_is_vector() is defunct", conditionMessage(original_error),
+                fixed = TRUE),
+        "Synthetic old-dplyr/new-vctrs failure was not reproduced."
+      )
+      required_api <- c(
+        "dependency_compatibility_rules", "dependency_functional_checks",
+        "run_dependency_functional_checks_fresh",
+        "evaluate_dependency_compatibility",
+        "build_dependency_installation_plan"
+      )
+      missing_api <- required_api[!vapply(
+        required_api, exists, logical(1), envir = api, inherits = FALSE
+      )]
+      check(
+        !length(missing_api),
+        "Production lacks version/functional compatibility API(s): ",
+        paste(missing_api, collapse = ", "), "; reproduced_condition=",
+        paste(class(original_error), collapse = "/"), ": ",
+        conditionMessage(original_error)
+      )
+      parent_before <- loadedNamespaces()
+      probe <- api$probe_dependency_namespaces_fresh(
+        c("dplyr", "vctrs", "tibble"),
+        engine_path = engine_path, rscript_path = rscript_command,
+        library_paths = library_paths
+      )
+      check(
+        identical(parent_before, loadedNamespaces()) &&
+          all(probe$records$available),
+        "Namespace probe did not remain clean or packages were not loadable."
+      )
+      functional <- api$run_dependency_functional_checks_fresh(
+        api$dependency_functional_checks(),
+        engine_path = engine_path, rscript_path = rscript_command,
+        library_paths = library_paths
+      )
+      check(
+        !all(functional$records$passed) &&
+          inherits(functional$conditions[[1L]], "dplyr:::mutate_error") &&
+          identical(
+            functional$records$condition_message[[1L]],
+            conditionMessage(functional$conditions[[1L]])
+          ),
+        "Fresh functional validation accepted the incompatible package set."
+      )
+      missing_rows <- probe$records[rep(1L, 2L), , drop = FALSE]
+      missing_rows$package <- c("httr2", "rvest")
+      missing_rows$available <- FALSE
+      missing_rows$condition_class <- "packageNotFoundError/error/condition"
+      missing_rows$condition_message <- paste0(
+        "there is no package called '", missing_rows$package, "'"
+      )
+      missing_rows$condition_package <- missing_rows$package
+      missing_rows$loaded_version <- NA_character_
+      missing_rows$loaded_path <- NA_character_
+      missing_rows$disk_version <- NA_character_
+      missing_rows$disk_path <- NA_character_
+      combined_probe <- probe
+      combined_probe$records <- rbind(probe$records, missing_rows)
+      combined_probe$conditions <- c(
+        probe$conditions,
+        lapply(missing_rows$package, function(package) structure(
+          list(
+            message = paste0("there is no package called '", package, "'"),
+            call = quote(loadNamespace(package)), package = package
+          ),
+          class = c("packageNotFoundError", "error", "condition")
+        ))
+      )
+      compatibility <- api$evaluate_dependency_compatibility(
+        combined_probe, api$dependency_compatibility_rules()
+      )
+      plan <- api$build_dependency_installation_plan(
+        cran = c("dplyr", "vctrs", "tibble", "httr2", "rvest"),
+        bioc = character(), bootstrap = character(),
+        probe = combined_probe, compatibility = compatibility,
+        functional = functional,
+        functional_checks = api$dependency_functional_checks(),
+        update = FALSE
+      )
+      check(
+        all(c("dplyr", "httr2", "rvest") %in% plan$cran) &&
+          !"sopunrelated" %in% plan$cran,
+        "Repair plan did not include the bounded compatibility repair."
+      )
+      rules <- api$dependency_compatibility_rules()
+      check(
+        all(c("dplyr", "vctrs", "tibble") %in% rules$package) &&
+          all(rules$source == "CRAN") &&
+          all(nzchar(rules$minimum_version)) && all(nzchar(rules$reason)),
+        "Compatibility rules lack source, version or rationale."
+      )
+
+      install_package(
+        compatible_dplyr, user_library,
+        user = user_library, site = system_library
+      )
+      final_probe <- api$probe_dependency_namespaces_fresh(
+        c("dplyr", "vctrs", "tibble"),
+        engine_path = engine_path, rscript_path = rscript_command,
+        library_paths = library_paths
+      )
+      final_functional <- api$run_dependency_functional_checks_fresh(
+        api$dependency_functional_checks(),
+        engine_path = engine_path, rscript_path = rscript_command,
+        library_paths = library_paths
+      )
+      final_compatibility <- api$evaluate_dependency_compatibility(
+        final_probe, rules
+      )
+      check(
+        all(final_compatibility$satisfied) &&
+          all(final_functional$records$passed) &&
+          identical(parent_before, loadedNamespaces()),
+        "Same-run user-library repair did not pass fresh validation."
+      )
+      dplyr_row <- final_probe$records[
+        final_probe$records$package == "dplyr", , drop = FALSE
+      ]
+      check(
+        identical(dplyr_row$loaded_version, "1.2.1") &&
+          identical(
+            normalizePath(dplyr_row$loaded_path, mustWork = TRUE),
+            normalizePath(file.path(user_library, "dplyr"), mustWork = TRUE)
+          ),
+        "Compatible dplyr was not selected from the user library."
+      )
+      check(
+        identical(
+          as.character(utils::packageVersion(
+            "dplyr", lib.loc = system_library
+          )),
+          "1.0.8"
+        ),
+        "Compatibility repair modified the synthetic system library."
+      )
+      final_plan <- api$build_dependency_installation_plan(
+        cran = c("dplyr", "vctrs", "tibble"), bioc = character(),
+        bootstrap = character(), probe = final_probe,
+        compatibility = final_compatibility,
+        functional = final_functional,
+        functional_checks = api$dependency_functional_checks(),
+        update = FALSE
+      )
+      check(
+        !length(final_plan$cran),
+        "A known compatible package set was scheduled for reinstallation."
+      )
+      source_text <- paste(readLines(engine_path, warn = FALSE), collapse = "\n")
+      check(
+        !grepl("update.packages(", source_text, fixed = TRUE),
+        "Production introduced unbounded package updates."
+      )
+      cat("PACKAGE_COMPATIBILITY_FIXTURE_OK\n")
+      invisible(TRUE)
+    }
+    writeLines(c(
+      paste0(
+        "fixture_harness <- ",
+        paste(deparse(fixture_harness, width.cutoff = 120L), collapse = "\n")
+      ),
+      "args <- commandArgs(trailingOnly = TRUE)",
+      "fixture_harness(args[[1L]], args[[2L]])"
+    ), harness_path)
+    status <- suppressWarnings(system2(
+      normalizePath(file.path(R.home("bin"), "Rscript"), mustWork = TRUE),
+      c(
+        "--vanilla", shQuote(harness_path), shQuote(CANDIDATE),
+        shQuote(file.path(fixture_root, "work"))
+      ),
+      stdout = stdout_path, stderr = stderr_path
+    ))
+    output <- paste(c(
+      readLines(stdout_path, warn = FALSE),
+      readLines(stderr_path, warn = FALSE)
+    ), collapse = "\n")
+    expect_identical(
+      as.integer(status), 0L,
+      paste0("Dependency compatibility fixture failed: ", output)
+    )
+    expect_true(
+      grepl("PACKAGE_COMPATIBILITY_FIXTURE_OK", output, fixed = TRUE),
+      "Dependency compatibility fixture did not reach same-run GREEN."
+    )
+  }
+)
+
+run_test("dependency condition classification is total and preserves originals", function() {
+  make_condition <- function(call = NULL, classes = c("error", "condition"),
+                             parent = NULL, message = "Synthetic condition.") {
+    structure(
+      list(message = message, call = call, parent = parent),
+      class = unique(c(classes, "error", "condition"))
+    )
+  }
+  package_error <- structure(
+    list(
+      message = "there is no package called 'httr2'",
+      call = quote(loadNamespace("httr2")), package = "httr2"
+    ),
+    class = c("packageNotFoundError", "error", "condition")
+  )
+  exact_dplyr <- make_condition(
+    call = quote(dplyr::mutate(.data, accession = rownames(.data))),
+    classes = c("dplyr:::mutate_error", "rlang_error"),
+    message = "vec_is_vector() is defunct."
+  )
+  cases <- list(
+    null = make_condition(NULL),
+    symbol = make_condition(as.name("loadNamespace")),
+    ordinary_call = make_condition(quote(loadNamespace("httr2"))),
+    namespaced_call = make_condition(quote(dplyr::mutate(x, y = 1L))),
+    language = make_condition(expression(loadNamespace("httr2"))),
+    pairlist = make_condition(pairlist(loadNamespace, "httr2")),
+    list = make_condition(list(as.name("loadNamespace"), "httr2")),
+    malformed_call = make_condition(call("::")),
+    rlang_parent = make_condition(
+      quote(dplyr::mutate(x, y = 1L)), classes = "rlang_error",
+      parent = package_error
+    ),
+    exact_dplyr = exact_dplyr
+  )
+  observed <- lapply(cases, function(condition) {
+    tryCatch(api$is_dependency_failure_condition(condition), error = identity)
+  })
+  for (name in names(observed)) {
+    expect_true(
+      is.logical(observed[[name]]) && length(observed[[name]]) == 1L &&
+        !is.na(observed[[name]]),
+      paste0(
+        "Dependency classifier was not total for ", name, ": ",
+        if (inherits(observed[[name]], "condition")) {
+          conditionMessage(observed[[name]])
+        } else {
+          paste(observed[[name]], collapse = ",")
+        }
+      )
+    )
+  }
+  expect_true(
+    isTRUE(observed$ordinary_call) && isTRUE(observed$rlang_parent) &&
+      !isTRUE(observed$namespaced_call) && !isTRUE(observed$exact_dplyr),
+    "Dependency classifier over- or under-classified call/parent conditions."
+  )
+  captured <- api$capture_acquisition_result(function() stop(exact_dplyr))
+  expect_true(
+    identical(captured, exact_dplyr),
+    "Classifier replaced the original dplyr condition during acquisition."
+  )
+  expect_true(
+    exists(
+      "classify_failure_record_safely", envir = api, inherits = FALSE
+    ),
+    "Production lacks a fail-safe outer classification boundary."
+  )
+  classifier_error <- simpleError("Synthetic classifier implementation failure.")
+  safe <- api$classify_failure_record_safely(
+    conditionMessage(exact_dplyr), error = exact_dplyr,
+    classifier_fn = function(...) stop(classifier_error)
+  )
+  expect_true(
+    is.list(safe$classification) &&
+      identical(safe$original_error, exact_dplyr) &&
+      identical(safe$classifier_error, classifier_error) &&
+      identical(safe$classification$failure_reason_code, "PIPELINE_ERROR"),
+    "Fail-safe classification did not preserve the original condition."
+  )
+
+  fixture <- make_failure_fixture("GSE900305")
+  writeLines(character(), fixture$log_path, useBytes = TRUE)
+  on.exit(unlink(
+    c(fixture$root, fixture$failed, fixture$final),
+    recursive = TRUE, force = TRUE
+  ), add = TRUE)
+  original_main <- api$main
+  original_classifier <- api$classify_failure_record
+  on.exit(assign("main", original_main, envir = api), add = TRUE)
+  on.exit(assign(
+    "classify_failure_record", original_classifier, envir = api
+  ), add = TRUE)
+  assign(
+    "main",
+    function(gse_id, run_context) {
+      run_context$failed_dir <- fixture$root
+      run_context$failure_context <- fixture$context
+      stop(exact_dplyr)
+    },
+    envir = api
+  )
+  assign(
+    "classify_failure_record",
+    function(...) stop(classifier_error),
+    envir = api
+  )
+  retained_messages <- capture.output(
+    retained_error <- tryCatch(
+      api$execute_pipeline("GSE900305"), error = identity
+    ),
+    type = "message"
+  )
+  expect_true(
+    inherits(retained_error, "error"),
+    "Fail-safe outer handling swallowed the original pipeline failure."
+  )
+  retained_log <- readLines(fixture$log_path, warn = FALSE)
+  original_line <- grep(
+    "Actual error: vec_is_vector() is defunct.", retained_log, fixed = TRUE
+  )
+  classifier_line <- grep(
+    "Failure classifier diagnostic: Synthetic classifier implementation failure.",
+    retained_log, fixed = TRUE
+  )
+  expect_true(
+    length(original_line) == 1L && length(classifier_line) == 1L &&
+      original_line < classifier_line,
+    "Retained log did not preserve the original condition before diagnostics."
+  )
+  failed_record <- readLines(fixture$paths$failed, warn = FALSE)
+  expect_true(
+    any(grepl(
+      "error_message: vec_is_vector() is defunct.",
+      failed_record, fixed = TRUE
+    )) && any(grepl(
+      paste0(
+        "error_condition_class: dplyr:::mutate_error/rlang_error/",
+        "error/condition"
+      ),
+      failed_record, fixed = TRUE
+    )) && any(grepl(
+      "error_condition_call: dplyr::mutate(.data, accession = rownames(.data))",
+      failed_record, fixed = TRUE
+    )),
+    paste0(
+      "Retained FAILED record did not preserve the original condition ",
+      "class, call and message."
+    )
+  )
+  retained_manifest <- api$validate_machine_record_schema(
+    fixture$root, fixture$context$gse_id
+  )$run_manifest
+  expect_identical(
+    retained_manifest$failure_reason_code, "PIPELINE_ERROR",
+    "Classifier fail-safe did not use the existing generic failure vocabulary."
+  )
+  expect_true(
+    any(grepl(
+      "Failed run retained", retained_messages, fixed = TRUE
+    )),
+    "Fail-safe retained failure omitted its user-facing location."
+  )
+  source_text <- paste(readLines(CANDIDATE, warn = FALSE), collapse = "\n")
+  expect_true(
+    !grepl("head[[1L]] %in%", source_text, fixed = TRUE),
+    "Classifier still compares an arbitrary language object with %in%."
   )
 })
 

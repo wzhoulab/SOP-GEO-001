@@ -1,9 +1,9 @@
 # Scientific contracts
 
 These are the current scientific capability and stopping boundaries retained
-by formal SOP-GEO-001 v0.7.1. A scientific change requires explicit PI
-authorization, updated targeted contracts, the complete required offline
-suite, and PI-selected real-GEO validation.
+by the SOP-GEO-001 v0.8.0 candidate from formal v0.7.1. A scientific change
+requires explicit PI authorization, updated targeted contracts, the complete
+required offline suite, and PI-selected real-GEO validation.
 
 ## Platform and source selection
 

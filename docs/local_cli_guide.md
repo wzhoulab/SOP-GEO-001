@@ -1,48 +1,51 @@
 # Local CLI guide
 
-This guide describes the formal SOP-GEO-001 v0.7.1 command-line distribution
-for WSL2 and ordinary Linux Bash. macOS and native Windows CMD/PowerShell are
-not part of the current platform contract.
+This guide describes the SOP-GEO-001 v0.8.0 development-candidate command-line
+distribution for WSL2, ordinary Linux, and macOS Bash. It is not a formal
+release or frozen RC asset. Native Windows CMD/PowerShell remains outside the
+current platform contract.
 
-## Formal release bundle
+## NOT-FOR-RELEASE candidate bundle
 
 The release builder creates this user-facing directory and matching `.tar.gz`
 asset:
 
 ```text
-SOP-GEO-001-v0.7.1/
+SOP-GEO-001-v0.8.0/
 ├── install.sh
 ├── uninstall.sh
 ├── bin/
 │   └── SOP-GEO-001
 ├── engine/
-│   └── SOP_GEO_001_v0.7.1.R
+│   └── SOP_GEO_001_v0.8.0.R
 ├── SHA256SUMS
 └── RELEASE_MANIFEST.json
 ```
 
-The formal distribution source is the repository's
-[v0.7.1 GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.1).
-Users should download the deliberately built release asset, not GitHub's
-automatically generated `Source code` archives.
+No formal v0.8.0 distribution source has been published. The latest formal
+distribution remains the historical
+[v0.7.1 GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.1);
+it must not be treated as a source for the v0.8.0 candidate.
 
 Place the archive and its external `.sha256` file in the same directory, then
 verify before extraction:
 
 ```bash
-sha256sum -c SOP-GEO-001-v0.7.1.tar.gz.sha256
-tar -xzf SOP-GEO-001-v0.7.1.tar.gz
-cd SOP-GEO-001-v0.7.1
+sha256sum -c SOP-GEO-001-v0.8.0.tar.gz.sha256
+tar -xzf SOP-GEO-001-v0.8.0.tar.gz
+cd SOP-GEO-001-v0.8.0
 sha256sum -c SHA256SUMS
 ```
 
-Repository maintainers can build the formal asset offline with:
+On macOS, use `shasum -a 256 -c` in place of `sha256sum -c`.
+
+Repository maintainers can build a candidate asset offline with:
 
 ```bash
 bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY
 ```
 
-The builder refuses existing outputs, verifies the approved formal v0.7.1
+The builder refuses existing outputs, verifies the approved current v0.8.0
 engine identity, renders the launcher from `VERSION` and the engine-owned
 `CLI_USAGE`, emits an internally checksummed bundle and writes a separate
 archive SHA-256 file. It does not commit, tag, push or contact GitHub.
@@ -50,8 +53,8 @@ archive SHA-256 file. It does not commit, tag, push or contact GitHub.
 ## Source verification versus release installation
 
 An exported repository source snapshot may contain implementation, docs and
-tests and can run the required `150/150` offline suite. It is not the six-file
-installable release bundle. The independent `12/12` historical identity gate
+tests and can run the required `238/238` offline suite. It is not a frozen
+six-file release asset. The independent `12/12` historical identity gate
 requires the authoritative repository containing the fixed annotated tags and
 their Git objects.
 
@@ -61,9 +64,9 @@ the internal `SHA256SUMS`.
 
 ## Prerequisites
 
-- WSL2 or ordinary Linux with Bash;
+- WSL2, ordinary Linux, or macOS with Bash 3.2 or newer;
 - `Rscript` already available on `PATH`;
-- `sha256sum`;
+- either `sha256sum` or `shasum` with SHA-256 support;
 - a writable user home directory.
 
 The bundle does not contain an R runtime. No installation or uninstallation
@@ -71,6 +74,20 @@ step uses `sudo`, installs R or R packages, changes a shell profile or accesses
 the network. Analysis runs still require external access to GEO/NCBI. The fixed
 annotation bundle may also be acquired when controlled reference installation
 is required.
+
+At analysis startup, mandatory package probing, installation and final
+loadability validation run in clean child processes using the same R executable,
+HOME and user-library precedence as the analysis. Missing packages may therefore
+require repository access at that time; package installation is not part of the
+shell installer. A failed child-process validation remains a technical
+environment failure and does not proceed to GEO acquisition.
+
+An individually loadable namespace is not sufficient evidence that the runtime
+package set is compatible. Current dplyr, vctrs and tibble constraints are
+checked together, followed by an offline dplyr mutate smoke test in another
+clean process. Any bounded repair is installed into the user's first
+`R_LIBS_USER` library; system libraries are never overwritten. Failure output
+retains the original condition class, call and message for `--doctor` review.
 
 ## Install
 
@@ -91,8 +108,8 @@ The installed layout is:
 ```text
 ~/.local/bin/SOP-GEO-001
 ~/.local/share/SOP-GEO-001/
-├── releases/0.7.1/
-│   └── SOP_GEO_001_v0.7.1.R
+├── releases/0.8.0/
+│   └── SOP_GEO_001_v0.8.0.R
 ├── uninstall.sh
 └── INSTALL_MANIFEST.json
 ```
@@ -127,6 +144,11 @@ only:
 Rscript --vanilla <fixed-approved-engine> <original-arguments>
 ```
 
+During analysis, coarse unnumbered `[STAGE]` boundaries are written to stderr
+and flushed before long operations. They remain visible in non-interactive and
+redirected runs without changing stdout, final outcome text, machine records,
+or exit status. They do not represent percentages or time estimates.
+
 The R engine remains solely responsible for GSE validation, Doctor output,
 stage messages, scientific terminal states and exits 0/1/2/3. Direct Rscript
 invocation retains matching `--help` and `--version` support. The launcher
@@ -147,11 +169,20 @@ This exact single argument is handled before the launcher checks the R engine
 or `Rscript`. Uninstallation therefore remains available if R has been removed
 or the engine is already missing.
 
-Before showing the confirmation prompt, the uninstaller validates the fixed
-manifest identity and SHA-256 of every remaining program file. A changed,
-unsafe or unrecognized file stops all deletion. After confirmation, it removes
-only the fixed launcher, engine, installed uninstaller and manifest, then tries
-to remove only known SOP directories that are empty.
+Before showing the confirmation prompt, the uninstaller validates a safe
+absolute HOME, all fixed installed parent components, the fixed manifest
+identity and SHA-256 of every remaining program file. It supports either
+`sha256sum` or `shasum -a 256`. A changed, unsafe or unrecognized file stops all
+deletion. After confirmation it repeats those checks immediately before the
+first deletion, removes only the fixed launcher, engine, installed uninstaller
+and manifest, then removes only known empty SOP directories. Non-empty known
+directories are retained with a notice; an unexpected file- or empty-directory
+removal failure reports an incomplete uninstall instead of a false success.
+
+If both the fixed launcher and product root are absent, the matching bundle
+copy reports that the product is already uninstalled. A missing manifest is
+never treated as success while either of those installation entry points
+remains.
 
 If the installed launcher is missing, retain or re-download the exact matching
 release bundle and run:

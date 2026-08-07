@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 
-# Build the fixed current SOP-GEO-001 WSL/Linux release asset without network
-# access. VERSION is the single source for bundle and launcher version identity.
+# Build the fixed current SOP-GEO-001 WSL/Linux and macOS user-space bundle
+# without network access. VERSION is the single source for bundle and launcher
+# version identity.
 
 set -uo pipefail
 
@@ -70,9 +71,9 @@ engine_sha=$(sha256sum -- "$engine_source") || exit 1
 engine_sha=${engine_sha%% *}
 engine_lines=$(wc -l < "$engine_source") || exit 1
 engine_lines=${engine_lines//[[:space:]]/}
-if [[ $engine_sha != '7473fbb1f903ccca570832f8584189d54d1be7caa5e3b1dd0ef44b823e48d42b' ||
-      $engine_lines != '13553' ]]; then
-  printf 'ERROR: v%s engine does not match the approved formal release identity.\n' \
+if [[ $engine_sha != '169404417954eaff2c4cb247d6e9da9e15ed2650c07129bba9f39957fa13de07' ||
+      $engine_lines != '14775' ]]; then
+  printf 'ERROR: v%s engine does not match the approved current identity.\n' \
     "$version" >&2
   exit 1
 fi
@@ -112,7 +113,7 @@ printf '%s\n' \
   '  "schema_version": "sop-geo-001-release-manifest-v1",' \
   '  "product": "SOP-GEO-001",' \
   "  \"version\": \"$version\"," \
-  '  "supported_platform": "WSL/Linux Bash",' \
+  '  "supported_platform": "WSL/Linux and macOS Bash",' \
   '  "runtime_included": false,' \
   "  \"launcher_sha256\": \"$launcher_sha\"," \
   "  \"engine_sha256\": \"$engine_sha\"," \

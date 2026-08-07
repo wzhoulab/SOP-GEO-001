@@ -1,31 +1,36 @@
 # SOP-GEO-001 installation contract v1
 
-This is the current formal v0.7.1 WSL/Linux installation contract. It governs
-only distribution and user-level program-file lifecycle; it does not alter or
-interpret scientific input, results, terminal states, reports, or the machine
+This contract records the fixed v0.8.0 candidate user-level installation
+layout and its program-file lifecycle for WSL/Linux and macOS Bash. It is a
+development contract, not a formal release or frozen RC claim. Formal v0.7.1
+release records and assets remain immutable. Neither identity alters or
+interprets scientific input, results, terminal states, reports, or the machine
 schema.
 
 ## Release inventory and fixed identities
 
-The formal bundle contains exactly six user-facing files:
+The candidate bundle contains exactly six user-facing files:
 
 ```text
-SOP-GEO-001-v0.7.1/
+SOP-GEO-001-v0.8.0/
 ├── install.sh
 ├── uninstall.sh
 ├── bin/SOP-GEO-001
-├── engine/SOP_GEO_001_v0.7.1.R
+├── engine/SOP_GEO_001_v0.8.0.R
 ├── SHA256SUMS
 └── RELEASE_MANIFEST.json
 ```
 
-- The asset is built from one approved launcher and the fixed formal v0.7.1 R
-  engine; runtime version discovery is prohibited.
+- The candidate is built from one approved launcher and the fixed current
+  v0.8.0 R engine; runtime version discovery is prohibited.
 - `SHA256SUMS` and `RELEASE_MANIFEST.json` bind the payload identities. The
   `.tar.gz` asset has a separate SHA-256 file for download verification.
 - `INSTALL_MANIFEST.json` records a fixed schema version, product/version,
   home-relative paths, and SHA-256 identities for the installed launcher,
   engine, and uninstaller.
+- Those three payloads plus `INSTALL_MANIFEST.json` itself are the exact four
+  managed installation files. Installer, uninstaller, and regression-test
+  inventories must remain aligned when this set changes.
 - Installed-manifest paths are records, not deletion instructions. The
   uninstaller uses only paths compiled into its approved script.
 
@@ -34,7 +39,9 @@ SOP-GEO-001-v0.7.1/
 | Observed state | Required behavior |
 |---|---|
 | Bundle file is missing, unsafe, or checksum-invalid | Stop before writing. |
-| `HOME`, `sha256sum`, or `Rscript` is unavailable | Stop before writing with a specific diagnostic. |
+| `HOME` is empty, relative, `/`, non-directory, a symlink, non-canonical through `.`/`..`, or contains an unsafe control component | Stop before writing. |
+| An existing installation parent component is a symlink, not a directory, or lacks required access | Stop before writing. |
+| `HOME`, a supported SHA-256 backend, a required install command, or `Rscript` is unavailable | Stop before writing with a specific diagnostic. |
 | No destination files exist | Install engine, uninstaller, manifest, then launcher; run `--version`. |
 | Every destination has the approved identity | Verify and succeed without overwriting. |
 | Some files are approved and other fixed files are missing | Install only the missing fixed files, then verify the complete installation. |
@@ -42,35 +49,48 @@ SOP-GEO-001-v0.7.1/
 
 Installation remains entirely within `$HOME`. The installer never uses
 `sudo`, edits shell profiles, installs or updates R/packages, contacts GitHub,
-scans versions, or touches `~/Lab_Project`.
+scans versions, or touches `~/Lab_Project`. It requires Bash 3.2 or newer,
+accepts `sha256sum` or `shasum -a 256`, validates all four fixed destinations,
+and rejects symlinks in every installation-controlled parent component.
 
 ## Uninstallation states
 
 | Observed state | Required behavior |
 |---|---|
+| `HOME` is empty, relative, `/`, non-directory, a symlink, non-canonical through `.`/`..`, or an installed parent component is a symlink | Stop before confirmation and deletion. |
+| Launcher and product root are both absent | Report already uninstalled and exit successfully without requiring a checksum backend. |
 | Installed manifest is missing, unsafe, or unsupported | Stop without deletion. |
 | Existing program file matches its recorded SHA-256 | Eligible for deletion after confirmation. |
 | Fixed program file is already missing | Treat as already removed. |
 | Existing program file differs or is unsafe | Stop before confirmation and before every deletion. |
 | Confirmation is `y`, `Y`, `yes`, or `YES` | Remove only fixed verified program files. |
 | Confirmation is negative or input reaches EOF | Cancel successfully without deletion. |
+| A fixed file removal fails | Stop immediately, report an incomplete uninstall, and retain the exact remaining suffix without rollback. |
+| A known directory is non-empty | Retain it with a notice and continue successfully. |
+| A known empty directory cannot be removed | Report an incomplete uninstall and exit unsuccessfully. |
 
-The uninstaller does not use recursive deletion. It may attempt `rmdir` only
-for the exact release directory, releases directory, and product directory,
-and only when they are empty. It never removes the shared `~/.local/bin`
-directory or any analysis data.
+The uninstaller requires Bash 3.2 or newer and selects either `sha256sum` or
+`shasum -a 256`. It revalidates fixed parent components, the manifest, and all
+remaining managed-file identities after confirmation and before every managed
+file removal. It does not use recursive deletion. It may attempt
+`rmdir` only for the exact release directory, releases directory, and product
+directory. It never removes the shared `~/.local/bin`, `~/.local/share`,
+`~/.local`, HOME, or any analysis data.
 
 ## Version and platform boundary
 
-The formal version is `0.7.1`, and the approved launcher targets exactly:
+The current product version is `0.8.0`, and the approved candidate launcher
+targets exactly:
 
 ```text
-~/.local/share/SOP-GEO-001/releases/0.7.1/SOP_GEO_001_v0.7.1.R
+~/.local/share/SOP-GEO-001/releases/0.8.0/SOP_GEO_001_v0.8.0.R
 ```
 
-WSL/Linux Bash is the only current platform contract. macOS behavior, native
-Windows shells, bundled R runtimes, automatic update, upgrade, rollback, and
-private-GitHub authentication are outside this contract.
+The candidate manifest identifies WSL/Linux and macOS Bash. Native macOS
+evidence remains development/pre-release evidence until a later release gate;
+it does not rewrite the formal v0.7.1 WSL/Linux contract. Native Windows
+shells, bundled R runtimes, automatic update, upgrade, rollback, and
+private-GitHub authentication remain outside this contract.
 
 The installed launcher handles only exact single-argument `--help` and
 `--version` before HOME, engine, and Rscript checks. Those static commands do

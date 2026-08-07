@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 
-# Long-term current-release scientific and human-reporting contracts.
+# Long-term current-product scientific and human-reporting contracts.
 # Synthetic fixtures only: no network, package installation, or real GEO run.
 # Historical release identity and checkpoint implementation checks do not
 # belong in this suite.
@@ -15,7 +15,7 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE <- normalizePath("SOP_GEO_001_v0.7.1.R", mustWork = TRUE)
+CANDIDATE <- normalizePath("SOP_GEO_001_v0.8.0.R", mustWork = TRUE)
 FIXTURE_ROOT <- file.path("tests", "fixtures", "annotation_reference")
 HUMAN_FIXTURE <- file.path(
   FIXTURE_ROOT, "ensembl110_human_gene_crosswalk_fixture.tsv"
@@ -133,7 +133,7 @@ snapshot_spec <- function(manifest, manifest_path = NULL) {
   )
 }
 
-# Source the current formal release in isolation, then extract only current
+# Source the current candidate in isolation, then extract only current
 # scientific/reporting helpers from main(). This is not a production API.
 source_root <- tempfile("sop_geo_current_science_source_")
 dir.create(source_root)

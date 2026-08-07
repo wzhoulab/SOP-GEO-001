@@ -1,8 +1,8 @@
 ###############################################################################
 # SOP-GEO-001: GEO Expression Acquisition and Harmonization Workflow
 #
-# Version: 0.7.1
-# Status: Formal release
+# Version: 0.8.0
+# Status: Development candidate; not a formal release
 # Intended use: Internal laboratory research
 #
 # =============================================================================
@@ -175,7 +175,7 @@
 # 7. ROUTINE USE AND OUTPUTS
 # =============================================================================
 #
-#   1. Run: Rscript SOP_GEO_001_v0.7.1.R GSE31056
+#   1. Run: Rscript SOP_GEO_001_v0.8.0.R GSE31056
 #   2. Do not edit workflow logic or maintainer settings.
 #   3. Open: ~/Lab_Project/Public_GEO/<GSE_ID>/
 #   4. Confirm SUCCESS and read README.md.
@@ -215,7 +215,7 @@
 ###############################################################################
 
 # ============================================================================
-# COMMAND-LINE ENTRY -- v0.7.1
+# COMMAND-LINE ENTRY -- v0.8.0
 # ============================================================================
 # Supply exactly one GSE accession to Rscript. Help, version, doctor and invalid
 # invocations stop before main(), package handling, network access or directory
@@ -226,7 +226,7 @@
 # LABORATORY SETTINGS -- SOP MAINTAINERS ONLY
 # ============================================================================
 PIPELINE_NAME <- "SOP-GEO-001"
-PIPELINE_VERSION <- "0.7.1"
+PIPELINE_VERSION <- "0.8.0"
 LAB_PROJECT_ROOT <- file.path(path.expand("~"), "Lab_Project")
 DATA_CATEGORY <- "Public_GEO"
 KEEP_SOURCE_FILES <- TRUE
@@ -274,7 +274,7 @@ MAINTENANCE_TEST_GSE <- "GSE31056"
 # Stable machine-readable interface. These constants define serialization and
 # validation only; they do not add or change a scientific decision.
 MACHINE_RECORD_SCHEMA_VERSION <- "1"
-CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.7.1.R"
+CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.8.0.R"
 RUN_MANIFEST_COLUMNS <- c(
   "record_type", "schema_version", "accession", "run_id", "run_status",
   "overall_qc_status", "action_required_code", "pipeline_name",
@@ -876,6 +876,1172 @@ new_network_access_condition <- function(resource_role, info, detail) {
       "error", "condition"
     )
   )
+}
+
+new_dependency_failure_condition <- function(..., packages = character(),
+                                             cause = NULL,
+                                             diagnostics = NULL) {
+  structure(
+    list(
+      message = paste0(..., collapse = ""),
+      call = NULL,
+      packages = unique(as.character(packages)),
+      cause = cause,
+      diagnostics = diagnostics
+    ),
+    class = c("sop_geo_dependency_failure", "error", "condition")
+  )
+}
+
+condition_call_details <- function(error) {
+  unknown <- list(
+    known = FALSE, function_name = NA_character_,
+    namespace = NA_character_, call_text = NA_character_,
+    call_type = NA_character_
+  )
+  scalar_token <- function(value) {
+    if (is.symbol(value)) {
+      value <- as.character(value)
+    }
+    if (is.character(value) && length(value) == 1L &&
+        !is.na(value) && nzchar(value)) {
+      return(value)
+    }
+    NA_character_
+  }
+  tryCatch({
+    if (!inherits(error, "condition")) return(unknown)
+    raw_call <- tryCatch(conditionCall(error), error = function(e) NULL)
+    if (is.null(raw_call)) return(unknown)
+    details <- unknown
+    details$call_type <- typeof(raw_call)
+    details$call_text <- tryCatch(
+      paste(deparse(raw_call), collapse = " "),
+      error = function(e) NA_character_
+    )
+    if (is.symbol(raw_call)) {
+      details$function_name <- scalar_token(raw_call)
+      details$known <- !is.na(details$function_name)
+      return(details)
+    }
+    if (!is.call(raw_call) || length(raw_call) < 1L) return(details)
+    head <- raw_call[[1L]]
+    if (is.symbol(head)) {
+      details$function_name <- scalar_token(head)
+      details$known <- !is.na(details$function_name)
+      return(details)
+    }
+    if (!is.call(head) || length(head) < 3L) return(details)
+    operator <- scalar_token(head[[1L]])
+    if (!identical(operator, "::") && !identical(operator, ":::")) {
+      return(details)
+    }
+    namespace <- scalar_token(head[[2L]])
+    function_name <- scalar_token(head[[3L]])
+    if (is.na(namespace) || is.na(function_name)) return(details)
+    details$namespace <- namespace
+    details$function_name <- function_name
+    details$known <- TRUE
+    details
+  }, error = function(e) unknown)
+}
+
+condition_diagnostic_fields <- function(error) {
+  unknown <- list(
+    condition_class = "unknown", condition_call = "unknown",
+    condition_message = "unknown condition"
+  )
+  tryCatch({
+    if (!inherits(error, "condition")) return(unknown)
+    classes <- as.character(class(error))
+    classes <- classes[!is.na(classes) & nzchar(classes)]
+    details <- condition_call_details(error)
+    call_text <- details$call_text
+    if (!is.character(call_text) || length(call_text) != 1L ||
+        is.na(call_text) || !nzchar(call_text)) {
+      call_text <- "unknown"
+    }
+    message <- tryCatch(
+      conditionMessage(error), error = function(e) "unknown condition"
+    )
+    if (!is.character(message) || length(message) != 1L ||
+        is.na(message) || !nzchar(message)) {
+      message <- "unknown condition"
+    }
+    list(
+      condition_class = if (length(classes)) {
+        paste(classes, collapse = "/")
+      } else {
+        "unknown"
+      },
+      condition_call = call_text,
+      condition_message = message
+    )
+  }, error = function(e) unknown)
+}
+
+is_dependency_failure_condition <- function(error, .depth = 0L) {
+  tryCatch({
+    if (!inherits(error, "condition") || length(.depth) != 1L ||
+        is.na(.depth) || .depth > 8L) {
+      return(FALSE)
+    }
+    if (inherits(error, c(
+      "sop_geo_dependency_failure", "packageNotFoundError",
+      "namespaceNotFoundError"
+    ))) {
+      return(TRUE)
+    }
+    details <- condition_call_details(error)
+    dependency_functions <- c(
+      "loadNamespace", "requireNamespace", "library"
+    )
+    direct <- isTRUE(details$known) &&
+      is.character(details$function_name) &&
+      length(details$function_name) == 1L &&
+      !is.na(details$function_name) &&
+      details$function_name %in% dependency_functions
+    if (isTRUE(direct)) return(TRUE)
+    parent <- tryCatch(error$parent, error = function(e) NULL)
+    if (inherits(parent, "condition") && !identical(parent, error)) {
+      return(isTRUE(is_dependency_failure_condition(parent, .depth + 1L)))
+    }
+    FALSE
+  }, error = function(e) FALSE)
+}
+
+capture_acquisition_result <- function(operation_fn) {
+  if (!is.function(operation_fn)) {
+    stop("Acquisition operation must be a function.")
+  }
+  result <- tryCatch(operation_fn(), error = identity)
+  if (inherits(result, "error") &&
+      is_dependency_failure_condition(result)) {
+    stop(result)
+  }
+  result
+}
+
+DEPENDENCY_WORKER_SCHEMA <- "sop-geo-001-dependency-worker-v1"
+DEPENDENCY_ENVIRONMENT_KEYS <- c(
+  "HOME", "R_USER", "R_LIBS_USER", "R_LIBS_SITE"
+)
+
+current_rscript_path <- function() {
+  candidate <- file.path(R.home("bin"), "Rscript")
+  candidate <- normalizePath(candidate, winslash = "/", mustWork = TRUE)
+  if (!file.exists(candidate) || dir.exists(candidate) ||
+      file.access(candidate, mode = 1L) != 0L) {
+    stop(new_dependency_failure_condition(
+      "The current R installation does not provide an executable Rscript: ",
+      candidate, "."
+    ))
+  }
+  candidate
+}
+
+dependency_environment_snapshot <- function() {
+  values <- Sys.getenv(
+    DEPENDENCY_ENVIRONMENT_KEYS, unset = NA_character_, names = TRUE
+  )
+  values[DEPENDENCY_ENVIRONMENT_KEYS]
+}
+
+dependency_compatibility_rules <- function() {
+  data.frame(
+    package = c("dplyr", "vctrs", "tibble"),
+    source = rep("CRAN", 3L),
+    minimum_version = c("1.2.1", "0.7.1", "3.2.0"),
+    rule = rep("minimum_version_and_functional_smoke", 3L),
+    reason = c(
+      paste0(
+        "dplyr 1.2.1 is the lowest locally verified build whose metadata ",
+        "requires the vctrs API generation used by this candidate; the ",
+        "dplyr 1.0.8/vctrs 0.7.3 combination failed on macOS."
+      ),
+      paste0(
+        "dplyr 1.2.1 declares vctrs >= 0.7.1; vctrs 0.7.x removed the ",
+        "deprecated vec_is_vector C callable used by older dplyr builds."
+      ),
+      "dplyr 1.2.1 declares tibble >= 3.2.0."
+    ),
+    stringsAsFactors = FALSE
+  )
+}
+
+dependency_functional_checks <- function() {
+  list(list(
+    check_id = "geoquery_dplyr_mutate",
+    packages = c("dplyr", "vctrs", "tibble"),
+    repair_packages = "dplyr"
+  ))
+}
+
+execute_dependency_functional_check <- function(check) {
+  if (!is.list(check) || !identical(
+    as.character(check$check_id), "geoquery_dplyr_mutate"
+  )) {
+    stop("Unknown dependency functional check.")
+  }
+  mutate_fn <- getExportedValue("dplyr", "mutate")
+  as_tibble_fn <- getExportedValue("tibble", "as_tibble")
+  accessions <- c("GSM900001", "GSM900002")
+  frame <- data.frame(
+    value = c(1, 2), row.names = accessions,
+    stringsAsFactors = FALSE
+  )
+  frame_result <- mutate_fn(frame, accession = rownames(frame))
+  tibble_input <- as_tibble_fn(frame)
+  tibble_result <- mutate_fn(tibble_input, accession = accessions)
+  valid <- is.data.frame(frame_result) && is.data.frame(tibble_result) &&
+    identical(as.character(frame_result$accession), accessions) &&
+    identical(as.character(tibble_result$accession), accessions)
+  if (!isTRUE(valid)) {
+    stop("dplyr mutate functional check returned an invalid result.")
+  }
+  invisible(TRUE)
+}
+
+empty_dependency_functional_result <- function() {
+  list(
+    records = data.frame(
+      check_id = character(), passed = logical(), packages = character(),
+      package_versions = character(), package_paths = character(),
+      condition_class = character(), condition_message = character(),
+      condition_call = character(), stringsAsFactors = FALSE
+    ),
+    conditions = list(), process_id = NA_integer_,
+    rscript_path = NA_character_, library_paths = character(),
+    environment = dependency_environment_snapshot()
+  )
+}
+
+dependency_worker_entry <- function(input_path, output_path) {
+  save_result <- function(result) {
+    saveRDS(result, output_path, version = 2L)
+    if (isTRUE(result$ok)) 0L else 1L
+  }
+  input <- tryCatch(readRDS(input_path), error = identity)
+  if (inherits(input, "error") || !is.list(input) ||
+      !identical(input$schema, DEPENDENCY_WORKER_SCHEMA)) {
+    condition <- if (inherits(input, "error")) input else
+      simpleError("Dependency worker input is invalid.")
+    return(save_result(list(
+      schema = DEPENDENCY_WORKER_SCHEMA, operation = NA_character_,
+      ok = FALSE, condition = condition, records = NULL,
+      conditions = list(), process_id = Sys.getpid(),
+      environment = dependency_environment_snapshot(),
+      library_paths = .libPaths(), r_home = R.home()
+    )))
+  }
+  requested_library_paths <- unique(as.character(input$library_paths))
+  requested_library_paths <- requested_library_paths[
+    !is.na(requested_library_paths) & nzchar(requested_library_paths)
+  ]
+  if (length(requested_library_paths)) {
+    .libPaths(requested_library_paths)
+  }
+  base_result <- list(
+    schema = DEPENDENCY_WORKER_SCHEMA,
+    operation = as.character(input$operation),
+    process_id = Sys.getpid(),
+    environment = dependency_environment_snapshot(),
+    library_paths = .libPaths(),
+    r_home = normalizePath(R.home(), winslash = "/", mustWork = TRUE)
+  )
+
+  if (identical(input$operation, "probe")) {
+    packages <- unique(as.character(input$packages))
+    packages <- packages[!is.na(packages) & nzchar(packages)]
+    conditions <- vector("list", length(packages))
+    rows <- lapply(seq_along(packages), function(index) {
+      package <- packages[[index]]
+      disk_path <- tryCatch(
+        find.package(package, quiet = TRUE), error = function(e) character()
+      )
+      if (!length(disk_path)) disk_path <- NA_character_ else
+        disk_path <- normalizePath(
+          disk_path[[1L]], winslash = "/", mustWork = TRUE
+        )
+      disk_version <- if (is.na(disk_path)) {
+        NA_character_
+      } else {
+        tryCatch(
+          as.character(utils::packageDescription(
+            package, lib.loc = dirname(disk_path), fields = "Version"
+          )),
+          error = function(e) NA_character_
+        )
+      }
+      loaded_before <- package %in% loadedNamespaces()
+      namespace <- tryCatch(loadNamespace(package), error = identity)
+      if (inherits(namespace, "error")) {
+        conditions[[index]] <<- namespace
+        condition_call <- conditionCall(namespace)
+        condition_call <- if (is.null(condition_call)) NA_character_ else
+          paste(deparse(condition_call), collapse = " ")
+        condition_package <- tryCatch(
+          as.character(namespace$package), error = function(e) character()
+        )
+        if (!length(condition_package) || is.na(condition_package[[1L]]) ||
+            !nzchar(condition_package[[1L]])) {
+          condition_package <- package
+        } else {
+          condition_package <- condition_package[[1L]]
+        }
+        return(data.frame(
+          package = package, available = FALSE,
+          condition_class = paste(class(namespace), collapse = "/"),
+          condition_message = conditionMessage(namespace),
+          condition_call = condition_call,
+          condition_package = condition_package,
+          loaded_before = loaded_before,
+          loaded_version = NA_character_, loaded_path = NA_character_,
+          disk_version = disk_version, disk_path = disk_path,
+          stringsAsFactors = FALSE
+        ))
+      }
+      loaded_path <- tryCatch(
+        getNamespaceInfo(namespace, "path"), error = function(e) NA_character_
+      )
+      loaded_path <- if (length(loaded_path) == 1L &&
+                         !is.na(loaded_path) && nzchar(loaded_path)) {
+        normalizePath(loaded_path, winslash = "/", mustWork = TRUE)
+      } else {
+        NA_character_
+      }
+      data.frame(
+        package = package, available = TRUE,
+        condition_class = NA_character_, condition_message = NA_character_,
+        condition_call = NA_character_, condition_package = package,
+        loaded_before = loaded_before,
+        loaded_version = as.character(getNamespaceVersion(namespace)),
+        loaded_path = loaded_path,
+        disk_version = disk_version, disk_path = disk_path,
+        stringsAsFactors = FALSE
+      )
+    })
+    records <- if (length(rows)) do.call(rbind, rows) else data.frame(
+      package = character(), available = logical(),
+      condition_class = character(), condition_message = character(),
+      condition_call = character(), condition_package = character(),
+      loaded_before = logical(), loaded_version = character(),
+      loaded_path = character(), disk_version = character(),
+      disk_path = character(), stringsAsFactors = FALSE
+    )
+    names(conditions) <- packages
+    return(save_result(c(base_result, list(
+      ok = TRUE, condition = NULL, records = records,
+      conditions = conditions
+    ))))
+  }
+
+  if (identical(input$operation, "functional")) {
+    checks <- input$checks
+    if (!is.list(checks)) checks <- list()
+    conditions <- vector("list", length(checks))
+    rows <- lapply(seq_along(checks), function(index) {
+      check <- checks[[index]]
+      check_id <- tryCatch(
+        as.character(check$check_id), error = function(e) character()
+      )
+      if (length(check_id) != 1L || is.na(check_id) || !nzchar(check_id)) {
+        check_id <- paste0("invalid_check_", index)
+      }
+      packages <- tryCatch(
+        unique(as.character(check$packages)), error = function(e) character()
+      )
+      packages <- packages[!is.na(packages) & nzchar(packages)]
+      result <- tryCatch(
+        {
+          execute_dependency_functional_check(check)
+          NULL
+        },
+        error = identity
+      )
+      if (inherits(result, "condition")) conditions[[index]] <<- result
+      package_details <- lapply(packages, function(package) {
+        namespace <- tryCatch(loadNamespace(package), error = identity)
+        if (inherits(namespace, "condition")) {
+          return(c(version = NA_character_, path = NA_character_))
+        }
+        path <- tryCatch(
+          normalizePath(
+            getNamespaceInfo(namespace, "path"),
+            winslash = "/", mustWork = TRUE
+          ),
+          error = function(e) NA_character_
+        )
+        c(
+          version = as.character(getNamespaceVersion(namespace)),
+          path = path
+        )
+      })
+      names(package_details) <- packages
+      versions <- if (length(package_details)) vapply(
+        package_details, function(value) value[["version"]], character(1)
+      ) else character()
+      paths <- if (length(package_details)) vapply(
+        package_details, function(value) value[["path"]], character(1)
+      ) else character()
+      call_details <- if (inherits(result, "condition")) {
+        condition_call_details(result)
+      } else {
+        list(call_text = NA_character_)
+      }
+      data.frame(
+        check_id = check_id,
+        passed = !inherits(result, "condition"),
+        packages = paste(packages, collapse = ","),
+        package_versions = paste(
+          paste0(names(versions), "=", versions), collapse = ";"
+        ),
+        package_paths = paste(
+          paste0(names(paths), "=", paths), collapse = ";"
+        ),
+        condition_class = if (inherits(result, "condition")) {
+          paste(class(result), collapse = "/")
+        } else {
+          NA_character_
+        },
+        condition_message = if (inherits(result, "condition")) {
+          conditionMessage(result)
+        } else {
+          NA_character_
+        },
+        condition_call = call_details$call_text,
+        stringsAsFactors = FALSE
+      )
+    })
+    records <- if (length(rows)) do.call(rbind, rows) else
+      empty_dependency_functional_result()$records
+    names(conditions) <- vapply(
+      checks, function(check) as.character(check$check_id), character(1)
+    )
+    return(save_result(c(base_result, list(
+      ok = TRUE, condition = NULL, records = records,
+      conditions = conditions
+    ))))
+  }
+
+  if (identical(input$operation, "install")) {
+    installation <- tryCatch({
+      install_library <- as.character(input$install_library)
+      if (length(install_library) != 1L || is.na(install_library) ||
+          !nzchar(install_library) || !dir.exists(install_library)) {
+        stop("Dependency worker install library is unavailable.")
+      }
+      cran <- unique(as.character(input$cran))
+      cran <- cran[!is.na(cran) & nzchar(cran)]
+      bioc <- unique(as.character(input$bioc))
+      bioc <- bioc[!is.na(bioc) & nzchar(bioc)]
+      bootstrap <- unique(as.character(input$bootstrap))
+      bootstrap <- bootstrap[!is.na(bootstrap) & nzchar(bootstrap)]
+      if (length(cran)) {
+        utils::install.packages(
+          cran, lib = install_library, dependencies = NA,
+          repos = "https://cloud.r-project.org"
+        )
+      }
+      if (isTRUE(input$bootstrap_needed)) {
+        utils::install.packages(
+          bootstrap, lib = install_library,
+          repos = "https://cloud.r-project.org"
+        )
+      }
+      if (length(bioc)) {
+        if (!length(bootstrap)) {
+          stop("Bioconductor installation requires one bootstrap package.")
+        }
+        manager <- loadNamespace(bootstrap[[1L]])
+        installer <- getExportedValue(bootstrap[[1L]], "install")
+        installer(
+          bioc, lib = install_library, ask = FALSE,
+          update = FALSE, dependencies = NA, force = FALSE
+        )
+      }
+      list(ok = TRUE, condition = NULL)
+    }, error = function(e) list(ok = FALSE, condition = e))
+    return(save_result(c(base_result, list(
+      ok = installation$ok, condition = installation$condition,
+      records = NULL, conditions = list()
+    ))))
+  }
+
+  save_result(c(base_result, list(
+    ok = FALSE,
+    condition = simpleError("Dependency worker operation is invalid."),
+    records = NULL, conditions = list()
+  )))
+}
+
+run_dependency_worker <- function(
+    operation, payload, engine_path, rscript_path = current_rscript_path(),
+    logger_fn = NULL, system2_fn = system2) {
+  if (!is.function(system2_fn) ||
+      (!is.null(logger_fn) && !is.function(logger_fn))) {
+    stop("Dependency worker dependencies must be functions or NULL.")
+  }
+  engine_path <- normalizePath(
+    engine_path, winslash = "/", mustWork = TRUE
+  )
+  rscript_path <- normalizePath(
+    rscript_path, winslash = "/", mustWork = TRUE
+  )
+  worker_root <- tempfile("sop_geo_dependency_worker_")
+  dir.create(worker_root, recursive = TRUE, showWarnings = FALSE)
+  if (!dir.exists(worker_root)) {
+    stop(new_dependency_failure_condition(
+      "Could not create the dependency-worker directory."
+    ))
+  }
+  on.exit(unlink(worker_root, recursive = TRUE, force = TRUE), add = TRUE)
+  input_path <- file.path(worker_root, "input.rds")
+  output_path <- file.path(worker_root, "output.rds")
+  wrapper_path <- file.path(worker_root, "worker.R")
+  stdout_path <- file.path(worker_root, "stdout.log")
+  stderr_path <- file.path(worker_root, "stderr.log")
+  input <- c(list(
+    schema = DEPENDENCY_WORKER_SCHEMA,
+    operation = operation,
+    expected_environment = dependency_environment_snapshot()
+  ), payload)
+  saveRDS(input, input_path, version = 2L)
+  writeLines(c(
+    "args <- commandArgs(trailingOnly = TRUE)",
+    "api <- new.env(parent = globalenv())",
+    "sys.source(args[[1L]], envir = api)",
+    "status <- api$dependency_worker_entry(args[[2L]], args[[3L]])",
+    "quit(save = 'no', status = status, runLast = FALSE)"
+  ), wrapper_path)
+  launch <- tryCatch(
+    list(status = suppressWarnings(system2_fn(
+      rscript_path,
+      c(
+        "--vanilla", shQuote(wrapper_path), shQuote(engine_path),
+        shQuote(input_path), shQuote(output_path)
+      ),
+      stdout = stdout_path, stderr = stderr_path
+    ))),
+    error = function(e) list(error = e)
+  )
+  stdout_lines <- if (file.exists(stdout_path)) {
+    readLines(stdout_path, warn = FALSE)
+  } else character()
+  stderr_lines <- if (file.exists(stderr_path)) {
+    readLines(stderr_path, warn = FALSE)
+  } else character()
+  if (!is.null(logger_fn)) {
+    for (line in stdout_lines) {
+      logger_fn("INFO", "Dependency worker stdout: ", line)
+    }
+    for (line in stderr_lines) {
+      logger_fn("INFO", "Dependency worker stderr: ", line)
+    }
+  }
+  if (inherits(launch$error, "condition")) {
+    stop(new_dependency_failure_condition(
+      "Could not launch the clean R dependency worker: ",
+      paste(class(launch$error), collapse = "/"), ": ",
+      conditionMessage(launch$error),
+      cause = launch$error,
+      diagnostics = list(stdout = stdout_lines, stderr = stderr_lines)
+    ))
+  }
+  status <- if (is.null(launch$status)) 0L else as.integer(launch$status)
+  if (!file.exists(output_path)) {
+    stop(new_dependency_failure_condition(
+      "Dependency worker exited with status ", status,
+      " without a structured result.",
+      diagnostics = list(stdout = stdout_lines, stderr = stderr_lines)
+    ))
+  }
+  result <- tryCatch(readRDS(output_path), error = identity)
+  if (inherits(result, "error") || !is.list(result) ||
+      !identical(result$schema, DEPENDENCY_WORKER_SCHEMA) ||
+      !identical(result$operation, operation)) {
+    stop(new_dependency_failure_condition(
+      "Dependency worker returned an invalid structured result.",
+      cause = if (inherits(result, "error")) result else NULL,
+      diagnostics = list(stdout = stdout_lines, stderr = stderr_lines)
+    ))
+  }
+  if (!identical(
+    unname(result$environment[DEPENDENCY_ENVIRONMENT_KEYS]),
+    unname(input$expected_environment[DEPENDENCY_ENVIRONMENT_KEYS])
+  )) {
+    stop(new_dependency_failure_condition(
+      "Dependency worker did not preserve HOME/R library environment.",
+      diagnostics = list(
+        expected = input$expected_environment,
+        observed = result$environment
+      )
+    ))
+  }
+  if (!identical(
+    normalizePath(result$r_home, winslash = "/", mustWork = TRUE),
+    normalizePath(R.home(), winslash = "/", mustWork = TRUE)
+  )) {
+    stop(new_dependency_failure_condition(
+      "Dependency worker used a different R installation."
+    ))
+  }
+  list(
+    status = status, result = result,
+    stdout = stdout_lines, stderr = stderr_lines,
+    rscript_path = rscript_path
+  )
+}
+
+probe_dependency_namespaces_fresh <- function(
+    packages, engine_path, rscript_path = current_rscript_path(),
+    library_paths = .libPaths(), logger_fn = NULL,
+    system2_fn = system2) {
+  packages <- unique(as.character(packages))
+  packages <- packages[!is.na(packages) & nzchar(packages)]
+  worker <- run_dependency_worker(
+    "probe",
+    list(packages = packages, library_paths = library_paths),
+    engine_path = engine_path, rscript_path = rscript_path,
+    logger_fn = logger_fn, system2_fn = system2_fn
+  )
+  if (worker$status != 0L || !isTRUE(worker$result$ok) ||
+      !is.data.frame(worker$result$records)) {
+    stop(new_dependency_failure_condition(
+      "Fresh dependency probe failed before returning package records.",
+      cause = worker$result$condition,
+      diagnostics = worker$result
+    ))
+  }
+  list(
+    records = worker$result$records,
+    conditions = worker$result$conditions,
+    rscript_path = worker$rscript_path,
+    library_paths = worker$result$library_paths,
+    environment = worker$result$environment,
+    process_id = worker$result$process_id
+  )
+}
+
+run_dependency_functional_checks_fresh <- function(
+    checks, engine_path, rscript_path = current_rscript_path(),
+    library_paths = .libPaths(), logger_fn = NULL,
+    system2_fn = system2) {
+  if (!length(checks)) return(empty_dependency_functional_result())
+  worker <- run_dependency_worker(
+    "functional",
+    list(checks = checks, library_paths = library_paths),
+    engine_path = engine_path, rscript_path = rscript_path,
+    logger_fn = logger_fn, system2_fn = system2_fn
+  )
+  if (worker$status != 0L || !isTRUE(worker$result$ok) ||
+      !is.data.frame(worker$result$records)) {
+    stop(new_dependency_failure_condition(
+      "Fresh dependency functional validation failed before returning records.",
+      cause = worker$result$condition,
+      diagnostics = worker$result
+    ))
+  }
+  list(
+    records = worker$result$records,
+    conditions = worker$result$conditions,
+    rscript_path = worker$rscript_path,
+    library_paths = worker$result$library_paths,
+    environment = worker$result$environment,
+    process_id = worker$result$process_id
+  )
+}
+
+evaluate_dependency_compatibility <- function(probe, rules) {
+  required_columns <- c(
+    "package", "source", "minimum_version", "rule", "reason"
+  )
+  if (!is.data.frame(rules) ||
+      !all(required_columns %in% colnames(rules)) ||
+      anyDuplicated(rules$package)) {
+    stop(new_dependency_failure_condition(
+      "Dependency compatibility rules are invalid."
+    ))
+  }
+  validate_dependency_probe_result(probe, unique(probe$records$package))
+  if (!nrow(rules)) {
+    return(data.frame(
+      package = character(), source = character(),
+      minimum_version = character(), current_version = character(),
+      library_path = character(), satisfied = logical(),
+      reason = character(), stringsAsFactors = FALSE
+    ))
+  }
+  index <- match(rules$package, probe$records$package)
+  current_version <- rep(NA_character_, nrow(rules))
+  library_path <- rep(NA_character_, nrow(rules))
+  available <- rep(FALSE, nrow(rules))
+  present <- !is.na(index)
+  current_version[present] <- probe$records$loaded_version[index[present]]
+  library_path[present] <- probe$records$loaded_path[index[present]]
+  available[present] <- probe$records$available[index[present]]
+  version_ok <- vapply(seq_len(nrow(rules)), function(row) {
+    if (!isTRUE(available[[row]]) || is.na(current_version[[row]]) ||
+        !nzchar(current_version[[row]])) {
+      return(FALSE)
+    }
+    tryCatch(
+      utils::compareVersion(
+        current_version[[row]], rules$minimum_version[[row]]
+      ) >= 0L,
+      error = function(e) FALSE
+    )
+  }, logical(1))
+  status_reason <- vapply(seq_len(nrow(rules)), function(row) {
+    if (!isTRUE(available[[row]])) {
+      return("namespace_unavailable")
+    }
+    if (!isTRUE(version_ok[[row]])) {
+      return(paste0(
+        "version_below_verified_minimum; current=", current_version[[row]],
+        "; required>=", rules$minimum_version[[row]]
+      ))
+    }
+    paste0(
+      "version_rule_satisfied; current=", current_version[[row]],
+      "; required>=", rules$minimum_version[[row]]
+    )
+  }, character(1))
+  data.frame(
+    package = rules$package, source = rules$source,
+    minimum_version = rules$minimum_version,
+    current_version = current_version, library_path = library_path,
+    satisfied = available & version_ok,
+    reason = paste0(status_reason, "; basis=", rules$reason),
+    stringsAsFactors = FALSE
+  )
+}
+
+build_dependency_installation_plan <- function(
+    cran, bioc, bootstrap, probe, compatibility, functional,
+    functional_checks, update = FALSE) {
+  declared <- unique(c(cran, bioc, bootstrap))
+  validate_dependency_probe_result(probe, declared)
+  unavailable <- probe$records$package[!probe$records$available]
+  incompatible <- if (is.data.frame(compatibility) &&
+      all(c("package", "satisfied") %in% colnames(compatibility))) {
+    compatibility$package[!compatibility$satisfied]
+  } else {
+    character()
+  }
+  failed_checks <- if (is.list(functional) &&
+      is.data.frame(functional$records) &&
+      all(c("check_id", "passed") %in% colnames(functional$records))) {
+    functional$records$check_id[!functional$records$passed]
+  } else {
+    character()
+  }
+  functional_repairs <- unique(unlist(lapply(functional_checks, function(check) {
+    if (as.character(check$check_id) %in% failed_checks) {
+      as.character(check$repair_packages)
+    } else {
+      character()
+    }
+  }), use.names = FALSE))
+  requested <- if (isTRUE(update)) {
+    unique(c(cran, bioc))
+  } else {
+    unique(c(unavailable, incompatible, functional_repairs))
+  }
+  undeclared <- setdiff(requested, declared)
+  if (length(undeclared)) {
+    stop(new_dependency_failure_condition(
+      "Dependency repair plan contains undeclared package(s): ",
+      paste(undeclared, collapse = ", "), ".",
+      packages = undeclared
+    ))
+  }
+  reasons <- vapply(requested, function(package) {
+    values <- c(
+      if (package %in% unavailable) "namespace_unavailable",
+      if (package %in% incompatible) "version_rule_unsatisfied",
+      if (package %in% functional_repairs) "functional_smoke_failed",
+      if (isTRUE(update)) "maintenance_update"
+    )
+    paste(unique(values), collapse = ";")
+  }, character(1))
+  records <- data.frame(
+    package = requested,
+    source = ifelse(
+      requested %in% cran, "CRAN",
+      ifelse(requested %in% bioc, "Bioconductor", "bootstrap")
+    ),
+    reason = reasons,
+    install_library_scope = rep("R_LIBS_USER", length(requested)),
+    stringsAsFactors = FALSE
+  )
+  list(
+    cran = intersect(cran, requested),
+    bioc = intersect(bioc, requested),
+    bootstrap_needed = length(intersect(bootstrap, requested)) > 0L,
+    records = records
+  )
+}
+
+install_dependencies_fresh <- function(
+    cran, bioc, bootstrap, bootstrap_needed, install_library,
+    engine_path, rscript_path = current_rscript_path(),
+    library_paths = .libPaths(), logger_fn = NULL,
+    system2_fn = system2) {
+  worker <- run_dependency_worker(
+    "install",
+    list(
+      cran = cran, bioc = bioc, bootstrap = bootstrap,
+      bootstrap_needed = isTRUE(bootstrap_needed),
+      install_library = install_library,
+      library_paths = library_paths
+    ),
+    engine_path = engine_path, rscript_path = rscript_path,
+    logger_fn = logger_fn, system2_fn = system2_fn
+  )
+  list(
+    ok = worker$status == 0L && isTRUE(worker$result$ok),
+    condition = worker$result$condition,
+    status = worker$status, stdout = worker$stdout, stderr = worker$stderr,
+    rscript_path = worker$rscript_path,
+    library_paths = worker$result$library_paths,
+    environment = worker$result$environment,
+    process_id = worker$result$process_id
+  )
+}
+
+validate_dependency_probe_result <- function(probe, packages) {
+  required_columns <- c(
+    "package", "available", "condition_class", "condition_message",
+    "condition_call", "condition_package", "loaded_before",
+    "loaded_version", "loaded_path", "disk_version", "disk_path"
+  )
+  if (!is.list(probe) || !is.data.frame(probe$records) ||
+      !all(required_columns %in% colnames(probe$records)) ||
+      anyDuplicated(probe$records$package) ||
+      !setequal(probe$records$package, packages)) {
+    stop(new_dependency_failure_condition(
+      "Dependency probe result does not cover the declared package set."
+    ))
+  }
+  invisible(probe)
+}
+
+format_dependency_probe_failures <- function(probe) {
+  failed <- probe$records[!probe$records$available, , drop = FALSE]
+  if (!nrow(failed)) return(character())
+  vapply(seq_len(nrow(failed)), function(index) {
+    row <- failed[index, , drop = FALSE]
+    paste0(
+      "package=", row$package,
+      "; condition_class=", row$condition_class,
+      "; condition_message=", row$condition_message,
+      "; condition_package=", row$condition_package,
+      "; loaded_version=", row$loaded_version,
+      "; loaded_path=", row$loaded_path,
+      "; disk_version=", row$disk_version,
+      "; disk_path=", row$disk_path
+    )
+  }, character(1))
+}
+
+bootstrap_dependencies_clean <- function(
+    cran, bioc, bootstrap, engine_path,
+    update = FALSE, rscript_path = current_rscript_path(),
+    library_paths = .libPaths(), install_library = library_paths[[1L]],
+    probe_fn = probe_dependency_namespaces_fresh,
+    install_fn = install_dependencies_fresh,
+    compatibility_rules = dependency_compatibility_rules()[0L, , drop = FALSE],
+    functional_checks = list(),
+    functional_fn = run_dependency_functional_checks_fresh,
+    plan_fn = build_dependency_installation_plan,
+    loaded_namespaces_fn = loadedNamespaces,
+    logger_fn = NULL) {
+  for (callback in list(
+    probe_fn, install_fn, functional_fn, plan_fn, loaded_namespaces_fn
+  )) {
+    if (!is.function(callback)) {
+      stop("Dependency bootstrap callbacks must be functions.")
+    }
+  }
+  packages <- unique(c(cran, bioc, bootstrap))
+  mandatory <- unique(c(cran, bioc))
+  already_loaded <- intersect(mandatory, loaded_namespaces_fn())
+  if (length(already_loaded)) {
+    stop(new_dependency_failure_condition(
+      "Mandatory namespace(s) were loaded before clean dependency bootstrap: ",
+      paste(already_loaded, collapse = ", "), ".",
+      packages = already_loaded
+    ))
+  }
+  initial <- probe_fn(
+    packages, engine_path = engine_path, rscript_path = rscript_path,
+    library_paths = library_paths, logger_fn = logger_fn
+  )
+  validate_dependency_probe_result(initial, packages)
+  initial_compatibility <- evaluate_dependency_compatibility(
+    initial, compatibility_rules
+  )
+  initial_functional <- functional_fn(
+    functional_checks, engine_path = engine_path,
+    rscript_path = rscript_path, library_paths = library_paths,
+    logger_fn = logger_fn
+  )
+  plan <- plan_fn(
+    cran = cran, bioc = bioc, bootstrap = bootstrap,
+    probe = initial, compatibility = initial_compatibility,
+    functional = initial_functional,
+    functional_checks = functional_checks, update = update
+  )
+  if (!is.null(logger_fn)) {
+    if (nrow(plan$records)) {
+      for (row in seq_len(nrow(plan$records))) {
+        logger_fn(
+          "INFO", "DEPENDENCY_INSTALL_PLAN package=",
+          plan$records$package[[row]], "; source=",
+          plan$records$source[[row]], "; reason=",
+          plan$records$reason[[row]], "; install_library_scope=",
+          plan$records$install_library_scope[[row]],
+          "; install_library=", install_library
+        )
+      }
+    } else {
+      logger_fn("INFO", "DEPENDENCY_INSTALL_PLAN no repair required.")
+    }
+  }
+  cran_install <- plan$cran
+  bioc_install <- plan$bioc
+  bootstrap_needed <- isTRUE(plan$bootstrap_needed)
+  installed <- length(cran_install) || length(bioc_install) || bootstrap_needed
+  final <- initial
+  final_compatibility <- initial_compatibility
+  final_functional <- initial_functional
+  if (isTRUE(installed)) {
+    if (!is.null(logger_fn)) {
+      if (length(cran_install)) {
+        logger_fn(
+          "INFO", "Installing CRAN package(s) in a clean R process: ",
+          paste(cran_install, collapse = ", ")
+        )
+      }
+      if (isTRUE(bootstrap_needed)) {
+        logger_fn(
+          "INFO", "Installing dependency bootstrap package in a clean R process: ",
+          paste(bootstrap, collapse = ", ")
+        )
+      }
+      if (length(bioc_install)) {
+        logger_fn(
+          "INFO", "Installing Bioconductor package(s) in a clean R process: ",
+          paste(bioc_install, collapse = ", ")
+        )
+      }
+    }
+    installation <- install_fn(
+      cran = cran_install, bioc = bioc_install, bootstrap = bootstrap,
+      bootstrap_needed = bootstrap_needed,
+      install_library = install_library,
+      engine_path = engine_path, rscript_path = rscript_path,
+      library_paths = library_paths, logger_fn = logger_fn
+    )
+    if (!is.list(installation) || !isTRUE(installation$ok)) {
+      cause <- if (is.list(installation)) installation$condition else NULL
+      detail <- if (inherits(cause, "condition")) {
+        paste0(
+          paste(class(cause), collapse = "/"), ": ",
+          conditionMessage(cause)
+        )
+      } else {
+        "dependency installer returned no condition"
+      }
+      stop(new_dependency_failure_condition(
+        "Fresh dependency installation failed: ", detail,
+        packages = unique(c(cran_install, bioc_install, bootstrap)),
+        cause = cause, diagnostics = installation
+      ))
+    }
+    final <- probe_fn(
+      packages, engine_path = engine_path, rscript_path = rscript_path,
+      library_paths = library_paths, logger_fn = logger_fn
+    )
+    validate_dependency_probe_result(final, packages)
+    final_compatibility <- evaluate_dependency_compatibility(
+      final, compatibility_rules
+    )
+    final_functional <- functional_fn(
+      functional_checks, engine_path = engine_path,
+      rscript_path = rscript_path, library_paths = library_paths,
+      logger_fn = logger_fn
+    )
+  }
+  if (!is.null(logger_fn)) {
+    if (nrow(final_compatibility)) {
+      for (row in seq_len(nrow(final_compatibility))) {
+        logger_fn(
+          "INFO", "DEPENDENCY_COMPATIBILITY package=",
+          final_compatibility$package[[row]], "; source=",
+          final_compatibility$source[[row]], "; minimum_version=",
+          final_compatibility$minimum_version[[row]], "; current_version=",
+          final_compatibility$current_version[[row]], "; library_path=",
+          final_compatibility$library_path[[row]], "; satisfied=",
+          as.character(final_compatibility$satisfied[[row]]), "; reason=",
+          final_compatibility$reason[[row]]
+        )
+      }
+    }
+    if (nrow(final_functional$records)) {
+      for (row in seq_len(nrow(final_functional$records))) {
+        logger_fn(
+          "INFO", "DEPENDENCY_FUNCTIONAL_VALIDATION check_id=",
+          final_functional$records$check_id[[row]], "; packages=",
+          final_functional$records$packages[[row]], "; package_versions=",
+          final_functional$records$package_versions[[row]],
+          "; package_paths=", final_functional$records$package_paths[[row]],
+          "; passed=", as.character(
+            final_functional$records$passed[[row]]
+          ), "; condition_class=",
+          final_functional$records$condition_class[[row]],
+          "; condition_call=",
+          final_functional$records$condition_call[[row]],
+          "; condition_message=",
+          final_functional$records$condition_message[[row]]
+        )
+      }
+    }
+  }
+  failed <- final$records$package[!final$records$available]
+  if (length(failed)) {
+    failed_index <- match(failed[[1L]], final$records$package)
+    cause <- final$conditions[[failed_index]]
+    detail <- format_dependency_probe_failures(final)
+    stop(new_dependency_failure_condition(
+      "Fresh-process dependency validation failed: ",
+      paste(detail, collapse = " | "),
+      packages = failed, cause = cause, diagnostics = final$records
+    ))
+  }
+  incompatible <- final_compatibility$package[
+    !final_compatibility$satisfied
+  ]
+  if (length(incompatible)) {
+    detail <- final_compatibility[
+      !final_compatibility$satisfied, , drop = FALSE
+    ]
+    detail_text <- vapply(seq_len(nrow(detail)), function(row) {
+      paste0(
+        "package=", detail$package[[row]],
+        "; source=", detail$source[[row]],
+        "; current_version=", detail$current_version[[row]],
+        "; required>=", detail$minimum_version[[row]],
+        "; library_path=", detail$library_path[[row]],
+        "; reason=", detail$reason[[row]]
+      )
+    }, character(1))
+    stop(new_dependency_failure_condition(
+      "Fresh-process dependency version validation failed: ",
+      paste(detail_text, collapse = " | "),
+      packages = incompatible, diagnostics = list(
+        package_records = final$records,
+        compatibility = final_compatibility,
+        installation_plan = plan$records
+      )
+    ))
+  }
+  failed_functional <- final_functional$records[
+    !final_functional$records$passed, , drop = FALSE
+  ]
+  if (nrow(failed_functional)) {
+    failed_index <- which(!final_functional$records$passed)[[1L]]
+    cause <- final_functional$conditions[[failed_index]]
+    detail_text <- vapply(seq_len(nrow(failed_functional)), function(row) {
+      paste0(
+        "check_id=", failed_functional$check_id[[row]],
+        "; packages=", failed_functional$packages[[row]],
+        "; package_versions=", failed_functional$package_versions[[row]],
+        "; package_paths=", failed_functional$package_paths[[row]],
+        "; condition_class=", failed_functional$condition_class[[row]],
+        "; condition_call=", failed_functional$condition_call[[row]],
+        "; condition_message=", failed_functional$condition_message[[row]]
+      )
+    }, character(1))
+    stop(new_dependency_failure_condition(
+      "Fresh-process dependency functional validation failed: ",
+      paste(detail_text, collapse = " | "),
+      packages = unique(unlist(lapply(
+        functional_checks, function(check) as.character(check$packages)
+      ), use.names = FALSE)),
+      cause = cause,
+      diagnostics = list(
+        package_records = final$records,
+        compatibility = final_compatibility,
+        functional = final_functional$records,
+        installation_plan = plan$records
+      )
+    ))
+  }
+  loaded_after <- intersect(mandatory, loaded_namespaces_fn())
+  if (length(loaded_after)) {
+    stop(new_dependency_failure_condition(
+      "Dependency bootstrap polluted the production process namespace state: ",
+      paste(loaded_after, collapse = ", "), ".",
+      packages = loaded_after
+    ))
+  }
+  list(
+    initial = initial, final = final,
+    initial_compatibility = initial_compatibility,
+    final_compatibility = final_compatibility,
+    initial_functional = initial_functional,
+    final_functional = final_functional,
+    installation_plan = plan$records,
+    installed = isTRUE(installed)
+  )
+}
+
+dependency_versions_from_probe <- function(probe, packages) {
+  validate_dependency_probe_result(probe, unique(probe$records$package))
+  index <- match(packages, probe$records$package)
+  if (anyNA(index)) {
+    stop(new_dependency_failure_condition(
+      "Dependency probe omitted package-version records for: ",
+      paste(packages[is.na(index)], collapse = ", "), ".",
+      packages = packages[is.na(index)]
+    ))
+  }
+  data.frame(
+    package = packages,
+    version = probe$records$loaded_version[index],
+    stringsAsFactors = FALSE
+  )
+}
+
+dependency_library_context <- function() {
+  user_spec <- Sys.getenv("R_LIBS_USER", unset = "")
+  candidates <- strsplit(user_spec, .Platform$path.sep, fixed = TRUE)[[1L]]
+  candidates <- path.expand(candidates[nzchar(candidates)])
+  if (!length(candidates)) {
+    stop(new_dependency_failure_condition(
+      "R_LIBS_USER does not identify a user package library."
+    ))
+  }
+  user_library <- candidates[[1L]]
+  if (!grepl("^/", user_library)) {
+    stop(new_dependency_failure_condition(
+      "R_LIBS_USER must resolve to an absolute package-library path."
+    ))
+  }
+  dir.create(user_library, recursive = TRUE, showWarnings = FALSE)
+  if (!dir.exists(user_library) || file.access(user_library, mode = 2L) != 0L) {
+    stop(new_dependency_failure_condition(
+      "R user package library is unavailable or unwritable: ", user_library,
+      "."
+    ))
+  }
+  user_library <- normalizePath(
+    user_library, winslash = "/", mustWork = TRUE
+  )
+  .libPaths(unique(c(user_library, .libPaths())))
+  list(user_library = user_library, library_paths = .libPaths())
 }
 
 network_acquisition_log_line <- function(resource_role, attempt, result,
@@ -2435,7 +3601,9 @@ run_ncbi_expected_sample_gates <- function(expected_gsm, raw_count_url,
   for (callback in list(read_header_fn, retrieve_ncbi_fn, extract_payload_fn)) {
     if (!is.function(callback)) stop("NCBI gate dependencies must be functions.")
   }
-  header_result <- tryCatch(read_header_fn(raw_count_url), error = identity)
+  header_result <- capture_acquisition_result(
+    function() read_header_fn(raw_count_url)
+  )
   if (inherits(header_result, "error")) {
     return(make_route_result(
       "blocked",
@@ -2445,8 +3613,8 @@ run_ncbi_expected_sample_gates <- function(expected_gsm, raw_count_url,
       conditionMessage(header_result)
     ))
   }
-  header_audit <- tryCatch(
-    parse_ncbi_standardized_count_header(header_result), error = identity
+  header_audit <- capture_acquisition_result(
+    function() parse_ncbi_standardized_count_header(header_result)
   )
   if (inherits(header_audit, "error")) {
     return(make_route_result(
@@ -2503,7 +3671,7 @@ run_ncbi_expected_sample_gates <- function(expected_gsm, raw_count_url,
     ))
   }
 
-  ncbi_object <- tryCatch(retrieve_ncbi_fn(), error = identity)
+  ncbi_object <- capture_acquisition_result(retrieve_ncbi_fn)
   if (inherits(ncbi_object, "error")) {
     return(make_route_result(
       "blocked",
@@ -2514,7 +3682,9 @@ run_ncbi_expected_sample_gates <- function(expected_gsm, raw_count_url,
       coverage_audits = list(gate1)
     ))
   }
-  ncbi_payload <- tryCatch(extract_payload_fn(ncbi_object), error = identity)
+  ncbi_payload <- capture_acquisition_result(
+    function() extract_payload_fn(ncbi_object)
+  )
   if (inherits(ncbi_payload, "error")) {
     return(make_route_result(
       "blocked", "object_parse_failed", conditionMessage(ncbi_payload),
@@ -2749,17 +3919,57 @@ sha256_file_machine <- function(path) {
   if (!file.exists(path) || dir.exists(path)) {
     stop("Cannot checksum missing or non-file artifact: ", path)
   }
-  output <- suppressWarnings(system2(
-    "sha256sum", shQuote(path), stdout = TRUE, stderr = TRUE
-  ))
+  sha256sum_path <- unname(Sys.which("sha256sum"))
+  shasum_path <- unname(Sys.which("shasum"))
+  if (nzchar(sha256sum_path)) {
+    backend <- "sha256sum"
+    command <- sha256sum_path
+    arguments <- shQuote(path)
+  } else if (nzchar(shasum_path)) {
+    backend <- "shasum"
+    command <- shasum_path
+    arguments <- c("-a", "256", shQuote(path))
+  } else {
+    stop(
+      paste0(
+        "No supported SHA-256 backend is available: neither sha256sum nor ",
+        "shasum was found on PATH."
+      ),
+      call. = FALSE
+    )
+  }
+  output <- tryCatch(
+    suppressWarnings(system2(
+      command, arguments, stdout = TRUE, stderr = TRUE
+    )),
+    error = function(error) {
+      stop(
+        backend, " could not be executed for project artifact: ",
+        conditionMessage(error), call. = FALSE
+      )
+    }
+  )
   status <- attr(output, "status")
   if (!is.null(status) && status != 0L) {
-    stop("sha256sum failed for project artifact.")
+    stop(
+      backend, " failed for project artifact with exit status ", status, ".",
+      call. = FALSE
+    )
+  }
+  if (!length(output) || all(!nzchar(trimws(output)))) {
+    stop(backend, " returned no checksum output.", call. = FALSE)
+  }
+  if (length(output) != 1L) {
+    stop(
+      backend, " returned non-canonical SHA-256 output.", call. = FALSE
+    )
   }
   checksum <- strsplit(output[[1L]], "[[:space:]]+")[[1L]][[1L]]
   checksum <- tolower(checksum)
   if (!grepl("^[0-9a-f]{64}$", checksum)) {
-    stop("sha256sum returned a non-canonical digest.")
+    stop(
+      backend, " returned a non-canonical SHA-256 digest.", call. = FALSE
+    )
   }
   checksum
 }
@@ -2871,6 +4081,18 @@ new_scientific_review_condition <- function(...) {
   )
 }
 
+pipeline_failure_classification <- function() {
+  list(
+    run_status = "FAILED", failure_stage = "PIPELINE_EXECUTION",
+    failure_reason_code = "PIPELINE_ERROR",
+    action_required_code = "CONTACT_MAINTAINER",
+    note = paste0(
+      "The run failed during pipeline execution. Review the run log and ",
+      "contact the SOP maintainer."
+    )
+  )
+}
+
 classify_failure_record <- function(reason, requested_status = NULL,
                                     error = NULL) {
   reason <- machine_scalar(reason, "failure reason")
@@ -2879,8 +4101,12 @@ classify_failure_record <- function(reason, requested_status = NULL,
   } else {
     machine_scalar(requested_status, "requested failure status")
   }
-  review <- inherits(error, "sop_geo_scientific_review_stop") ||
-    identical(requested_status, "STOPPED_FOR_REVIEW")
+  dependency_condition <- !is.null(error) &&
+    is_dependency_failure_condition(error)
+  review <- !dependency_condition && (
+    inherits(error, "sop_geo_scientific_review_stop") ||
+      identical(requested_status, "STOPPED_FOR_REVIEW")
+  )
   external_condition <- !is.null(error) && inherits(
     error,
     c(
@@ -2888,7 +4114,7 @@ classify_failure_record <- function(reason, requested_status = NULL,
       "httr2_failure", "curl_error"
     )
   )
-  external <- external_condition || grepl(
+  external <- !dependency_condition && (external_condition || grepl(
     paste(
       c(
         "could not resolve host", "timed? out", "connection",
@@ -2898,8 +4124,8 @@ classify_failure_record <- function(reason, requested_status = NULL,
       collapse = "|"
     ),
     reason, ignore.case = TRUE
-  )
-  environment <- grepl(
+  ))
+  environment <- dependency_condition || grepl(
     paste(
       c(
         "package.*unavailable", "package.*install", "namespace",
@@ -2965,14 +4191,34 @@ classify_failure_record <- function(reason, requested_status = NULL,
       )
     ))
   }
+  pipeline_failure_classification()
+}
+
+classify_failure_record_safely <- function(
+    reason, requested_status = NULL, error = NULL,
+    classifier_fn = classify_failure_record) {
+  if (!is.function(classifier_fn)) {
+    classifier_error <- simpleError("Failure classifier is not callable.")
+    return(list(
+      classification = pipeline_failure_classification(),
+      original_error = error, classifier_error = classifier_error
+    ))
+  }
+  result <- tryCatch(
+    classifier_fn(
+      reason, requested_status = requested_status, error = error
+    ),
+    error = identity
+  )
+  if (inherits(result, "condition")) {
+    return(list(
+      classification = pipeline_failure_classification(),
+      original_error = error, classifier_error = result
+    ))
+  }
   list(
-    run_status = "FAILED", failure_stage = "PIPELINE_EXECUTION",
-    failure_reason_code = "PIPELINE_ERROR",
-    action_required_code = "CONTACT_MAINTAINER",
-    note = paste0(
-      "The run failed during pipeline execution. Review the run log and ",
-      "contact the SOP maintainer."
-    )
+    classification = result,
+    original_error = error, classifier_error = NULL
   )
 }
 
@@ -4029,7 +5275,8 @@ rebase_failure_context <- function(failure_context, new_root) {
 }
 
 write_failure_machine_records <- function(
-    failure_context, project_root, classification, actual_error) {
+    failure_context, project_root, classification, actual_error,
+    original_condition = NULL) {
   if (!is.environment(failure_context)) {
     stop("failure_context must be an environment.")
   }
@@ -4048,6 +5295,38 @@ write_failure_machine_records <- function(
   dir.create(dirname(paths$run_manifest), recursive = TRUE, showWarnings = FALSE)
   dir.create(dirname(paths$final_session_info), recursive = TRUE,
              showWarnings = FALSE)
+  condition_lines <- character()
+  if (inherits(original_condition, "condition")) {
+    diagnostic <- condition_diagnostic_fields(original_condition)
+    condition_lines <- c(
+      paste0(
+        "error_condition_class: ",
+        gsub("[\t\r\n]+", " ", diagnostic$condition_class)
+      ),
+      paste0(
+        "error_condition_call: ",
+        gsub("[\t\r\n]+", " ", diagnostic$condition_call)
+      )
+    )
+  }
+  writeLines(
+    c(
+      paste0("status: ", classification$run_status),
+      paste0("pipeline: ", failure_context$pipeline_name, " v",
+             failure_context$pipeline_version),
+      paste0("gse_id: ", gse_id),
+      paste0("run_id: ", failure_context$run_id),
+      paste0(
+        "time: ",
+        format(failure_context$run_completed_at, "%Y-%m-%d %H:%M:%S %Z")
+      ),
+      paste0("failure_reason_code: ", classification$failure_reason_code),
+      paste0("error_message: ", gsub("[\t\r\n]+", " ", actual_error)),
+      condition_lines
+    ),
+    paths$failed,
+    useBytes = TRUE
+  )
 
   configuration <- build_configuration_snapshot(
     accession = gse_id,
@@ -4140,23 +5419,6 @@ write_failure_machine_records <- function(
     run_log_path = run_log_relative
   )
   write_canonical_tsv(manifest, paths$run_manifest)
-  writeLines(
-    c(
-      paste0("status: ", classification$run_status),
-      paste0("pipeline: ", failure_context$pipeline_name, " v",
-             failure_context$pipeline_version),
-      paste0("gse_id: ", gse_id),
-      paste0("run_id: ", failure_context$run_id),
-      paste0(
-        "time: ",
-        format(failure_context$run_completed_at, "%Y-%m-%d %H:%M:%S %Z")
-      ),
-      paste0("failure_reason_code: ", classification$failure_reason_code),
-      paste0("error_message: ", gsub("[\t\r\n]+", " ", actual_error))
-    ),
-    paths$failed,
-    useBytes = TRUE
-  )
   writeLines(
     build_failure_readme(
       gse_id = gse_id,
@@ -4434,10 +5696,9 @@ write_status <- function(status, root = project_dir, extra = character()) {
   )
 }
 
-write_status("RUNNING", extra = paste0("target: ", final_project_dir))
-
 logging_active <- FALSE
 log_con <- NULL
+console_stderr <- NULL
 close_logging <- function() {
   if (isTRUE(logging_active)) {
     try(sink(type = "message"), silent = TRUE)
@@ -4445,15 +5706,18 @@ close_logging <- function() {
     try(close(log_con), silent = TRUE)
     logging_active <<- FALSE
   }
+  if (!is.null(console_stderr)) {
+    try(close(console_stderr), silent = TRUE)
+    console_stderr <<- NULL
+  }
   invisible(TRUE)
 }
 
-script_identity <- capture_current_script(project_dir)
 failure_context <- new.env(parent = emptyenv())
 failure_context$pipeline_name <- PIPELINE_NAME
 failure_context$pipeline_version <- PIPELINE_VERSION
-failure_context$script_filename <- script_identity$filename
-failure_context$script_sha256 <- script_identity$sha256
+failure_context$script_filename <- CURRENT_SCRIPT_FILENAME
+failure_context$script_sha256 <- NA_character_
 failure_context$gse_id <- gse_id
 failure_context$run_id <- run_id
 failure_context$run_started_at <- run_started_at
@@ -4487,6 +5751,11 @@ on.exit({
   }
 }, add = TRUE)
 
+write_status("RUNNING", extra = paste0("target: ", final_project_dir))
+script_identity <- capture_current_script(project_dir)
+failure_context$script_filename <- script_identity$filename
+failure_context$script_sha256 <- script_identity$sha256
+
 if (file.exists(final_project_dir) && !isTRUE(REPLACE_EXISTING_PROJECT)) {
   stop(
     "A finalized project already exists at ", final_project_dir,
@@ -4500,7 +5769,12 @@ if (!all(vapply(dirs, dir.exists, logical(1)))) {
   stop("Failed to create the standard project directory structure.")
 }
 
-console_stderr <- stderr()
+# A saved stderr() connection follows R's message sink. Open the process-level
+# descriptor instead so stage lines remain visible while messages are logged.
+console_stderr <- tryCatch(
+  suppressWarnings(file("/dev/stderr", open = "at")),
+  error = function(e) NULL
+)
 log_file <- file.path(dirs$logs, paste0(gse_id, "_run.log"))
 log_con <- file(log_file, open = "wt")
 logging_active <- TRUE
@@ -4515,7 +5789,12 @@ log_message <- function(level = "INFO", ...) {
 log_stage <- function(...) {
   stage_line <- paste0("[STAGE] ", paste0(..., collapse = ""))
   log_message("INFO", stage_line)
-  writeLines(stage_line, con = console_stderr, useBytes = TRUE)
+  if (!is.null(console_stderr)) {
+    try({
+      writeLines(stage_line, con = console_stderr, useBytes = TRUE)
+      flush(console_stderr)
+    }, silent = TRUE)
+  }
   invisible(stage_line)
 }
 
@@ -4534,6 +5813,7 @@ log_message("INFO", "Run ID: ", run_id)
 log_message("INFO", "Execution lock: ", normalizePath(lock_dir, winslash = "/", mustWork = FALSE))
 log_message("INFO", "Staging directory: ", normalizePath(project_dir, winslash = "/", mustWork = FALSE))
 log_message("INFO", "Final directory: ", normalizePath(final_project_dir, winslash = "/", mustWork = FALSE))
+log_stage("Checking R dependencies and GEOquery capabilities...")
 
 # ============================================================================
 # SECTION 2. DEPENDENCIES AND GEOQUERY API VALIDATION
@@ -4544,9 +5824,10 @@ log_message("INFO", "Final directory: ", normalizePath(final_project_dir, winsla
 #   or interpreting GEO data.
 #
 # NORMAL MODE
-#   UPDATE_PIPELINE_PACKAGES is FALSE. Missing approved packages are installed,
-#   but packages already present are not upgraded. Their actual versions are
-#   recorded for provenance.
+#   UPDATE_PIPELINE_PACKAGES is FALSE. Missing approved packages and declared
+#   compatibility repairs are installed into R_LIBS_USER. Packages satisfying
+#   the version and functional contracts are not upgraded. Actual versions and
+#   selected library paths are recorded for provenance and diagnosis.
 #
 # MAINTENANCE MODE
 #   Only the SOP maintainer may enable package updates. The workflow records
@@ -4573,132 +5854,35 @@ log_message("INFO", "Final directory: ", normalizePath(final_project_dir, winsla
 #   specific missing APIs produce a warning now and a stop later only if that
 #   route is actually required.
 # ----------------------------------------------------------------------------
-cran_packages <- c("data.table", "readxl")
-bioc_packages <- c("GEOquery", "Biobase", "SummarizedExperiment")
+cran_packages <- c(
+  "data.table", "dplyr", "httr2", "readxl", "rvest", "tibble", "vctrs",
+  "xml2"
+)
+bioc_packages <- c("Biobase", "GEOquery", "S4Vectors", "SummarizedExperiment")
+bootstrap_packages <- "BiocManager"
 required_packages <- c(cran_packages, bioc_packages)
-version_tracked_packages <- unique(c("BiocManager", required_packages))
+version_tracked_packages <- unique(c(bootstrap_packages, required_packages))
+compatibility_rules <- dependency_compatibility_rules()
+functional_checks <- dependency_functional_checks()
 
-package_is_available <- function(pkg) {
-  requireNamespace(pkg, quietly = TRUE)
-}
-
-get_package_versions <- function(packages) {
-  data.frame(
-    package = packages,
-    version = vapply(
-      packages,
-      function(pkg) {
-        if (requireNamespace(pkg, quietly = TRUE)) {
-          as.character(utils::packageVersion(pkg))
-        } else {
-          NA_character_
-        }
-      },
-      character(1)
-    ),
-    stringsAsFactors = FALSE
-  )
-}
-
-ensure_biocmanager <- function() {
-  if (!requireNamespace("BiocManager", quietly = TRUE)) {
-    log_message("INFO", "Installing BiocManager from CRAN.")
-    tryCatch(
-      utils::install.packages("BiocManager", repos = "https://cloud.r-project.org"),
-      error = function(e) {
-        stop("Failed to install BiocManager. ", conditionMessage(e))
-      }
-    )
-  }
-  if (!requireNamespace("BiocManager", quietly = TRUE)) {
-    stop("BiocManager remains unavailable after automatic installation.")
-  }
-  invisible(TRUE)
-}
-
-install_missing_packages <- function(cran, bioc) {
-  missing_cran <- cran[!vapply(cran, package_is_available, logical(1))]
-  if (length(missing_cran)) {
-    log_message("INFO", "Installing missing CRAN package(s): ",
-                paste(missing_cran, collapse = ", "))
-    tryCatch(
-      utils::install.packages(missing_cran, dependencies = NA,
-                              repos = "https://cloud.r-project.org"),
-      error = function(e) {
-        stop("Failed to install CRAN package(s): ",
-             paste(missing_cran, collapse = ", "), ". ", conditionMessage(e))
-      }
-    )
-  }
-
-  ensure_biocmanager()
-  missing_bioc <- bioc[!vapply(bioc, package_is_available, logical(1))]
-  if (length(missing_bioc)) {
-    log_message("INFO", "Installing missing Bioconductor package(s): ",
-                paste(missing_bioc, collapse = ", "))
-    tryCatch(
-      BiocManager::install(
-        missing_bioc, ask = FALSE, update = FALSE, dependencies = NA
-      ),
-      error = function(e) {
-        stop("Failed to install Bioconductor package(s): ",
-             paste(missing_bioc, collapse = ", "), ". ", conditionMessage(e))
-      }
-    )
-  }
-
-  still_missing <- required_packages[
-    !vapply(required_packages, package_is_available, logical(1))
-  ]
-  if (length(still_missing)) {
-    stop(
-      "The following package(s) are still unavailable after automatic installation: ",
-      paste(still_missing, collapse = ", "),
-      ". Check internet access, repository settings and installation permissions."
-    )
-  }
-  invisible(TRUE)
-}
-
-update_pipeline_packages <- function(cran, bioc) {
-  log_message("WARNING", "Package maintenance mode is enabled.")
-  log_message("INFO", "Updating only the packages used directly by this SOP: ",
-              paste(c(cran, bioc), collapse = ", "))
-
-  if (length(cran)) {
-    tryCatch(
-      utils::install.packages(cran, dependencies = NA,
-                              repos = "https://cloud.r-project.org"),
-      error = function(e) {
-        stop("Failed while updating CRAN pipeline packages. ", conditionMessage(e))
-      }
-    )
-  }
-
-  ensure_biocmanager()
-  if (length(bioc)) {
-    tryCatch(
-      BiocManager::install(
-        bioc,
-        ask = FALSE,
-        update = FALSE,
-        dependencies = NA,
-        force = FALSE
-      ),
-      error = function(e) {
-        stop("Failed while updating Bioconductor pipeline packages. ",
-             conditionMessage(e))
-      }
-    )
-  }
-  invisible(TRUE)
-}
-
-# Always make sure required packages exist first.
-install_missing_packages(cran_packages, bioc_packages)
+dependency_context <- dependency_library_context()
+dependency_engine_path <- file.path(project_dir, script_identity$relative_path)
+dependency_state <- bootstrap_dependencies_clean(
+  cran = cran_packages,
+  bioc = bioc_packages,
+  bootstrap = bootstrap_packages,
+  engine_path = dependency_engine_path,
+  update = FALSE,
+  library_paths = dependency_context$library_paths,
+  install_library = dependency_context$user_library,
+  compatibility_rules = compatibility_rules,
+  functional_checks = functional_checks,
+  logger_fn = log_message
+)
 
 if (isTRUE(UPDATE_PIPELINE_PACKAGES)) {
-  package_versions_before_update <- get_package_versions(
+  package_versions_before_update <- dependency_versions_from_probe(
+    dependency_state$final,
     version_tracked_packages
   )
   before_update_path <- file.path(
@@ -4723,8 +5907,21 @@ if (isTRUE(UPDATE_PIPELINE_PACKAGES)) {
     )
   }
 
-  update_pipeline_packages(cran_packages, bioc_packages)
-  install_missing_packages(cran_packages, bioc_packages)
+  log_message("WARNING", "Package maintenance mode is enabled.")
+  log_message("INFO", "Updating only the packages used directly by this SOP: ",
+              paste(c(cran_packages, bioc_packages), collapse = ", "))
+  dependency_state <- bootstrap_dependencies_clean(
+    cran = cran_packages,
+    bioc = bioc_packages,
+    bootstrap = bootstrap_packages,
+    engine_path = dependency_engine_path,
+    update = TRUE,
+    library_paths = dependency_context$library_paths,
+    install_library = dependency_context$user_library,
+    compatibility_rules = compatibility_rules,
+    functional_checks = functional_checks,
+    logger_fn = log_message
+  )
 }
 
 suppressPackageStartupMessages({
@@ -4814,7 +6011,10 @@ if (!gsm_header_geoquery_api_available) {
   )
 }
 
-package_versions <- get_package_versions(version_tracked_packages)
+package_versions <- dependency_versions_from_probe(
+  dependency_state$final,
+  version_tracked_packages
+)
 if (isTRUE(UPDATE_PIPELINE_PACKAGES)) {
   utils::write.table(
     package_versions,
@@ -6193,8 +7393,8 @@ get_geo_series_objects <- function(accession, destination) {
       matrix_without_gpl
     }
     gpl_id <- geo_platform_id(matrix_object)
-    gpl_result <- tryCatch(
-      {
+    gpl_result <- capture_acquisition_result(
+      function() {
         if (is.na(gpl_id) || !grepl("^GPL[0-9]+$", gpl_id)) {
           stop("Series Matrix did not identify one valid GPL accession.")
         }
@@ -6206,8 +7406,7 @@ get_geo_series_objects <- function(accession, destination) {
         GEOquery::getGEO(
           filename = matrix_path, destdir = destination, getGPL = TRUE
         )
-      },
-      error = identity
+      }
     )
     if (inherits(gpl_result, "sop_geo_external_access_failure")) {
       stop(gpl_result)
@@ -7166,9 +8365,8 @@ retrieve_gsm_value_descriptions <- function(
       "INFO", "Inspecting GSM VALUE definition ", i, "/", nrow(audit),
       ": ", gsm_id
     )
-    gsm_object <- tryCatch(
-      retrieve_gsm_fn(gsm_id, destination),
-      error = function(e) e
+    gsm_object <- capture_acquisition_result(
+      function() retrieve_gsm_fn(gsm_id, destination)
     )
     if (inherits(gsm_object, "error")) {
       if (inherits(gsm_object, "sop_geo_external_access_failure")) {
@@ -7191,9 +8389,8 @@ retrieve_gsm_value_descriptions <- function(
       next
     }
 
-    value_definition <- tryCatch(
-      extract_gsm_value_description(gsm_object),
-      error = function(e) e
+    value_definition <- capture_acquisition_result(
+      function() extract_gsm_value_description(gsm_object)
     )
     if (inherits(value_definition, "error")) {
       audit$retrieval_status[i] <- "parse_failed"
@@ -7262,14 +8459,18 @@ retrieve_gsm_value_descriptions <- function(
 # ----------------------------------------------------------------------------
 log_stage("Discovering and validating expression sources...")
 log_message("INFO", "Downloading GEO Series Matrix metadata/expression objects...")
-gse_list <- tryCatch(
-  get_geo_series_objects(gse_id, dirs$source),
-  error = function(e) {
-    if (inherits(e, "sop_geo_external_access_failure")) stop(e)
-    log_message("ERROR", "getGEO failed: ", conditionMessage(e))
-    NULL
-  }
+gse_result <- capture_acquisition_result(
+  function() get_geo_series_objects(gse_id, dirs$source)
 )
+gse_list <- if (inherits(gse_result, "error")) {
+  if (inherits(gse_result, "sop_geo_external_access_failure")) {
+    stop(gse_result)
+  }
+  log_message("ERROR", "getGEO failed: ", conditionMessage(gse_result))
+  NULL
+} else {
+  gse_result
+}
 if (is.null(gse_list)) gse_list <- list()
 geo_gpl_annotation_mode <- attr(gse_list, "sop_gpl_annotation_mode") %||%
   "SeriesMatrix_unavailable"
@@ -7330,13 +8531,12 @@ if (isTRUE(skip_rnaseq_discovery)) {
   )
 } else {
   log_message("INFO", "Retrieving full-Series SOFT header evidence...")
-  soft_file <- tryCatch(
-    download_network_file(
+  soft_file <- capture_acquisition_result(
+    function() download_network_file(
       geo_full_series_soft_url(gse_id),
       file.path(dirs$source, paste0(gse_id, ".soft.gz")),
       resource_role = "series_soft", logger_fn = network_log
-    ),
-    error = identity
+    )
   )
   if (inherits(soft_file, "error")) {
     error_text <- gsub("[\t\r\n]+", " ", conditionMessage(soft_file))
@@ -7362,9 +8562,8 @@ if (isTRUE(skip_rnaseq_discovery)) {
       )
       log_message("WARNING", error_text)
     } else {
-      parsed_header <- tryCatch(
-        read_series_soft_header(series_soft$path, gse_id),
-        error = identity
+      parsed_header <- capture_acquisition_result(
+        function() read_series_soft_header(series_soft$path, gse_id)
       )
       if (inherits(parsed_header, "error")) {
         error_text <- gsub(
@@ -7446,16 +8645,15 @@ ncbi_probe <- list(
   annotation_url_count = 0L
 )
 if (rnaseq_geoquery_api_available && !isTRUE(skip_ncbi_link_probe)) {
-  link_result <- tryCatch(
-    retry_network_request(
+  link_result <- capture_acquisition_result(
+    function() retry_network_request(
       resource_role = "ncbi_link_inventory",
       url = ncbi_geo_download_page_url(gse_id),
       operation_fn = function(attempt) {
         get_gse_download_page_urls_once(gse_id)
       },
       logger_fn = network_log
-    ),
-    error = identity
+    )
   )
   if (inherits(link_result, "error")) {
     error_text <- conditionMessage(link_result)
@@ -8822,9 +10020,8 @@ validate_supplementary_candidate <- function(
     candidate_specific_authoritative = FALSE,
     candidate_evidence_detail = "") {
   file_name <- basename(path)
-  parsed <- tryCatch(
-    parse_expression_table(path, metadata = metadata),
-    error = function(e) e
+  parsed <- capture_acquisition_result(
+    function() parse_expression_table(path, metadata = metadata)
   )
 
   if (inherits(parsed, "error")) {
@@ -9096,20 +10293,18 @@ if (study_class$technology == "microarray") {
       ),
       evidence_paths$gsematrix_roster_crosscheck
     )
-    series_soft_metadata_result <- tryCatch(
-      read_series_soft_sample_metadata(
+    series_soft_metadata_result <- capture_acquisition_result(
+      function() read_series_soft_sample_metadata(
         series_soft$path, full_expected_gsm
-      ),
-      error = identity
+      )
     )
     if (inherits(series_soft_metadata_result, "error")) {
       roster_error <- series_soft_metadata_result
     } else {
-      assay_roster_result <- tryCatch(
-        classify_series_soft_sample_assay_roster(
+      assay_roster_result <- capture_acquisition_result(
+        function() classify_series_soft_sample_assay_roster(
           series_soft_metadata_result$metadata, full_expected_gsm
-        ),
-        error = identity
+        )
       )
       if (inherits(assay_roster_result, "error")) {
         roster_error <- assay_roster_result
@@ -9473,9 +10668,8 @@ if (study_class$technology == "microarray") {
         candidate_evidence <- bind_supplementary_candidate_evidence(
           candidate, study_class$processing_entries %||% character()
         )
-        candidate_path <- tryCatch(
-          download_supplementary_file(candidate),
-          error = function(e) e
+        candidate_path <- capture_acquisition_result(
+          function() download_supplementary_file(candidate)
         )
         if (inherits(
           candidate_path, "sop_geo_external_access_failure"
@@ -9780,7 +10974,9 @@ if (study_class$technology == "microarray") {
     )
     route_result <- ncbi_result
   } else if (identical(ncbi_result$outcome, "available")) {
-    route_result <- tryCatch(accept_ncbi_route(ncbi_result), error = identity)
+    route_result <- capture_acquisition_result(
+      function() accept_ncbi_route(ncbi_result)
+    )
     if (inherits(route_result, "error")) {
       route_result <- make_route_result(
         "blocked", "validation_failed", conditionMessage(route_result),
@@ -9809,7 +11005,7 @@ if (study_class$technology == "microarray") {
         !isTRUE(fallback_from_incomplete_ncbi)) {
       stop("RNA-seq routing received an invalid NCBI route outcome.")
     }
-    route_result <- tryCatch(supplementary_route(), error = identity)
+    route_result <- capture_acquisition_result(supplementary_route)
     if (inherits(route_result, "error")) {
       route_result <- make_route_result(
         "blocked", "supplementary_route_failed",
@@ -9818,7 +11014,7 @@ if (study_class$technology == "microarray") {
     }
     if (!identical(route_result$outcome, "selected") &&
         !identical(route_result$outcome, "blocked")) {
-      route_result <- tryCatch(series_matrix_route(), error = identity)
+      route_result <- capture_acquisition_result(series_matrix_route)
       if (inherits(route_result, "error")) {
         route_result <- make_route_result(
           "blocked", "series_matrix_route_failed",
@@ -13368,6 +14564,7 @@ execute_pipeline <- function(gse_id) {
     },
     error = function(e) {
       error_text <- gsub("[\t\r\n]+", " ", conditionMessage(e))
+      error_diagnostic <- condition_diagnostic_fields(e)
       failed_dir <- run_context$failed_dir
       failed_run_retained <- FALSE
       finalization_error <- NULL
@@ -13377,26 +14574,51 @@ execute_pipeline <- function(gse_id) {
         if (is.environment(retained_context)) {
           retained_context$run_completed_at <- Sys.time()
           retained_context$actual_error <- error_text
-          classification <- classify_failure_record(
-            error_text, requested_status = NULL, error = e
-          )
           run_log_path <- file.path(
             failed_dir, "08_logs", paste0(retained_context$gse_id, "_run.log")
           )
           if (file.exists(run_log_path)) {
             cat(
               sprintf(
-                "[%s] [ERROR] Actual error: %s\\n",
-                format(Sys.time(), "%Y-%m-%d %H:%M:%S"), error_text
+                paste0(
+                  "[%s] [ERROR] Actual error: %s\n",
+                  "[%s] [ERROR] Original condition: class=%s; ",
+                  "call=%s; message=%s\n"
+                ),
+                format(Sys.time(), "%Y-%m-%d %H:%M:%S"), error_text,
+                format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+                gsub("[\t\r\n]+", " ", error_diagnostic$condition_class),
+                gsub("[\t\r\n]+", " ", error_diagnostic$condition_call),
+                gsub("[\t\r\n]+", " ", error_diagnostic$condition_message)
               ),
               file = run_log_path,
               append = TRUE
             )
           }
+          classification_result <- classify_failure_record_safely(
+            error_text, requested_status = NULL, error = e
+          )
+          classification <- classification_result$classification
+          if (inherits(classification_result$classifier_error, "condition")) {
+            classifier_text <- gsub(
+              "[\t\r\n]+", " ",
+              conditionMessage(classification_result$classifier_error)
+            )
+            if (file.exists(run_log_path)) {
+              cat(
+                sprintf(
+                  "[%s] [ERROR] Failure classifier diagnostic: %s\n",
+                  format(Sys.time(), "%Y-%m-%d %H:%M:%S"), classifier_text
+                ),
+                file = run_log_path, append = TRUE
+              )
+            }
+          }
           finalization_error <- tryCatch(
             {
               write_failure_machine_records(
-                retained_context, failed_dir, classification, error_text
+                retained_context, failed_dir, classification, error_text,
+                original_condition = e
               )
               NULL
             },

@@ -2,6 +2,68 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 0.8.0-dev - macOS installation portability and deletion safety
+
+- Added Bash 3.2-compatible `sha256sum`/`shasum -a 256` selection and explicit
+  command preflight to the fixed v0.8.0-layout installer and uninstaller.
+- Added safe absolute, non-symlink HOME checks; fixed managed-path validation;
+  installed-parent-component checks; launcher rejection of an installed
+  uninstaller symlink; and a complete state recheck before every deletion.
+- Defined narrow already-uninstalled behavior, deterministic partial-removal
+  diagnostics, retained-directory notices, and failure for an empty directory
+  that cannot be removed. Recursive deletion, unknown-file deletion, update,
+  migration and manifest signing remain excluded.
+- Added synthetic checksum, abnormal-path, symlink, repeated-uninstall,
+  four-file inventory, data-retention, state-matrix, deletion-fault and
+  directory-cleanup contracts for Linux and a not-for-release macOS pilot.
+- Promoted the current product identity to `0.8.0`, renamed the sole root
+  candidate engine to `SOP_GEO_001_v0.8.0.R`, and aligned the launcher,
+  installation paths, manifests, checksums, bundle metadata, tests, and current
+  documentation.
+- Added portable engine artifact hashing with `sha256sum` preferred and
+  `shasum -a 256` used when it is unavailable. Registered the failed-run
+  retention handler before current-script capture and made extremely early
+  failures preserve their original `FAILED` diagnostic before canonical record
+  finalization. Scientific execution logic and output schemas are unchanged.
+- Kept unnumbered stage boundaries outside the run-log message sink, flushed
+  them immediately to process stderr, and added a dependency-initialization
+  boundary before package availability work. Redirected direct and launcher
+  tests now prove that a stage is readable while a controlled delayed process
+  is still running and before final `SUCCESS`; outcome and machine-record
+  contracts are unchanged.
+- Declared every directly used non-base namespace, including mandatory CRAN
+  `httr2`, `rvest`, and `xml2` and Bioconductor `S4Vectors`, so dependency
+  preflight, bootstrap, version capture, and provenance cover the acquisition
+  implementation. Package and namespace-load failures now retain the existing
+  technical `FAILED / ENVIRONMENT_SETUP / ENVIRONMENT_FAILURE` contract across
+  acquisition catch boundaries instead of becoming scientific review stops.
+- Moved dependency probing, installation and final namespace validation to
+  structured child processes using the same R, HOME and library precedence.
+  The production process no longer loads pre-install namespaces, so installing
+  a package such as `rvest` together with a newer dependency such as `xml2`
+  cannot leave acquisition bound to the older in-memory namespace. Original
+  namespace condition classes, messages, package paths and versions remain
+  available to technical failure diagnostics.
+- Added an explicit CRAN runtime compatibility contract for `dplyr`, `vctrs`
+  and `tibble`, with package source, verified minimum version, selected library
+  path and reason recorded before acquisition. Bootstrap now creates a bounded
+  repair plan and writes only to `R_LIBS_USER`, then requires both clean-process
+  namespace/version validation and an offline dplyr mutate smoke test. This
+  rejects the loadable but incompatible dplyr 1.0.8/vctrs 0.7.3 combination
+  observed in the RC-4 macOS pilot without changing system libraries or
+  updating unrelated packages.
+- Made dependency-condition classification total for NULL, symbols, ordinary
+  and namespaced calls, other language objects, lists and malformed calls.
+  Classifier faults now fall back to the existing generic technical failure
+  vocabulary without replacing the original condition; retained diagnostics
+  preserve its class, call and message.
+- The formal v0.7.1 tag, Release, engine SHA-256, historical identity gate and
+  published assets remain unchanged. No formal v0.8.0 RC or release is claimed
+  by this development entry.
+- Passed all five current offline suites, `238/238`: 92 engine, 37 launcher,
+  and 109 installation/packaging contracts. The independent historical
+  identity gate remains `12/12` through v0.7.1.
+
 ## 0.7.1 - 2026-08-02
 
 - Released from normal merge commit
