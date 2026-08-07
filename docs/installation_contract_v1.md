@@ -35,6 +35,9 @@ SOP-GEO-001-v0.8.1/
   inventories must remain aligned when this set changes.
 - Installed-manifest paths are records, not deletion instructions. The
   uninstaller uses only paths compiled into its approved script.
+- `RELEASE_MANIFEST.json` `supported_platform` records product-bundle
+  installation and use capability. It does not specify the host toolchain for
+  deterministic release-archive construction.
 
 ## Installation states
 
@@ -94,6 +97,24 @@ remains a later v0.8 exit requirement and is not part of this metadata
 correction. Native Windows shells, bundled R runtimes, automatic update,
 upgrade, rollback, and private-GitHub authentication remain outside this
 contract.
+
+Platform acceptance is partitioned by authority. Current-source acceptance is
+`144` cases: metadata source-local `11`, scientific/reporting `25`,
+engineering `48`, machine record `19`, launcher `37`, and installation
+source-only `4`. Frozen-archive installation and bundle lifecycle acceptance
+is `103` cases and requires an explicit archive path plus canonical expected
+SHA-256; the archive is verified before extraction. Linux/WSL release-builder
+authority is `3` cases: metadata bundle-build `1` and deterministic
+build/rebuild `2`. Thus the Linux/WSL full local inventory is
+`144 + 103 + 3 = 250`.
+
+The planned native macOS arm64 denominator is `144 + 103 = 247` and remains
+`NOT_RUN` until executed with a frozen, SHA-bound candidate archive. Builder
+cases are explicitly `UNSUPPORTED_BY_AUTHORITY` there, not skipped and not
+counted as passes. Historical annotated-tag identity and normalized engine
+comparison are repository-only gates outside these denominators. Formal
+merge, annotated tag, GitHub Release, asset, sidecar, and download readback
+are post-release remote identity gates and remain `NOT_RUN` before release.
 
 The installed launcher handles only exact single-argument `--help` and
 `--version` before HOME, engine, and Rscript checks. Those static commands do

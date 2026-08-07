@@ -41,13 +41,16 @@ sha256sum -c SHA256SUMS
 
 On macOS, use `shasum -a 256 -c` in place of `sha256sum -c`.
 
-Repository maintainers can build a source-validation asset offline with:
+Linux/WSL release maintainers with GNU tar can build a source-validation
+asset offline with:
 
 ```bash
 bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY
 ```
 
-The builder refuses existing outputs, verifies the fixed current v0.8.1
+The builder is intentionally a Linux/WSL maintainer authority, not a product
+platform requirement. It refuses non-Linux or non-GNU-tar environments and
+existing outputs, verifies the fixed current v0.8.1
 engine identity, renders the launcher from `VERSION` and the engine-owned
 `CLI_USAGE`, emits an internally checksummed bundle and writes a separate
 archive SHA-256 file. It does not commit, tag, push or contact GitHub.
@@ -55,7 +58,7 @@ archive SHA-256 file. It does not commit, tag, push or contact GitHub.
 Run the local formal-release metadata consistency gate with:
 
 ```bash
-bash tests/run_current_metadata_consistency_tests.sh
+bash tests/run_current_metadata_consistency_tests.sh --source
 ```
 
 This gate proves internal source, packaging, documentation, test, and
@@ -65,14 +68,29 @@ post-release readback gate.
 ## Source verification versus release installation
 
 An exported repository source snapshot may contain implementation, docs and
-tests and can run the required offline suite. It is distinct from the
-checksummed six-file release bundle. The independent `13/13` historical
-identity gate requires the authoritative repository containing the fixed
-annotated tags and their Git objects.
+tests and can run the `144` current-source acceptance cases. A frozen archive
+with an explicit canonical SHA-256 is required for the `103` platform bundle
+lifecycle cases. Linux/WSL release maintainers additionally run the `3`
+builder-authority cases, so the Linux/WSL full local inventory is
+`144 + 103 + 3 = 250`. Product support does not imply that the deterministic
+release builder is supported on every product platform.
+
+The planned native macOS arm64 acceptance denominator is
+`144 + 103 = 247`; it remains `NOT_RUN` until the frozen candidate is verified
+on that host. Authority exclusions are printed and are not counted as passes.
+The independent `13/13` historical identity gate requires the authoritative
+repository containing the fixed annotated tags and their Git objects and is
+not part of either platform denominator. Formal merge, annotated tag, GitHub
+Release, asset, sidecar, and download readback remain a separate post-release
+remote identity authority.
 
 The release bundle contains only the six files above. It does not contain Git
 history or repository tests; verify it with the external archive checksum and
 the internal `SHA256SUMS`.
+
+`RELEASE_MANIFEST.json` `supported_platform` describes where the frozen
+product bundle can be installed and used. It does not claim that the
+Linux/GNU deterministic archive builder runs on those platforms.
 
 ## Prerequisites
 

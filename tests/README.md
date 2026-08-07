@@ -5,43 +5,72 @@ no real GEO expression data, credentials, personal data, or copied production
 outputs. Real-GEO acceptance is outside offline-test authority and requires
 separate PI execution and approval.
 
-## Required offline suite
+## Validation authorities
 
-Run the current checkout's fixed-engine and distribution contracts from the
-repository root or an exported implementation snapshot:
+Authority selection is not a test case and is never reported as a case PASS.
+Run cross-platform current-source acceptance from a repository or exported
+implementation snapshot:
 
 ```sh
-bash tests/run_all_offline_tests.sh
+bash tests/run_current_source_acceptance_tests.sh
 ```
 
-The runner targets `SOP_GEO_001_v0.8.1.R` and executes these suites in order:
+The runner targets `SOP_GEO_001_v0.8.1.R` and contains:
 
 | Suite | Command | Contracts |
 | --- | --- | ---: |
-| Metadata consistency | `bash tests/run_current_metadata_consistency_tests.sh` | 12 |
+| Source-local metadata consistency | `bash tests/run_current_metadata_consistency_tests.sh --source` | 11 |
 | Scientific and reporting | `bash tests/run_current_scientific_reporting_tests.sh` | 25 |
 | Engineering | `bash tests/run_current_engineering_contract_tests.sh` | 48 |
 | Machine record | `bash tests/run_current_machine_record_tests.sh` | 19 |
 | Launcher | `bash tests/run_current_launcher_contract_tests.sh` | 37 |
-| Installation and packaging | `bash tests/run_current_installation_contract_tests.sh` | 109 |
+| Installation source boundary | `bash tests/run_current_installation_contract_tests.sh --source` | 4 |
 
-The required current-source total is `250/250`. The runner does not
-validate historical tag identity, access the network, install packages, or run
-a real GEO accession. Current-suite entry points resolve the project root from
-their own paths and do not require `.git` metadata.
+The current-source denominator is 144. Frozen-candidate platform acceptance
+requires one separately built archive and its canonical SHA-256:
+
+```sh
+bash tests/run_frozen_rc_platform_acceptance_tests.sh \
+  /absolute/path/SOP-GEO-001-v0.8.1.tar.gz EXPECTED_SHA256
+```
+
+That runner verifies the archive SHA before extraction, never calls the
+builder, and runs 103 bundle and installation lifecycle cases. The archive is
+still only a local candidate unless separately promoted; the test does not
+create a formal RC, tag, Release, or published asset.
+
+Linux/WSL maintainers run the 3-case GNU deterministic-builder authority with:
+
+```sh
+bash tests/run_linux_release_builder_tests.sh
+```
+
+The Linux/WSL complete local inventory requires the same explicit archive and
+executes 144 + 103 + 3 = 250 cases:
+
+```sh
+bash tests/run_all_offline_tests.sh \
+  /absolute/path/SOP-GEO-001-v0.8.1.tar.gz EXPECTED_SHA256
+```
+
+The future native macOS arm64 R planned/applicable denominator is 247 and is
+`NOT_RUN` until real native-host evidence exists. Every authority runner prints
+its environment, planned denominator, explicit exclusions, status, and frozen
+archive identity where applicable; no exclusion is a silent skip.
 
 ## Metadata consistency contracts
 
 ```sh
-bash tests/run_current_metadata_consistency_tests.sh
+bash tests/run_current_metadata_consistency_tests.sh --source
 ```
 
-This 12-case local gate binds `VERSION`, the sole engine filename and internal
-constants, generated launcher, installer/uninstaller paths, bundle manifest,
+This 11-case source-local gate binds `VERSION`, the sole engine filename and
+internal constants, generated launcher, installer/uninstaller paths,
 release-facing current wording, CHANGELOG, current tests, and the historical
-identity fixture. It deliberately does not inspect or claim an annotated tag,
-GitHub Release, or published Release asset. Those external identities require
-a separate post-release readback gate.
+identity fixture. Its separate one-case `--builder` mode checks generated
+bundle/manifest identity under Linux release-builder authority. Neither mode
+inspects or claims an annotated tag, GitHub Release, or published Release
+asset. Those identities require a separate post-release readback gate.
 
 ## Scientific and reporting contracts
 
@@ -107,10 +136,16 @@ subprocess seams avoid R execution and network access.
 ## Installation and packaging contracts
 
 ```sh
-bash tests/run_current_installation_contract_tests.sh
+bash tests/run_current_installation_contract_tests.sh --source
 ```
 
-This 109-case Bash suite covers the exact release inventory, internal and
+One shared 109-case implementation is partitioned without duplication:
+
+- `--source`: 4 current-source boundary cases;
+- `--rc ARCHIVE EXPECTED_SHA256`: 103 frozen-archive platform cases; and
+- `--builder`: 2 Linux/WSL deterministic build/rebuild cases.
+
+Across those authorities it covers the exact release inventory, internal and
 external SHA-256 records, reproducible packaging, manifest content, R
 prerequisites, home-only installation, modes and identities, conflict and
 symlink rejection, and PATH guidance without profile edits. It also covers
@@ -136,8 +171,9 @@ count, and SHA-256 computed from the tagged Git blob. It reads Git objects but
 never sources or executes a historical production script, installs packages,
 accesses the network, or runs real GEO data.
 
-The historical `13/13` gate is separate from the required current-source
-`250/250` suite. The formal v0.8.0 release record remains `238/238`. An exported
+The historical `13/13` gate is separate from the 144/103/3 local authorities
+and their 250-case inventory. The formal v0.8.0 release record remains
+`238/238`. An exported
 implementation snapshot intentionally lacks Git tag and object history, so
 historical identity verification must run in the authoritative repository.
 

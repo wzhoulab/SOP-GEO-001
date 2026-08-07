@@ -14,9 +14,15 @@ annotated tag, GitHub Release, and Release-asset readback.
 - `VERSION` records `0.8.1`.
 - The engine is 14,775 lines with SHA-256
   `0bba986918ddff00100c08952442a42f4de2340b82d3c7132805a1adcc9d68be`.
-- The required offline suite includes an explicit local metadata consistency
-  gate in addition to the scientific, engineering, machine-record, launcher,
-  and installation/packaging contracts.
+- Cross-platform current-source acceptance contains 144 cases: 11 source-local
+  metadata, 25 scientific/reporting, 48 engineering, 19 machine-record, 37
+  launcher, and 4 installation source-boundary contracts.
+- Frozen-candidate platform acceptance contains 103 installation and bundle
+  lifecycle cases and requires an explicit archive path plus its canonical
+  expected SHA-256. The runner never builds its own candidate.
+- Three deterministic archive-builder contracts are a separate Linux/WSL
+  maintainer authority. Together, 144 + 103 + 3 form the 250-case Linux/WSL
+  complete local inventory; they are not 250 current-source cases.
 - The independent historical identity gate covers all 13 formal releases
   before the current source, through annotated v0.8.0.
 - Machine-record schema v1 remains the sole canonical run-manifest contract.
@@ -88,9 +94,17 @@ platform limits are in the [local CLI guide](docs/local_cli_guide.md). Fixed
 lifecycle and safety rules are in the
 [installation contract](docs/installation_contract_v1.md).
 
-An exported source snapshot can run the current offline suites but is not a
-frozen six-file release asset. Historical identity verification additionally
-requires the authoritative repository and its Git tag objects.
+An exported source snapshot can run the 144-case current-source acceptance but
+is not a frozen six-file release asset. The 103-case platform lifecycle gate
+also requires one separately built, SHA-bound candidate archive. The future
+native Apple Silicon arm64 R target is 144 + 103 = 247 applicable cases; that
+Mac validation is currently `NOT_RUN`, not `247/247`. Historical identity
+verification additionally requires the authoritative repository and its Git
+tag objects.
+
+The `supported_platform` field in `RELEASE_MANIFEST.json` describes where the
+bundle may be installed and used. It does not claim that the deterministic
+GNU-tar release builder is supported on every product platform.
 
 ## Scientific boundary
 
