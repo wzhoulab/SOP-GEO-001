@@ -105,12 +105,29 @@ manifest_value <- function(manifest, field) {
   manifest$value[[index]]
 }
 sha256_path <- function(path) {
+  backend <- if (nzchar(Sys.which("sha256sum"))) {
+    "sha256sum"
+  } else if (nzchar(Sys.which("shasum"))) {
+    "shasum"
+  } else {
+    fail("Neither sha256sum nor shasum is available.")
+  }
+  args <- if (identical(backend, "sha256sum")) {
+    shQuote(path)
+  } else {
+    c("-a", "256", shQuote(path))
+  }
   output <- system2(
-    "sha256sum", shQuote(path), stdout = TRUE, stderr = TRUE
+    backend, args, stdout = TRUE, stderr = TRUE
   )
   status <- attr(output, "status")
-  if (!is.null(status) && status != 0L) fail("sha256sum failed: ", path)
-  strsplit(output[[1L]], "[[:space:]]+")[[1L]][[1L]]
+  if (!is.null(status) && status != 0L) fail(backend, " failed: ", path)
+  if (length(output) != 1L) fail(backend, " returned non-canonical output: ", path)
+  digest <- strsplit(output[[1L]], "[[:space:]]+")[[1L]][[1L]]
+  if (!grepl("^[0-9a-fA-F]{64}$", digest)) {
+    fail(backend, " returned a non-canonical SHA-256 digest: ", path)
+  }
+  tolower(digest)
 }
 snapshot_spec <- function(manifest, manifest_path = NULL) {
   if (is.null(manifest_path)) {

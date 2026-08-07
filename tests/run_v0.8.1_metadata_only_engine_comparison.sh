@@ -7,6 +7,7 @@ set -uo pipefail
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || exit 1
 repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd) || exit 1
+source "$script_dir/lib/authority_helpers.sh" || exit 1
 cd "$repo_root" || exit 1
 
 baseline_commit='a0dcbc2c9f054a1b5df8bb8eb973857d0fe45fe0'
@@ -32,8 +33,7 @@ check_identity() {
   local expected_sha=$2
   local observed_sha
   local observed_lines
-  observed_sha=$(sha256sum -- "$path") || return 1
-  observed_sha=${observed_sha%% *}
+  observed_sha=$(authority_sha256_file "$path") || return 1
   observed_lines=$(wc -l < "$path") || return 1
   observed_lines=${observed_lines//[[:space:]]/}
   [[ $observed_sha == "$expected_sha" && $observed_lines == '14775' ]]

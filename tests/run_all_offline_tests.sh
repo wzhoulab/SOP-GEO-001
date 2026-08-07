@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Current checkout non-network contract entry point.
+# Linux/WSL complete local contract inventory: 144 + 103 + 3 = 250.
 
 set -uo pipefail
 
@@ -12,17 +12,35 @@ repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd) || {
   printf 'ERROR: could not resolve the repository root\n' >&2
   exit 1
 }
+source "$script_dir/lib/authority_helpers.sh" || exit 1
 
 cd "$repo_root" || {
   printf 'ERROR: could not enter repository root: %s\n' "$repo_root" >&2
   exit 1
 }
 
-bash tests/run_current_metadata_consistency_tests.sh || exit $?
-bash tests/run_current_scientific_reporting_tests.sh || exit $?
-bash tests/run_current_engineering_contract_tests.sh || exit $?
-bash tests/run_current_machine_record_tests.sh || exit $?
-bash tests/run_current_launcher_contract_tests.sh || exit $?
-bash tests/run_current_installation_contract_tests.sh || exit $?
+if [[ $# -ne 2 ]]; then
+  printf 'Usage: bash tests/run_all_offline_tests.sh ARCHIVE EXPECTED_SHA256\n' >&2
+  exit 2
+fi
 
-printf '\nAll current SOP-GEO-001 offline contract suites passed.\n'
+observed_sha=$(authority_sha256_file "$1") || {
+  printf 'STATUS: UNKNOWN\nERROR: could not hash frozen archive.\n' >&2
+  exit 1
+}
+authority_print_environment linux-full-local-inventory 250 \
+  'repository identity: NOT_RUN; separate Git-aware authority' \
+  'post-release remote identity: NOT_RUN'
+printf '%s\n' \
+  'COMPOSITION: current-source 144 + frozen-RC 103 + Linux release-builder 3' \
+  'POST_RELEASE_REMOTE_IDENTITY_STATUS: NOT_RUN' \
+  "RC_FILENAME: ${1##*/}" \
+  "RC_EXPECTED_SHA256: $2" \
+  "RC_OBSERVED_SHA256: $observed_sha"
+
+bash tests/run_authority_inventory_tests.sh || exit $?
+bash tests/run_current_source_acceptance_tests.sh || exit $?
+bash tests/run_frozen_rc_platform_acceptance_tests.sh "$1" "$2" || exit $?
+bash tests/run_linux_release_builder_tests.sh || exit $?
+
+printf '%s\n' 'STATUS: PASS' 'LINUX_FULL_LOCAL_INVENTORY: 250/250'

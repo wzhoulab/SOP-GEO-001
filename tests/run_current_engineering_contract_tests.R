@@ -182,12 +182,29 @@ selection_api$extract_geo_payload <- function(x) x$payload
 selection_api$log_message <- function(...) invisible(NULL)
 
 sha256_path <- function(path) {
+  backend <- if (nzchar(Sys.which("sha256sum"))) {
+    "sha256sum"
+  } else if (nzchar(Sys.which("shasum"))) {
+    "shasum"
+  } else {
+    fail("Neither sha256sum nor shasum is available.")
+  }
+  args <- if (identical(backend, "sha256sum")) {
+    shQuote(path)
+  } else {
+    c("-a", "256", shQuote(path))
+  }
   output <- system2(
-    "sha256sum", shQuote(path), stdout = TRUE, stderr = TRUE
+    backend, args, stdout = TRUE, stderr = TRUE
   )
   status <- attr(output, "status")
-  if (!is.null(status) && status != 0L) fail("sha256sum failed: ", path)
-  strsplit(output[[1L]], "[[:space:]]+")[[1L]][[1L]]
+  if (!is.null(status) && status != 0L) fail(backend, " failed: ", path)
+  if (length(output) != 1L) fail(backend, " returned non-canonical output: ", path)
+  digest <- strsplit(output[[1L]], "[[:space:]]+")[[1L]][[1L]]
+  if (!grepl("^[0-9a-fA-F]{64}$", digest)) {
+    fail(backend, " returned a non-canonical SHA-256 digest: ", path)
+  }
+  tolower(digest)
 }
 
 with_controlled_checksum_path <- function(bin_dir, artifact_path, fn) {
@@ -348,6 +365,38 @@ make_reference_fixture <- function(modifier = NULL, members = NULL) {
       REFERENCE_CANONICAL
     )
   )
+}
+
+write_minimal_ustar_fixture <- function(path, member, content) {
+  write_field <- function(block, offset, width, value) {
+    bytes <- charToRaw(value)
+    if (length(bytes) > width) fail("Synthetic ustar field is too long.")
+    block[seq.int(offset, length.out = length(bytes))] <- bytes
+    block
+  }
+  payload <- charToRaw(content)
+  header <- raw(512L)
+  header <- write_field(header, 1L, 100L, member)
+  header <- write_field(header, 101L, 8L, "0000644")
+  header <- write_field(header, 109L, 8L, "0000000")
+  header <- write_field(header, 117L, 8L, "0000000")
+  header <- write_field(
+    header, 125L, 12L, sprintf("%011o", length(payload))
+  )
+  header <- write_field(header, 137L, 12L, "00000000000")
+  header[149:156] <- charToRaw("        ")
+  header <- write_field(header, 157L, 1L, "0")
+  header <- write_field(header, 258L, 6L, "ustar")
+  header <- write_field(header, 264L, 2L, "00")
+  checksum <- sum(as.integer(header))
+  header <- write_field(header, 149L, 6L, sprintf("%06o", checksum))
+  header[155L] <- as.raw(0L)
+  header[156L] <- charToRaw(" ")
+  padding <- raw((512L - length(payload) %% 512L) %% 512L)
+  connection <- gzfile(path, open = "wb")
+  on.exit(close(connection), add = TRUE)
+  writeBin(c(header, payload, padding, raw(1024L)), connection)
+  invisible(path)
 }
 
 reference_fixture_spec <- function(fixture, species, reference_root) {
@@ -2478,18 +2527,8 @@ run_test(
       ),
       members = c(REFERENCE_CANONICAL, "escape.txt")
     ))
-    previous <- setwd(traversal$source_root)
-    traversal_status <- system2(
-      "tar",
-      c(
-        "-czf", shQuote(traversal$bundle),
-        shQuote("--transform=s|escape[.]txt|../escape.txt|"),
-        REFERENCE_CANONICAL, "escape.txt"
-      )
-    )
-    setwd(previous)
-    expect_identical(
-      traversal_status, 0L, "Could not create path-traversal archive fixture."
+    write_minimal_ustar_fixture(
+      traversal$bundle, "../escape.txt", "escape\n"
     )
     rejection_cases$path_traversal <- list(
       fixture = traversal, sha = sha256_path(traversal$bundle)
@@ -4255,8 +4294,23 @@ run_test(
 run_test(
   "CLI consumes structured Review and rejects malformed runner results",
   function() {
-    previous <- setwd(normalizePath(path.expand("~"), mustWork = TRUE))
+    synthetic_home <- tempfile("current_cli_review_home_")
+    dir.create(synthetic_home)
+    on.exit(unlink(synthetic_home, recursive = TRUE, force = TRUE), add = TRUE)
+    previous <- setwd(synthetic_home)
     on.exit(setwd(previous), add = TRUE)
+    original_start_directory_check <- api$check_analysis_start_directory
+    assign(
+      "check_analysis_start_directory",
+      function(current_directory = getwd(), home_directory = synthetic_home) {
+        original_start_directory_check(current_directory, synthetic_home)
+      },
+      envir = api
+    )
+    on.exit(assign(
+      "check_analysis_start_directory", original_start_directory_check,
+      envir = api
+    ), add = TRUE)
     invoke_cli <- function(args, runner) {
       value <- NULL
       cli_error <- NULL

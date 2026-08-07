@@ -52,13 +52,29 @@ git_output <- function(args, description) {
 }
 
 sha256_file <- function(path) {
+  backend <- if (nzchar(Sys.which("sha256sum"))) {
+    "sha256sum"
+  } else if (nzchar(Sys.which("shasum"))) {
+    "shasum"
+  } else {
+    fail("Neither sha256sum nor shasum is available.")
+  }
+  args <- if (identical(backend, "sha256sum")) {
+    shQuote(path)
+  } else {
+    c("-a", "256", shQuote(path))
+  }
   output <- command_output(
-    "sha256sum", c("--", path), paste0("sha256sum for ", path)
+    backend, args, paste0(backend, " for ", path)
   )
   if (length(output) != 1L) {
-    fail("sha256sum returned an unexpected number of lines for ", path, ".")
+    fail(backend, " returned an unexpected number of lines for ", path, ".")
   }
-  sub("[[:space:]].*$", "", output[[1L]])
+  digest <- sub("[[:space:]].*$", "", output[[1L]])
+  if (!grepl("^[0-9a-fA-F]{64}$", digest)) {
+    fail(backend, " returned a non-canonical SHA-256 digest for ", path, ".")
+  }
+  tolower(digest)
 }
 
 blob_line_count <- function(path) {

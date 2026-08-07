@@ -16,6 +16,16 @@ repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd) || {
 }
 cd "$repo_root" || exit 1
 
+authority_mode=${1:---source}
+case $authority_mode in
+  --source) authority_name='current-source'; expected_count=11 ;;
+  --builder) authority_name='linux-release-builder'; expected_count=1 ;;
+  *)
+    printf 'Usage: bash tests/run_current_metadata_consistency_tests.sh [--source|--builder]\n' >&2
+    exit 2
+    ;;
+esac
+
 test_root=$(mktemp -d "${TMPDIR:-/tmp}/sop-geo-001-metadata-tests.XXXXXX") || {
   printf 'ERROR: could not create the metadata-test workspace\n' >&2
   exit 1
@@ -58,11 +68,15 @@ require_fixed_line() {
 
 test_version_and_engine_name() {
   local version
-  local engines
+  local engine engines=''
   IFS= read -r version < VERSION || return 1
   [[ $version == '0.8.1' ]] ||
     fail_with "VERSION is $version, expected 0.8.1" || return 1
-  engines=$(find . -maxdepth 1 -type f -name 'SOP_GEO_001_v*.R' -printf '%f\n' | LC_ALL=C sort)
+  for engine in ./SOP_GEO_001_v*.R; do
+    [[ -f $engine && ! -L $engine ]] || continue
+    engines=${engines}${engines:+$'\n'}${engine#./}
+  done
+  engines=$(printf '%s\n' "$engines" | LC_ALL=C sort)
   [[ $engines == 'SOP_GEO_001_v0.8.1.R' ]] ||
     fail_with "current root engine inventory is not exactly SOP_GEO_001_v0.8.1.R" || return 1
 }
@@ -175,8 +189,9 @@ test_current_test_identity() {
     fail_with 'a current-product test retains 0.8.0 identity'
     return 1
   fi
-  grep -Fq 'run_current_metadata_consistency_tests.sh' tests/run_all_offline_tests.sh ||
-    fail_with 'the required offline runner does not include the metadata gate' || return 1
+  grep -Fq 'run_current_metadata_consistency_tests.sh --source' \
+    tests/run_current_source_acceptance_tests.sh ||
+    fail_with 'the current-source runner does not include the source-local metadata gate' || return 1
 }
 
 test_gate_responsibility_boundary() {
@@ -185,20 +200,29 @@ test_gate_responsibility_boundary() {
     fail_with 'local guide does not state the metadata gate responsibility boundary' || return 1
 }
 
-record_case 'VERSION and sole root engine use v0.8.1' test_version_and_engine_name
-record_case 'engine header and runtime identity agree' test_engine_metadata
-record_case 'committed launcher matches generated v0.8.1 identity' test_launcher_identity
-record_case 'installer and uninstaller use v0.8.1 identity' test_installer_uninstaller_identity
-record_case 'bundle and generated manifest use v0.8.1 identity' test_bundle_manifest_identity
-record_case 'release-facing current regions are release-neutral v0.8.1' test_release_facing_current_identity
-record_case 'release-facing docs do not call v0.7.1 latest' test_no_stale_latest_release_claim
-record_case 'CHANGELOG records v0.8.0 formal and v0.8.1 correction' test_changelog_release_history
-record_case 'historical fixture contains the v0.8.0 formal identity' test_historical_identity_fixture
-record_case 'historical gate covers all 13 prior formal releases' test_historical_gate_scope
-record_case 'current tests and required runner use v0.8.1 identity' test_current_test_identity
-record_case 'local-versus-post-release gate boundary is explicit' test_gate_responsibility_boundary
+if [[ $authority_mode == '--source' ]]; then
+  record_case 'VERSION and sole root engine use v0.8.1' test_version_and_engine_name
+  record_case 'engine header and runtime identity agree' test_engine_metadata
+  record_case 'committed launcher matches generated v0.8.1 identity' test_launcher_identity
+  record_case 'installer and uninstaller use v0.8.1 identity' test_installer_uninstaller_identity
+  record_case 'release-facing current regions are release-neutral v0.8.1' test_release_facing_current_identity
+  record_case 'release-facing docs do not call v0.7.1 latest' test_no_stale_latest_release_claim
+  record_case 'CHANGELOG records v0.8.0 formal and v0.8.1 correction' test_changelog_release_history
+  record_case 'historical fixture contains the v0.8.0 formal identity' test_historical_identity_fixture
+  record_case 'historical gate covers all 13 prior formal releases' test_historical_gate_scope
+  record_case 'current tests and required runner use v0.8.1 identity' test_current_test_identity
+  record_case 'local-versus-post-release gate boundary is explicit' test_gate_responsibility_boundary
+else
+  record_case 'bundle and generated manifest use v0.8.1 identity' test_bundle_manifest_identity
+fi
 
-printf '\nMetadata consistency tests: %d/%d passed\n' "$pass_count" "$case_index"
+if [[ $case_index -ne $expected_count ]]; then
+  printf 'ERROR: %s metadata denominator is %d, expected %d\n' \
+    "$authority_name" "$case_index" "$expected_count" >&2
+  exit 1
+fi
+printf '\nMetadata consistency (%s): %d/%d passed\n' \
+  "$authority_name" "$pass_count" "$case_index"
 if ((fail_count > 0)); then
   printf 'METADATA_CONSISTENCY_TESTS_FAILED\n' >&2
   exit 1

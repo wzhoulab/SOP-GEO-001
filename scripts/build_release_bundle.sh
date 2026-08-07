@@ -21,24 +21,39 @@ if [[ $# -ne 1 ]]; then
 fi
 
 output_dir=$1
-mapfile -t version_lines < "$repo_root/VERSION"
-if [[ ${#version_lines[@]} -ne 1 || ! ${version_lines[0]} =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+version=''
+version_line_count=0
+while IFS= read -r version_line || [[ -n $version_line ]]; do
+  version=$version_line
+  version_line_count=$((version_line_count + 1))
+done < "$repo_root/VERSION"
+if [[ $version_line_count -ne 1 || ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   printf 'ERROR: VERSION must contain exactly one semantic version.\n' >&2
   exit 1
 fi
-version=${version_lines[0]}
 engine_filename="SOP_GEO_001_v${version}.R"
 bundle_name="SOP-GEO-001-v${version}"
 bundle_destination="$output_dir/$bundle_name"
 archive_destination="$output_dir/$bundle_name.tar.gz"
 archive_checksum_destination="$output_dir/$bundle_name.tar.gz.sha256"
 
-for command_name in sha256sum tar gzip cmp Rscript; do
+for command_name in sha256sum tar gzip cmp Rscript uname grep; do
   if ! command -v "$command_name" >/dev/null 2>&1; then
     printf 'ERROR: required build command was not found on PATH: %s\n' "$command_name" >&2
     exit 127
   fi
 done
+
+if [[ $(uname -s 2>/dev/null) != 'Linux' ]]; then
+  printf '%s\n' \
+    'UNSUPPORTED_BY_AUTHORITY: deterministic release-archive construction is restricted to Linux/WSL maintainers.' >&2
+  exit 2
+fi
+if ! tar --version 2>/dev/null | grep -Fq 'GNU tar'; then
+  printf '%s\n' \
+    'UNSUPPORTED_BY_AUTHORITY: deterministic release-archive construction requires GNU tar.' >&2
+  exit 2
+fi
 
 mkdir -p -- "$output_dir" || {
   printf 'ERROR: could not create output directory: %s\n' "$output_dir" >&2
