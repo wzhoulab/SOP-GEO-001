@@ -49,6 +49,41 @@ repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd) || {
   printf 'ERROR: could not resolve the repository root\n' >&2
   exit 1
 }
+source "$script_dir/lib/authority_helpers.sh" || exit 1
+
+authority_mode=${1:-}
+rc_archive=''
+rc_expected_sha=''
+case $authority_mode in
+  --source)
+    [[ $# -eq 1 ]] || exit 2
+    authority_name='current-source'
+    expected_count=4
+    ;;
+  --rc)
+    [[ $# -eq 3 ]] || {
+      printf 'Usage: bash tests/run_current_installation_contract_tests.sh --rc ARCHIVE EXPECTED_SHA256\n' >&2
+      exit 2
+    }
+    authority_name='frozen-rc-platform'
+    expected_count=103
+    rc_archive=$2
+    rc_expected_sha=$3
+    ;;
+  --builder)
+    [[ $# -eq 1 ]] || exit 2
+    authority_name='linux-release-builder'
+    expected_count=2
+    ;;
+  *)
+    printf '%s\n' \
+      'Usage:' \
+      '  bash tests/run_current_installation_contract_tests.sh --source' \
+      '  bash tests/run_current_installation_contract_tests.sh --rc ARCHIVE EXPECTED_SHA256' \
+      '  bash tests/run_current_installation_contract_tests.sh --builder' >&2
+    exit 2
+    ;;
+esac
 
 builder="$repo_root/scripts/build_release_bundle.sh"
 install_source="$repo_root/packaging/install.sh"
@@ -56,9 +91,9 @@ uninstall_source="$repo_root/packaging/uninstall.sh"
 launcher_source="$repo_root/bin/SOP-GEO-001"
 launcher_template="$repo_root/packaging/SOP-GEO-001.launcher.in"
 launcher_renderer="$repo_root/scripts/render_launcher.sh"
-engine_source="$repo_root/SOP_GEO_001_v0.8.0.R"
-bundle_name='SOP-GEO-001-v0.8.0'
-engine_relative='.local/share/SOP-GEO-001/releases/0.8.0/SOP_GEO_001_v0.8.0.R'
+engine_source="$repo_root/SOP_GEO_001_v0.8.1.R"
+bundle_name='SOP-GEO-001-v0.8.1'
+engine_relative='.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R'
 launcher_relative='.local/bin/SOP-GEO-001'
 uninstaller_relative='.local/share/SOP-GEO-001/uninstall.sh'
 manifest_relative='.local/share/SOP-GEO-001/INSTALL_MANIFEST.json'
@@ -82,6 +117,10 @@ case_index=0
 failure_detail=''
 bundle_root=''
 bundle_archive=''
+bash_command=$(command -v bash) || {
+  printf 'ERROR: bash was not found on PATH.\n' >&2
+  exit 127
+}
 
 record_case() {
   local name=$1
@@ -137,11 +176,43 @@ assert_sha() {
   local expected_path=$1
   local actual_path=$2
   local expected actual
-  expected=$(sha256sum -- "$expected_path") || return 1
-  expected=${expected%% *}
-  actual=$(sha256sum -- "$actual_path") || return 1
-  actual=${actual%% *}
+  expected=$(authority_sha256_file "$expected_path") || return 1
+  actual=$(authority_sha256_file "$actual_path") || return 1
   [[ $actual == "$expected" ]] || fail_with "SHA-256 mismatch: $actual_path"
+}
+
+portable_file_mode() {
+  local path=$1
+  case $(uname -s 2>/dev/null) in
+    Darwin) stat -f '%Lp' "$path" ;;
+    Linux) stat -c '%a' "$path" ;;
+    *) return 1 ;;
+  esac
+}
+
+portable_file_inode() {
+  local path=$1
+  case $(uname -s 2>/dev/null) in
+    Darwin) stat -f '%i' "$path" ;;
+    Linux) stat -c '%i' "$path" ;;
+    *) return 1 ;;
+  esac
+}
+
+portable_sed_replace() {
+  local expression=$1
+  local path=$2
+  local replacement="$path.portable-sed.$$"
+  [[ ! -e $replacement && ! -L $replacement ]] || return 1
+  sed "$expression" "$path" > "$replacement" || {
+    rm -f -- "$replacement"
+    return 1
+  }
+  chmod 644 "$replacement" || {
+    rm -f -- "$replacement"
+    return 1
+  }
+  mv "$replacement" "$path"
 }
 
 new_case_dir() {
@@ -164,8 +235,19 @@ prepare_no_r_path() {
   local command_name command_path
   mkdir -p -- "$no_r_bin"
   for command_name in "$@"; do
-    command_path=$(command -v "$command_name") || return 1
-    ln -s -- "$command_path" "$no_r_bin/$command_name"
+    if command_path=$(command -v "$command_name" 2>/dev/null); then
+      ln -s -- "$command_path" "$no_r_bin/$command_name"
+    elif [[ $command_name == 'sha256sum' ]] && \
+         command_path=$(command -v shasum 2>/dev/null); then
+      printf '%s\n' \
+        '#!/usr/bin/env bash' \
+        "shasum_command='$command_path'" \
+        'if [[ ${1:-} == "-c" ]]; then exec "$shasum_command" -a 256 "$@"; fi' \
+        'exec "$shasum_command" -a 256 "$@"' > "$no_r_bin/sha256sum"
+      chmod 755 "$no_r_bin/sha256sum"
+    else
+      return 1
+    fi
   done
 }
 
@@ -321,6 +403,10 @@ test_stage2c_sources_exist() {
 
   for runner in \
       tests/run_all_offline_tests.sh \
+      tests/run_authority_inventory_tests.sh \
+      tests/run_current_source_acceptance_tests.sh \
+      tests/run_frozen_rc_platform_acceptance_tests.sh \
+      tests/run_linux_release_builder_tests.sh \
       tests/run_current_scientific_reporting_tests.sh \
       tests/run_current_engineering_contract_tests.sh \
       tests/run_current_machine_record_tests.sh \
@@ -362,40 +448,89 @@ build_fixture_bundle() {
   assert_file "$output_dir/$bundle_name.tar.gz.sha256"
 }
 
+prepare_frozen_rc_bundle() {
+  local observed inventory expected extraction_root
+  case $rc_archive in
+    /*) ;;
+    *) fail_with 'frozen RC archive path must be absolute' ; return 1 ;;
+  esac
+  [[ -f $rc_archive && ! -L $rc_archive && -r $rc_archive ]] || {
+    fail_with "frozen RC archive is missing, unreadable or unsafe: $rc_archive"
+    return 1
+  }
+  [[ $rc_expected_sha =~ ^[0-9a-f]{64}$ ]] || {
+    fail_with 'frozen RC expected SHA-256 is not canonical lowercase hex'
+    return 1
+  }
+  observed=$(authority_sha256_file "$rc_archive") || {
+    fail_with 'could not compute frozen RC archive SHA-256'
+    return 1
+  }
+  [[ $observed == "$rc_expected_sha" ]] || {
+    fail_with "frozen RC archive SHA-256 mismatch: $observed"
+    return 1
+  }
+  inventory="$test_root/rc-pre-extract.inventory"
+  expected="$test_root/rc-pre-extract.expected"
+  tar -tzf "$rc_archive" | LC_ALL=C sort > "$inventory" || {
+    fail_with 'could not read frozen RC archive inventory'
+    return 1
+  }
+  expected_archive_inventory > "$expected"
+  assert_bytes "$expected" "$inventory" || return 1
+  extraction_root="$test_root/rc-extracted"
+  mkdir -p -- "$extraction_root" || return 1
+  tar -xzf "$rc_archive" -C "$extraction_root" || {
+    fail_with 'could not extract verified frozen RC archive'
+    return 1
+  }
+  bundle_archive=$rc_archive
+  bundle_root="$extraction_root/$bundle_name"
+  [[ -d $bundle_root && ! -L $bundle_root ]] || {
+    fail_with 'verified frozen RC did not extract the expected bundle root'
+    return 1
+  }
+}
+
+expected_archive_inventory() {
+  printf '%s\n' \
+    "$bundle_name/" \
+    "$bundle_name/RELEASE_MANIFEST.json" \
+    "$bundle_name/SHA256SUMS" \
+    "$bundle_name/bin/" \
+    "$bundle_name/bin/SOP-GEO-001" \
+    "$bundle_name/engine/" \
+    "$bundle_name/engine/SOP_GEO_001_v0.8.1.R" \
+    "$bundle_name/install.sh" \
+    "$bundle_name/uninstall.sh" | LC_ALL=C sort
+}
+
 test_bundle_exact_inventory() {
   local actual="$test_root/bundle-inventory.actual"
   local expected="$test_root/bundle-inventory.expected"
   (
     cd "$bundle_root" || exit 1
-    find . -type f -printf '%P\n' | LC_ALL=C sort
+    find . -type f -print | sed 's#^\./##' | LC_ALL=C sort
   ) > "$actual"
   printf '%s\n' \
     'RELEASE_MANIFEST.json' \
     'SHA256SUMS' \
     'bin/SOP-GEO-001' \
-    'engine/SOP_GEO_001_v0.8.0.R' \
+    'engine/SOP_GEO_001_v0.8.1.R' \
     'install.sh' \
     'uninstall.sh' > "$expected"
   assert_bytes "$expected" "$actual"
 }
 
 test_bundle_checksums() {
-  local stdout_file="$test_root/checksums.stdout"
-  local stderr_file="$test_root/checksums.stderr"
-  local status
-  (
-    cd "$bundle_root" || exit 98
-    sha256sum -c SHA256SUMS
-  ) > "$stdout_file" 2> "$stderr_file"
-  status=$?
-  assert_status 0 "$status" || return 1
-  assert_contains "$stdout_file" 'engine/SOP_GEO_001_v0.8.0.R: OK' || return 1
-  [[ ! -s $stderr_file ]] || fail_with "checksum verification emitted stderr"
+  authority_verify_sha256_manifest \
+    "$bundle_root" "$bundle_root/SHA256SUMS" || \
+    fail_with 'bundle SHA256SUMS verification failed'
 }
 
 test_bundle_payload_identity() {
   assert_sha "$launcher_source" "$bundle_root/bin/SOP-GEO-001" || return 1
-  assert_sha "$engine_source" "$bundle_root/engine/SOP_GEO_001_v0.8.0.R" || return 1
+  assert_sha "$engine_source" "$bundle_root/engine/SOP_GEO_001_v0.8.1.R" || return 1
   assert_sha "$install_source" "$bundle_root/install.sh" || return 1
   assert_sha "$uninstall_source" "$bundle_root/uninstall.sh"
 }
@@ -404,20 +539,20 @@ test_generated_launcher_and_version_contract() {
   local rendered="$test_root/launcher.rendered"
   local version
   version=$(< "$repo_root/VERSION") || return 1
-  [[ $version == '0.8.0' ]] || fail_with "unexpected VERSION value: $version" || return 1
+  [[ $version == '0.8.1' ]] || fail_with "unexpected VERSION value: $version" || return 1
   bash "$launcher_renderer" "$rendered" || \
     fail_with 'launcher renderer failed' || return 1
   assert_bytes "$launcher_source" "$rendered" || return 1
   assert_bytes "$launcher_source" "$bundle_root/bin/SOP-GEO-001" || return 1
-  if grep -Fq '0.8.0' "$launcher_template"; then
+  if grep -Fq '0.8.1' "$launcher_template"; then
     fail_with 'launcher template manually embeds the release version'
     return 1
   fi
   grep -Fqx "version='$version'" "$launcher_source" || \
     fail_with 'rendered launcher version does not derive from VERSION' || return 1
-  grep -Fqx 'PIPELINE_VERSION <- "0.8.0"' "$engine_source" || \
+  grep -Fqx 'PIPELINE_VERSION <- "0.8.1"' "$engine_source" || \
     fail_with 'engine version constant does not match VERSION' || return 1
-  grep -Fqx '  "version": "0.8.0",' "$bundle_root/RELEASE_MANIFEST.json" || \
+  grep -Fqx '  "version": "0.8.1",' "$bundle_root/RELEASE_MANIFEST.json" || \
     fail_with 'release-manifest version does not match VERSION'
 }
 
@@ -456,19 +591,15 @@ test_release_manifest_identity() {
   local manifest="$bundle_root/RELEASE_MANIFEST.json"
   local expected="$test_root/release-manifest.expected.json"
   local engine_sha launcher_sha install_sha uninstall_sha
-  engine_sha=$(sha256sum -- "$engine_source") || return 1
-  engine_sha=${engine_sha%% *}
-  launcher_sha=$(sha256sum -- "$launcher_source") || return 1
-  launcher_sha=${launcher_sha%% *}
-  install_sha=$(sha256sum -- "$install_source") || return 1
-  install_sha=${install_sha%% *}
-  uninstall_sha=$(sha256sum -- "$uninstall_source") || return 1
-  uninstall_sha=${uninstall_sha%% *}
+  engine_sha=$(authority_sha256_file "$engine_source") || return 1
+  launcher_sha=$(authority_sha256_file "$launcher_source") || return 1
+  install_sha=$(authority_sha256_file "$install_source") || return 1
+  uninstall_sha=$(authority_sha256_file "$uninstall_source") || return 1
   printf '%s\n' \
     '{' \
     '  "schema_version": "sop-geo-001-release-manifest-v1",' \
     '  "product": "SOP-GEO-001",' \
-    '  "version": "0.8.0",' \
+    '  "version": "0.8.1",' \
     '  "supported_platform": "WSL/Linux and macOS Bash",' \
     '  "runtime_included": false,' \
     "  \"launcher_sha256\": \"$launcher_sha\"," \
@@ -482,22 +613,12 @@ test_release_manifest_identity() {
 test_archive_inventory_and_external_hash() {
   local actual="$test_root/archive-inventory.actual"
   local expected="$test_root/archive-inventory.expected"
-  local check_stdout="$test_root/archive-check.stdout"
-  (
-    cd "$(dirname -- "$bundle_archive")" || exit 98
-    sha256sum -c "$bundle_name.tar.gz.sha256"
-  ) > "$check_stdout" || fail_with 'external archive SHA-256 check failed' || return 1
+  local observed
+  observed=$(authority_sha256_file "$bundle_archive") || return 1
+  [[ $observed == "$rc_expected_sha" ]] || \
+    fail_with 'external archive SHA-256 check failed' || return 1
   tar -tzf "$bundle_archive" | LC_ALL=C sort > "$actual" || return 1
-  printf '%s\n' \
-    "$bundle_name/" \
-    "$bundle_name/RELEASE_MANIFEST.json" \
-    "$bundle_name/SHA256SUMS" \
-    "$bundle_name/bin/" \
-    "$bundle_name/bin/SOP-GEO-001" \
-    "$bundle_name/engine/" \
-    "$bundle_name/engine/SOP_GEO_001_v0.8.0.R" \
-    "$bundle_name/install.sh" \
-    "$bundle_name/uninstall.sh" | LC_ALL=C sort > "$expected"
+  expected_archive_inventory > "$expected"
   assert_bytes "$expected" "$actual"
 }
 
@@ -507,10 +628,8 @@ test_reproducible_archive() {
   mkdir -p -- "$second_dir"
   bash "$builder" "$second_dir" > "$test_root/repro.stdout" 2> "$test_root/repro.stderr" || \
     fail_with 'second bundle build failed' || return 1
-  first_sha=$(sha256sum -- "$bundle_archive") || return 1
-  first_sha=${first_sha%% *}
-  second_sha=$(sha256sum -- "$second_dir/$bundle_name.tar.gz") || return 1
-  second_sha=${second_sha%% *}
+  first_sha=$(authority_sha256_file "$bundle_archive") || return 1
+  second_sha=$(authority_sha256_file "$second_dir/$bundle_name.tar.gz") || return 1
   [[ $first_sha == "$second_sha" ]] || fail_with 'release archives are not reproducible'
 }
 
@@ -641,7 +760,7 @@ test_darwin_reaches_rscript_capability_preflight() {
   prepare_fake_uname "$fake_bin" Darwin || return 1
   (
     cd "$case_dir" || exit 98
-    env HOME="$home_dir" PATH="$fake_bin" /usr/bin/bash "$bundle_root/install.sh"
+    env HOME="$home_dir" PATH="$fake_bin" "$bash_command" "$bundle_root/install.sh"
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
   assert_status 127 "$status" || return 1
@@ -665,7 +784,7 @@ test_unknown_os_is_rejected() {
   prepare_fake_uname "$fake_bin" Plan9 || return 1
   (
     cd "$case_dir" || exit 98
-    env HOME="$home_dir" PATH="$fake_bin" /usr/bin/bash "$bundle_root/install.sh"
+    env HOME="$home_dir" PATH="$fake_bin" "$bash_command" "$bundle_root/install.sh"
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
   assert_status 2 "$status" || return 1
@@ -685,11 +804,11 @@ test_darwin_shasum_fallback_installs() {
   prepare_fake_uname "$fake_bin" Darwin || return 1
   (
     cd "$case_dir" || exit 98
-    env HOME="$home_dir" PATH="$fake_bin" /usr/bin/bash "$bundle_root/install.sh"
+    env HOME="$home_dir" PATH="$fake_bin" "$bash_command" "$bundle_root/install.sh"
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
   assert_status 0 "$status" || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.0 installed.' || return 1
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.1 installed.' || return 1
   assert_file "$home_dir/$launcher_relative" || return 1
   assert_sha "$launcher_source" "$home_dir/$launcher_relative" || return 1
   assert_sha "$engine_source" "$home_dir/$engine_relative"
@@ -707,7 +826,7 @@ test_install_requires_checksum_backend_before_writes() {
   prepare_fake_uname "$fake_bin" Linux || return 1
   (
     cd "$case_dir" || exit 98
-    env HOME="$home_dir" PATH="$fake_bin" /usr/bin/bash "$bundle_root/install.sh"
+    env HOME="$home_dir" PATH="$fake_bin" "$bash_command" "$bundle_root/install.sh"
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
   assert_status 127 "$status" || return 1
@@ -729,7 +848,7 @@ test_install_requires_used_commands_before_writes() {
   prepare_fake_uname "$fake_bin" Linux || return 1
   (
     cd "$case_dir" || exit 98
-    env HOME="$home_dir" PATH="$fake_bin" /usr/bin/bash "$bundle_root/install.sh"
+    env HOME="$home_dir" PATH="$fake_bin" "$bash_command" "$bundle_root/install.sh"
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
   assert_status 127 "$status" || return 1
@@ -768,7 +887,7 @@ test_install_requires_rscript_before_writes() {
     awk bash chmod cp dirname env grep mkdir mktemp mv rm sha256sum uname || return 1
   (
     cd "$case_dir" || exit 98
-    env HOME="$home_dir" PATH="$no_r_bin" /usr/bin/bash "$bundle_root/install.sh"
+    env HOME="$home_dir" PATH="$no_r_bin" "$bash_command" "$bundle_root/install.sh"
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
   assert_status 127 "$status" || return 1
@@ -808,18 +927,18 @@ test_clean_install_layout_modes_and_identity() {
   assert_file "$home_dir/$engine_relative" || return 1
   assert_file "$home_dir/$uninstaller_relative" || return 1
   assert_file "$home_dir/$manifest_relative" || return 1
-  [[ $(stat -c '%a' "$home_dir/$launcher_relative") == 755 ]] || \
+  [[ $(portable_file_mode "$home_dir/$launcher_relative") == 755 ]] || \
     fail_with 'launcher mode is not 0755' || return 1
-  [[ $(stat -c '%a' "$home_dir/$engine_relative") == 644 ]] || \
+  [[ $(portable_file_mode "$home_dir/$engine_relative") == 644 ]] || \
     fail_with 'engine mode is not 0644' || return 1
-  [[ $(stat -c '%a' "$home_dir/$uninstaller_relative") == 755 ]] || \
+  [[ $(portable_file_mode "$home_dir/$uninstaller_relative") == 755 ]] || \
     fail_with 'uninstaller mode is not 0755' || return 1
-  [[ $(stat -c '%a' "$home_dir/$manifest_relative") == 644 ]] || \
+  [[ $(portable_file_mode "$home_dir/$manifest_relative") == 644 ]] || \
     fail_with 'manifest mode is not 0644' || return 1
   assert_sha "$launcher_source" "$home_dir/$launcher_relative" || return 1
   assert_sha "$engine_source" "$home_dir/$engine_relative" || return 1
   assert_sha "$uninstall_source" "$home_dir/$uninstaller_relative" || return 1
-  assert_contains "$case_dir/install.stdout" 'SUCCESS: SOP-GEO-001 0.8.0 installed.'
+  assert_contains "$case_dir/install.stdout" 'SUCCESS: SOP-GEO-001 0.8.1 installed.'
 }
 
 test_installed_static_fast_paths_bypass_failing_rscript() {
@@ -838,7 +957,7 @@ test_installed_static_fast_paths_bypass_failing_rscript() {
     stderr_file="$case_dir/${option#--}.stderr"
     expected="$case_dir/${option#--}.expected"
     if [[ $option == '--version' ]]; then
-      printf 'SOP-GEO-001 0.8.0\n' > "$expected"
+      printf 'SOP-GEO-001 0.8.1\n' > "$expected"
     else
       cp -- "$help_expected" "$expected"
     fi
@@ -869,7 +988,7 @@ test_installed_static_fast_paths_without_rscript() {
     stderr_file="$case_dir/${option#--}.stderr"
     expected="$case_dir/${option#--}.expected"
     if [[ $option == '--version' ]]; then
-      printf 'SOP-GEO-001 0.8.0\n' > "$expected"
+      printf 'SOP-GEO-001 0.8.1\n' > "$expected"
     else
       cp -- "$help_expected" "$expected"
     fi
@@ -925,13 +1044,13 @@ test_install_manifest_contract() {
   manifest="$home_dir/$manifest_relative"
   copy_bundle "$bundle"
   install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
-  launcher_sha=$(sha256sum -- "$launcher_source"); launcher_sha=${launcher_sha%% *}
-  engine_sha=$(sha256sum -- "$engine_source"); engine_sha=${engine_sha%% *}
-  uninstaller_sha=$(sha256sum -- "$uninstall_source"); uninstaller_sha=${uninstaller_sha%% *}
+  launcher_sha=$(authority_sha256_file "$launcher_source") || return 1
+  engine_sha=$(authority_sha256_file "$engine_source") || return 1
+  uninstaller_sha=$(authority_sha256_file "$uninstall_source") || return 1
   assert_contains "$manifest" '"schema_version": "sop-geo-001-install-manifest-v1"' || return 1
   assert_contains "$manifest" '"install_scope": "user"' || return 1
   assert_contains "$manifest" '"launcher_path": ".local/bin/SOP-GEO-001"' || return 1
-  assert_contains "$manifest" '"engine_path": ".local/share/SOP-GEO-001/releases/0.8.0/SOP_GEO_001_v0.8.0.R"' || return 1
+  assert_contains "$manifest" '"engine_path": ".local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R"' || return 1
   assert_contains "$manifest" "$launcher_sha" || return 1
   assert_contains "$manifest" "$engine_sha" || return 1
   assert_contains "$manifest" "$uninstaller_sha"
@@ -963,7 +1082,7 @@ test_managed_inventory_alignment() {
     fail_with 'uninstaller removal inventory does not match the four managed files' || return 1
   for expected in \
       'launcher_path .local/bin/SOP-GEO-001' \
-      'engine_path .local/share/SOP-GEO-001/releases/0.8.0/SOP_GEO_001_v0.8.0.R' \
+      'engine_path .local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R' \
       'uninstaller_path .local/share/SOP-GEO-001/uninstall.sh'; do
     key=${expected%% *}
     value=${expected#* }
@@ -1005,13 +1124,13 @@ test_repeat_install_is_idempotent() {
   stderr_file="$case_dir/repeat.stderr"
   copy_bundle "$bundle"
   install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
-  first_inode=$(stat -c '%i' "$home_dir/$launcher_relative") || return 1
+  first_inode=$(portable_file_inode "$home_dir/$launcher_relative") || return 1
   invoke_install "$bundle" "$home_dir" "$fake_bin" "$case_dir" "$stdout_file" "$stderr_file"
   status=$?
-  second_inode=$(stat -c '%i' "$home_dir/$launcher_relative") || return 1
+  second_inode=$(portable_file_inode "$home_dir/$launcher_relative") || return 1
   assert_status 0 "$status" || return 1
   [[ $first_inode == "$second_inode" ]] || fail_with 'repeat install overwrote the launcher' || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.0 is already installed and verified.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.1 is already installed and verified.'
 }
 
 test_conflicting_launcher_stops_before_writes() {
@@ -1188,7 +1307,7 @@ test_confirmed_uninstall_removes_only_program() {
   assert_contains "$home_dir/Lab_Project/keep.txt" 'analysis' || return 1
   assert_contains "$home_dir/R/library/keep.txt" 'R package' || return 1
   assert_contains "$home_dir/.local/share/OTHER-SOP/keep.txt" 'other SOP' || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.0 uninstalled.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.1 uninstalled.'
 }
 
 test_uninstall_works_without_engine_or_rscript() {
@@ -1258,7 +1377,8 @@ test_malformed_manifest_stops_before_delete() {
   manifest="$home_dir/$manifest_relative"
   copy_bundle "$bundle"
   install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
-  sed -i 's/"product": "SOP-GEO-001"/"product": "ALTERED"/' "$manifest"
+  portable_sed_replace \
+    's/"product": "SOP-GEO-001"/"product": "ALTERED"/' "$manifest" || return 1
   printf 'y\n' | env HOME="$home_dir" PATH="$PATH" bash "$bundle/uninstall.sh" \
     > "$stdout_file" 2> "$stderr_file"
   status=$?
@@ -1317,7 +1437,7 @@ test_uninstaller_bash_32_portability_contract() {
     fail_with 'uninstaller lacks an explicit Bash version gate' || return 1
   grep -Fq "installed_launcher_relative='.local/bin/SOP-GEO-001'" "$uninstall_source" || \
     fail_with 'uninstaller launcher deletion target is not compiled into the script' || return 1
-  grep -Fq "installed_engine_relative='.local/share/SOP-GEO-001/releases/0.8.0/SOP_GEO_001_v0.8.0.R'" \
+  grep -Fq "installed_engine_relative='.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R'" \
     "$uninstall_source" || fail_with 'uninstaller engine deletion target is not compiled into the script'
 }
 
@@ -1337,7 +1457,7 @@ test_uninstall_checksum_backend_success() {
   status=$?
   assert_status 0 "$status" || return 1
   assert_managed_state "$home_dir" absent absent absent absent || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.0 uninstalled.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.1 uninstalled.'
 }
 
 test_uninstall_checksum_mismatch_backend() {
@@ -1586,11 +1706,11 @@ test_uninstall_rejects_manifest_state() {
   copy_bundle "$bundle"
   install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
   case $state in
-    product) sed -i 's/"product": "SOP-GEO-001"/"product": "UNKNOWN"/' "$manifest" ;;
-    version) sed -i 's/"version": "0.8.0"/"version": "9.9.9"/' "$manifest" ;;
-    schema) sed -i 's/sop-geo-001-install-manifest-v1/unknown-schema/' "$manifest" ;;
-    missing-field) sed -i '/"engine_path":/d' "$manifest" ;;
-    duplicate-field) sed -i '/"launcher_path":/p' "$manifest" ;;
+    product) portable_sed_replace 's/"product": "SOP-GEO-001"/"product": "UNKNOWN"/' "$manifest" || return 1 ;;
+    version) portable_sed_replace 's/"version": "0.8.1"/"version": "9.9.9"/' "$manifest" || return 1 ;;
+    schema) portable_sed_replace 's/sop-geo-001-install-manifest-v1/unknown-schema/' "$manifest" || return 1 ;;
+    missing-field) portable_sed_replace '/"engine_path":/d' "$manifest" || return 1 ;;
+    duplicate-field) portable_sed_replace '/"launcher_path":/p' "$manifest" || return 1 ;;
     *) return 1 ;;
   esac
   invoke_uninstall_bundle "$bundle" "$home_dir" y "$stdout_file" "$stderr_file"
@@ -1613,9 +1733,9 @@ test_manifest_path_cannot_redirect_deletion() {
   copy_bundle "$bundle"
   install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
   printf 'outside sentinel\n' > "$outside"
-  sed -i \
+  portable_sed_replace \
     's#"launcher_path": ".local/bin/SOP-GEO-001"#"launcher_path": "../../outside.keep"#' \
-    "$manifest"
+    "$manifest" || return 1
   invoke_uninstall_bundle "$bundle" "$home_dir" y "$stdout_file" "$stderr_file"
   status=$?
   assert_status 1 "$status" || return 1
@@ -1639,7 +1759,7 @@ test_uninstall_already_absent_is_idempotent() {
   invoke_uninstall_bundle "$bundle" "$home_dir" '<EOF>' "$stdout_file" "$stderr_file" "$fake_bin"
   status=$?
   assert_status 0 "$status" || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.0 is already uninstalled.' || return 1
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.1 is already uninstalled.' || return 1
   assert_no_confirmation_prompt "$stderr_file"
 }
 
@@ -1665,7 +1785,7 @@ test_repeat_uninstall_is_idempotent() {
     "$second_stdout" "$second_stderr" "$fake_bin"
   status=$?
   assert_status 0 "$status" || return 1
-  assert_contains "$second_stdout" 'SUCCESS: SOP-GEO-001 0.8.0 is already uninstalled.' || return 1
+  assert_contains "$second_stdout" 'SUCCESS: SOP-GEO-001 0.8.1 is already uninstalled.' || return 1
   assert_no_confirmation_prompt "$second_stderr" || return 1
   assert_contains "$home_dir/Lab_Project/results/keep.txt" 'analysis result sentinel' || return 1
   assert_managed_state "$home_dir" absent absent absent absent
@@ -1733,7 +1853,7 @@ test_uninstall_rm_failure_residuals() {
   assert_contains "$stderr_file" 'Earlier managed files may already have been removed.' || return 1
   [[ $(< "$counter") -eq $fail_at ]] || fail_with 'uninstaller continued calling rm after the injected failure' || return 1
   assert_managed_state "$home_dir" "$launcher_state" "$engine_state" "$uninstaller_state" "$manifest_state" || return 1
-  [[ -d $home_dir/.local/share/SOP-GEO-001/releases/0.8.0 ]] || \
+  [[ -d $home_dir/.local/share/SOP-GEO-001/releases/0.8.1 ]] || \
     fail_with 'file-removal failure unexpectedly entered directory cleanup'
 }
 
@@ -1783,7 +1903,7 @@ test_uninstall_retains_nonempty_directory() {
   assert_managed_state "$home_dir" absent absent absent absent || return 1
   assert_contains "$sentinel" 'sentinel' || return 1
   assert_contains "$stderr_file" 'NOTICE: retained non-empty directory:' || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.0 uninstalled.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.1 uninstalled.'
 }
 
 test_uninstall_rmdir_failure_is_incomplete() {
@@ -1806,7 +1926,7 @@ test_uninstall_rmdir_failure_is_incomplete() {
   status=$?
   assert_status 1 "$status" || return 1
   assert_managed_state "$home_dir" absent absent absent absent || return 1
-  [[ -d $home_dir/.local/share/SOP-GEO-001/releases/0.8.0 ]] || \
+  [[ -d $home_dir/.local/share/SOP-GEO-001/releases/0.8.1 ]] || \
     fail_with 'expected empty release directory to remain after injected rmdir failure' || return 1
   [[ -d $home_dir/.local/share/SOP-GEO-001/releases ]] || \
     fail_with 'expected releases directory to remain after injected rmdir failure' || return 1
@@ -1829,16 +1949,31 @@ test_uninstaller_has_no_recursive_delete() {
 }
 
 test_default_runner_includes_stage2c_installation_suite() {
-  grep -Fq 'bash tests/run_current_installation_contract_tests.sh' \
-    "$repo_root/tests/run_all_offline_tests.sh" || \
-    fail_with 'default offline runner does not execute the installation suite'
+  grep -Fq 'run_current_source_acceptance_tests.sh' \
+    "$repo_root/tests/run_all_offline_tests.sh" &&
+    grep -Fq 'run_frozen_rc_platform_acceptance_tests.sh' \
+      "$repo_root/tests/run_all_offline_tests.sh" &&
+    grep -Fq 'run_linux_release_builder_tests.sh' \
+      "$repo_root/tests/run_all_offline_tests.sh" || \
+    fail_with 'full inventory runner does not execute all three authorities'
 }
 
-record_case 'Stage 2C sources exist and current test entry points are snapshot-portable' test_stage2c_sources_exist
-if [[ $fail_count -eq 0 ]]; then
-  record_case 'release bundle builds offline' build_fixture_bundle
-fi
-if [[ -n $bundle_root && -d $bundle_root ]]; then
+case $authority_mode in
+  --source)
+    record_case 'Stage 2C sources exist and current test entry points are snapshot-portable' test_stage2c_sources_exist
+    ;;
+  --builder)
+    record_case 'release bundle builds offline' build_fixture_bundle
+    ;;
+  --rc)
+    prepare_frozen_rc_bundle || {
+      printf 'STATUS: FAIL\nERROR: %s\n' "$failure_detail" >&2
+      exit 1
+    }
+    ;;
+esac
+
+if [[ $authority_mode == '--rc' && -n $bundle_root && -d $bundle_root ]]; then
   record_case 'release bundle has the exact user-facing inventory' test_bundle_exact_inventory
   record_case 'release bundle internal checksums verify' test_bundle_checksums
   record_case 'release bundle payloads preserve approved source bytes' test_bundle_payload_identity
@@ -1848,7 +1983,6 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
     test_current_product_has_no_previous_identity
   record_case 'release manifest exactly matches the approved content' test_release_manifest_identity
   record_case 'tar asset inventory and external SHA-256 verify' test_archive_inventory_and_external_hash
-  record_case 'release tar asset is reproducible' test_reproducible_archive
   record_case 'installer rejects an unset HOME' test_install_home_unset
   record_case 'installer rejects an empty HOME' test_install_rejects_unsafe_home empty
   record_case 'installer rejects a relative HOME' test_install_rejects_unsafe_home relative
@@ -1903,7 +2037,7 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
   record_case 'installer rejects a symlinked releases root' \
     test_install_rejects_parent_symlink_component releases '.local/share/SOP-GEO-001/releases'
   record_case 'installer rejects a symlinked release directory' \
-    test_install_rejects_parent_symlink_component release '.local/share/SOP-GEO-001/releases/0.8.0'
+    test_install_rejects_parent_symlink_component release '.local/share/SOP-GEO-001/releases/0.8.1'
   record_case 'negative uninstall confirmation preserves installation' test_cancelled_uninstall_preserves_installation
   record_case 'EOF uninstall confirmation preserves installation' test_eof_uninstall_preserves_installation
   record_case 'confirmed uninstall removes only SOP program files' test_confirmed_uninstall_removes_only_program
@@ -1953,7 +2087,7 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
   record_case 'symlinked releases root is rejected before confirmation or deletion' \
     test_uninstall_rejects_parent_symlink_component releases '.local/share/SOP-GEO-001/releases'
   record_case 'symlinked release directory is rejected before confirmation or deletion' \
-    test_uninstall_rejects_parent_symlink_component release '.local/share/SOP-GEO-001/releases/0.8.0'
+    test_uninstall_rejects_parent_symlink_component release '.local/share/SOP-GEO-001/releases/0.8.1'
   record_case 'bundle-copy uninstaller rejects installed uninstaller symlink' \
     test_bundle_uninstaller_rejects_installed_uninstaller_symlink
   record_case 'missing launcher remains recoverable through bundle uninstaller' \
@@ -2017,12 +2151,23 @@ if [[ -n $bundle_root && -d $bundle_root ]]; then
   record_case 'empty-directory rmdir failure prevents false SUCCESS' \
     test_uninstall_rmdir_failure_is_incomplete
 fi
-record_case 'uninstaller remains within Bash 3.2 and macOS utility syntax subset' \
-  test_uninstaller_bash_32_portability_contract
-record_case 'uninstaller contains no recursive deletion' test_uninstaller_has_no_recursive_delete
-record_case 'default offline runner includes Stage 2C suite' test_default_runner_includes_stage2c_installation_suite
+if [[ $authority_mode == '--builder' && -n $bundle_root && -d $bundle_root ]]; then
+  record_case 'release tar asset is reproducible' test_reproducible_archive
+fi
+if [[ $authority_mode == '--source' ]]; then
+  record_case 'uninstaller remains within Bash 3.2 and macOS utility syntax subset' \
+    test_uninstaller_bash_32_portability_contract
+  record_case 'uninstaller contains no recursive deletion' test_uninstaller_has_no_recursive_delete
+  record_case 'default offline runner includes Stage 2C suite' test_default_runner_includes_stage2c_installation_suite
+fi
 
-printf '\nStage 2C installation contracts: %d passed, %d failed\n' "$pass_count" "$fail_count"
+if [[ $case_index -ne $expected_count ]]; then
+  printf 'ERROR: %s installation denominator is %d, expected %d\n' \
+    "$authority_name" "$case_index" "$expected_count" >&2
+  exit 1
+fi
+printf '\nInstallation contracts (%s): %d/%d passed\n' \
+  "$authority_name" "$pass_count" "$case_index"
 
 if [[ $fail_count -ne 0 ]]; then
   exit 1

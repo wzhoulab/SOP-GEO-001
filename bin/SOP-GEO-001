@@ -6,7 +6,7 @@
 
 set -u
 
-version='0.8.0'
+version='0.8.1'
 
 print_help() {
   while IFS= read -r line; do

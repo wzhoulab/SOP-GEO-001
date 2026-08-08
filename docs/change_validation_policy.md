@@ -94,11 +94,12 @@ L1 normally covers:
 - Confirm that no executable expression, golden identity, scientific claim,
   machine schema, or release status changed unintentionally.
 
-Use targeted contracts, the repository-defined required offline suite, or the
-historical identity gate when the text is coupled to their behavior or fixed
-identities. Real-GEO validation is not required for a verified documentation-
-only change. Escalate to L2 or L3 if text affects generated output, user
-decisions, executable behavior, or scientific meaning.
+Use targeted contracts, the applicable repository-defined validation
+authorities with explicit denominators, or the historical identity gate when
+the text is coupled to their behavior or fixed identities. Real-GEO validation
+is not required for a verified documentation-only change. Escalate to L2 or L3
+if text affects generated output, user decisions, executable behavior, or
+scientific meaning.
 
 ## L2 - Interface, provenance, and reporting behavior
 
@@ -115,8 +116,9 @@ L2 normally covers:
 ### Minimum evidence
 
 - Run targeted contracts for the changed behavior.
-- Run the complete required offline suite when the change crosses contracts or
-  affects the production entry path.
+- Run every applicable repository-defined authority when the change crosses
+  contracts or affects the production entry path. Report each denominator and
+  every explicit authority exclusion; authority selection is not a case pass.
 - Parse affected R and shell sources.
 - Inspect relevant AST, exit-code, stdout, stderr, and side-effect boundaries.
 - Confirm runner binding, locking, staging, failed-run retention, archive, and
@@ -149,7 +151,8 @@ L3 includes changes to:
 
 ### Minimum evidence
 
-- Run the complete required offline suite.
+- Run every applicable repository-defined current-source, frozen-candidate,
+  and release-builder authority, with explicit denominators and exclusions.
 - Run targeted scientific and synthetic contracts for the changed risk.
 - Perform code, AST, protected-setting, and scientific-contract review.
 - Run one or more PI-approved real-GEO regressions selected for the affected
@@ -169,8 +172,10 @@ final gate proportionate to all accumulated changes:
 
 - confirm authorized commit parentage, tree, version, script path, line count,
   SHA-256, and provenance;
-- run the current required offline suite and the independent historical
-  release-identity gate;
+- run the `144` current-source cases, the `103` frozen-candidate lifecycle
+  cases against an explicitly SHA-bound archive, the `3` Linux/WSL
+  release-builder cases where that authority applies, and the independent
+  historical release-identity gate;
 - rerun real-GEO evidence required by the highest included risk;
 - verify repository hygiene and absence of prohibited data;
 - bind evidence to the exact commit, tree, environment, and test suite;
@@ -181,6 +186,11 @@ final gate proportionate to all accumulated changes:
 
 Historical annotated tags are immutable and must never be moved, rebuilt,
 overwritten, or deleted.
+
+These local gates prove source, product-bundle, builder, or Git-object
+contracts only. Formal merge, annotated tag, GitHub Release, assets, sidecars,
+and downloaded-asset readback require a separate post-release remote identity
+gate; a local pass must not claim those remote objects exist.
 
 ## Evidence reuse
 

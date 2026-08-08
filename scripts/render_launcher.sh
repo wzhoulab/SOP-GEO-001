@@ -17,12 +17,16 @@ version_file="$repo_root/VERSION"
 template="$repo_root/packaging/SOP-GEO-001.launcher.in"
 extractor="$script_dir/extract_cli_help.R"
 
-mapfile -t version_lines < "$version_file"
-if [[ ${#version_lines[@]} -ne 1 || ! ${version_lines[0]} =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+version=''
+version_line_count=0
+while IFS= read -r version_line || [[ -n $version_line ]]; do
+  version=$version_line
+  version_line_count=$((version_line_count + 1))
+done < "$version_file"
+if [[ $version_line_count -ne 1 || ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   printf 'ERROR: VERSION must contain exactly one semantic version.\n' >&2
   exit 1
 fi
-version=${version_lines[0]}
 engine="$repo_root/SOP_GEO_001_v${version}.R"
 
 for source in "$template" "$extractor" "$engine"; do

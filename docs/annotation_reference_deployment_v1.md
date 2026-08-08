@@ -2,7 +2,7 @@
 
 ## Scope
 
-The v0.8.0 candidate retains the formal v0.7.1/v0.6.6 controlled deployment
+The v0.8.1 source retains the formal v0.8.0/v0.6.6 controlled deployment
 behavior for immutable Ensembl release 110 human and mouse gene-crosswalk
 snapshots. Production annotation is snapshot-only: it does not call live
 biomaRt or substitute another Ensembl release.

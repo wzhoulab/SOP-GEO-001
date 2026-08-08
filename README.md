@@ -5,27 +5,37 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-The current development identity is SOP-GEO-001 v0.8.0. Its candidate engine,
-`SOP_GEO_001_v0.8.0.R`, is the only current main script in the repository root.
-This identity is not a formal release, frozen RC, tag, or published asset.
+The current source identity is SOP-GEO-001 v0.8.1. Its engine,
+`SOP_GEO_001_v0.8.1.R`, is the only current main script in the repository root.
+This source identity is release-neutral: a corresponding formal release
+identity is established only by the separately authorized formal merge,
+annotated tag, GitHub Release, and Release-asset readback.
 
-- `VERSION` records `0.8.0`.
-- The candidate engine is 14,775 lines with SHA-256
-  `169404417954eaff2c4cb247d6e9da9e15ed2650c07129bba9f39957fa13de07`.
-- The five required offline suites pass `238/238`: 92 engine, 37 launcher, and
-  109 installation/packaging contracts.
-- The independent historical identity gate passes `12/12` through annotated
-  v0.7.1.
+- `VERSION` records `0.8.1`.
+- The engine is 14,775 lines with SHA-256
+  `0bba986918ddff00100c08952442a42f4de2340b82d3c7132805a1adcc9d68be`.
+- Cross-platform current-source acceptance contains 144 cases: 11 source-local
+  metadata, 25 scientific/reporting, 48 engineering, 19 machine-record, 37
+  launcher, and 4 installation source-boundary contracts.
+- Frozen-candidate platform acceptance contains 103 installation and bundle
+  lifecycle cases and requires an explicit archive path plus its canonical
+  expected SHA-256. The runner never builds its own candidate.
+- Three deterministic archive-builder contracts are a separate Linux/WSL
+  maintainer authority. Together, 144 + 103 + 3 form the 250-case Linux/WSL
+  complete local inventory; they are not 250 current-source cases.
+- The independent historical identity gate covers all 13 formal releases
+  before the current source, through annotated v0.8.0.
 - Machine-record schema v1 remains the sole canonical run-manifest contract.
 
-The latest formal release remains SOP-GEO-001 v0.7.1. Its immutable annotated
-`v0.7.1` tag points to release merge commit
-`8641b1053017fc097c088f14fc0fc494d0b33675`, and the corresponding
-[GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.7.1)
-identify the formal six-file WSL/Linux distribution. The formal v0.7.1 engine
-is 13,553 lines with SHA-256
-`7473fbb1f903ccca570832f8584189d54d1be7caa5e3b1dd0ef44b823e48d42b`,
-and its release record remains `150/150`.
+The latest established formal release is SOP-GEO-001 v0.8.0. Its immutable
+annotated tag object `ad858ee11b9d91238fe8495b709a91b46e732e6d`
+peels to commit `a0dcbc2c9f054a1b5df8bb8eb973857d0fe45fe0` and tree
+`7b8e0606a3bc011d0531bd38ca6d53a6129b74da`; the corresponding
+[GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.8.0)
+establishes the published distribution. Its engine is 14,775 lines with
+SHA-256 `169404417954eaff2c4cb247d6e9da9e15ed2650c07129bba9f39957fa13de07`.
+The 129,199-byte archive has SHA-256
+`5c8768793d0949a45916e3c9e4eea5b7348a5d35461be70163112eb9b0395a88`.
 
 The frozen v0.7.0 executable header still contains the pre-publication status
 string `Local formal release candidate; not yet published`. This is a preserved
@@ -36,7 +46,7 @@ GitHub Release, `VERSION`, and the CHANGELOG and formal release records. The
 tagged executable and release assets must not be rewritten. The v0.7.1 formal
 executable corrects that wording without changing scientific or analysis logic.
 
-The development branch builds on that immutable history without altering the
+The current source builds on that immutable history without altering the
 tagged release tree, published Release asset, or earlier annotated identities.
 
 The [documentation index](docs/README.md) links the current scientific,
@@ -46,7 +56,7 @@ current-tree validation evidence is linked below.
 
 ## CLI and distribution
 
-A v0.8.0 candidate installation exposes:
+A v0.8.1 source-built installation exposes:
 
 ```text
 SOP-GEO-001 GSEXXXXX
@@ -84,14 +94,22 @@ platform limits are in the [local CLI guide](docs/local_cli_guide.md). Fixed
 lifecycle and safety rules are in the
 [installation contract](docs/installation_contract_v1.md).
 
-An exported source snapshot can run the current offline suites but is not a
-frozen six-file release asset. Historical identity verification additionally
-requires the authoritative repository and its Git tag objects.
+An exported source snapshot can run the 144-case current-source acceptance but
+is not a frozen six-file release asset. The 103-case platform lifecycle gate
+also requires one separately built, SHA-bound candidate archive. The future
+native Apple Silicon arm64 R target is 144 + 103 = 247 applicable cases; that
+Mac validation is currently `NOT_RUN`, not `247/247`. Historical identity
+verification additionally requires the authoritative repository and its Git
+tag objects.
+
+The `supported_platform` field in `RELEASE_MANIFEST.json` describes where the
+bundle may be installed and used. It does not claim that the deterministic
+GNU-tar release builder is supported on every product platform.
 
 ## Scientific boundary
 
-The v0.8.0 candidate CLI and distribution retain the scientific contracts
-approved through formal v0.7.1 and v0.6.6.
+The v0.8.1 source CLI and distribution retain the scientific contracts
+approved through formal v0.8.0 and v0.6.6.
 Normative capability and stopping rules are in
 [scientific contracts](docs/scientific_contracts.md); exact annotation schemas,
 stable keys, provenance, conflicts, and collapse behavior are in
@@ -191,7 +209,7 @@ run directories, credentials, and research outputs must not be committed.
 
 ### Authoritative sources
 
-The repository root retains only the current authoritative candidate main
+The repository root retains only the current authoritative main
 script. Historical formal scripts are preserved by immutable annotated tags
 and Git object history, not by superseded executable copies in the current
 tree. The
@@ -224,7 +242,8 @@ execution or development baselines.
 | v0.6.6 | Completed annotation-bundle deployment, platform/roster/mapping extensions, and the approved scientific capability boundary. |
 | v0.7.0 | Released the thin CLI launcher, user-space installation, and formal six-file WSL/Linux distribution. |
 | v0.7.1 | Added launcher-owned exact `--help` and `--version` fast paths without changing R analysis behavior. |
-| v0.8.0 candidate | Adds portable Linux/macOS installation lifecycle safety and converges current version identity; not yet a formal release. |
+| v0.8.0 | Released portable Linux/macOS installation lifecycle safety, clean-process dependency validation, and the approved GSE325374 production evidence. |
+| v0.8.1 source | Corrects current metadata/governance identity without changing scientific or runtime decisions. |
 
 ### Recovering a formal historical version
 

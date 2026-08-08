@@ -26,7 +26,7 @@ EXPECTED_COLUMNS <- c(
 EXPECTED_VERSIONS <- c(
   "v0.4.15", "v0.5.0", "v0.5.1",
   "v0.6.0", "v0.6.1", "v0.6.2", "v0.6.3", "v0.6.4", "v0.6.5",
-  "v0.6.6", "v0.7.0", "v0.7.1"
+  "v0.6.6", "v0.7.0", "v0.7.1", "v0.8.0"
 )
 
 fail <- function(...) {
@@ -52,13 +52,29 @@ git_output <- function(args, description) {
 }
 
 sha256_file <- function(path) {
+  backend <- if (nzchar(Sys.which("sha256sum"))) {
+    "sha256sum"
+  } else if (nzchar(Sys.which("shasum"))) {
+    "shasum"
+  } else {
+    fail("Neither sha256sum nor shasum is available.")
+  }
+  args <- if (identical(backend, "sha256sum")) {
+    shQuote(path)
+  } else {
+    c("-a", "256", shQuote(path))
+  }
   output <- command_output(
-    "sha256sum", c("--", path), paste0("sha256sum for ", path)
+    backend, args, paste0(backend, " for ", path)
   )
   if (length(output) != 1L) {
-    fail("sha256sum returned an unexpected number of lines for ", path, ".")
+    fail(backend, " returned an unexpected number of lines for ", path, ".")
   }
-  sub("[[:space:]].*$", "", output[[1L]])
+  digest <- sub("[[:space:]].*$", "", output[[1L]])
+  if (!grepl("^[0-9a-fA-F]{64}$", digest)) {
+    fail(backend, " returned a non-canonical SHA-256 digest for ", path, ".")
+  }
+  tolower(digest)
 }
 
 blob_line_count <- function(path) {
@@ -83,8 +99,8 @@ manifest <- read.delim(
 if (!identical(colnames(manifest), EXPECTED_COLUMNS)) {
   fail("Historical identity manifest columns do not match the fixed schema.")
 }
-if (nrow(manifest) != 12L) {
-  fail("Historical identity manifest must contain exactly twelve releases.")
+if (nrow(manifest) != 13L) {
+  fail("Historical identity manifest must contain exactly thirteen releases.")
 }
 if (!identical(manifest$version, EXPECTED_VERSIONS) ||
     !identical(manifest$tag_name, EXPECTED_VERSIONS)) {
