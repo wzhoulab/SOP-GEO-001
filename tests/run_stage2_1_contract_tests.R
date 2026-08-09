@@ -189,6 +189,34 @@ oracle_names <- c(
   "stage1_scale_record", "stage1_ncbi_source_identity", "stage1_terminal_mapping",
   "stage1_gse_terminal_status"
 )
+oracle_production_anchors <- c(
+  "accept_ncbi_route", "select_unique_validated_supplementary",
+  "stage1_source_inventory", "stage1_controlled_scale",
+  "STAGE1_NCBI_SOURCE_ID", "classify_failure_record",
+  "finalize_success_project"
+)
+oracle_production_evidence <- c(
+  "clear-Microarray discovery decision",
+  "strict supplementary title projection",
+  "accepted NCBI count and annotation source files remain nonempty",
+  "scale classifier covers counts, abundance, log-like",
+  "accepted NCBI count and annotation source files remain nonempty",
+  "structured CLI statuses are process-accurate",
+  "normal success with generated gene-level matrix"
+)
+engineering_evidence_blob <- paste(readLines(
+  "tests/run_current_engineering_contract_tests.R", warn = FALSE
+), collapse = "\n")
+scientific_evidence_blob <- paste(readLines(
+  "tests/run_current_scientific_reporting_tests.R", warn = FALSE
+), collapse = "\n")
+machine_evidence_blob <- paste(readLines(
+  "tests/run_current_machine_record_tests.R", warn = FALSE
+), collapse = "\n")
+production_evidence_blob <- paste(
+  engineering_evidence_blob, scientific_evidence_blob, machine_evidence_blob,
+  sep = "\n"
+)
 for (i in seq_along(oracle_names)) {
   local({
     index <- i; symbol <- oracle_names[[i]]
@@ -201,6 +229,14 @@ for (i in seq_along(oracle_names)) {
                   paste(symbol, "is not isolated in tests."))
       expect_true(any(grepl(symbol, readLines("tests/run_stage1_contract_tests.R", warn = FALSE), fixed = TRUE)),
                   paste(symbol, "lost its direct frozen test."))
+      expect_true(grepl(oracle_production_anchors[[index]], engine_blob, fixed = TRUE),
+                  paste(symbol, "lacks an actual production-path anchor."))
+      expect_true(grepl(
+        oracle_production_evidence[[index]], production_evidence_blob,
+        fixed = TRUE
+      ), paste(symbol, "lacks actual production-path evidence."))
+      expect_true(!grepl(contract_helpers_path, engine_blob, fixed = TRUE),
+                  "Production runtime loads the test-contract helpers.")
     })
   })
 }
