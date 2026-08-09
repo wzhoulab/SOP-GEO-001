@@ -5,37 +5,34 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-The current source identity is SOP-GEO-001 v0.8.1. Its engine,
-`SOP_GEO_001_v0.8.1.R`, is the only current main script in the repository root.
-This source identity is release-neutral: a corresponding formal release
-identity is established only by the separately authorized formal merge,
-annotated tag, GitHub Release, and Release-asset readback.
+The formal product version remains SOP-GEO-001 v0.8.1 with status
+`RELEASE_PUBLISHED_AND_VERIFIED`. This branch is an unreleased Stage 1
+capability modification of that exact source; it is not a new version, RC or
+Release. `SOP_GEO_001_v0.8.1.R` remains the only production engine.
 
 - `VERSION` records `0.8.1`.
-- The engine is 14,775 lines with SHA-256
-  `0bba986918ddff00100c08952442a42f4de2340b82d3c7132805a1adcc9d68be`.
-- Cross-platform current-source acceptance contains 144 cases: 11 source-local
+- The Stage 1 engine identity is recorded by the Stage Report and bound into
+  each run by its exact script SHA-256.
+- WSL Stage 1 current-source acceptance contains 177 logical cases: 11 source-local
   metadata, 25 scientific/reporting, 48 engineering, 19 machine-record, 37
-  launcher, and 4 installation source-boundary contracts.
+  launcher, 4 installation source-boundary contracts, and 33 Stage 1
+  synthetic/negative contracts.
 - Frozen-candidate platform acceptance contains 103 installation and bundle
   lifecycle cases and requires an explicit archive path plus its canonical
   expected SHA-256. The runner never builds its own candidate.
-- Three deterministic archive-builder contracts are a separate Linux/WSL
-  maintainer authority. Together, 144 + 103 + 3 form the 250-case Linux/WSL
-  complete local inventory; they are not 250 current-source cases.
+- The historical 103 frozen-RC and 3 builder cases remain formal v0.8.1
+  evidence. They are not Stage 1 candidate acceptance and do not expand the
+  177-case WSL denominator.
 - The independent historical identity gate covers all 13 formal releases
   before the current source, through annotated v0.8.0.
-- Machine-record schema v1 remains the sole canonical run-manifest contract.
+- Machine-record schema v1 remains available; Stage 1 adds logical schema
+  `sop-geo-001/expression-units/1` for GSE/unit delivery linkage.
 
-The latest established formal release is SOP-GEO-001 v0.8.0. Its immutable
-annotated tag object `ad858ee11b9d91238fe8495b709a91b46e732e6d`
-peels to commit `a0dcbc2c9f054a1b5df8bb8eb973857d0fe45fe0` and tree
-`7b8e0606a3bc011d0531bd38ca6d53a6129b74da`; the corresponding
-[GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.8.0)
-establishes the published distribution. Its engine is 14,775 lines with
-SHA-256 `169404417954eaff2c4cb247d6e9da9e15ed2650c07129bba9f39957fa13de07`.
-The 129,199-byte archive has SHA-256
-`5c8768793d0949a45916e3c9e4eea5b7348a5d35461be70163112eb9b0395a88`.
+The latest established formal release is SOP-GEO-001 v0.8.1. Its exact release
+tree is `abc0d9adeb5822b4168900594d09c41ced4fa3cc`; the 129,199-byte
+`SOP-GEO-001-v0.8.1.tar.gz` archive has SHA-256
+`e8f5da8c5ea6479d3c10e0887af7a022731d23008381e1ce86e9e7ec8fc28ff3`.
+Stage 1 does not modify that tree, tag, archive or release record.
 
 The frozen v0.7.0 executable header still contains the pre-publication status
 string `Local formal release candidate; not yet published`. This is a preserved
@@ -94,13 +91,12 @@ platform limits are in the [local CLI guide](docs/local_cli_guide.md). Fixed
 lifecycle and safety rules are in the
 [installation contract](docs/installation_contract_v1.md).
 
-An exported source snapshot can run the 144-case current-source acceptance but
-is not a frozen six-file release asset. The 103-case platform lifecycle gate
-also requires one separately built, SHA-bound candidate archive. The future
-native Apple Silicon arm64 R target is 144 + 103 = 247 applicable cases; that
-Mac validation is currently `NOT_RUN`, not `247/247`. Historical identity
-verification additionally requires the authoritative repository and its Git
-tag objects.
+An exported Stage 1 source snapshot can run the 177-case WSL current-source
+acceptance but is not a frozen release asset. The formal v0.8.1 macOS evidence
+is historical; affected Stage 1 paths require later RC revalidation. Ordinary
+native Linux remains `NOT_RUN`, and WSL or the GNU builder must not be reported
+as ordinary Linux. Historical identity verification additionally requires the
+authoritative repository and its Git tag objects.
 
 The `supported_platform` field in `RELEASE_MANIFEST.json` describes where the
 bundle may be installed and used. It does not claim that the deterministic
@@ -108,23 +104,34 @@ GNU-tar release builder is supported on every product platform.
 
 ## Scientific boundary
 
-The v0.8.1 source CLI and distribution retain the scientific contracts
-approved through formal v0.8.0 and v0.6.6.
+The unreleased Stage 1 source retains PR-01, PR-02 and PR-03 while changing the
+delivery model from one selected GSE matrix to one or more complete,
+scientifically compatible expression units.
 Normative capability and stopping rules are in
 [scientific contracts](docs/scientific_contracts.md); exact annotation schemas,
 stable keys, provenance, conflicts, and collapse behavior are in
 [annotation contract v1](docs/annotation_contract_v1.md).
 
-For multi-platform studies, platform-specific assay evidence must identify one
-unique supported expression platform. Explicitly unsupported assays may be
-excluded with an audit record; unresolved samples or conflicting platform
-evidence stop safely.
+Series SOFT defines the authoritative GSM roster. Every in-scope GSM is
+delivered exactly once across disjoint units; explicitly out-of-scope GSMs
+remain in `gsm_manifest.tsv` with reasons. Different organisms and platforms
+are separate, and complete author-declared experiment/processing evidence may
+separate experiments on the same platform. The implementation never splits
+conditions by treatment/control inference.
 
-Bulk RNA-seq priority remains NCBI uniformly computed counts, then one uniquely
-validated author supplementary matrix, then a usable RNA-seq Series Matrix.
-Coverage uses the eligible-expression GSM roster. An author matrix must form a
-complete, unique, exact metadata bijection; fuzzy, substring, mixed-field, and
-positional matching are prohibited.
+Bulk RNA-seq priority is applied independently per unit: NCBI GEO uniformly
+computed RNA-seq counts, then one uniquely validated author source. RNA-seq
+Series Matrix expression is forbidden; Series Matrix metadata and the PR-01
+Microarray expression path remain supported. Author candidates are completely
+enumerated, with filename score used only as bounded inspection order. Every
+derived sample identity is canonical GSM, established directly or by one
+global strict metadata-field bijection. When basic normalization is
+insufficient, `GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION` may remove one
+independently validated terminal scale token from author headers and one
+literal boundary-terminated prefix shared by every relevant value of the
+single selected metadata field. The resulting mapping must still be one
+GSE-wide string-set bijection; fuzzy, substring, internal-string,
+sample-specific, mixed-field and positional matching are prohibited.
 
 `rnaseq_estimated_counts` is limited to explicitly documented fractional count
 estimates from the selected supported quantification process. This does not
@@ -132,9 +139,9 @@ relax the non-negative integer requirement for `rnaseq_raw_counts`.
 
 Raw-read alignment/quantification, per-GSM processed-table aggregation,
 PSI/splicing-event matrices, and universal GEO-layout support remain out of
-scope. Unresolved source, sample, platform, scale, or mapping identity remains
-a scientific stop. The positive RNA-seq Series Matrix route has no qualifying
-real-data acceptance case.
+scope. Unresolved source, sample, unit membership, platform, scale, mapping
+identity, or GSE completeness is `STOPPED_FOR_REVIEW/3`. Technical failures
+remain `FAILED/1`, and CLI misuse remains exit 2.
 
 ## Annotation reference and gene identity
 

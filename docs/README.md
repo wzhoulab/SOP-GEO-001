@@ -22,6 +22,7 @@ annotated tags.
 ## Machine interface
 
 - [Machine-record schema v1](machine_record_schema_v1.md)
+- [Expression-units schema v1](expression_units_schema_v1.md)
 
 ## Installation and deployment
 

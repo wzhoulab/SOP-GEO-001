@@ -2,7 +2,8 @@
 
 ## Purpose and boundary
 
-Schema v1 is the stable machine-readable interface for one SOP-GEO-001 run.
+Schema v1 remains the compatible TSV machine-readable interface for one
+SOP-GEO-001 run.
 It records final run state, QC disposition, effective configuration and
 persisted artifacts without changing source selection, technology or scale
 classification, sample mapping, annotation, collapse, matrices, README
@@ -11,8 +12,9 @@ structure or project publication lifecycle.
 Detailed scientific evidence remains in `07_reports/`. The chronological
 human-readable log remains in `08_logs/`. Canonical final state and retained
 environment records are in `09_manifest/`. Schema v1 does not define structured
-event logging, a doctor/preflight interface, a maintenance CLI or a new
-scientific QC gate.
+event logging, a doctor/preflight interface or a maintenance CLI. Stage 1 also
+writes logical schema `sop-geo-001/expression-units/1`; see
+[expression-units schema v1](expression_units_schema_v1.md).
 
 ## Canonical files
 
@@ -24,6 +26,20 @@ Every final or retained run for which the staging project was established has:
 09_manifest/<GSE>_configuration_snapshot.tsv
 09_manifest/<GSE>_artifact_inventory.tsv
 ```
+
+Stage 1 also requires:
+
+```text
+run_status.json
+gse_manifest.json
+gsm_manifest.tsv
+source_manifest.tsv
+units/
+```
+
+These records carry scientific membership, completeness, source preservation
+and terminal linkage. The compatible TSV records do not authorize an ambiguous
+multi-unit top-level matrix alias.
 
 The following detailed environment records remain:
 
