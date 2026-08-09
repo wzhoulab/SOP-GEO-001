@@ -244,12 +244,26 @@ for (i in seq_along(oracle_names)) {
 run_test("S2-MOD-01", "exactly one formal R entrypoint remains", function() {
   manifest <- read_manifest()
   expect_identical(sum(manifest$role == "R_ENTRYPOINT"), 1L, "Formal R entrypoint is not unique.")
+  api <- load_api()
+  delivery <- read.delim(
+    "tests/fixtures/stage2_1_frozen_delivery_identity.tsv", sep = "\t",
+    header = TRUE, quote = "", stringsAsFactors = FALSE, check.names = FALSE
+  )
+  observed <- vapply(delivery$relative_path, api$software_sha256_file, character(1))
+  expect_identical(unname(observed), delivery$sha256,
+                   "Frozen launcher/packaging/delivery bytes changed.")
 })
 run_test("S2-MOD-02", "CLI module has no top-level dispatch", function() {
   expect_true(file.exists(cli_module_path), "CLI module is missing.")
   module <- paste(readLines(cli_module_path, warn = FALSE), collapse = "\n")
   expect_true(!grepl("quit\\s*\\(", module) && !grepl("commandArgs\\s*\\(", module),
               "CLI module is directly runnable or dispatches.")
+  forbidden_sources <- list.files(
+    ".", pattern = "\\.(py|rs|go|cc|cpp|cxx)$", recursive = TRUE,
+    all.files = TRUE
+  )
+  expect_identical(forbidden_sources, character(),
+                   "An unauthorized language/runtime source was introduced.")
 })
 run_test("S2-MOD-03", "migrated CLI symbols have one production binding", function() {
   module <- readLines(cli_module_path, warn = FALSE)

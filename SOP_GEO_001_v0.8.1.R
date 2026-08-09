@@ -16463,6 +16463,10 @@ if (length(stage1_multi_unit_payload) > 1L) {
   )
   first_unit_id <- resolved_units[[1L]]$unit_id
   first_unit_root <- file.path("units", first_unit_id)
+  first_unit_manifest <- file.path(first_unit_root, "unit_manifest.json")
+  multi_unit_qc$evidence_path[[2L]] <- first_unit_manifest
+  multi_unit_qc$evidence_path[[4L]] <- first_unit_manifest
+  multi_unit_qc$evidence_path[[5L]] <- "gsm_manifest.tsv"
   multi_unit_qc$evidence_path[[6L]] <- file.path(
     first_unit_root, "feature_annotation.tsv"
   )
