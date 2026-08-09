@@ -187,6 +187,22 @@ platform accession or basename, never an absolute path or URL.
 Counts are non-negative base-10 integers or `NA`. `script_filename` is a
 basename and `script_sha256` identifies the exact copied executable.
 
+### Multi-unit success projection
+
+The canonical record is a GSE/run summary; expression-unit detail remains in
+logical schema `sop-geo-001/expression-units/1`. A multi-unit `SUCCESS` is
+valid only after every delivered unit gate passes, the unit GSM rosters are
+disjoint and their union exactly equals the confirmed in-scope roster.
+
+For more than one unit, `sample_count` is that canonical unique GSM union and
+`sample_mapping_status` is `COMPLETE`. Technology, expression scale, selected
+source type/name, annotation-reference fields and gene-level status are
+reported only when the unit values are identical; otherwise the existing
+missing representation `NA` is used. `feature_row_count` and `gene_row_count`
+are always `NA`, because no single GSE-wide matrix exists. Unit row counts are
+never summed to manufacture a GSE-wide dimension. The existing success/QC and
+action vocabularies are unchanged.
+
 The five record pointers are project-relative. `readme_path`,
 `qc_summary_path`, `configuration_snapshot_path` and
 `artifact_inventory_path` are required. `run_log_path` is `NA` only when a run
@@ -387,6 +403,12 @@ counts, `data_level` (`feature` or `gene`) and the existing expression-scale
 value whenever applicable. Non-matrix values are `NA`. The inventory never
 reads, lists or checksums a file outside the project root.
 
+The inventory also records the captured formal entry script, runtime modules
+and `software_tree_manifest.tsv`. These additive provenance artifacts do not
+change schema v1 or the meaning of `script_filename`/`script_sha256`; the
+latter remain entry-script-only fields. See
+[software-tree identity v1](software_tree_identity_v1.md).
+
 ## Validation contract
 
 The schema-v1 validator rejects a project unless:
@@ -408,6 +430,7 @@ The schema-v1 validator rejects a project unless:
 - serializing the same record again produces identical bytes.
 
 Validation occurs inside the existing staged project before its atomic
-directory publication. Schema v1 creates no additional publication or
-migration mechanism and does not modify historical tagged code or old run
-directories.
+directory publication. The same validator and atomic publication owner apply
+to ordinary and multi-unit success. Schema v1 creates no additional
+publication or migration mechanism and does not modify historical tagged code
+or old run directories.

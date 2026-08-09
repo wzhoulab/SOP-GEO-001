@@ -9,6 +9,13 @@ files. `gse_manifest.json` binds the authoritative, in-scope and excluded GSM
 rosters; unit summaries; union/disjointness results; terminal/exit identity;
 source inventory; reference snapshot; run identity; and exact script identity.
 
+For a multi-unit `SUCCESS`, the logical unit records remain the detailed
+scientific authority while machine-record schema v1 supplies the canonical
+GSE/run summary. The summary uses the exact disjoint in-scope GSM union for
+sample count, reports shared unit scalars only when identical and uses `NA` for
+GSE-wide feature/gene row counts because no such matrix exists. See
+[machine-record schema v1](machine_record_schema_v1.md).
+
 Each `units/<unit_id>/unit_manifest.json` binds the full membership digest,
 ordinal, organism/taxid, assay, platform, experiment-membership authority,
 processing semantics, canonical GSM roster, PR-01/02/03 route, scientific

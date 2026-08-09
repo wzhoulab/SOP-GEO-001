@@ -23,6 +23,7 @@ annotated tags.
 
 - [Machine-record schema v1](machine_record_schema_v1.md)
 - [Expression-units schema v1](expression_units_schema_v1.md)
+- [Software-tree identity v1](software_tree_identity_v1.md)
 
 ## Installation and deployment
 

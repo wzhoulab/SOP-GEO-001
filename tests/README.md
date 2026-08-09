@@ -181,6 +181,37 @@ and their 250-case inventory. The formal v0.8.0 release record remains
 implementation snapshot intentionally lacks Git tag and object history, so
 historical identity verification must run in the authoritative repository.
 
+## Stage 2.1 architecture-foundation authority
+
+Stage 2.1 adds a separate 30-case current-source conformance denominator; it
+does not alter or absorb the 177 Stage 1 cases:
+
+```sh
+bash tests/run_stage2_1_contract_tests.sh
+```
+
+The fixed groups are multi-unit canonical conformance (7), composite software
+identity (8), test-helper authority isolation (7), module/entry architecture
+(4) and strict comparator rules (4). These tests are synthetic/static and do
+not run GEO acquisition.
+
+The four approved real-GEO comparisons remain a separate evidence authority:
+
+```sh
+bash tests/run_stage2_1_real_geo_comparators.sh \
+  /absolute/path/to/stage1/projects \
+  /absolute/path/to/stage2.1/batch \
+  GSE164073=/optional/path/to/contemporaneous/stage1/GSE164073
+```
+
+An optional `ACCESSION=BASELINE_PROJECT` supplies a contemporaneous exact
+Stage 1 run when live upstream metadata bytes changed between evidence times;
+it changes the baseline project, not the normalization allowlist. The
+comparator permits only frozen run ID/time/process/path tokens plus DR-S2-01/02
+deltas, validates captured runtime identity and canonical files, and compares
+scientific source/roster/mapping/matrix/collapse/README content exactly with no
+numeric tolerance.
+
 ## v0.8.1 metadata-only engine comparison
 
 Run this non-default Git-aware comparison in the authoritative repository:
