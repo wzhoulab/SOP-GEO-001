@@ -6070,6 +6070,71 @@ build_success_qc_summary <- function(
   )
 }
 
+project_multi_unit_machine_facts <- function(
+    units, authoritative_roster, defaults = list()) {
+  if (!is.list(units) || length(units) < 2L) {
+    stop("Multi-unit machine projection requires at least two units.")
+  }
+  if (any(!vapply(
+    units, function(unit) !identical(unit$gates_pass, FALSE), logical(1)
+  ))) {
+    stop("A multi-unit success projection cannot include a failed unit gate.")
+  }
+  unit_rosters <- lapply(units, function(unit) {
+    roster <- toupper(as.character(unit$gsm_roster))
+    if (!length(roster) || anyNA(roster) || anyDuplicated(roster) ||
+        any(!grepl("^GSM[0-9]+$", roster))) {
+      stop("A multi-unit success projection contains an invalid GSM roster.")
+    }
+    roster
+  })
+  union_roster <- sort(unique(unlist(unit_rosters, use.names = FALSE)))
+  authoritative_roster <- sort(unique(toupper(as.character(
+    authoritative_roster
+  ))))
+  if (anyDuplicated(unlist(unit_rosters, use.names = FALSE)) ||
+      !identical(union_roster, authoritative_roster)) {
+    stop("The multi-unit GSM union does not equal the confirmed in-scope roster.")
+  }
+  unit_value <- function(unit, field) {
+    value <- unit[[field]]
+    if (is.null(value)) defaults[[field]] else value
+  }
+  shared_scalar <- function(field) {
+    values <- lapply(units, unit_value, field = field)
+    values <- lapply(values, function(value) {
+      if (length(value) != 1L || is.null(value) || is.na(value)) {
+        NA_character_
+      } else {
+        as.character(value)
+      }
+    })
+    first <- values[[1L]]
+    if (all(vapply(values, identical, logical(1), first))) first else NA_character_
+  }
+  list(
+    technology = shared_scalar("technology"),
+    expression_scale = shared_scalar("expression_scale"),
+    selected_source_type = shared_scalar("selected_source_type"),
+    selected_source_name = shared_scalar("selected_source_name"),
+    route_id = shared_scalar("route_id"),
+    source_id = shared_scalar("source_id"),
+    sample_count = as.integer(length(union_roster)),
+    sample_mapping_status = "COMPLETE",
+    feature_row_count = NA_integer_,
+    gene_row_count = NA_integer_,
+    annotation_reference_status = shared_scalar(
+      "annotation_reference_status"
+    ),
+    annotation_reference_id = shared_scalar("annotation_reference_id"),
+    annotation_reference_release = shared_scalar(
+      "annotation_reference_release"
+    ),
+    gene_level_status = shared_scalar("gene_level_status"),
+    gates_pass = TRUE
+  )
+}
+
 build_configuration_snapshot <- function(
     accession, annotation_reference_filename = NA_character_,
     annotation_reference_sha256 = NA_character_,
@@ -6229,7 +6294,7 @@ build_run_manifest_record <- function(
       machine_scalar(sample_mapping_status, "sample mapping status"),
     feature_row_count = count_value(feature_row_count, "feature-row"),
     gene_row_count = count_value(gene_row_count, "gene-row"),
-    annotation_reference_status = machine_scalar(
+    annotation_reference_status = machine_optional_scalar(
       annotation_reference_status, "annotation reference status"
     ),
     annotation_reference_id = machine_optional_scalar(
@@ -6239,7 +6304,7 @@ build_run_manifest_record <- function(
       annotation_reference_release, "annotation reference release"
     ),
     gene_level_status =
-      machine_scalar(gene_level_status, "gene-level status"),
+      machine_optional_scalar(gene_level_status, "gene-level status"),
     failure_stage = machine_optional_scalar(failure_stage, "failure stage"),
     failure_reason_code =
       machine_optional_scalar(failure_reason_code, "failure reason code"),
@@ -6542,6 +6607,11 @@ validate_machine_record_schema <- function(project_root, accession) {
     manifest = manifest, qc = qc, configuration = configuration,
     inventory = inventory
   )
+  unit_manifests <- list.files(
+    file.path(project_root, "units"), pattern = "^unit_manifest\\.json$",
+    recursive = TRUE, full.names = TRUE
+  )
+  is_multi_unit_delivery <- length(unit_manifests) >= 2L
   expected_columns <- list(
     manifest = RUN_MANIFEST_COLUMNS,
     qc = QC_SUMMARY_COLUMNS,
@@ -6581,19 +6651,25 @@ validate_machine_record_schema <- function(project_root, accession) {
     c("COMPLETE", "INCOMPLETE", "NOT_EVALUATED"),
     "sample-mapping status"
   )
-  one_of(
-    manifest$annotation_reference_status,
-    c("AVAILABLE", "MISSING_REQUIRED", "NOT_APPLICABLE", "NOT_EVALUATED"),
-    "annotation-reference status"
-  )
-  one_of(
-    manifest$gene_level_status,
-    c(
-      "GENERATED", "NOT_APPLICABLE", "NOT_GENERATED_MISSING_REFERENCE",
-      "NOT_EVALUATED"
-    ),
-    "gene-level status"
-  )
+  if (!(is_multi_unit_delivery && is.na(
+    manifest$annotation_reference_status
+  ))) {
+    one_of(
+      manifest$annotation_reference_status,
+      c("AVAILABLE", "MISSING_REQUIRED", "NOT_APPLICABLE", "NOT_EVALUATED"),
+      "annotation-reference status"
+    )
+  }
+  if (!(is_multi_unit_delivery && is.na(manifest$gene_level_status))) {
+    one_of(
+      manifest$gene_level_status,
+      c(
+        "GENERATED", "NOT_APPLICABLE", "NOT_GENERATED_MISSING_REFERENCE",
+        "NOT_EVALUATED"
+      ),
+      "gene-level status"
+    )
+  }
   timestamp_pattern <-
     "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}$"
   if (!grepl(timestamp_pattern, manifest$run_started_at) ||
@@ -6618,10 +6694,15 @@ validate_machine_record_schema <- function(project_root, accession) {
         !is.na(manifest$failure_reason_code)) {
       stop("Successful run manifest contains failure fields.")
     }
-    if (anyNA(manifest[c(
-      "technology", "expression_scale", "selected_source_type",
-      "selected_source_name", "sample_count", "feature_row_count"
-    )])) {
+    required_success_fields <- if (is_multi_unit_delivery) {
+      c("technology", "sample_count")
+    } else {
+      c(
+        "technology", "expression_scale", "selected_source_type",
+        "selected_source_name", "sample_count", "feature_row_count"
+      )
+    }
+    if (anyNA(manifest[required_success_fields])) {
       stop("Successful run manifest is missing required scientific facts.")
     }
   } else {
@@ -6838,6 +6919,71 @@ validate_machine_record_schema <- function(project_root, accession) {
     configuration_snapshot = configuration,
     artifact_inventory = inventory
   ))
+}
+
+finalize_success_project <- function(
+    project_dir, final_project_dir, archived_project_dir, accession,
+    run_completed_at, inventory_path, matrix_metadata = NULL,
+    close_logging_fn, log_message_fn, status_path_fn, write_status_fn,
+    replace_existing_project = REPLACE_EXISTING_PROJECT,
+    failure_context = NULL, run_context = NULL) {
+  log_message_fn("INFO", "Workflow outputs prepared; validating final artifacts.")
+  log_message_fn("INFO", "Final publication target: ", final_project_dir)
+  log_message_fn(
+    "INFO", "Closing the run log before artifact inventory generation."
+  )
+  close_logging_fn()
+
+  unlink(status_path_fn("RUNNING"), force = TRUE)
+  write_status_fn(
+    "SUCCESS",
+    extra = c(
+      paste0(
+        "completed_at: ",
+        format(run_completed_at, "%Y-%m-%d %H:%M:%S %Z")
+      ),
+      paste0("published_to: ", final_project_dir)
+    )
+  )
+
+  artifact_inventory <- build_artifact_inventory(
+    project_dir, accession, "SUCCESS", inventory_path,
+    matrix_metadata = matrix_metadata
+  )
+  write_canonical_tsv(artifact_inventory, inventory_path)
+  validate_machine_record_schema(project_dir, accession)
+
+  archived_existing <- FALSE
+  if (file.exists(final_project_dir)) {
+    if (!isTRUE(replace_existing_project)) {
+      stop(
+        "Final project appeared during execution; refusing to overwrite it: ",
+        final_project_dir
+      )
+    }
+    if (!isTRUE(file.rename(final_project_dir, archived_project_dir))) {
+      stop("Could not archive the existing finalized project: ", final_project_dir)
+    }
+    archived_existing <- TRUE
+  }
+
+  published <- isTRUE(file.rename(project_dir, final_project_dir))
+  if (!published) {
+    if (archived_existing && !file.exists(final_project_dir)) {
+      try(file.rename(archived_project_dir, final_project_dir), silent = TRUE)
+    }
+    stop(
+      "Could not atomically publish the completed staging directory to: ",
+      final_project_dir
+    )
+  }
+
+  if (is.environment(failure_context)) failure_context$run_success <- TRUE
+  if (is.environment(run_context)) {
+    run_context$final_dir <- final_project_dir
+    run_context$failed_dir <- NULL
+  }
+  invisible(final_project_dir)
 }
 
 build_failure_readme <- function(
@@ -16392,6 +16538,21 @@ if (length(stage1_multi_unit_payload) > 1L) {
     payload$annotation_level <- if (
       unit_gene_generated
     ) "gene_level" else "feature_level"
+    payload$technology <- "rnaseq"
+    payload$expression_scale <- result$scale$type
+    payload$selected_source_type <- "validated_supplementary_table"
+    payload$selected_source_name <- payload$source_name
+    payload$annotation_reference_status <- annotation_machine_status
+    payload$annotation_reference_id <- annotation_manifest_id
+    payload$annotation_reference_release <- annotation_manifest_release
+    payload$gene_level_status <- if (unit_gene_generated) {
+      "GENERATED"
+    } else if (identical(annotation_machine_status, "MISSING_REQUIRED")) {
+      "NOT_GENERATED_MISSING_REFERENCE"
+    } else {
+      "NOT_APPLICABLE"
+    }
+    payload$gates_pass <- TRUE
     payload$source_column_projection <- identity_projection[, c(
       "original_header", "gsm"
     ), drop = FALSE]
@@ -16432,7 +16593,7 @@ if (length(stage1_multi_unit_payload) > 1L) {
     },
     stringsAsFactors = FALSE
   )
-  stage1_publish_multi_unit_contract(
+  stage1_contract_result <- stage1_publish_multi_unit_contract(
     project_root = project_dir, gse_id = gse_id, run_id = run_id,
     script_sha256 = script_identity$sha256,
     authoritative_roster = authoritative_roster,
@@ -16471,26 +16632,106 @@ if (length(stage1_multi_unit_payload) > 1L) {
     "Processed expression values were obtained from preserved author-deposited TPM matrices, and samples are identified by GEO GSM accession.",
     "Gene-level output was generated only for units with fixed-reference-compatible gene features; no additional normalization or batch correction was performed."
   ), file.path(project_dir, "README.md"))
+
+  multi_unit_facts <- project_multi_unit_machine_facts(
+    resolved_units, in_scope_roster
+  )
   run_completed_at <- Sys.time()
-  close_logging()
-  unlink(status_path("RUNNING"), force = TRUE)
-  write_status("SUCCESS", extra = c(
-    paste0("completed_at: ", format(run_completed_at, "%Y-%m-%d %H:%M:%S %Z")),
-    paste0("published_to: ", final_project_dir)
-  ))
-  if (file.exists(final_project_dir)) {
-    stop("Final multi-unit project already exists; refusing to overwrite it: ",
-         final_project_dir)
+  multi_unit_qc <- build_success_qc_summary(
+    accession = gse_id,
+    technology = multi_unit_facts$technology,
+    selected_source_type = multi_unit_facts$selected_source_type,
+    expression_scale = multi_unit_facts$expression_scale,
+    sample_count = multi_unit_facts$sample_count,
+    annotation_reference_status = multi_unit_facts$annotation_reference_status,
+    gene_level_status = multi_unit_facts$gene_level_status,
+    feature_row_count = multi_unit_facts$feature_row_count,
+    gene_row_count = multi_unit_facts$gene_row_count
+  )
+  first_unit_id <- resolved_units[[1L]]$unit_id
+  first_unit_root <- file.path("units", first_unit_id)
+  multi_unit_qc$evidence_path[[6L]] <- file.path(
+    first_unit_root, "feature_annotation.tsv"
+  )
+  first_gene_path <- file.path(first_unit_root, "gene_level_matrix.tsv")
+  multi_unit_qc$evidence_path[[7L]] <- if (file.exists(file.path(
+    project_dir, first_gene_path
+  ))) {
+    first_gene_path
+  } else {
+    file.path(first_unit_root, "feature_annotation.tsv")
   }
-  if (!isTRUE(file.rename(project_dir, final_project_dir))) {
-    stop("Could not atomically publish the completed multi-unit project.")
-  }
-  failure_context$run_success <- TRUE
-  if (!is.null(run_context)) {
-    run_context$final_dir <- final_project_dir
-    run_context$failed_dir <- NULL
-  }
-  return(invisible(final_project_dir))
+  overall_qc_status <- derive_overall_qc_status(
+    "SUCCESS", multi_unit_qc$status
+  )
+  configuration_snapshot <- build_configuration_snapshot(
+    accession = gse_id,
+    annotation_reference_filename = annotation_reference_filename,
+    annotation_reference_sha256 = annotation_reference_sha256
+  )
+  write_canonical_tsv(
+    configuration_snapshot, evidence_paths$configuration_snapshot
+  )
+  write_canonical_tsv(multi_unit_qc, evidence_paths$qc_summary)
+  multi_unit_manifest <- build_run_manifest_record(
+    accession = gse_id,
+    run_id = run_id,
+    run_status = "SUCCESS",
+    overall_qc_status = overall_qc_status,
+    action_required_code = "NONE",
+    pipeline_name = PIPELINE_NAME,
+    pipeline_version = PIPELINE_VERSION,
+    script_filename = script_identity$filename,
+    script_sha256 = script_identity$sha256,
+    run_started_at = run_started_at,
+    run_completed_at = run_completed_at,
+    technology = multi_unit_facts$technology,
+    expression_scale = multi_unit_facts$expression_scale,
+    selected_source_type = multi_unit_facts$selected_source_type,
+    selected_source_name = multi_unit_facts$selected_source_name,
+    sample_count = multi_unit_facts$sample_count,
+    sample_mapping_status = multi_unit_facts$sample_mapping_status,
+    feature_row_count = multi_unit_facts$feature_row_count,
+    gene_row_count = multi_unit_facts$gene_row_count,
+    annotation_reference_status =
+      multi_unit_facts$annotation_reference_status,
+    annotation_reference_id = multi_unit_facts$annotation_reference_id,
+    annotation_reference_release =
+      multi_unit_facts$annotation_reference_release,
+    gene_level_status = multi_unit_facts$gene_level_status,
+    qc_summary_path = file.path(
+      "09_manifest", basename(evidence_paths$qc_summary)
+    ),
+    configuration_snapshot_path = file.path(
+      "09_manifest", basename(evidence_paths$configuration_snapshot)
+    ),
+    artifact_inventory_path = file.path(
+      "09_manifest", basename(evidence_paths$artifact_inventory)
+    ),
+    run_log_path = file.path("08_logs", basename(log_file))
+  )
+  write_canonical_tsv(multi_unit_manifest, evidence_paths$run_manifest)
+  writeLines(
+    utils::capture.output(utils::sessionInfo()),
+    evidence_paths$final_session_info,
+    useBytes = TRUE
+  )
+  finalized <- finalize_success_project(
+    project_dir = project_dir,
+    final_project_dir = final_project_dir,
+    archived_project_dir = archived_project_dir,
+    accession = gse_id,
+    run_completed_at = run_completed_at,
+    inventory_path = evidence_paths$artifact_inventory,
+    matrix_metadata = NULL,
+    close_logging_fn = close_logging,
+    log_message_fn = log_message,
+    status_path_fn = status_path,
+    write_status_fn = write_status,
+    failure_context = failure_context,
+    run_context = run_context
+  )
+  return(invisible(finalized))
 }
 stage1_multi_unit <- study_class$technology == "rnaseq" &&
   exists("stage1_expression_units", inherits = FALSE) &&
@@ -17252,20 +17493,6 @@ writeLines(
   useBytes = TRUE
 )
 
-log_message("INFO", "Workflow outputs prepared; validating final artifacts.")
-log_message("INFO", "Final publication target: ", final_project_dir)
-log_message("INFO", "Closing the run log before artifact inventory generation.")
-close_logging()
-
-unlink(status_path("RUNNING"), force = TRUE)
-write_status(
-  "SUCCESS",
-  extra = c(
-    paste0("completed_at: ", format(run_completed_at, "%Y-%m-%d %H:%M:%S %Z")),
-    paste0("published_to: ", final_project_dir)
-  )
-)
-
 # The inventory is the final staged file. It replaces the v0.6.2 MD5/mtime
 # checksum table with deterministic project-relative SHA-256 records.
 matrix_metadata <- data.frame(
@@ -17313,40 +17540,21 @@ if (identical(visualization_output_status, "generated")) {
     )
   )
 }
-artifact_inventory <- build_artifact_inventory(
-  project_dir, gse_id, "SUCCESS", evidence_paths$artifact_inventory,
-  matrix_metadata = matrix_metadata
+finalize_success_project(
+  project_dir = project_dir,
+  final_project_dir = final_project_dir,
+  archived_project_dir = archived_project_dir,
+  accession = gse_id,
+  run_completed_at = run_completed_at,
+  inventory_path = evidence_paths$artifact_inventory,
+  matrix_metadata = matrix_metadata,
+  close_logging_fn = close_logging,
+  log_message_fn = log_message,
+  status_path_fn = status_path,
+  write_status_fn = write_status,
+  failure_context = failure_context,
+  run_context = run_context
 )
-write_canonical_tsv(
-  artifact_inventory, evidence_paths$artifact_inventory
-)
-validate_machine_record_schema(project_dir, gse_id)
-
-archived_existing <- FALSE
-if (file.exists(final_project_dir)) {
-  if (!isTRUE(REPLACE_EXISTING_PROJECT)) {
-    stop("Final project appeared during execution; refusing to overwrite it: ", final_project_dir)
-  }
-  if (!isTRUE(file.rename(final_project_dir, archived_project_dir))) {
-    stop("Could not archive the existing finalized project: ", final_project_dir)
-  }
-  archived_existing <- TRUE
-}
-
-published <- isTRUE(file.rename(project_dir, final_project_dir))
-if (!published) {
-  if (archived_existing && !file.exists(final_project_dir)) {
-    try(file.rename(archived_project_dir, final_project_dir), silent = TRUE)
-  }
-  stop("Could not atomically publish the completed staging directory to: ", final_project_dir)
-}
-
-failure_context$run_success <- TRUE
-if (!is.null(run_context)) {
-  run_context$final_dir <- final_project_dir
-  run_context$failed_dir <- NULL
-}
-invisible(final_project_dir)
 }
 
 ###############################################################################
