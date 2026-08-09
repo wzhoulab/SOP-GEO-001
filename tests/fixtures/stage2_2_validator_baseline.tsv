@@ -1,0 +1,21 @@
+id	expected	observed	condition_class	diagnostic
+missing_canonical	reject	reject	simpleError/error/condition	Required canonical machine record is missing: 09_manifest/GSE922001_configuration_snapshot.tsv
+removed_column	reject	reject	simpleError/error/condition	Canonical qc columns do not match schema v1.
+added_column	reject	reject	simpleError/error/condition	Canonical qc columns do not match schema v1.
+reordered_column	reject	reject	simpleError/error/condition	Canonical qc columns do not match schema v1.
+bad_run_status	reject	reject	simpleError/error/condition	Invalid run status vocabulary value.
+bad_action	reject	reject	simpleError/error/condition	Invalid action-required code vocabulary value.
+bad_qc_value	reject	reject	simpleError/error/condition	QC-summary controlled vocabulary is invalid.
+removed_qc_identity	reject	reject	simpleError/error/condition	QC-summary core row identity or order is invalid.
+duplicate_qc_identity	reject	reject	simpleError/error/condition	QC-summary core row identity or order is invalid.
+reordered_qc_identity	reject	reject	simpleError/error/condition	QC-summary core row identity or order is invalid.
+overall_qc_mismatch	reject	reject	simpleError/error/condition	Run-manifest overall QC status does not match fixed derivation.
+absolute_path	reject	reject	simpleError/error/condition	Canonical manifest contains an absolute path or credential.
+parent_path	reject	reject	simpleError/error/condition	Run-manifest path contract failed: run_log_path
+missing_artifact	reject	reject	simpleError/error/condition	Artifact inventory points to a missing file.
+malformed_sha	reject	reject	simpleError/error/condition	Artifact inventory contains an invalid SHA-256: 04_scripts/R/cli_contract.R
+entry_hash_mismatch	reject	reject	simpleError/error/condition	Run-manifest script identity does not match the script artifact.
+duplicate_artifact_path	reject	reject	simpleError/error/condition	Artifact-inventory identity, uniqueness or order is invalid.
+nonentry_same_length_tamper	accept	accept	NA	NA
+readme_same_length_tamper	accept	accept	NA	NA
+repeat_serialization_control	accept	accept	NA	NA
