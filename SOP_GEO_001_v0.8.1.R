@@ -274,73 +274,8 @@ PRESERVE_FAILED_RUNS <- TRUE
 UPDATE_PIPELINE_PACKAGES <- FALSE
 MAINTENANCE_TEST_GSE <- "GSE31056"
 
-# Stable machine-readable interface. These constants define serialization and
-# validation only; they do not add or change a scientific decision.
-MACHINE_RECORD_SCHEMA_VERSION <- "1"
-CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.8.1.R"
-RUN_MANIFEST_COLUMNS <- c(
-  "record_type", "schema_version", "accession", "run_id", "run_status",
-  "overall_qc_status", "action_required_code", "pipeline_name",
-  "pipeline_version", "script_filename", "script_sha256", "run_started_at",
-  "run_completed_at", "technology", "expression_scale",
-  "selected_source_type", "selected_source_name", "sample_count",
-  "sample_mapping_status", "feature_row_count", "gene_row_count",
-  "annotation_reference_status", "annotation_reference_id",
-  "annotation_reference_release", "gene_level_status", "failure_stage",
-  "failure_reason_code", "readme_path", "qc_summary_path",
-  "configuration_snapshot_path", "artifact_inventory_path", "run_log_path"
-)
-QC_SUMMARY_COLUMNS <- c(
-  "record_type", "schema_version", "check_id", "category", "status",
-  "observed_value", "action_required_code", "evidence_path", "note"
-)
-CONFIGURATION_SNAPSHOT_COLUMNS <- c(
-  "record_type", "schema_version", "key", "value", "value_type", "origin",
-  "description"
-)
-ARTIFACT_INVENTORY_COLUMNS <- c(
-  "record_type", "schema_version", "artifact_id", "role", "relative_path",
-  "description", "required", "exists", "size_bytes", "sha256", "rows",
-  "columns", "data_level", "expression_scale", "validation_status"
-)
-CORE_QC_CHECKS <- c(
-  "RUN_COMPLETION", "TECHNOLOGY_CLASSIFICATION", "SOURCE_SELECTION",
-  "EXPRESSION_SCALE_CLASSIFICATION", "SAMPLE_MAPPING",
-  "ANNOTATION_REFERENCE", "GENE_LEVEL_OUTPUT",
-  "REQUIRED_OUTPUT_VALIDATION"
-)
-CORE_QC_CATEGORIES <- c(
-  "run", "technology", "source", "scale", "sample_mapping", "annotation",
-  "gene_level", "output_validation"
-)
-CONFIGURATION_SNAPSHOT_KEYS <- c(
-  "accession", "source_priority_policy", "strict_sample_mapping",
-  "stop_when_uncertain", "annotation_reference_mode",
-  "annotation_reference_id", "annotation_release",
-  "annotation_reference_filename", "annotation_reference_sha256",
-  "annotation_reference_resolution_method", "gene_key_contract",
-  "rnaseq_count_collapse_method", "rnaseq_abundance_collapse_method",
-  "microarray_collapse_method", "visualization_policy",
-  "log2_pseudocount", "keep_source_files", "replace_existing_project",
-  "preserve_failed_runs", "package_update_mode"
-)
-RUN_STATUS_VALUES <- c("SUCCESS", "STOPPED_FOR_REVIEW", "FAILED")
-OVERALL_QC_STATUS_VALUES <- c(
-  "PASS", "PASS_WITH_NOTE", "REVIEW_REQUIRED", "FAIL", "NOT_COMPLETED"
-)
-ACTION_REQUIRED_VALUES <- c(
-  "NONE", "REVIEW_NOTES", "RERUN_AFTER_ENVIRONMENT_FIX",
-  "RERUN_AFTER_EXTERNAL_ACCESS_RECOVERY", "MANUAL_SCIENTIFIC_REVIEW",
-  "CONTACT_MAINTAINER"
-)
-QC_STATUS_VALUES <- c(
-  "PASS", "PASS_WITH_NOTE", "REVIEW_REQUIRED", "FAIL", "NOT_APPLICABLE",
-  "NOT_EVALUATED"
-)
-ARTIFACT_ROLE_VALUES <- c(
-  "input", "metadata", "annotation", "expression", "report", "log",
-  "manifest", "environment"
-)
+# Stable machine-readable definitions are loaded from the verified
+# R/machine_contract.R owner before any production dispatch.
 
 # ============================================================================
 # COMMAND-LINE PARSING -- NON-SCIENTIFIC ENTRY LAYER
@@ -413,7 +348,7 @@ SOFTWARE_TREE_ROLE_VALUES <- c(
   "R_ENTRYPOINT", "R_MODULE", "R_RUNTIME_RESOURCE"
 )
 CURRENT_RUNTIME_ARTIFACTS <- c(
-  CURRENT_SCRIPT_FILENAME, "R/cli_contract.R"
+  "SOP_GEO_001_v0.8.1.R", "R/machine_contract.R", "R/cli_contract.R"
 )
 
 software_sha256_file <- function(path) {
@@ -471,7 +406,9 @@ validate_software_tree_manifest <- function(manifest) {
     stop("Software-tree manifest rows are not in canonical bytewise order.")
   }
   if (sum(roles == "R_ENTRYPOINT") != 1L ||
-      !identical(paths[roles == "R_ENTRYPOINT"], CURRENT_SCRIPT_FILENAME)) {
+      !identical(
+        paths[roles == "R_ENTRYPOINT"], "SOP_GEO_001_v0.8.1.R"
+      )) {
     stop("Software-tree manifest entrypoint identity is invalid.")
   }
   invisible(manifest)
@@ -534,7 +471,7 @@ resolve_software_runtime_root <- function() {
   )
   all_arguments <- commandArgs(trailingOnly = FALSE)
   argument_files <- all_arguments[
-    basename(all_arguments) == CURRENT_SCRIPT_FILENAME &
+    basename(all_arguments) == "SOP_GEO_001_v0.8.1.R" &
       file.exists(all_arguments)
   ]
   invoking_files <- if (length(script_args)) {
@@ -544,11 +481,11 @@ resolve_software_runtime_root <- function() {
   }
   candidates <- c(
     if (nzchar(environment_root)) environment_root else character(),
-    dirname(frame_paths[basename(frame_paths) == CURRENT_SCRIPT_FILENAME]),
+    dirname(frame_paths[basename(frame_paths) == "SOP_GEO_001_v0.8.1.R"]),
     dirname(argument_files),
     if (length(script_args) && identical(
       basename(sub("^--file=", "", script_args[[1L]])),
-      CURRENT_SCRIPT_FILENAME
+      "SOP_GEO_001_v0.8.1.R"
     )) dirname(sub("^--file=", "", script_args[[1L]])) else character(),
     dirname(invoking_files),
     dirname(dirname(invoking_files)),
@@ -556,7 +493,7 @@ resolve_software_runtime_root <- function() {
   )
   candidates <- unique(candidates[nzchar(candidates)])
   for (candidate in candidates) {
-    entry <- file.path(candidate, CURRENT_SCRIPT_FILENAME)
+    entry <- file.path(candidate, "SOP_GEO_001_v0.8.1.R")
     manifest <- file.path(candidate, SOFTWARE_TREE_MANIFEST_FILENAME)
     if (file.exists(entry) && file.exists(manifest)) {
       return(normalizePath(candidate, winslash = "/", mustWork = TRUE))
@@ -575,7 +512,7 @@ initialize_software_runtime <- function() {
   )
   list(
     runtime_root = runtime_root,
-    entry_path = file.path(runtime_root, CURRENT_SCRIPT_FILENAME),
+    entry_path = file.path(runtime_root, "SOP_GEO_001_v0.8.1.R"),
     manifest_path = manifest_path,
     manifest = manifest,
     identity = identity
@@ -587,10 +524,14 @@ SOFTWARE_RUNTIME_ROOT <- SOFTWARE_RUNTIME$runtime_root
 SOFTWARE_ENTRY_PATH <- SOFTWARE_RUNTIME$entry_path
 SOFTWARE_TREE_MANIFEST <- SOFTWARE_RUNTIME$manifest
 SOFTWARE_TREE_IDENTITY <- SOFTWARE_RUNTIME$identity
-sys.source(
-  file.path(SOFTWARE_RUNTIME_ROOT, "R", "cli_contract.R"),
-  envir = environment()
-)
+for (module_relative_path in c(
+    "R/machine_contract.R", "R/cli_contract.R")) {
+  sys.source(
+    file.path(SOFTWARE_RUNTIME_ROOT, module_relative_path),
+    envir = environment()
+  )
+}
+rm(module_relative_path)
 
 doctor_find_latest_failed_run <- function(
     failed_root = file.path(
