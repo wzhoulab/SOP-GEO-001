@@ -2054,6 +2054,22 @@ run_test(
       all(!roster$audit$conflict),
       "Series-level mixed processing created a GSM-level conflict."
     )
+    rip_metadata <- fixture$metadata
+    rip_excluded <- rip_metadata$geo_accession %in% fixture$excluded
+    rip_metadata$title[rip_excluded] <-
+      "input control sample"
+    rip_metadata$characteristics_ch1[rip_excluded] <- "assay: input control"
+    rip_metadata$library_strategy[rip_excluded] <- "RIP-Seq"
+    rip_roster <- api$classify_series_soft_sample_assay_roster(
+      rip_metadata, fixture$full
+    )
+    expect_true(
+      rip_roster$valid &&
+        all(rip_roster$audit$status[
+          rip_roster$audit$geo_accession %in% fixture$excluded
+        ] == "explicitly_out_of_scope_assay"),
+      "Structured RIP-Seq assay evidence was not excluded from bulk expression."
+    )
     accepted <- run_roster_gate(
       roster$eligible_expression_roster, fixture$eligible
     )
@@ -2235,13 +2251,18 @@ run_test(
       unique_result$status, "accepted",
       "Exactly one valid supplementary table was not accepted."
     )
-    expect_identical(
-      multiple_result$status, "ambiguous",
-      "Multiple valid supplementary tables did not stop."
+    expect_true(
+      multiple_result$status == "accepted" &&
+        multiple_result$selected_candidate == "complete_a" &&
+        identical(
+          multiple_result$duplicate_candidates,
+          c("complete_a", "complete_b")
+        ),
+      "Equivalent complete supplementary duplicates were not recorded stably."
     )
     scored_result <- api$select_unique_validated_supplementary(
       list(secondary = complete, primary = complete),
-      candidate_scores = c(secondary = 20, primary = 35)
+      candidate_scores = c(secondary = 99, primary = 1)
     )
     tied_result <- api$select_unique_validated_supplementary(
       list(first = complete, second = complete),
@@ -2254,11 +2275,13 @@ run_test(
           sort(scored_result$all_valid_candidates),
           c("primary", "secondary")
         ),
-      "A unique highest-ranked validated candidate was not selected."
+      "Filename score affected deterministic equivalent-duplicate selection."
     )
-    expect_identical(
-      tied_result$status, "ambiguous",
-      "Equal-ranked validated candidates did not preserve the safe stop."
+    expect_true(
+      tied_result$status == "accepted" &&
+        tied_result$selected_candidate == "first" &&
+        identical(tied_result$duplicate_candidates, c("first", "second")),
+      "Equivalent equal-ranked duplicates were not selected and recorded stably."
     )
 
     processing_entries <- c(
@@ -2289,6 +2312,20 @@ run_test(
         !grepl("Raw gene counts", isoform_evidence$authoritative_text, fixed = TRUE),
       "Candidate-specific metric evidence leaked across files."
     )
+    tpm_evidence <- science$bind_supplementary_candidate_evidence(
+      "study_TPMs.csv.gz",
+      c(
+        "Transcripts Per Million (TPM) were calculated.",
+        "Raw gene counts: featureCounts output."
+      )
+    )
+    expect_true(
+      tpm_evidence$candidate_specific &&
+        identical(tpm_evidence$role, "tpm_abundance") &&
+        grepl("TPM", tpm_evidence$authoritative_text, fixed = TRUE) &&
+        !grepl("featureCounts", tpm_evidence$authoritative_text, fixed = TRUE),
+      "TPM file role was not bound narrowly to independent TPM processing evidence."
+    )
 
     ranked_roles <- science$rank_supplementary_files(
       c(
@@ -2310,7 +2347,7 @@ run_test(
     # The approved route contract is expressed over validated outcomes, not
     # callback/state/helper shape.
     select_by_priority <- function(ncbi, supplementary, series_matrix) {
-      if (identical(ncbi$outcome, "available")) return("ncbi_uniform_counts")
+      if (identical(ncbi$outcome, "available")) return("ncbi_geo_uniform_counts")
       if (identical(ncbi$outcome, "blocked")) stop("NCBI_BLOCKED")
       fallback <- identical(ncbi$status, "rejected_incomplete_authoritative_coverage")
       if (identical(supplementary$status, "accepted") &&
@@ -2318,15 +2355,15 @@ run_test(
         return("validated_supplementary_table")
       }
       if (identical(supplementary$status, "ambiguous")) stop("MULTIPLE_VALID")
-      if (isTRUE(series_matrix)) return("series_matrix")
-      stop("NO_SOURCE")
+      if (isTRUE(series_matrix)) stop("RNASEQ_SERIES_MATRIX_FORBIDDEN")
+      stop("NO_VALIDATED_EXPRESSION_SOURCE")
     }
     expect_identical(
       select_by_priority(
         ncbi = list(outcome = "available", status = "accepted"),
         supplementary = unique_result, series_matrix = TRUE
       ),
-      "ncbi_uniform_counts",
+      "ncbi_geo_uniform_counts",
       "NCBI did not remain highest priority."
     )
     expect_identical(
@@ -2340,14 +2377,24 @@ run_test(
       "validated_supplementary_table",
       "Narrow incomplete-NCBI fallback did not allow independent Route 2."
     )
-    expect_identical(
-      select_by_priority(
+    expect_error(
+      function() select_by_priority(
         ncbi = list(outcome = "unavailable", status = "not_available"),
         supplementary = list(status = "validation_failed"),
         series_matrix = TRUE
       ),
-      "series_matrix",
-      "Series Matrix was not last priority."
+      "Unavailable PR-02/03 still selected RNA-seq Series Matrix."
+    )
+    expect_error(
+      function() select_by_priority(
+        ncbi = list(
+          outcome = "rejected",
+          status = "rejected_incomplete_authoritative_coverage"
+        ),
+        supplementary = list(status = "validation_failed"),
+        series_matrix = TRUE
+      ),
+      "Incomplete PR-02 with no PR-03 still selected RNA-seq Series Matrix."
     )
     expect_error(
       function() select_by_priority(
@@ -2365,8 +2412,8 @@ run_test(
     contexts <- list(
       list(
         gse_id = "GSE900101", technology = "rnaseq",
-        selected_source = "ncbi_uniform_counts",
-        selected_source_name = "GEOquery::getRNASeqData",
+        selected_source = "ncbi_geo_uniform_counts",
+        selected_source_name = "NCBI GEO uniformly computed RNA-seq counts",
         expression_scale = "rnaseq_raw_counts",
         geoquery_version = "2.74.0", sample_mapping_complete = TRUE,
         annotation_reference_status = "available",
@@ -2374,7 +2421,7 @@ run_test(
         gene_level_generated = TRUE,
         collapse_methods = c("single_feature", "rnaseq_duplicate_gene_sum"),
         required = c(
-          "NCBI uniformly computed RNA-seq count matrix",
+          "NCBI GEO uniformly computed RNA-seq counts",
           "raw counts were summed within stable gene identifiers"
         )
       ),
@@ -2407,13 +2454,15 @@ run_test(
       ),
       list(
         gse_id = "GSE900104", technology = "rnaseq",
-        selected_source = "series_matrix", selected_source_name = "GPL900104",
-        expression_scale = "processed_log_like",
+        selected_source = "validated_supplementary_table",
+        selected_source_name = "author_tpm.tsv.gz",
+        expression_scale = "rnaseq_tpm",
         geoquery_version = "2.74.0", sample_mapping_complete = TRUE,
         annotation_reference_status = "missing",
         annotation_reference_release = "110",
         gene_level_generated = FALSE, collapse_methods = character(),
         required = c(
+          "values were retained as TPM",
           "feature-level matrix was retained without gene-level aggregation"
         )
       )
@@ -2431,6 +2480,12 @@ run_test(
         grepl("Researcher-editable suggested wording", text, fixed = TRUE),
         "Suggested Methods disclaimer is missing."
       )
+      expect_identical(result$sentence_count, 3L,
+                       "Methods draft exceeded the frozen three-sentence limit.")
+      expect_true(grepl("GEO GSM accession", text, fixed = TRUE) &&
+                    grepl("No additional normalization or batch correction", text,
+                          fixed = TRUE),
+                  "Methods draft omitted GSM/unit identity or no-extra-processing claim.")
     }
   }
 )
@@ -2525,8 +2580,8 @@ run_test(
     )
     summary <- science$build_run_summary(
       pipeline_version = "0.6.5", run_id = "synthetic",
-      technology = "rnaseq", selected_source = "ncbi_uniform_counts",
-      selected_source_name = "GEOquery::getRNASeqData",
+      technology = "rnaseq", selected_source = "ncbi_geo_uniform_counts",
+      selected_source_name = "NCBI GEO uniformly computed RNA-seq counts",
       expression_scale = "rnaseq_raw_counts",
       sample_mapping_complete = TRUE,
       feature_dimensions = c(20L, 3L), gene_dimensions = c(10L, 3L),

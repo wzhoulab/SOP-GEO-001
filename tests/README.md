@@ -15,7 +15,8 @@ implementation snapshot:
 bash tests/run_current_source_acceptance_tests.sh
 ```
 
-The runner targets `SOP_GEO_001_v0.8.1.R` and contains:
+The runner targets the unreleased Stage 1 modification of
+`SOP_GEO_001_v0.8.1.R` and contains:
 
 | Suite | Command | Contracts |
 | --- | --- | ---: |
@@ -25,8 +26,10 @@ The runner targets `SOP_GEO_001_v0.8.1.R` and contains:
 | Machine record | `bash tests/run_current_machine_record_tests.sh` | 19 |
 | Launcher | `bash tests/run_current_launcher_contract_tests.sh` | 37 |
 | Installation source boundary | `bash tests/run_current_installation_contract_tests.sh --source` | 4 |
+| Stage 1 synthetic and negative contract | `bash tests/run_stage1_contract_tests.sh` | 33 |
 
-The current-source denominator is 144. Frozen-candidate platform acceptance
+The Stage 1 current-source denominator is 177: all 144 formal-baseline logical
+cases plus 13 synthetic and 20 negative Stage 1 cases. Frozen-candidate platform acceptance
 requires one separately built archive and its canonical SHA-256:
 
 ```sh
@@ -45,8 +48,9 @@ Linux/WSL maintainers run the 3-case GNU deterministic-builder authority with:
 bash tests/run_linux_release_builder_tests.sh
 ```
 
-The Linux/WSL complete local inventory requires the same explicit archive and
-executes 144 + 103 + 3 = 250 cases:
+The historical v0.8.1 Linux/WSL complete local inventory remains 250 cases
+(144 + 103 + 3). It is release evidence and is not the Stage 1 candidate
+denominator:
 
 ```sh
 bash tests/run_all_offline_tests.sh \

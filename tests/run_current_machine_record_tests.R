@@ -111,8 +111,8 @@ success_cases <- list(
   list(
     name = "normal success with generated gene-level matrix",
     accession = "GSE910001", technology = "rnaseq",
-    source_type = "ncbi_uniform_counts",
-    source_name = "GEOquery::getRNASeqData",
+    source_type = "ncbi_geo_uniform_counts",
+    source_name = "NCBI GEO uniformly computed RNA-seq counts",
     expression_scale = "rnaseq_raw_counts",
     samples = 3L, feature_rows = 20L, gene_rows = 10L,
     annotation_status = "AVAILABLE", gene_status = "GENERATED",
@@ -132,8 +132,8 @@ success_cases <- list(
   list(
     name = "missing required annotation reference requires manual review",
     accession = "GSE910003", technology = "rnaseq",
-    source_type = "ncbi_uniform_counts",
-    source_name = "GEOquery::getRNASeqData",
+    source_type = "ncbi_geo_uniform_counts",
+    source_name = "NCBI GEO uniformly computed RNA-seq counts",
     expression_scale = "rnaseq_raw_counts",
     samples = 3L, feature_rows = 20L, gene_rows = NA_integer_,
     annotation_status = "MISSING_REQUIRED",
@@ -380,8 +380,8 @@ make_failure_project <- function(accession, reason, requested_status = NULL,
   context$failure_log_fn <- function() invisible(NULL)
   # Facts established before failure must survive finalization.
   context$technology <- "rnaseq"
-  context$selected_source_type <- "ncbi_uniform_counts"
-  context$selected_source_name <- "GEOquery::getRNASeqData"
+  context$selected_source_type <- "ncbi_geo_uniform_counts"
+  context$selected_source_name <- "NCBI GEO uniformly computed RNA-seq counts"
   context$expression_scale <- "rnaseq_raw_counts"
   context$sample_count <- 3L
   context$sample_mapping_status <- "COMPLETE"
@@ -598,7 +598,7 @@ for (case in failure_cases) {
       "Partial scientific technology fact was not retained."
     )
     expect_identical(
-      project$manifest$selected_source_type, "ncbi_uniform_counts",
+      project$manifest$selected_source_type, "ncbi_geo_uniform_counts",
       "Partial source fact was not retained."
     )
     readme <- paste(readLines(file.path(project$root, "README.md")), collapse = "\n")

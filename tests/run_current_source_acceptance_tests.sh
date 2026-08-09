@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Cross-platform current-source acceptance: 144 cases.
+# WSL Stage 1 current-source acceptance: 177 logical cases.
 
 set -uo pipefail
 script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || exit 1
@@ -8,7 +8,7 @@ repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd) || exit 1
 source "$script_dir/lib/authority_helpers.sh" || exit 1
 cd "$repo_root" || exit 1
 
-authority_print_environment current-source 144 \
+authority_print_environment current-source 177 \
   'frozen-RC platform cases: NOT_RUN; require a separately frozen archive and canonical SHA-256' \
   'Linux/WSL release-builder cases: UNSUPPORTED_BY_AUTHORITY outside that authority' \
   'repository identity: NOT_RUN; separate Git-aware authority' \
@@ -21,5 +21,6 @@ bash tests/run_current_engineering_contract_tests.sh || exit $?
 bash tests/run_current_machine_record_tests.sh || exit $?
 bash tests/run_current_launcher_contract_tests.sh || exit $?
 bash tests/run_current_installation_contract_tests.sh --source || exit $?
+bash tests/run_stage1_contract_tests.sh || exit $?
 
-printf '%s\n' 'STATUS: PASS' 'CURRENT_SOURCE_ACCEPTANCE: 144/144'
+printf '%s\n' 'STATUS: PASS' 'CURRENT_SOURCE_ACCEPTANCE: 177/177'

@@ -16,9 +16,9 @@ Sys.setenv(TZ = "UTC")
 CANDIDATE_NAME <- "SOP_GEO_001_v0.8.1.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.8.1"
-EXPECTED_LINE_COUNT <- 14775L
+EXPECTED_LINE_COUNT <- 17632L
 EXPECTED_SHA256 <-
-  "0bba986918ddff00100c08952442a42f4de2340b82d3c7132805a1adcc9d68be"
+  "a27ae5c154d5e160088b1915a4ba0c0e972fa00d5a6b9dbe1cba3d2706f9d241"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -480,45 +480,41 @@ run_test("current candidate parses and sources without side effects", function()
   boundary_message <- paste0_values[
     !is.na(paste0_values) & startsWith(
       paste0_values,
-      "RNA-seq study detected, but no validated expression matrix was found."
+      "No validated PR-02 or PR-03 expression source covers"
     )
   ]
   expect_identical(
     boundary_message,
     paste0(
-      "RNA-seq study detected, but no validated expression matrix was found. ",
-      "Raw-read processing is outside this SOP, and processed files with ",
-      "unresolved source or expression-scale identity are not accepted automatically."
+      "No validated PR-02 or PR-03 expression source covers the complete ",
+      "RNA-seq unit. GEO Series Matrix expression was rejected by Stage 1."
     ),
-    "RNA-seq no-matrix support-boundary message changed."
+    "RNA-seq source-closure boundary message changed."
   )
   expect_true(
     grepl(
-      "no validated expression matrix was found",
+      "No validated PR-02 or PR-03 expression source",
       boundary_message, fixed = TRUE
     ),
-    "RNA-seq no-matrix message omitted the validated-matrix boundary."
+    "RNA-seq source-closure message omitted the validated-route boundary."
   )
   expect_true(
     grepl(
-      "Raw-read processing is outside this SOP",
+      "complete RNA-seq unit",
       boundary_message, fixed = TRUE
     ),
-    "RNA-seq no-matrix message omitted the raw-read boundary."
+    "RNA-seq source-closure message omitted per-unit completeness."
   )
   expect_true(
     grepl(
-      paste0(
-        "processed files with unresolved source or expression-scale identity ",
-        "are not accepted automatically"
-      ),
+      "GEO Series Matrix expression was rejected by Stage 1",
       boundary_message, fixed = TRUE
     ),
-    "RNA-seq no-matrix message omitted the unresolved processed-file boundary."
+    "RNA-seq source-closure message omitted PR-04 rejection."
   )
   expect_true(
-    !grepl("FASTQ/SRA-only studies", boundary_message, fixed = TRUE),
-    "RNA-seq no-matrix message still claims the study is FASTQ/SRA-only."
+    !grepl("fallback", boundary_message, ignore.case = TRUE),
+    "RNA-seq source-closure message still presents Series Matrix as fallback."
   )
 })
 
@@ -1339,7 +1335,7 @@ make_doctor_fixture <- function(
     create_script = TRUE,
     technology = "rnaseq",
     expression_scale = "NOT_EVALUATED",
-    selected_source_type = "ncbi_uniform_counts",
+    selected_source_type = "ncbi_geo_uniform_counts",
     sample_count = NA_integer_,
     sample_mapping_status = "NOT_APPLICABLE",
     annotation_reference_status = "MISSING_REQUIRED",
@@ -1625,7 +1621,7 @@ run_test("doctor displays canonical failure handoff and is strictly read-only", 
     "Action required code: CONTACT_MAINTAINER",
     paste0("Actual error: ", fixture$actual_error),
     "- Technology: rnaseq",
-    "- Selected source: ncbi_uniform_counts",
+    "- Selected source: ncbi_geo_uniform_counts",
     "- Expression scale: Not reached before failure",
     "- Sample count: Not recorded",
     "- Sample mapping: Not applicable",
@@ -3058,13 +3054,12 @@ run_test(
       candidate_scores = c(platform_z = 35, platform_a = 35)
     )
     expect_true(
-      first$selected_candidate == "platform_a" &&
-        reversed$selected_candidate == "platform_a",
-      "Highest-ranked valid selection depended on candidate order or identity."
-    )
-    expect_identical(
-      tied$status, "ambiguous",
-      "Equal-ranked valid candidates no longer stop."
+      first$status == "ambiguous" && reversed$status == "ambiguous" &&
+        tied$status == "ambiguous",
+      paste0(
+        "Filename score selected one scientifically unproven source or ",
+        "candidate order changed ambiguity."
+      )
     )
   }
 )
@@ -3352,8 +3347,8 @@ make_failure_fixture <- function(accession = "GSE900301") {
   context$failure_prepared <- FALSE
   context$failure_log_fn <- function() invisible(NULL)
   context$technology <- "rnaseq"
-  context$selected_source_type <- "ncbi_uniform_counts"
-  context$selected_source_name <- "GEOquery::getRNASeqData"
+  context$selected_source_type <- "ncbi_geo_uniform_counts"
+  context$selected_source_name <- "NCBI GEO uniformly computed RNA-seq counts"
   context$expression_scale <- "rnaseq_raw_counts"
   context$sample_count <- 3L
   context$sample_mapping_status <- "COMPLETE"
@@ -4659,7 +4654,7 @@ run_test("authoritative external-count failure remains blocking", function() {
   )
   expected <- api$extract_expected_gsm_set(parsed$membership)
   error <- api$new_network_access_condition(
-    "ncbi_uniform_counts",
+    "ncbi_geo_uniform_counts",
     list(
       resource_absent = FALSE, hostname = "ftp.ncbi.nlm.nih.gov",
       category = "http_503", http_status = 503L, retryable = TRUE,
