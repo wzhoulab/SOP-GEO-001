@@ -13,6 +13,7 @@ test_script <- normalizePath(sub("^--file=", "", script_arg), mustWork = TRUE)
 repo_root <- normalizePath(file.path(dirname(test_script), ".."), mustWork = TRUE)
 old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
+Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root)
 Sys.setenv(TZ = "UTC")
 
 CANDIDATE <- "SOP_GEO_001_v0.8.1.R"

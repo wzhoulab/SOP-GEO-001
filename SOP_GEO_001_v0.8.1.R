@@ -405,6 +405,187 @@ CLI_USAGE <- c(
   "  --doctor       Show the latest retained failure report and technical handoff."
 )
 
+# Explicit first-party runtime inventory. The manifest is verified before any
+# production request can reach dependency, GEO, network or analysis effects.
+SOFTWARE_TREE_MANIFEST_FILENAME <- "software_tree_manifest.tsv"
+SOFTWARE_TREE_IDENTITY_PREFIX <- "SOP_GEO_SOFTWARE_TREE_SHA256_V1:"
+SOFTWARE_TREE_ROLE_VALUES <- c(
+  "R_ENTRYPOINT", "R_MODULE", "R_RUNTIME_RESOURCE"
+)
+CURRENT_RUNTIME_ARTIFACTS <- c(CURRENT_SCRIPT_FILENAME)
+
+software_sha256_file <- function(path) {
+  if (!is.character(path) || length(path) != 1L || is.na(path) ||
+      !file.exists(path) || dir.exists(path)) {
+    stop("Software identity requires one existing regular file.")
+  }
+  commands <- list(
+    list(command = Sys.which("sha256sum"), args = c("--", path)),
+    list(command = Sys.which("shasum"), args = c("-a", "256", "--", path))
+  )
+  for (specification in commands) {
+    if (!nzchar(specification$command)) next
+    output <- tryCatch(
+      system2(
+        specification$command, specification$args,
+        stdout = TRUE, stderr = TRUE
+      ),
+      error = identity
+    )
+    if (inherits(output, "error")) next
+    status <- attr(output, "status")
+    if (!is.null(status) && !identical(as.integer(status), 0L)) next
+    match <- regexpr("[0-9A-Fa-f]{64}", paste(output, collapse = " "))
+    if (match[[1L]] > 0L) {
+      return(tolower(regmatches(paste(output, collapse = " "), match)))
+    }
+  }
+  stop("No usable SHA-256 command is available for software identity.")
+}
+
+validate_software_tree_manifest <- function(manifest) {
+  expected_columns <- c("relative_posix_path", "role", "sha256")
+  if (!is.data.frame(manifest) ||
+      !identical(colnames(manifest), expected_columns) || !nrow(manifest)) {
+    stop("Software-tree manifest schema is invalid.")
+  }
+  paths <- as.character(manifest$relative_posix_path)
+  roles <- as.character(manifest$role)
+  hashes <- as.character(manifest$sha256)
+  safe_paths <- !is.na(paths) & nzchar(paths) &
+    !grepl("[\\\\\t\r\n]", paths) & !grepl("^/", paths) &
+    !grepl("(^|/)\\.{1,2}(/|$)", paths) & !grepl("//", paths)
+  if (!all(safe_paths) || anyDuplicated(paths)) {
+    stop("Software-tree manifest paths are unsafe or duplicated.")
+  }
+  if (anyNA(roles) || any(!roles %in% SOFTWARE_TREE_ROLE_VALUES)) {
+    stop("Software-tree manifest role is invalid.")
+  }
+  if (anyNA(hashes) || any(!grepl("^[0-9a-f]{64}$", hashes))) {
+    stop("Software-tree manifest SHA-256 is invalid.")
+  }
+  ordering <- order(paths, roles, method = "radix")
+  if (!identical(ordering, seq_len(nrow(manifest)))) {
+    stop("Software-tree manifest rows are not in canonical bytewise order.")
+  }
+  if (sum(roles == "R_ENTRYPOINT") != 1L ||
+      !identical(paths[roles == "R_ENTRYPOINT"], CURRENT_SCRIPT_FILENAME)) {
+    stop("Software-tree manifest entrypoint identity is invalid.")
+  }
+  invisible(manifest)
+}
+
+read_software_tree_manifest <- function(path) {
+  if (!file.exists(path) || dir.exists(path)) {
+    stop("Software-tree manifest is missing: ", path)
+  }
+  raw <- readBin(path, what = "raw", n = file.info(path)$size)
+  if (!length(raw) || any(raw == as.raw(13)) ||
+      raw[[length(raw)]] != as.raw(10)) {
+    stop("Software-tree manifest must be UTF-8 LF text with a final newline.")
+  }
+  manifest <- utils::read.delim(
+    path, sep = "\t", header = TRUE, quote = "", comment.char = "",
+    stringsAsFactors = FALSE, check.names = FALSE,
+    colClasses = "character", fileEncoding = "UTF-8"
+  )
+  validate_software_tree_manifest(manifest)
+  manifest
+}
+
+verify_software_tree <- function(runtime_root, manifest,
+                                 loaded_paths = CURRENT_RUNTIME_ARTIFACTS) {
+  runtime_root <- normalizePath(
+    runtime_root, winslash = "/", mustWork = TRUE
+  )
+  validate_software_tree_manifest(manifest)
+  loaded_paths <- as.character(loaded_paths)
+  if (anyNA(loaded_paths) || anyDuplicated(loaded_paths) ||
+      !setequal(loaded_paths, manifest$relative_posix_path)) {
+    stop("Loaded runtime artifacts do not exactly match the explicit manifest.")
+  }
+  observed <- vapply(manifest$relative_posix_path, function(relative_path) {
+    path <- file.path(runtime_root, relative_path)
+    if (!file.exists(path) || dir.exists(path)) {
+      stop("Manifest-listed runtime artifact is missing: ", relative_path)
+    }
+    software_sha256_file(path)
+  }, character(1))
+  if (!identical(unname(observed), unname(manifest$sha256))) {
+    mismatched <- manifest$relative_posix_path[observed != manifest$sha256]
+    stop(
+      "Software-tree runtime artifact hash mismatch: ",
+      paste(mismatched, collapse = ", ")
+    )
+  }
+  invisible(TRUE)
+}
+
+resolve_software_runtime_root <- function() {
+  environment_root <- Sys.getenv("SOP_GEO_RUNTIME_ROOT", unset = "")
+  frame_paths <- unlist(lapply(sys.frames(), function(frame) {
+    value <- frame$ofile
+    if (is.null(value)) character() else as.character(value)
+  }), use.names = FALSE)
+  script_args <- grep(
+    "^--file=", commandArgs(trailingOnly = FALSE), value = TRUE
+  )
+  all_arguments <- commandArgs(trailingOnly = FALSE)
+  argument_files <- all_arguments[
+    basename(all_arguments) == CURRENT_SCRIPT_FILENAME &
+      file.exists(all_arguments)
+  ]
+  invoking_files <- if (length(script_args)) {
+    sub("^--file=", "", script_args)
+  } else {
+    character()
+  }
+  candidates <- c(
+    if (nzchar(environment_root)) environment_root else character(),
+    dirname(frame_paths[basename(frame_paths) == CURRENT_SCRIPT_FILENAME]),
+    dirname(argument_files),
+    if (length(script_args) && identical(
+      basename(sub("^--file=", "", script_args[[1L]])),
+      CURRENT_SCRIPT_FILENAME
+    )) dirname(sub("^--file=", "", script_args[[1L]])) else character(),
+    dirname(invoking_files),
+    dirname(dirname(invoking_files)),
+    getwd()
+  )
+  candidates <- unique(candidates[nzchar(candidates)])
+  for (candidate in candidates) {
+    entry <- file.path(candidate, CURRENT_SCRIPT_FILENAME)
+    manifest <- file.path(candidate, SOFTWARE_TREE_MANIFEST_FILENAME)
+    if (file.exists(entry) && file.exists(manifest)) {
+      return(normalizePath(candidate, winslash = "/", mustWork = TRUE))
+    }
+  }
+  stop("Could not resolve the verified SOP-GEO-001 runtime root.")
+}
+
+initialize_software_runtime <- function() {
+  runtime_root <- resolve_software_runtime_root()
+  manifest_path <- file.path(runtime_root, SOFTWARE_TREE_MANIFEST_FILENAME)
+  manifest <- read_software_tree_manifest(manifest_path)
+  verify_software_tree(runtime_root, manifest)
+  identity <- paste0(
+    SOFTWARE_TREE_IDENTITY_PREFIX, software_sha256_file(manifest_path)
+  )
+  list(
+    runtime_root = runtime_root,
+    entry_path = file.path(runtime_root, CURRENT_SCRIPT_FILENAME),
+    manifest_path = manifest_path,
+    manifest = manifest,
+    identity = identity
+  )
+}
+
+SOFTWARE_RUNTIME <- initialize_software_runtime()
+SOFTWARE_RUNTIME_ROOT <- SOFTWARE_RUNTIME$runtime_root
+SOFTWARE_ENTRY_PATH <- SOFTWARE_RUNTIME$entry_path
+SOFTWARE_TREE_MANIFEST <- SOFTWARE_RUNTIME$manifest
+SOFTWARE_TREE_IDENTITY <- SOFTWARE_RUNTIME$identity
+
 validate_cli_gse_id <- function(x) {
   if (!is.character(x) || length(x) != 1L || is.na(x)) {
     stop("gse_id must be one character value, for example 'GSE31056'.")
@@ -5413,7 +5594,7 @@ stage1_publish_single_unit_contract <- function(
     run_identity = run_id,
     software_tree_identity = list(
       script_sha256 = script_sha256,
-      git_tree = Sys.getenv("SOP_GEO_SOFTWARE_TREE_IDENTITY", unset = "SCRIPT_SHA256_BOUND")
+      git_tree = SOFTWARE_TREE_IDENTITY
     )
   )
   stage1_write_json(gse_manifest, file.path(project_root, "gse_manifest.json"))
@@ -5632,7 +5813,7 @@ stage1_publish_multi_unit_contract <- function(
     run_identity = run_id,
     software_tree_identity = list(
       script_sha256 = script_sha256,
-      git_tree = Sys.getenv("SOP_GEO_SOFTWARE_TREE_IDENTITY", unset = "SCRIPT_SHA256_BOUND")
+      git_tree = SOFTWARE_TREE_IDENTITY
     )
   )
   stage1_write_json(gse_manifest, file.path(project_root, "gse_manifest.json"))
@@ -5666,7 +5847,9 @@ stage1_write_non_success_contract <- function(
     reason_codes = as.list(reason_codes), source_inventory = "source_manifest.tsv",
     provenance = list(), reference_snapshot_identity = NA_character_,
     run_identity = run_id,
-    software_tree_identity = list(script_sha256 = script_sha256)
+    software_tree_identity = list(
+      script_sha256 = script_sha256, git_tree = SOFTWARE_TREE_IDENTITY
+    )
   ), file.path(project_root, "gse_manifest.json"))
   source_inventory <- stage1_source_inventory(file.path(project_root, "00_source"))
   stage1_write_tsv(source_inventory, file.path(project_root, "source_manifest.tsv"))
@@ -5682,35 +5865,52 @@ stage1_write_non_success_contract <- function(
   invisible(project_root)
 }
 
-capture_current_script <- function(project_root) {
-  script_args <- grep(
-    "^--file=", commandArgs(trailingOnly = FALSE), value = TRUE
-  )
-  candidates <- c(
-    if (length(script_args)) sub("^--file=", "", script_args[[1L]]) else NULL,
-    file.path(getwd(), CURRENT_SCRIPT_FILENAME),
-    CURRENT_SCRIPT_FILENAME
-  )
-  candidates <- unique(candidates[
-    basename(candidates) == CURRENT_SCRIPT_FILENAME & file.exists(candidates)
-  ])
-  if (!length(candidates)) {
-    stop("Could not resolve the current SOP executable for machine identity.")
-  }
-  source_path <- normalizePath(
-    candidates[[1L]], winslash = "/", mustWork = TRUE
-  )
+capture_current_runtime <- function(project_root) {
+  project_root <- normalizePath(project_root, winslash = "/", mustWork = TRUE)
   script_dir <- file.path(project_root, "04_scripts")
   dir.create(script_dir, recursive = TRUE, showWarnings = FALSE)
-  destination <- file.path(script_dir, CURRENT_SCRIPT_FILENAME)
-  if (!isTRUE(file.copy(source_path, destination, overwrite = TRUE))) {
-    stop("Could not retain the current SOP executable.")
+  for (relative_path in SOFTWARE_TREE_MANIFEST$relative_posix_path) {
+    source_path <- file.path(SOFTWARE_RUNTIME_ROOT, relative_path)
+    destination <- file.path(script_dir, relative_path)
+    dir.create(dirname(destination), recursive = TRUE, showWarnings = FALSE)
+    if (!isTRUE(file.copy(source_path, destination, overwrite = TRUE))) {
+      stop("Could not retain runtime artifact: ", relative_path)
+    }
+  }
+  manifest_destination <- file.path(
+    script_dir, SOFTWARE_TREE_MANIFEST_FILENAME
+  )
+  if (!isTRUE(file.copy(
+    SOFTWARE_RUNTIME$manifest_path, manifest_destination, overwrite = TRUE
+  ))) {
+    stop("Could not retain the software-tree manifest.")
+  }
+  verify_software_tree(script_dir, SOFTWARE_TREE_MANIFEST)
+  retained_identity <- paste0(
+    SOFTWARE_TREE_IDENTITY_PREFIX,
+    software_sha256_file(manifest_destination)
+  )
+  if (!identical(retained_identity, SOFTWARE_TREE_IDENTITY)) {
+    stop("Captured runtime software-tree identity changed.")
   }
   list(
     filename = CURRENT_SCRIPT_FILENAME,
-    sha256 = sha256_file_machine(destination),
-    relative_path = file.path("04_scripts", CURRENT_SCRIPT_FILENAME)
+    sha256 = software_sha256_file(file.path(
+      script_dir, CURRENT_SCRIPT_FILENAME
+    )),
+    relative_path = file.path("04_scripts", CURRENT_SCRIPT_FILENAME),
+    software_tree_identity = retained_identity,
+    software_tree_manifest_relative_path = file.path(
+      "04_scripts", SOFTWARE_TREE_MANIFEST_FILENAME
+    ),
+    runtime_artifacts = file.path(
+      "04_scripts", SOFTWARE_TREE_MANIFEST$relative_posix_path
+    )
   )
+}
+
+capture_current_script <- function(project_root) {
+  capture_current_runtime(project_root)
 }
 
 is_relative_posix_path <- function(path) {
