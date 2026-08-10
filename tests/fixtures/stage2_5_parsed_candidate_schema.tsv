@@ -1,0 +1,12 @@
+position	field	contract
+1	schema_id	character_scalar:SOP_GEO_PARSED_CANDIDATE_V1
+2	source_identity	caller_supplied_immutable
+3	source_table_schema	parser_or_adapter_evidence
+4	physical_headers	ordered_character
+5	feature_column	character_scalar_or_NA
+6	excluded_columns	ordered_character
+7	expression_column_indices	ordered_integer_one_based
+8	expression_headers	ordered_character
+9	feature_ids	ordered_character
+10	matrix	exact_numeric_matrix
+11	parser_evidence	parser_provenance

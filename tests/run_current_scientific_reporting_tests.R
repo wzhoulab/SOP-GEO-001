@@ -15,6 +15,7 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root)
 Sys.setenv(TZ = "UTC")
+source("tests/lib/stage2_5_contract_helpers.R", local = TRUE)
 
 CANDIDATE <- normalizePath("SOP_GEO_001_v0.8.1.R", mustWork = TRUE)
 FIXTURE_ROOT <- file.path("tests", "fixtures", "annotation_reference")
@@ -192,7 +193,9 @@ for (name in c(
   "strip_ensembl_version", "is_ensembl_gene", "is_valid_entrez_id",
   "unique_scalar", "get_url_query_parameter",
   "audit_ncbi_rnaseq_links",
-  "profile_matrix", "geo_object_metadata_entries", "extract_geo_payload",
+  "derive_validated_gsm_mapping_fact", "derive_matrix_integrity_fact",
+  "validate_matrix_integrity_fact", "geo_object_metadata_entries",
+  "extract_geo_payload",
   "classify_geo_object_assay_eligibility", "classify_study",
   "choose_geo_object", "build_series_matrix_screening_source_decisions",
   "log2_metadata_pattern",
@@ -230,6 +233,76 @@ science$MICROARRAY_GENE_COLLAPSE <- "max_mean"
 science$ANNOTATION_REFERENCE_ID <- "ensembl-r110-gene-crosswalk-v1"
 science$run_id <- "synthetic_scientific_reference_install"
 science$log_message <- function(...) invisible(NULL)
+
+production_classify_study <- science$classify_study
+production_classify_expression_scale <- science$classify_expression_scale
+production_assess_quantile_linear_microarray <-
+  science$assess_quantile_linear_microarray
+
+science$classify_expression_scale <- function(
+    expr, ..., integrity_fact = NULL, validated_mapping_fact = NULL) {
+  if (!is.null(integrity_fact) && !is.null(validated_mapping_fact)) {
+    return(production_classify_expression_scale(
+      expr, ...,
+      integrity_fact = integrity_fact,
+      validated_mapping_fact = validated_mapping_fact
+    ))
+  }
+  bundle <- stage2_5_test_integrity_bundle(
+    science, expr, "TEST-scientific-scale"
+  )
+  production_classify_expression_scale(
+    bundle$matrix, ...,
+    integrity_fact = bundle$integrity_fact,
+    validated_mapping_fact = bundle$mapping_fact
+  )
+}
+
+science$assess_quantile_linear_microarray <- function(
+    expr, ..., integrity_fact = NULL, validated_mapping_fact = NULL) {
+  if (!is.null(integrity_fact) && !is.null(validated_mapping_fact)) {
+    return(production_assess_quantile_linear_microarray(
+      expr, ...,
+      integrity_fact = integrity_fact,
+      validated_mapping_fact = validated_mapping_fact
+    ))
+  }
+  bundle <- stage2_5_test_integrity_bundle(
+    science, expr, "TEST-scientific-quantile"
+  )
+  production_assess_quantile_linear_microarray(
+    bundle$matrix, ...,
+    integrity_fact = bundle$integrity_fact,
+    validated_mapping_fact = bundle$mapping_fact
+  )
+}
+
+science$classify_study <- function(
+    expression_object = NULL, supplementary_names = character(),
+    ncbi_counts_available = FALSE, integrity_fact = NULL,
+    validated_mapping_fact = NULL) {
+  if (is.null(expression_object) ||
+      (!is.null(integrity_fact) && !is.null(validated_mapping_fact))) {
+    return(production_classify_study(
+      expression_object, supplementary_names, ncbi_counts_available,
+      integrity_fact, validated_mapping_fact
+    ))
+  }
+  payload <- science$extract_geo_payload(expression_object)
+  mapping_metadata <- if (
+    is.data.frame(payload$metadata) &&
+    "geo_accession" %in% colnames(payload$metadata)
+  ) payload$metadata else NULL
+  bundle <- stage2_5_test_integrity_bundle(
+    science, payload$expr, "TEST-scientific-technology", mapping_metadata
+  )
+  object <- expression_object
+  object$payload$expr <- bundle$matrix
+  production_classify_study(
+    object, supplementary_names, ncbi_counts_available,
+    bundle$integrity_fact, bundle$mapping_fact
+  )
+}
 
 human_manifest <- read_tsv_character(HUMAN_MANIFEST)
 mouse_manifest <- read_tsv_character(MOUSE_MANIFEST)

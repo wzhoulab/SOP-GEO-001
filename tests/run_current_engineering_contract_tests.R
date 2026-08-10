@@ -13,13 +13,14 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root)
 Sys.setenv(TZ = "UTC")
+source("tests/lib/stage2_5_contract_helpers.R", local = TRUE)
 
 CANDIDATE_NAME <- "SOP_GEO_001_v0.8.1.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.8.1"
-EXPECTED_LINE_COUNT <- 15030L
+EXPECTED_LINE_COUNT <- 15297L
 EXPECTED_SHA256 <-
-  "7a6cab675b3d27aaba124fca55ef4fac8661fb76aff0aff2f387a8163ba9e37b"
+  "a2325db5eeb240cf6d79193175a49697ba21e0eebfa9e29ecc6e2a3683d1f0f0"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -172,7 +173,8 @@ for (name in c(
   "metadata_identity_field_columns", "audit_metadata_field_bijections",
   "project_metadata_title_prefix",
   "audit_metadata_title_prefix_bijection", "build_sample_mapping",
-  "profile_matrix", "log2_metadata_pattern",
+  "derive_validated_gsm_mapping_fact", "derive_matrix_integrity_fact",
+  "validate_matrix_integrity_fact", "log2_metadata_pattern",
   "explicit_log_transformation_pattern", "classify_expression_scale",
   "rank_supplementary_files", "bind_supplementary_candidate_evidence",
   "build_ncbi_rnaseq_data_from_local_files"
@@ -185,6 +187,17 @@ selection_api$is_geo_expression_object <- function(x) {
 selection_api$geo_platform_id <- function(x) x$payload$platform_id
 selection_api$extract_geo_payload <- function(x) x$payload
 selection_api$log_message <- function(...) invisible(NULL)
+selection_classify_expression_scale <- selection_api$classify_expression_scale
+selection_api$classify_expression_scale <- function(expr, ...) {
+  bundle <- stage2_5_test_integrity_bundle(
+    selection_api, expr, "TEST-engineering-scale"
+  )
+  selection_classify_expression_scale(
+    bundle$matrix, ...,
+    integrity_fact = bundle$integrity_fact,
+    validated_mapping_fact = bundle$mapping_fact
+  )
+}
 
 sha256_path <- function(path) {
   backend <- if (nzchar(Sys.which("sha256sum"))) {

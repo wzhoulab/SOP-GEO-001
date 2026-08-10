@@ -46,6 +46,7 @@ runtime_additions <- c(
   "04_scripts/R/machine_records.R",
   "04_scripts/R/machine_records_io.R",
   "04_scripts/R/scientific_gsm_mapping.R",
+  "04_scripts/R/scientific_matrix_integrity.R",
   "04_scripts/R/scientific_population_units.R",
   "04_scripts/R/terminal_contract.R",
   "04_scripts/software_tree_manifest.tsv"
@@ -212,7 +213,11 @@ normalize_session_info <- function(path) {
   expect(all(grepl("^[A-Za-z0-9.]+_[^[:space:]]+$", namespaces)),
          "sessionInfo namespace token is malformed: ", path)
   network_only <- grepl("^(curl|httr2|httr|rvest|selectr)_", namespaces)
-  list(prefix = prefix, namespaces = sort(namespaces[!network_only]))
+  integrity_digest_only <- grepl("^(openssl|askpass)_", namespaces)
+  list(
+    prefix = prefix,
+    namespaces = sort(namespaces[!network_only & !integrity_digest_only])
+  )
 }
 
 compare_session_info <- function(baseline_path, candidate_path) {
@@ -241,6 +246,7 @@ verify_composite_identity <- function(project_root) {
                      "R/machine_records.R",
                      "R/machine_records_io.R",
                      "R/scientific_gsm_mapping.R",
+                     "R/scientific_matrix_integrity.R",
                      "R/scientific_population_units.R",
                      "R/terminal_contract.R",
                      "SOP_GEO_001_v0.8.1.R"

@@ -352,7 +352,7 @@ CURRENT_RUNTIME_ARTIFACTS <- c(
   "R/terminal_contract.R", "R/machine_records.R",
   "R/machine_records_io.R", "R/canonical_gsm_identity.R",
   "R/scientific_population_units.R", "R/scientific_gsm_mapping.R",
-  "R/cli_contract.R"
+  "R/cli_contract.R", "R/scientific_matrix_integrity.R"
 )
 
 software_sha256_file <- function(path) {
@@ -539,6 +539,25 @@ for (module_relative_path in c(
   )
 }
 rm(module_relative_path)
+
+matrix_integrity_module_environment <- new.env(parent = environment())
+sys.source(
+  file.path(
+    SOFTWARE_RUNTIME_ROOT, "R/scientific_matrix_integrity.R"
+  ),
+  envir = matrix_integrity_module_environment
+)
+derive_matrix_integrity_fact <- get(
+  "derive_matrix_integrity_fact",
+  envir = matrix_integrity_module_environment,
+  inherits = FALSE
+)
+validate_matrix_integrity_fact <- get(
+  "validate_matrix_integrity_fact",
+  envir = matrix_integrity_module_environment,
+  inherits = FALSE
+)
+rm(matrix_integrity_module_environment)
 
 doctor_find_latest_failed_run <- function(
     failed_root = file.path(
@@ -3126,6 +3145,8 @@ make_route_result <- function(outcome, status, detail = "", selected = FALSE,
                               validated_scale_id = NA_character_,
                               multi_unit_payload = NULL,
                               mapping_fact = NULL,
+                              parsed_candidate = NULL,
+                              integrity_fact = NULL,
                               identity_projection_mapping = data.frame(),
                               identity_projection_candidates = data.frame(),
                               identity_equivalent_alternatives = data.frame()) {
@@ -3142,6 +3163,8 @@ make_route_result <- function(outcome, status, detail = "", selected = FALSE,
     validated_scale_id = validated_scale_id,
     multi_unit_payload = multi_unit_payload,
     mapping_fact = mapping_fact,
+    parsed_candidate = parsed_candidate,
+    integrity_fact = integrity_fact,
     identity_projection_mapping = identity_projection_mapping,
     identity_projection_candidates = identity_projection_candidates,
     identity_equivalent_alternatives = identity_equivalent_alternatives
@@ -7016,28 +7039,82 @@ build_ncbi_rnaseq_data_from_local_files <- function(
 #   conflicting, scale confidence remains low, count values are incompatible,
 #   or required GSM evidence is incomplete.
 # ----------------------------------------------------------------------------
-profile_matrix <- function(expr) {
-  expr <- as.matrix(expr)
-  suppressWarnings(storage.mode(expr) <- "numeric")
-  finite <- as.numeric(expr[is.finite(expr)])
-  if (!length(finite)) stop("Expression matrix has no finite numeric values.")
+adapt_matrix_integrity_candidate <- function(
+    expr, source_identity, source_table_schema, physical_headers,
+    feature_column = NA_character_, excluded_columns = character(),
+    expression_column_indices, parser_evidence) {
   list(
-    n_features = nrow(expr),
-    n_samples = ncol(expr),
-    minimum = min(finite),
-    q01 = unname(stats::quantile(finite, 0.01)),
-    median = stats::median(finite),
-    q99 = unname(stats::quantile(finite, 0.99)),
-    maximum = max(finite),
-    missing_fraction = mean(is.na(expr)),
-    zero_fraction = mean(expr == 0, na.rm = TRUE),
-    negative_fraction = mean(expr < 0, na.rm = TRUE),
-    integer_fraction = mean(abs(finite - round(finite)) < 1e-8)
+    schema_id = "SOP_GEO_PARSED_CANDIDATE_V1",
+    source_identity = source_identity,
+    source_table_schema = source_table_schema,
+    physical_headers = physical_headers,
+    feature_column = feature_column,
+    excluded_columns = excluded_columns,
+    expression_column_indices = as.integer(expression_column_indices),
+    expression_headers = colnames(expr),
+    feature_ids = if (is.null(rownames(expr))) {
+      paste0("feature_", seq_len(nrow(expr)))
+    } else {
+      rownames(expr)
+    },
+    matrix = expr,
+    parser_evidence = parser_evidence
+  )
+}
+
+derive_geo_object_integrity_bundle <- function(expression_object) {
+  if (is.null(expression_object)) {
+    return(list(mapping_fact = NULL, integrity_fact = NULL))
+  }
+  payload <- extract_geo_payload(expression_object)
+  mapping_fact <- derive_validated_gsm_mapping_fact(
+    colnames(payload$expr), payload$metadata,
+    variant = "PR-01", final_strict = TRUE
+  )
+  if (!nrow(payload$expr) || !ncol(payload$expr)) {
+    return(list(
+      mapping_fact = mapping_fact,
+      parsed_candidate = NULL,
+      integrity_fact = NULL
+    ))
+  }
+  parsed_candidate <- adapt_matrix_integrity_candidate(
+    payload$expr,
+    source_identity = list(
+      route = "PR-01", source = "series_matrix",
+      platform_id = payload$platform_id,
+      object_type = payload$object_type,
+      assay_name = payload$assay_name
+    ),
+    source_table_schema = list(
+      adapter = "PR-01-assay",
+      expression_discovery = "not_rerun",
+      physical_header_source = "assay_colnames"
+    ),
+    physical_headers = colnames(payload$expr),
+    expression_column_indices = seq_len(ncol(payload$expr)),
+    parser_evidence = list(
+      adapter = "PR-01-assay",
+      source_row_order = seq_len(nrow(payload$expr)),
+      coercion = "accepted_assay_matrix_unchanged",
+      all_nonfinite_filtering = "not_rerun",
+      feature_relabeling = "not_rerun",
+      expression_column_discovery = "not_rerun"
+    )
+  )
+  list(
+    mapping_fact = mapping_fact,
+    parsed_candidate = parsed_candidate,
+    integrity_fact = derive_matrix_integrity_fact(
+      parsed_candidate, mapping_fact, "PR-01"
+    )
   )
 }
 
 classify_study <- function(expression_object = NULL, supplementary_names = character(),
-                           ncbi_counts_available = FALSE) {
+                           ncbi_counts_available = FALSE,
+                           integrity_fact = NULL,
+                           validated_mapping_fact = NULL) {
   platform_text <- ""
   processing_text <- ""
   processing_entries <- character()
@@ -7139,7 +7216,18 @@ classify_study <- function(expression_object = NULL, supplementary_names = chara
         series_assay_metadata_text
       }
     )
-    if (nrow(payload$expr) && ncol(payload$expr)) matrix_profile <- profile_matrix(payload$expr)
+    if (nrow(payload$expr) && ncol(payload$expr)) {
+      integrity_validation <- validate_matrix_integrity_fact(
+        integrity_fact, validated_mapping_fact
+      )
+      if (!isTRUE(integrity_validation$valid)) {
+        stop("Technology classification requires a valid matrix integrity fact.")
+      }
+      if (!identical(integrity_fact$matrix, payload$expr)) {
+        stop("Technology classification received a stale matrix integrity fact.")
+      }
+      matrix_profile <- integrity_fact$numeric_profile
+    }
   }
 
   platform_lower <- tolower(platform_text)
@@ -7458,18 +7546,27 @@ explicit_log_transformation_pattern <- paste0(
 classify_expression_scale <- function(
     expr, context_text = "", authoritative_text = "",
     source_type = "", technology = "unknown",
-    candidate_specific_authoritative = FALSE) {
-  p <- profile_matrix(expr)
-  expr_numeric <- as.matrix(expr)
-  suppressWarnings(storage.mode(expr_numeric) <- "numeric")
+    candidate_specific_authoritative = FALSE,
+    integrity_fact = NULL, validated_mapping_fact = NULL) {
+  integrity_validation <- validate_matrix_integrity_fact(
+    integrity_fact, validated_mapping_fact
+  )
+  if (!isTRUE(integrity_validation$valid) ||
+      !identical(integrity_fact$matrix, expr)) {
+    stop("Scale classification requires a valid exact matrix integrity fact.")
+  }
+  p <- integrity_fact$numeric_profile
   context <- tolower(context_text)
   authoritative <- tolower(authoritative_text)
   source_type <- tolower(source_type)
   evidence <- character()
   count_shape <- p$integer_fraction >= 0.999 && p$negative_fraction == 0
   nonnegative <- p$negative_fraction == 0
-  complete_finite_nonnegative <- all(is.finite(expr_numeric)) &&
-    p$missing_fraction == 0 && nonnegative
+  complete_finite_nonnegative <-
+    identical(
+      integrity_fact$structural_evidence$finite_count,
+      length(integrity_fact$matrix)
+    ) && p$missing_fraction == 0 && nonnegative
   processed_log_shape <- p$q99 <= 50 && p$maximum <= 100
   microarray_linear_shape <- nonnegative && p$q99 > 100 && p$maximum > 1000
   mas5_pattern <- paste0(
@@ -7626,8 +7723,16 @@ classify_expression_scale <- function(
 
 assess_quantile_linear_microarray <- function(
     expr, authoritative_text = "", gsm_value_consensus = "",
-    source_type = "", technology = "unknown") {
-  p <- profile_matrix(expr)
+    source_type = "", technology = "unknown",
+    integrity_fact = NULL, validated_mapping_fact = NULL) {
+  integrity_validation <- validate_matrix_integrity_fact(
+    integrity_fact, validated_mapping_fact
+  )
+  if (!isTRUE(integrity_validation$valid) ||
+      !identical(integrity_fact$matrix, expr)) {
+    stop("Quantile assessment requires a valid exact matrix integrity fact.")
+  }
+  p <- integrity_fact$numeric_profile
   authoritative <- tolower(authoritative_text %||% "")
   gsm_consensus <- tolower(gsm_value_consensus %||% "")
   source_type <- tolower(source_type %||% "")
@@ -7950,11 +8055,17 @@ preliminary_geo_object <- if (length(valid_geo_object_indices) == 1L) {
 } else {
   NULL
 }
+initial_integrity_bundle <- tryCatch(
+  derive_geo_object_integrity_bundle(preliminary_geo_object),
+  error = function(e) NULL
+)
 initial_study_class <- tryCatch(
   classify_study(
     preliminary_geo_object,
     supplementary_names = character(),
-    ncbi_counts_available = FALSE
+    ncbi_counts_available = FALSE,
+    integrity_fact = initial_integrity_bundle$integrity_fact,
+    validated_mapping_fact = initial_integrity_bundle$mapping_fact
   ),
   error = function(e) NULL
 )
@@ -8079,7 +8190,9 @@ preliminary_study_class <- if (isTRUE(skip_rnaseq_discovery)) {
     classify_study(
       preliminary_geo_object,
       supp_names,
-      ncbi_counts_available = FALSE
+      ncbi_counts_available = FALSE,
+      integrity_fact = initial_integrity_bundle$integrity_fact,
+      validated_mapping_fact = initial_integrity_bundle$mapping_fact
     ),
     error = function(e) NULL
   )
@@ -8464,10 +8577,15 @@ primary_geo_object <- choose_geo_object(
   gse_list, ncbi_probe$available,
   authoritative_metadata_platforms = stage1_preclassified_metadata_platforms
 )
+study_integrity_bundle <- derive_geo_object_integrity_bundle(
+  primary_geo_object
+)
 study_class <- classify_study(
   primary_geo_object,
   supp_names,
-  ncbi_counts_available = ncbi_probe$available
+  ncbi_counts_available = ncbi_probe$available,
+  integrity_fact = study_integrity_bundle$integrity_fact,
+  validated_mapping_fact = study_integrity_bundle$mapping_fact
 )
 log_message("INFO", "Technology classification: ", study_class$technology,
             " (confidence: ", study_class$confidence, ")")
@@ -9069,7 +9187,12 @@ identify_expression_columns <- function(
         stop("Multiple expression columns map to the same GEO metadata row.")
       }
       if (isTRUE(return_mapping_fact)) {
-        return(list(indices = mapped_idx, mapping = mapping))
+        return(list(
+          indices = mapped_idx,
+          mapping = mapping,
+          numeric_fraction = numeric_fraction,
+          available_indices = available_idx
+        ))
       }
       return(mapped_idx)
     }
@@ -9169,6 +9292,9 @@ parse_expression_table <- function(
   }
 
   expr <- as.matrix(df[, expr_cols, drop = FALSE])
+  expression_source_types <- vapply(
+    df[, expr_cols, drop = FALSE], typeof, character(1)
+  )
   suppressWarnings(storage.mode(expr) <- "numeric")
   keep <- rowSums(is.finite(expr)) > 0
   expr <- expr[keep, , drop = FALSE]
@@ -9186,9 +9312,54 @@ parse_expression_table <- function(
   annotation$ensembl_gene_id <- ifelse(is_ensembl_gene(feature_id),
                                        strip_ensembl_version(feature_id), NA_character_)
 
+  parsed_candidate <- list(
+    schema_id = "SOP_GEO_PARSED_CANDIDATE_V1",
+    source_identity = list(
+      path = as.character(path)[[1L]],
+      inventory_provenance = attr(
+        path, "inventory_provenance", exact = TRUE
+      )
+    ),
+    source_table_schema = list(
+      adapter = "PR-03-tabular-parser",
+      n_source_rows = nrow(df),
+      n_source_columns = ncol(df),
+      source_column_types = vapply(df, typeof, character(1))
+    ),
+    physical_headers = colnames(df),
+    feature_column = id_col,
+    excluded_columns = excluded_columns,
+    expression_column_indices = as.integer(expr_cols),
+    expression_headers = colnames(expr),
+    feature_ids = rownames(expr),
+    matrix = expr,
+    parser_evidence = list(
+      expression_numeric_fraction = if (is.list(expression_selection)) {
+        expression_selection$numeric_fraction
+      } else {
+        NULL
+      },
+      available_column_indices = if (is.list(expression_selection)) {
+        expression_selection$available_indices
+      } else {
+        setdiff(seq_len(ncol(df)), match(excluded_columns, colnames(df)))
+      },
+      selected_expression_column_indices = as.integer(expr_cols),
+      selected_expression_headers = colnames(expr),
+      expression_source_types = expression_source_types,
+      coercion_target_storage_mode = storage.mode(expr),
+      source_row_order = seq_len(nrow(df)),
+      retained_source_rows = which(keep),
+      dropped_all_nonfinite_rows = which(!keep),
+      feature_ids_before_relabeling = feature_id,
+      feature_ids_after_relabeling = rownames(expr),
+      feature_relabeling = "make.unique"
+    )
+  )
+
   list(expr = expr, annotation = annotation, source_table = df,
        id_column = id_col, symbol_column = symbol_col,
-       mapping_fact = mapping_fact)
+       mapping_fact = mapping_fact, parsed_candidate = parsed_candidate)
 }
 
 download_supplementary_file <- function(file_name) {
@@ -9284,13 +9455,30 @@ validate_supplementary_candidate <- function(
   }
 
   expr_candidate <- parsed$expr
+  mapping_fact <- parsed$mapping_fact
+  if (is.null(mapping_fact)) {
+    mapping_fact <- derive_validated_gsm_mapping_fact(
+      colnames(expr_candidate), metadata, variant = "PR-03-candidate",
+      validated_scale_id = independent_scale_id,
+      source_scale_ids = independent_scale_id
+    )
+  }
+  fact_validation <- validate_validated_gsm_mapping_fact(mapping_fact)
+  if (!isTRUE(fact_validation$valid)) {
+    stop("Supplementary candidate received a malformed mapping fact.")
+  }
+  integrity_fact <- derive_matrix_integrity_fact(
+    parsed$parsed_candidate, mapping_fact, "PR-03-candidate"
+  )
   scale <- classify_expression_scale(
     expr_candidate,
     context_text = paste(file_name, colnames(expr_candidate), collapse = " "),
     authoritative_text = authoritative_text,
     source_type = "supplementary_candidate",
     technology = "rnaseq",
-    candidate_specific_authoritative = candidate_specific_authoritative
+    candidate_specific_authoritative = candidate_specific_authoritative,
+    integrity_fact = integrity_fact,
+    validated_mapping_fact = mapping_fact
   )
   validated_scale_id <- if (identical(scale$confidence, "high")) {
     tryCatch(
@@ -9299,18 +9487,6 @@ validate_supplementary_candidate <- function(
     )
   } else {
     NA_character_
-  }
-  mapping_fact <- parsed$mapping_fact
-  if (is.null(mapping_fact)) {
-    mapping_fact <- derive_validated_gsm_mapping_fact(
-      colnames(expr_candidate), metadata, variant = "PR-03-candidate",
-      validated_scale_id = validated_scale_id,
-      source_scale_ids = validated_scale_id
-    )
-  }
-  fact_validation <- validate_validated_gsm_mapping_fact(mapping_fact)
-  if (!isTRUE(fact_validation$valid)) {
-    stop("Supplementary candidate received a malformed mapping fact.")
   }
   mapping <- mapping_fact$mapping
   metadata_mapping_status <- attr(
@@ -9345,13 +9521,22 @@ validate_supplementary_candidate <- function(
   bijection <- mapping_fact$validation
 
   reasons <- character()
-  if (nrow(expr_candidate) < 10L) reasons <- c(reasons, "fewer than 10 expression features")
-  if (ncol(expr_candidate) < 2L) reasons <- c(reasons, "fewer than two sample columns")
-  if (any(!is.finite(expr_candidate))) reasons <- c(reasons, "non-finite or missing expression values")
+  if (integrity_fact$dimensions[["n_features"]] < 10L) {
+    reasons <- c(reasons, "fewer than 10 expression features")
+  }
+  if (integrity_fact$dimensions[["n_samples"]] < 2L) {
+    reasons <- c(reasons, "fewer than two sample columns")
+  }
+  if (!identical(
+    integrity_fact$structural_evidence$finite_count,
+    length(integrity_fact$matrix)
+  )) {
+    reasons <- c(reasons, "non-finite or missing expression values")
+  }
   if (!isTRUE(bijection$valid)) reasons <- c(reasons, bijection$reasons)
   if (scale$confidence == "low") reasons <- c(reasons, "expression scale has low confidence")
   if (scale$type %in% c("rnaseq_tpm", "rnaseq_fpkm_rpkm", "rnaseq_cpm") &&
-      any(expr_candidate < 0)) {
+      integrity_fact$numeric_profile$negative_fraction > 0) {
     reasons <- c(reasons, "negative values conflict with the declared abundance scale")
   }
 
@@ -9361,6 +9546,7 @@ validate_supplementary_candidate <- function(
     parsed = if (is_valid) parsed else NULL,
     mapping = mapping,
     mapping_fact = mapping_fact,
+    integrity_fact = integrity_fact,
     scale = scale,
     validated_scale_id = validated_scale_id,
     identity_projection_mapping = identity_projection_mapping,
@@ -9485,7 +9671,10 @@ if (study_class$technology == "microarray") {
     expr = payload$expr, sample_metadata = payload$metadata,
     feature_annotation = payload$annotation,
     platform_id = payload$platform_id, object_type = payload$object_type,
-    assay_name = payload$assay_name
+    assay_name = payload$assay_name,
+    mapping_fact = study_integrity_bundle$mapping_fact,
+    parsed_candidate = study_integrity_bundle$parsed_candidate,
+    integrity_fact = study_integrity_bundle$integrity_fact
   )
   screening_decisions <- build_series_matrix_screening_source_decisions(
     attr(
@@ -9808,6 +9997,7 @@ if (study_class$technology == "microarray") {
   accept_ncbi_route <- function(gate_result) {
     ncbi_payload <- gate_result$ncbi_payload
     eligible_columns <- expected_gsm$canonical
+    ncbi_physical_headers <- colnames(ncbi_payload$expr)
     payload_columns <- toupper(trimws(colnames(ncbi_payload$expr)))
     eligible_positions <- match(eligible_columns, payload_columns)
     if (anyNA(eligible_positions) || anyDuplicated(eligible_positions)) {
@@ -9853,20 +10043,52 @@ if (study_class$technology == "microarray") {
       final_strict = TRUE
     )
     ncbi_bijection <- ncbi_mapping_fact$validation
+    ncbi_parsed_candidate <- adapt_matrix_integrity_candidate(
+      ncbi_payload$expr,
+      source_identity = list(
+        route = "PR-02", source = "ncbi_geo_uniform_counts",
+        object_type = ncbi_payload$object_type,
+        assay_name = ncbi_payload$assay_name
+      ),
+      source_table_schema = list(
+        adapter = "PR-02-projected-count-matrix",
+        expression_discovery = "eligible_positions_supplied",
+        physical_header_source = "count_matrix_colnames"
+      ),
+      physical_headers = ncbi_physical_headers,
+      expression_column_indices = eligible_positions,
+      parser_evidence = list(
+        adapter = "PR-02-projected-count-matrix",
+        eligible_positions = eligible_positions,
+        eligible_headers = eligible_columns,
+        source_row_order = seq_len(nrow(ncbi_payload$expr)),
+        coercion = "accepted_count_matrix_unchanged",
+        all_nonfinite_filtering = "not_rerun",
+        feature_relabeling = "not_rerun"
+      )
+    )
+    ncbi_integrity_fact <- derive_matrix_integrity_fact(
+      ncbi_parsed_candidate, ncbi_mapping_fact, "PR-02"
+    )
     ncbi_scale <- classify_expression_scale(
       ncbi_payload$expr,
       authoritative_text = "NCBI raw counts generated with featureCounts",
       source_type = "ncbi_geo_uniform_counts",
-      technology = "rnaseq"
+      technology = "rnaseq",
+      integrity_fact = ncbi_integrity_fact,
+      validated_mapping_fact = ncbi_mapping_fact
     )
     ncbi_reasons <- character()
-    if (nrow(ncbi_payload$expr) < 10L) {
+    if (ncbi_integrity_fact$dimensions[["n_features"]] < 10L) {
       ncbi_reasons <- c(ncbi_reasons, "fewer than 10 features")
     }
-    if (ncol(ncbi_payload$expr) < 2L) {
+    if (ncbi_integrity_fact$dimensions[["n_samples"]] < 2L) {
       ncbi_reasons <- c(ncbi_reasons, "fewer than two samples")
     }
-    if (any(!is.finite(ncbi_payload$expr))) {
+    if (!identical(
+      ncbi_integrity_fact$structural_evidence$finite_count,
+      length(ncbi_integrity_fact$matrix)
+    )) {
       ncbi_reasons <- c(ncbi_reasons, "non-finite count values")
     }
     if (ncbi_scale$type != "rnaseq_raw_counts" ||
@@ -9944,7 +10166,9 @@ if (study_class$technology == "microarray") {
       ncbi_payload = ncbi_payload,
       coverage_audits = gate_result$coverage_audits,
       study_class = accepted_study_class,
-      mapping_fact = ncbi_mapping_fact
+      mapping_fact = ncbi_mapping_fact,
+      parsed_candidate = ncbi_parsed_candidate,
+      integrity_fact = ncbi_integrity_fact
     )
   }
 
@@ -10264,6 +10488,8 @@ if (study_class$technology == "microarray") {
         scale_candidate_specific = TRUE,
         validated_scale_id = unique(unit_scale_ids)[[1L]],
         mapping_fact = selected_units[[1L]]$mapping_fact,
+        parsed_candidate = selected_units[[1L]]$parsed$parsed_candidate,
+        integrity_fact = selected_units[[1L]]$integrity_fact,
         multi_unit_payload = Map(
           function(unit, metadata, result, source_name) {
             c(unit, list(
@@ -10500,6 +10726,8 @@ if (study_class$technology == "microarray") {
         validated_scale_id =
           candidate_results[[candidate]]$validated_scale_id,
         mapping_fact = candidate_results[[candidate]]$mapping_fact,
+        parsed_candidate = parsed$parsed_candidate,
+        integrity_fact = candidate_results[[candidate]]$integrity_fact,
         identity_projection_mapping =
           candidate_results[[candidate]]$identity_projection_mapping,
         identity_projection_candidates =
@@ -10630,6 +10858,8 @@ selected_scale_candidate_specific <-
   isTRUE(route_result$scale_candidate_specific)
 selected_validated_scale_id <-
   route_result$validated_scale_id %||% NA_character_
+selected_parsed_candidate <- route_result$parsed_candidate
+matrix_integrity_fact <- route_result$integrity_fact
 selected_identity_projection_mapping <-
   route_result$identity_projection_mapping %||% data.frame()
 selected_identity_projection_candidates <-
@@ -10725,6 +10955,13 @@ mapping_fact_validation <- validate_validated_gsm_mapping_fact(
 )
 if (!isTRUE(mapping_fact_validation$valid)) {
   stop("Final orchestration received a malformed validated GSM mapping fact.")
+}
+matrix_integrity_validation <- validate_matrix_integrity_fact(
+  matrix_integrity_fact, sample_mapping_fact
+)
+if (!isTRUE(matrix_integrity_validation$valid) ||
+    !identical(matrix_integrity_fact$matrix, expr)) {
+  stop("Final orchestration received a stale matrix integrity fact.")
 }
 sample_mapping <- sample_mapping_fact$mapping
 if (!identical(
@@ -12454,7 +12691,9 @@ scale_class <- classify_expression_scale(
   authoritative_text = authoritative_scale_text,
   source_type = selected_source,
   technology = study_class$technology,
-  candidate_specific_authoritative = selected_scale_candidate_specific
+  candidate_specific_authoritative = selected_scale_candidate_specific,
+  integrity_fact = matrix_integrity_fact,
+  validated_mapping_fact = sample_mapping_fact
 )
 sample_description_log2_consensus <-
   extract_complete_log2_description_consensus(sample_metadata_out)
@@ -12470,7 +12709,9 @@ if (nrow(sample_description_log2_consensus)) {
     authoritative_text = authoritative_scale_text,
     source_type = selected_source,
     technology = study_class$technology,
-    candidate_specific_authoritative = selected_scale_candidate_specific
+    candidate_specific_authoritative = selected_scale_candidate_specific,
+    integrity_fact = matrix_integrity_fact,
+    validated_mapping_fact = sample_mapping_fact
   )
   sample_description_helped <-
     scale_class$type == "processed_log_like" &&
@@ -12545,7 +12786,9 @@ if (isTRUE(gsm_fallback_needed)) {
           collapse = " "
         ),
         source_type = selected_source,
-        technology = study_class$technology
+        technology = study_class$technology,
+        integrity_fact = matrix_integrity_fact,
+        validated_mapping_fact = sample_mapping_fact
       )
       if (scale_with_gsm_evidence$type == "processed_log_like" &&
           scale_with_gsm_evidence$confidence == "high") {
@@ -12571,7 +12814,9 @@ if (isTRUE(gsm_fallback_needed)) {
         authoritative_text = authoritative_scale_text,
         gsm_value_consensus = gsm_value_description_consensus,
         source_type = selected_source,
-        technology = study_class$technology
+        technology = study_class$technology,
+        integrity_fact = matrix_integrity_fact,
+        validated_mapping_fact = sample_mapping_fact
       )
       quantile_linear_assessment_status <-
         quantile_linear_assessment$status
@@ -13543,8 +13788,19 @@ build_applicable_limitations <- function(
   )
 }
 
-validate_expression_output <- function(expr_matrix, output_sample_names) {
+validate_expression_output <- function(
+    expr_matrix, output_sample_names,
+    integrity_fact = NULL, validated_mapping_fact = NULL) {
   expr_matrix <- as.matrix(expr_matrix)
+  if (!is.null(integrity_fact) || !is.null(validated_mapping_fact)) {
+    integrity_validation <- validate_matrix_integrity_fact(
+      integrity_fact, validated_mapping_fact
+    )
+    if (!isTRUE(integrity_validation$valid) ||
+        !identical(integrity_fact$matrix, expr_matrix)) {
+      stop("Expression output received a stale matrix integrity fact.")
+    }
+  }
   if (length(output_sample_names) != ncol(expr_matrix)) {
     stop("Output sample-label count does not match expression-matrix columns.")
   }
@@ -13560,9 +13816,13 @@ validate_expression_output <- function(expr_matrix, output_sample_names) {
   invisible(expr_matrix)
 }
 
-write_feature_expression <- function(expr_matrix, path,
-                                     output_sample_names) {
-  validate_expression_output(expr_matrix, output_sample_names)
+write_feature_expression <- function(
+    expr_matrix, path, output_sample_names,
+    integrity_fact = NULL, validated_mapping_fact = NULL) {
+  validate_expression_output(
+    expr_matrix, output_sample_names,
+    integrity_fact, validated_mapping_fact
+  )
   expr_out <- expr_matrix
   colnames(expr_out) <- output_sample_names
   out <- data.frame(row_identifier = rownames(expr_out), expr_out,
@@ -13664,7 +13924,10 @@ if (length(stage1_multi_unit_payload) > 1L) {
     unit_annotation_path <- file.path(unit_root, "feature_annotation.tsv")
     unit_provenance_path <- file.path(unit_root, "provenance.tsv")
     unit_gene_path <- file.path(unit_root, "gene_level_matrix.tsv")
-    write_feature_expression(unit_expr, unit_feature_path, unit_gsm)
+    write_feature_expression(
+      unit_expr, unit_feature_path, unit_gsm,
+      result$integrity_fact, unit_mapping_fact
+    )
     unit_metadata_out <- payload$metadata[
       unit_mapping$metadata_row, , drop = FALSE
     ]
@@ -13954,7 +14217,8 @@ expression_source_path <- file.path(
   project_dir, primary_output_paths[["Expression as downloaded"]]
 )
 write_feature_expression(
-  expr, expression_source_path, output_expression_columns
+  expr, expression_source_path, output_expression_columns,
+  matrix_integrity_fact, sample_mapping_fact
 )
 
 if (isTRUE(gene_level_generated)) {
@@ -14293,7 +14557,10 @@ stage1_identity_role <- tempfile(paste0(gse_id, "_identity_"), fileext = ".tsv")
 on.exit(unlink(
   c(stage1_feature_role, stage1_gene_role, stage1_identity_role), force = TRUE
 ), add = TRUE)
-write_feature_expression(expr, stage1_feature_role, stage1_mapping_gsm)
+write_feature_expression(
+  expr, stage1_feature_role, stage1_mapping_gsm,
+  matrix_integrity_fact, sample_mapping_fact
+)
 if (isTRUE(gene_level_generated)) {
   write_gene_expression(
     collapsed$expr, collapsed$annotation, stage1_gene_role, stage1_mapping_gsm
