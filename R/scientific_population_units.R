@@ -4,17 +4,16 @@
 # Scientific bindings are migrated in the ordered slices that follow.
 
 make_gsm_occurrences <- function(values, source, stage = source) {
-  values <- as.character(values)
-  canonical <- rep(NA_character_, length(values))
-  parseable <- !is.na(values) & grepl("^GSM[0-9]+$", values)
-  canonical[parseable] <- values[parseable]
+  parsed <- stage1_parse_canonical_gsm(values)
+  canonical <- rep(NA_character_, length(parsed$canonical))
+  canonical[parsed$valid] <- parsed$canonical[parsed$valid]
   data.frame(
-    source = rep(as.character(source), length(values)),
-    stage = rep(as.character(stage), length(values)),
-    position = seq_along(values),
-    raw_value = values,
+    source = rep(as.character(source), length(parsed$raw)),
+    stage = rep(as.character(stage), length(parsed$raw)),
+    position = seq_along(parsed$raw),
+    raw_value = parsed$raw,
     canonical_gsm = canonical,
-    parse_status = ifelse(parseable, "parsed", "unparseable"),
+    parse_status = ifelse(parsed$valid, "parsed", "unparseable"),
     stringsAsFactors = FALSE
   )
 }
@@ -62,10 +61,11 @@ classify_series_soft_sample_assay_roster <- function(metadata, full_roster) {
     stop("Series SOFT assay-roster metadata requires one geo_accession field.")
   }
   gsm <- toupper(clean_value(metadata[[accession_fields[[1L]]]]))
+  parsed_gsm <- stage1_parse_canonical_gsm(gsm)
   full_order <- full_roster$occurrences$canonical_gsm
   full_order <- full_order[!is.na(full_order)]
   if (length(gsm) != length(full_order) || anyNA(gsm) ||
-      any(!grepl("^GSM[0-9]+$", gsm)) || anyDuplicated(gsm) ||
+      any(!parsed_gsm$valid) || anyDuplicated(gsm) ||
       !identical(gsm, full_order)) {
     stop(
       "Series SOFT assay-roster metadata does not exactly match the full roster."
@@ -521,18 +521,6 @@ stage1_sha256_text <- function(value) {
   writeBin(charToRaw(enc2utf8(value)), connection)
   close(connection)
   sha256_file_machine(path)
-}
-
-stage1_canonical_gsm <- function(values, field = "GSM roster") {
-  values <- toupper(trimws(as.character(values)))
-  if (!length(values) || anyNA(values) ||
-      any(!grepl("^GSM[0-9]+$", values))) {
-    stage1_stop_review(
-      "CANONICAL_GSM_IDENTITY_INVALID", field,
-      " must contain only canonical GSM accessions."
-    )
-  }
-  values
 }
 
 stage1_unit_identity <- function(gse_id, gsm_roster) {

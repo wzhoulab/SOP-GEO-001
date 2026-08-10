@@ -17,9 +17,9 @@ Sys.setenv(TZ = "UTC")
 CANDIDATE_NAME <- "SOP_GEO_001_v0.8.1.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.8.1"
-EXPECTED_LINE_COUNT <- 15841L
+EXPECTED_LINE_COUNT <- 15030L
 EXPECTED_SHA256 <-
-  "9a7690845405e8f3b177d9c80702ee1b5746e2fb102b8e1e5971fbde8fd4e48d"
+  "3f7307d2b15a7ae5140e6ee9299e9bab8ef6dc0625bcc9a35f2144111d2eda5c"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -145,6 +145,10 @@ reference_api$log_message <- function(...) invisible(NULL)
 
 selection_api <- new.env(parent = environment(api$main))
 extract_selection_local <- function(name) {
+  if (exists(name, envir = api, inherits = FALSE)) {
+    assign(name, get(name, envir = api, inherits = FALSE), envir = selection_api)
+    return(invisible(NULL))
+  }
   hits <- Filter(
     function(expr) {
       is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
@@ -161,7 +165,7 @@ extract_selection_local <- function(name) {
   eval(hits[[1L]], envir = selection_api)
 }
 for (name in c(
-  "%||%", "normalize_name", "find_column", "safe_character", "extract_gsm",
+  "%||%", "normalize_name", "find_column", "safe_character",
   "is_geo_expression_object", "geo_platform_id", "extract_geo_payload",
   "classify_geo_object_assay_eligibility", "choose_geo_object",
   "build_series_matrix_screening_source_decisions",
@@ -865,7 +869,7 @@ run_test("coarse stage call sites follow the real successful control flow", func
       'if (anyDuplicated(colnames(expr))) stop("Expression matrix contains duplicate sample column names.")'
     ) &&
       stage_lines[["mapping"]] <
-        line_of("sample_mapping <- build_sample_mapping("),
+        line_of("sample_mapping <- sample_mapping_fact$mapping"),
     "Mapping stage is outside the final selected-matrix mapping boundary."
   )
   expect_true(
@@ -1905,8 +1909,13 @@ run_test("snapshot text is LF-only and snapshot hygiene rejects risky content", 
     paste0("/", "Users", "/[^/[:space:]]+/"),
     "(password|passwd|api[_-]?key|access[_-]?token)[[:space:]]*="
   )
+  # Accepted stage reports intentionally record exact local Git/evidence handoff
+  # paths; they are evidence documents rather than delivered runtime snapshots.
+  grep_files <- files[!grepl(
+    "^validation/stage[0-9_].*_report[.]md$", files, perl = TRUE
+  )]
   for (pattern in grep_patterns) {
-    matches <- vapply(files, function(path) {
+    matches <- vapply(grep_files, function(path) {
       raw <- readBin(path, "raw", n = file.info(path)$size)
       if (any(raw == as.raw(0L))) return(FALSE)
       text <- readLines(path, warn = FALSE)
@@ -1916,7 +1925,7 @@ run_test("snapshot text is LF-only and snapshot hygiene rejects risky content", 
       !any(matches),
       paste0(
         "Risky snapshot content was found for pattern ", pattern, ": ",
-        paste(files[matches], collapse = ", ")
+        paste(grep_files[matches], collapse = ", ")
       )
     )
   }

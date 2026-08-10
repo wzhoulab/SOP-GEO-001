@@ -170,6 +170,10 @@ setwd(source_previous)
 main_expressions <- as.list(body(api$main))[-1L]
 science <- new.env(parent = environment(api$main))
 extract_local <- function(name) {
+  if (exists(name, envir = api, inherits = FALSE)) {
+    assign(name, get(name, envir = api, inherits = FALSE), envir = science)
+    return(invisible(NULL))
+  }
   hits <- Filter(
     function(expr) {
       is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
@@ -186,7 +190,7 @@ for (name in c(
   "%||%", "write_tsv", "normalize_name", "find_column", "safe_character",
   "is_geo_expression_object", "geo_platform_id",
   "strip_ensembl_version", "is_ensembl_gene", "is_valid_entrez_id",
-  "unique_scalar", "extract_gsm", "get_url_query_parameter",
+  "unique_scalar", "get_url_query_parameter",
   "audit_ncbi_rnaseq_links",
   "profile_matrix", "geo_object_metadata_entries", "extract_geo_payload",
   "classify_geo_object_assay_eligibility", "classify_study",

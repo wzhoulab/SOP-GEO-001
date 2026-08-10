@@ -169,14 +169,15 @@ run_test("A-04", "excluded constants remain outside immutable owner", function()
 run_test("A-05", "runtime manifest and verified load order are exact", function() {
   manifest <- read.delim("software_tree_manifest.tsv", sep = "\t", quote = "",
                          stringsAsFactors = FALSE, check.names = FALSE)
-  expected <- c("R/cli_contract.R", "R/machine_contract.R", "R/machine_records.R",
-                "R/machine_records_io.R", "R/scientific_population_units.R",
+  expected <- c("R/canonical_gsm_identity.R", "R/cli_contract.R", "R/machine_contract.R", "R/machine_records.R",
+                "R/machine_records_io.R", "R/scientific_gsm_mapping.R", "R/scientific_population_units.R",
                 "R/terminal_contract.R",
                 "SOP_GEO_001_v0.8.1.R")
   stage2_2_expect_identical(manifest$relative_posix_path, expected, "Runtime manifest set/order changed.")
   load_order <- c("R/machine_contract.R", "R/terminal_contract.R",
                   "R/machine_records.R", "R/machine_records_io.R",
-                  "R/scientific_population_units.R", "R/cli_contract.R")
+                  "R/canonical_gsm_identity.R", "R/scientific_population_units.R",
+                  "R/scientific_gsm_mapping.R", "R/cli_contract.R")
   positions <- vapply(load_order, function(path) regexpr(path, engine_blob, fixed = TRUE)[[1L]], integer(1))
   stage2_2_expect_true(all(positions > 0L) && identical(order(positions), seq_along(positions)),
                        "Verified module load order changed.")

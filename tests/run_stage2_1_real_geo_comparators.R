@@ -39,10 +39,12 @@ accessions <- c("GSE325374", "GSE164073", "GSE186775", "GSE188397")
 multi_accession <- "GSE188397"
 entry_path <- "04_scripts/SOP_GEO_001_v0.8.1.R"
 runtime_additions <- c(
+  "04_scripts/R/canonical_gsm_identity.R",
   "04_scripts/R/cli_contract.R",
   "04_scripts/R/machine_contract.R",
   "04_scripts/R/machine_records.R",
   "04_scripts/R/machine_records_io.R",
+  "04_scripts/R/scientific_gsm_mapping.R",
   "04_scripts/R/scientific_population_units.R",
   "04_scripts/R/terminal_contract.R",
   "04_scripts/software_tree_manifest.tsv"
@@ -141,10 +143,12 @@ verify_composite_identity <- function(project_root) {
          "software manifest contains duplicate paths: ", project_root)
   expect(identical(manifest$relative_posix_path,
                    c(
+                     "R/canonical_gsm_identity.R",
                      "R/cli_contract.R",
                      "R/machine_contract.R",
                      "R/machine_records.R",
                      "R/machine_records_io.R",
+                     "R/scientific_gsm_mapping.R",
                      "R/scientific_population_units.R",
                      "R/terminal_contract.R",
                      "SOP_GEO_001_v0.8.1.R"

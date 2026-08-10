@@ -350,7 +350,8 @@ SOFTWARE_TREE_ROLE_VALUES <- c(
 CURRENT_RUNTIME_ARTIFACTS <- c(
   "SOP_GEO_001_v0.8.1.R", "R/machine_contract.R",
   "R/terminal_contract.R", "R/machine_records.R",
-  "R/machine_records_io.R", "R/scientific_population_units.R",
+  "R/machine_records_io.R", "R/canonical_gsm_identity.R",
+  "R/scientific_population_units.R", "R/scientific_gsm_mapping.R",
   "R/cli_contract.R"
 )
 
@@ -529,7 +530,8 @@ SOFTWARE_TREE_MANIFEST <- SOFTWARE_RUNTIME$manifest
 SOFTWARE_TREE_IDENTITY <- SOFTWARE_RUNTIME$identity
 for (module_relative_path in c(
     "R/machine_contract.R", "R/terminal_contract.R", "R/machine_records.R",
-    "R/machine_records_io.R", "R/scientific_population_units.R",
+    "R/machine_records_io.R", "R/canonical_gsm_identity.R",
+    "R/scientific_population_units.R", "R/scientific_gsm_mapping.R",
     "R/cli_contract.R")) {
   sys.source(
     file.path(SOFTWARE_RUNTIME_ROOT, module_relative_path),
@@ -2210,8 +2212,9 @@ geo_supplementary_base_url <- function(accession) {
 
 geo_gsm_soft_url <- function(accession) {
   accession <- toupper(trimws(as.character(accession)))
+  parsed_accession <- stage1_parse_canonical_gsm(accession)
   if (length(accession) != 1L || is.na(accession) ||
-      !grepl("^GSM[0-9]+$", accession)) {
+      !parsed_accession$valid) {
     stop("GSM metadata accession must match ^GSM[0-9]+$.")
   }
   paste0(
@@ -2660,39 +2663,6 @@ read_series_soft_sample_metadata <- function(
   )
 }
 
-order_series_soft_metadata_for_count_columns <- function(
-    metadata, expected_roster, count_columns) {
-  metadata <- subset_series_soft_metadata_by_roster(
-    metadata, expected_roster
-  )
-  count_columns <- toupper(trimws(as.character(count_columns)))
-  if (!length(count_columns) || anyNA(count_columns) ||
-      any(!grepl("^GSM[0-9]+$", count_columns)) ||
-      anyDuplicated(count_columns)) {
-    stop("NCBI count columns do not contain unique canonical GSM accessions.")
-  }
-  expected <- expected_roster$occurrences$canonical_gsm
-  expected <- expected[!is.na(expected)]
-  if (!setequal(count_columns, expected) ||
-      length(count_columns) != length(expected)) {
-    stop("NCBI count columns do not exactly match the eligible expression roster.")
-  }
-  normalized <- gsub("[^a-z0-9]", "", tolower(colnames(metadata)))
-  accession_field <- which(normalized == "geoaccession")
-  accession <- toupper(trimws(as.character(metadata[[accession_field]])))
-  index <- match(count_columns, accession)
-  if (anyNA(index) || anyDuplicated(index)) {
-    stop("NCBI count columns do not map one-to-one to eligible metadata.")
-  }
-  out <- metadata[index, , drop = FALSE]
-  if (!identical(
-    toupper(trimws(as.character(out[[accession_field]]))), count_columns
-  )) {
-    stop("Eligible metadata ordering does not match NCBI count columns.")
-  }
-  rownames(out) <- count_columns
-  out
-}
 
 build_series_soft_assay_roster_report <- function(roster_result) {
   if (!is.list(roster_result) || !is.data.frame(roster_result$audit) ||
@@ -2984,7 +2954,9 @@ audit_mapped_expected_sample_coverage <- function(
     stop("Mapped coverage requires expression_column and geo_accession fields.")
   }
   canonical <- toupper(trimws(as.character(mapping$geo_accession)))
-  parseable <- !is.na(canonical) & grepl("^GSM[0-9]+$", canonical)
+  parsed_canonical <- stage1_parse_canonical_gsm(canonical)
+  parseable <- parsed_canonical$valid
+  canonical[parseable] <- parsed_canonical$canonical[parseable]
   canonical[!parseable] <- NA_character_
   occurrences <- data.frame(
     source = rep("mapped_supplementary_expression", nrow(mapping)),
@@ -3153,6 +3125,7 @@ make_route_result <- function(outcome, status, detail = "", selected = FALSE,
                               scale_candidate_specific = FALSE,
                               validated_scale_id = NA_character_,
                               multi_unit_payload = NULL,
+                              mapping_fact = NULL,
                               identity_projection_mapping = data.frame(),
                               identity_projection_candidates = data.frame(),
                               identity_equivalent_alternatives = data.frame()) {
@@ -3168,6 +3141,7 @@ make_route_result <- function(outcome, status, detail = "", selected = FALSE,
     scale_candidate_specific = isTRUE(scale_candidate_specific),
     validated_scale_id = validated_scale_id,
     multi_unit_payload = multi_unit_payload,
+    mapping_fact = mapping_fact,
     identity_projection_mapping = identity_projection_mapping,
     identity_projection_candidates = identity_projection_candidates,
     identity_equivalent_alternatives = identity_equivalent_alternatives
@@ -3527,387 +3501,12 @@ stage1_source_instance_identity <- function(file_sha256) {
   )
 }
 
-stage1_identity_normalize <- function(value, recipe) {
-  value <- trimws(as.character(value))
-  if (recipe %in% c("casefold", "whitespace_casefold", "title_prefix")) {
-    value <- tolower(value)
-  }
-  if (recipe %in% c("whitespace_casefold", "title_prefix")) {
-    value <- gsub("[[:space:]]+", " ", value, perl = TRUE)
-  }
-  if (identical(recipe, "title_prefix")) {
-    has_delimiter <- grepl(": ", value, fixed = TRUE)
-    value[has_delimiter] <- sub(": .*$", "", value[has_delimiter])
-  }
-  value
-}
 
-stage1_header_gsm_token <- function(header) {
-  matches <- gregexpr("GSM[0-9]+", toupper(as.character(header)), perl = TRUE)
-  lapply(seq_along(header), function(i) {
-    values <- regmatches(toupper(as.character(header)[[i]]), matches[i])[[1L]]
-    unique(values[values != ""])
-  })
-}
 
-stage1_affix_scale_token <- function(scale_id) {
-  scale_id <- tolower(trimws(as.character(scale_id)))
-  tokens <- c(
-    tpm = "TPM", cpm = "CPM", vst = "VST", rlog = "rlog",
-    fpkm = "FPKM", rpkm = "RPKM", raw_counts = "counts",
-    estimated_counts = "counts"
-  )
-  if (length(scale_id) != 1L || is.na(scale_id) || !scale_id %in% names(tokens)) {
-    return(NA_character_)
-  }
-  unname(tokens[[scale_id]])
-}
 
-stage1_identity_base_normalize <- function(value, casefold = TRUE) {
-  value <- trimws(as.character(value))
-  value <- gsub("[[:space:]]+", " ", value, perl = TRUE)
-  if (isTRUE(casefold)) value <- tolower(value)
-  value
-}
 
-stage1_common_boundary_prefixes <- function(values) {
-  display_values <- stage1_identity_base_normalize(values, casefold = FALSE)
-  normalized_values <- stage1_identity_base_normalize(values, casefold = TRUE)
-  if (!length(normalized_values) || anyNA(normalized_values) ||
-      any(!nzchar(normalized_values))) {
-    return(data.frame(
-      normalized_prefix = character(), literal_prefix = character(),
-      stringsAsFactors = FALSE
-    ))
-  }
-  maximum <- min(nchar(normalized_values, type = "chars"))
-  common_length <- 0L
-  if (maximum > 0L) {
-    for (position in seq_len(maximum)) {
-      pieces <- substr(normalized_values, 1L, position)
-      if (length(unique(pieces)) != 1L) break
-      common_length <- position
-    }
-  }
-  if (!common_length) {
-    return(data.frame(
-      normalized_prefix = character(), literal_prefix = character(),
-      stringsAsFactors = FALSE
-    ))
-  }
-  common <- substr(normalized_values[[1L]], 1L, common_length)
-  positions <- which(vapply(seq_len(nchar(common, type = "chars")), function(i) {
-    grepl("[-_:[:space:]]$", substr(common, 1L, i), perl = TRUE)
-  }, logical(1)))
-  if (!length(positions)) {
-    return(data.frame(
-      normalized_prefix = character(), literal_prefix = character(),
-      stringsAsFactors = FALSE
-    ))
-  }
-  data.frame(
-    normalized_prefix = vapply(
-      positions, function(i) substr(common, 1L, i), character(1)
-    ),
-    literal_prefix = vapply(
-      positions,
-      function(i) substr(display_values[[1L]], 1L, i), character(1)
-    ),
-    stringsAsFactors = FALSE
-  )
-}
 
-stage1_remove_terminal_scale_suffix <- function(values, scale_token) {
-  normalized <- stage1_identity_base_normalize(values, casefold = TRUE)
-  token <- stage1_identity_base_normalize(scale_token, casefold = TRUE)
-  suffix <- paste0(" ", token)
-  has_suffix <- endsWith(normalized, suffix)
-  normalized[has_suffix] <- substr(
-    normalized[has_suffix], 1L,
-    nchar(normalized[has_suffix], type = "chars") -
-      nchar(suffix, type = "chars")
-  )
-  stage1_identity_base_normalize(normalized, casefold = TRUE)
-}
 
-stage1_project_boundary_affixes <- function(headers, metadata_values,
-                                             scale_token, normalized_prefix) {
-  header_base <- stage1_identity_base_normalize(headers, casefold = TRUE)
-  metadata_base <- stage1_identity_base_normalize(
-    metadata_values, casefold = TRUE
-  )
-  header_suffix_projected <- stage1_remove_terminal_scale_suffix(
-    header_base, scale_token
-  )
-  remove_prefix_once <- function(values) {
-    present <- startsWith(values, normalized_prefix)
-    values[present] <- substr(
-      values[present], nchar(normalized_prefix, type = "chars") + 1L,
-      nchar(values[present], type = "chars")
-    )
-    stage1_identity_base_normalize(values, casefold = TRUE)
-  }
-  list(
-    header_base = header_base,
-    header_after_scale_suffix = header_suffix_projected,
-    header_projected = remove_prefix_once(header_suffix_projected),
-    metadata_base = metadata_base,
-    metadata_projected = remove_prefix_once(metadata_base)
-  )
-}
-
-stage1_map_sample_headers <- function(headers, metadata,
-                                      validated_scale_id = NA_character_,
-                                      source_scale_ids = validated_scale_id) {
-  headers <- as.character(headers)
-  if (!length(headers) || anyNA(headers) || !is.data.frame(metadata) ||
-      !nrow(metadata)) {
-    stage1_stop_review(
-      "CANONICAL_GSM_BIJECTION_UNRESOLVED", "Sample identity inputs are incomplete."
-    )
-  }
-  accession_fields <- which(
-    gsub("[^a-z0-9]", "", tolower(colnames(metadata))) == "geoaccession"
-  )
-  if (length(accession_fields) != 1L) {
-    stage1_stop_review(
-      "CANONICAL_GSM_BIJECTION_UNRESOLVED", "Metadata requires one GEO accession field."
-    )
-  }
-  roster <- stage1_canonical_gsm(metadata[[accession_fields]], "Metadata GSM")
-  if (anyDuplicated(roster)) {
-    stage1_stop_review(
-      "DUPLICATE_OR_UNMAPPED_EXPRESSION_COLUMN", "Metadata GSM identity is duplicated."
-    )
-  }
-  tokens <- stage1_header_gsm_token(headers)
-  if (any(lengths(tokens) > 1L)) {
-    stage1_stop_review(
-      "DUPLICATE_OR_UNMAPPED_EXPRESSION_COLUMN",
-      "An expression header contains multiple distinct GSM tokens."
-    )
-  }
-  direct <- lengths(tokens) == 1L
-  mapped <- rep(NA_character_, length(headers))
-  mapped[direct] <- vapply(tokens[direct], `[[`, character(1), 1L)
-  if (any(!mapped[direct] %in% roster) || anyDuplicated(mapped[direct])) {
-    stage1_stop_review(
-      "DUPLICATE_OR_UNMAPPED_EXPRESSION_COLUMN",
-      "Direct GSM columns are duplicated or outside the authoritative roster."
-    )
-  }
-  identity_method <- ifelse(direct, "direct_gsm_token", NA_character_)
-  identity_field <- rep(NA_character_, length(headers))
-  recipe_used <- rep(NA_character_, length(headers))
-  original_metadata_value <- rep(NA_character_, length(headers))
-  base_normalized_header <- rep(NA_character_, length(headers))
-  scale_suffix_projected_header <- rep(NA_character_, length(headers))
-  base_normalized_metadata <- rep(NA_character_, length(headers))
-  projected_metadata_identity <- rep(NA_character_, length(headers))
-  projected_identity <- rep(NA_character_, length(headers))
-  literal_scale_suffix <- rep(NA_character_, length(headers))
-  literal_shared_prefix <- rep(NA_character_, length(headers))
-  candidate_audit <- list()
-  remaining_columns <- which(!direct)
-  if (length(remaining_columns)) {
-    remaining_rows <- which(!roster %in% mapped[direct])
-    fields <- setdiff(seq_along(metadata), accession_fields)
-    recipes <- c("trim", "casefold", "whitespace_casefold", "title_prefix")
-    candidates <- list()
-    candidate_details <- list()
-    for (field in fields) for (recipe in recipes) {
-      field_values <- stage1_identity_normalize(metadata[[field]][remaining_rows], recipe)
-      column_values <- stage1_identity_normalize(headers[remaining_columns], recipe)
-      key <- paste(colnames(metadata)[[field]], recipe, sep = "\034")
-      valid <- !(anyNA(field_values) || any(!nzchar(field_values)) ||
-        anyDuplicated(field_values) || anyDuplicated(column_values))
-      index <- if (valid) match(column_values, field_values) else integer()
-      valid <- valid && !anyNA(index) &&
-        length(unique(index)) == length(remaining_rows) &&
-        length(index) == length(remaining_rows)
-      candidate_audit[[length(candidate_audit) + 1L]] <- data.frame(
-        identity_method = "global_strict_metadata_bijection",
-        metadata_field = colnames(metadata)[[field]], recipe = recipe,
-        scale_id = NA_character_, literal_scale_suffix = NA_character_,
-        literal_shared_prefix = NA_character_, valid_bijection = valid,
-        mapping_signature = if (valid) {
-          paste(roster[remaining_rows][index], collapse = "\034")
-        } else {
-          NA_character_
-        },
-        transformation_count = match(recipe, recipes) - 1L,
-        stringsAsFactors = FALSE
-      )
-      if (valid) {
-        candidates[[key]] <- roster[remaining_rows][index]
-        candidate_details[[key]] <- list(
-          method = "global_strict_metadata_bijection",
-          field = colnames(metadata)[[field]], recipe = recipe,
-          metadata_values = as.character(metadata[[field]][remaining_rows]),
-          metadata_projected = field_values, header_base = column_values,
-          header_suffix_projected = column_values,
-          header_projected = column_values, index = index,
-          scale_id = NA_character_, scale_suffix = NA_character_,
-          shared_prefix = NA_character_, transformation_count =
-            match(recipe, recipes) - 1L
-        )
-      }
-    }
-
-    normalized_scale_ids <- tolower(trimws(as.character(source_scale_ids)))
-    normalized_validated_scale <- tolower(trimws(as.character(validated_scale_id)))
-    scale_token <- stage1_affix_scale_token(normalized_validated_scale)
-    affix_scale_valid <- length(normalized_validated_scale) == 1L &&
-      !is.na(normalized_validated_scale) && nzchar(normalized_validated_scale) &&
-      !is.na(scale_token) && length(normalized_scale_ids) >= 1L &&
-      !anyNA(normalized_scale_ids) && all(nzchar(normalized_scale_ids)) &&
-      length(unique(normalized_scale_ids)) == 1L &&
-      identical(unique(normalized_scale_ids), normalized_validated_scale)
-    if (affix_scale_valid) for (field in fields) {
-      metadata_values <- as.character(metadata[[field]][remaining_rows])
-      prefixes <- stage1_common_boundary_prefixes(metadata_values)
-      if (!nrow(prefixes)) next
-      for (prefix_index in seq_len(nrow(prefixes))) {
-        projected <- stage1_project_boundary_affixes(
-          headers[remaining_columns], metadata_values, scale_token,
-          prefixes$normalized_prefix[[prefix_index]]
-        )
-        valid <- !(anyNA(projected$metadata_projected) ||
-          anyNA(projected$header_projected) ||
-          any(!nzchar(projected$metadata_projected)) ||
-          any(!nzchar(projected$header_projected)) ||
-          anyDuplicated(projected$metadata_projected) ||
-          anyDuplicated(projected$header_projected))
-        index <- if (valid) {
-          match(projected$header_projected, projected$metadata_projected)
-        } else {
-          integer()
-        }
-        valid <- valid && !anyNA(index) &&
-          length(index) == length(remaining_rows) &&
-          length(unique(index)) == length(remaining_rows)
-        key <- paste(
-          colnames(metadata)[[field]],
-          "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION",
-          prefixes$normalized_prefix[[prefix_index]], sep = "\034"
-        )
-        candidate_audit[[length(candidate_audit) + 1L]] <- data.frame(
-          identity_method = "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION",
-          metadata_field = colnames(metadata)[[field]],
-          recipe = "trim+whitespace_collapse+casefold+boundary_affixes",
-          scale_id = normalized_validated_scale,
-          literal_scale_suffix = paste0(" ", scale_token),
-          literal_shared_prefix = prefixes$literal_prefix[[prefix_index]],
-          valid_bijection = valid,
-          mapping_signature = if (valid) {
-            paste(roster[remaining_rows][index], collapse = "\034")
-          } else {
-            NA_character_
-          },
-          transformation_count = 2L,
-          stringsAsFactors = FALSE
-        )
-        if (valid) {
-          candidates[[key]] <- roster[remaining_rows][index]
-          candidate_details[[key]] <- list(
-            method = "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION",
-            field = colnames(metadata)[[field]],
-            recipe = "trim+whitespace_collapse+casefold+boundary_affixes",
-            metadata_values = metadata_values,
-            metadata_projected = projected$metadata_projected,
-            header_base = projected$header_base,
-            header_suffix_projected = projected$header_after_scale_suffix,
-            header_projected = projected$header_projected, index = index,
-            scale_id = normalized_validated_scale,
-            scale_suffix = paste0(" ", scale_token),
-            shared_prefix = prefixes$literal_prefix[[prefix_index]],
-            transformation_count = 2L
-          )
-        }
-      }
-    }
-    if (!length(candidates)) {
-      code <- if (any(direct)) {
-        "DUPLICATE_OR_UNMAPPED_EXPRESSION_COLUMN"
-      } else {
-        "CANONICAL_GSM_BIJECTION_UNRESOLVED"
-      }
-      stage1_stop_review(code, "No global strict metadata-field bijection exists.")
-    }
-    mapping_signatures <- vapply(candidates, paste, collapse = "\034", character(1))
-    if (length(unique(mapping_signatures)) > 1L) {
-      candidate_methods <- vapply(
-        candidate_details, `[[`, character(1), "method"
-      )
-      stage1_stop_review(
-        if (any(candidate_methods == "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION")) {
-          "CONFLICTING_CANONICAL_GSM_BIJECTIONS"
-        } else {
-          "CONFLICTING_METADATA_FIELD_BIJECTIONS"
-        },
-        "Multiple valid metadata fields imply conflicting GSM mappings."
-      )
-    }
-    candidate_order <- order(
-      vapply(candidate_details, `[[`, numeric(1), "transformation_count"),
-      names(candidate_details)
-    )
-    selected_key <- names(candidate_details)[candidate_order][[1L]]
-    selected <- candidate_details[[selected_key]]
-    mapped[remaining_columns] <- candidates[[selected_key]]
-    identity_method[remaining_columns] <- selected$method
-    identity_field[remaining_columns] <- selected$field
-    recipe_used[remaining_columns] <- selected$recipe
-    original_metadata_value[remaining_columns] <-
-      selected$metadata_values[selected$index]
-    base_normalized_header[remaining_columns] <- selected$header_base
-    scale_suffix_projected_header[remaining_columns] <-
-      selected$header_suffix_projected
-    base_normalized_metadata[remaining_columns] <-
-      stage1_identity_base_normalize(
-        selected$metadata_values[selected$index], casefold = TRUE
-      )
-    projected_metadata_identity[remaining_columns] <-
-      selected$metadata_projected[selected$index]
-    projected_identity[remaining_columns] <- selected$header_projected
-    literal_scale_suffix[remaining_columns] <- selected$scale_suffix
-    literal_shared_prefix[remaining_columns] <- selected$shared_prefix
-  }
-  if (anyNA(mapped) || anyDuplicated(mapped) || !setequal(mapped, roster)) {
-    stage1_stop_review(
-      "DUPLICATE_OR_UNMAPPED_EXPRESSION_COLUMN",
-      "Canonical GSM mapping is not a complete bijection."
-    )
-  }
-  result <- data.frame(
-    original_header = headers, gsm = mapped,
-    identity_method = identity_method, identity_field = identity_field,
-    normalization_recipe = recipe_used,
-    original_metadata_value = original_metadata_value,
-    base_normalized_header = base_normalized_header,
-    scale_suffix_projected_header = scale_suffix_projected_header,
-    base_normalized_metadata = base_normalized_metadata,
-    projected_metadata_identity = projected_metadata_identity,
-    projected_identity = projected_identity,
-    validated_scale_id = ifelse(
-      identity_method == "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION",
-      tolower(trimws(as.character(validated_scale_id))), NA_character_
-    ),
-    literal_scale_suffix = literal_scale_suffix,
-    literal_shared_prefix = literal_shared_prefix,
-    stringsAsFactors = FALSE
-  )
-  candidate_table <- if (length(candidate_audit)) {
-    do.call(rbind, candidate_audit)
-  } else {
-    data.frame()
-  }
-  rownames(candidate_table) <- NULL
-  attr(result, "identity_projection_candidates") <- candidate_table
-  valid_candidates <- candidate_table[candidate_table$valid_bijection, , drop = FALSE]
-  attr(result, "identity_equivalent_alternatives") <- valid_candidates
-  result
-}
 
 stage1_candidate_key <- function(candidate) {
   paste(
@@ -4120,13 +3719,16 @@ stage1_copy_role <- function(source, destination) {
 
 stage1_publish_single_unit_contract <- function(
     project_root, gse_id, run_id, script_sha256, population_facts,
-    unit_bundle, sample_mapping, organism, taxid, assay_class, route_id, source_id,
+    unit_bundle, sample_mapping, mapping_fact, organism, taxid, assay_class, route_id, source_id,
     source_display_name, selected_source_paths, scale, feature_identity_type,
     reference_identity, annotation_level, role_paths,
     reference_snapshot_identity = NA_character_) {
   validate_authoritative_population_unit_facts(
     population_facts, unit_bundle
   )
+  if (!isTRUE(validate_validated_gsm_mapping_fact(mapping_fact)$valid)) {
+    stop("Single-unit publisher requires one validated mapping fact.")
+  }
   if (length(unit_bundle$units) != 1L ||
       !identical(unit_bundle$gse_id, gse_id)) {
     stop("Single-unit publisher requires one matching authoritative unit.")
@@ -4221,22 +3823,17 @@ stage1_publish_single_unit_contract <- function(
     gsm = toupper(as.character(sample_mapping$geo_accession)),
     stringsAsFactors = FALSE
   )
-  identity_method <- if ("match_method" %in% colnames(sample_mapping)) {
-    ifelse(
-      sample_mapping$match_method ==
-        "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION",
-      "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION",
-      ifelse(
-        grepl("GSM[0-9]+", toupper(canonical_mapping$original_header)),
-        "direct_gsm_token", "global_strict_metadata_bijection"
-      )
-    )
-  } else {
-    ifelse(
-      grepl("GSM[0-9]+", toupper(canonical_mapping$original_header)),
-      "direct_gsm_token", "global_strict_metadata_bijection"
-    )
+  projection <- mapping_fact$identity_projection_mapping
+  projection_rows <- match(
+    paste(canonical_mapping$original_header, canonical_mapping$gsm, sep = "\034"),
+    paste(projection$original_header, projection$gsm, sep = "\034")
+  )
+  if (anyNA(projection_rows)) {
+    stop("Single-unit publisher mapping fact lacks identity provenance.")
   }
+  identity_method <- as.character(
+    projection$identity_method[projection_rows]
+  )
   metadata_rows <- sample_mapping$metadata_row
   manifest <- data.frame(
     gse_id = gse_id, gsm = authoritative_roster,
@@ -4318,13 +3915,16 @@ stage1_publish_single_unit_contract <- function(
 
 stage1_publish_multi_unit_contract <- function(
     project_root, gse_id, run_id, script_sha256, population_facts,
-    unit_bundle, units, sample_mapping,
+    unit_bundle, units, sample_mapping, mapping_fact,
     organism, taxid, assay_class, route_id, source_id, source_display_name,
     selected_source_paths, scale, feature_identity_type, reference_identity,
     annotation_level, reference_snapshot_identity = NA_character_) {
   validate_authoritative_population_unit_facts(
     population_facts, unit_bundle
   )
+  if (!isTRUE(validate_validated_gsm_mapping_fact(mapping_fact)$valid)) {
+    stop("Multi-unit publisher requires one validated mapping fact.")
+  }
   authoritative_roster <- population_facts$authoritative_roster
   in_scope_roster <- population_facts$in_scope_roster
   excluded_manifest <- population_facts$excluded_manifest
@@ -4460,17 +4060,20 @@ stage1_publish_multi_unit_contract <- function(
 
   original_headers <- as.character(sample_mapping$expression_column)
   mapped_gsm <- toupper(as.character(sample_mapping$geo_accession))
-  direct <- grepl("GSM[0-9]+", toupper(original_headers))
-  mapping_identity_methods <- if ("match_method" %in% colnames(sample_mapping)) {
-    ifelse(
-      sample_mapping$match_method ==
-        "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION",
-      "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION",
-      ifelse(direct, "direct_gsm_token", "global_strict_metadata_bijection")
-    )
-  } else {
-    ifelse(direct, "direct_gsm_token", "global_strict_metadata_bijection")
+  projection <- mapping_fact$identity_projection_mapping
+  projection_rows <- match(
+    paste(original_headers, mapped_gsm, sep = "\034"),
+    paste(projection$original_header, projection$gsm, sep = "\034")
+  )
+  if (anyNA(projection_rows)) {
+    stop("Multi-unit publisher mapping fact lacks identity provenance.")
   }
+  mapping_identity_methods <- as.character(
+    projection$identity_method[projection_rows]
+  )
+  mapping_identity_fields <- as.character(
+    projection$identity_field[projection_rows]
+  )
   gsm_manifest <- data.frame(
     gse_id = gse_id, gsm = authoritative_roster,
     scope_state = ifelse(authoritative_roster %in% in_scope_roster, "IN_SCOPE", "EXCLUDED"),
@@ -4494,7 +4097,8 @@ stage1_publish_multi_unit_contract <- function(
     gsm_manifest$identity_method[rows] <-
       mapping_identity_methods[mapping_rows]
     gsm_manifest$identity_field[rows] <- ifelse(
-      direct[mapping_rows], NA_character_, as.character(sample_mapping$match_field[mapping_rows])
+      mapping_identity_methods[mapping_rows] == "direct_gsm_token",
+      NA_character_, mapping_identity_fields[mapping_rows]
     )
     gsm_manifest$original_header[rows] <- original_headers[mapping_rows]
     gsm_manifest$route_id[rows] <- units[[i]]$route_id %||% route_id
@@ -4759,8 +4363,9 @@ project_multi_unit_machine_facts <- function(
   }
   unit_rosters <- lapply(units, function(unit) {
     roster <- toupper(as.character(unit$gsm_roster))
+    parsed_roster <- stage1_parse_canonical_gsm(roster)
     if (!length(roster) || anyNA(roster) || anyDuplicated(roster) ||
-        any(!grepl("^GSM[0-9]+$", roster))) {
+        any(!parsed_roster$valid)) {
       stop("A multi-unit success projection contains an invalid GSM roster.")
     }
     roster
@@ -6606,14 +6211,6 @@ ensure_annotation_snapshot <- function(
   published$loaded_snapshot
 }
 
-extract_gsm <- function(x) {
-  x <- as.character(x)
-  m <- regexpr("GSM[0-9]+", toupper(x), perl = TRUE)
-  out <- rep(NA_character_, length(x))
-  ok <- m > 0
-  out[ok] <- regmatches(toupper(x), m)[ok]
-  out
-}
 
 
 get_url_query_parameter <- function(urls, key) {
@@ -6715,9 +6312,10 @@ normalize_sample_metadata <- function(metadata) {
   metadata <- as.data.frame(metadata, stringsAsFactors = FALSE)
   rn <- rownames(metadata)
   accession_col <- find_column(metadata, c("geo_accession", "geoaccession", "gsm"))
+  parsed_rownames <- stage1_parse_canonical_gsm(rn)
   if (is.na(accession_col) && length(rn) == nrow(metadata) &&
-      all(grepl("^GSM[0-9]+$", toupper(rn)))) {
-    metadata$geo_accession <- toupper(rn)
+      all(parsed_rownames$valid)) {
+    metadata$geo_accession <- parsed_rownames$canonical
   }
   metadata
 }
@@ -8223,7 +7821,7 @@ retrieve_gsm_value_descriptions <- function(
 
   for (i in seq_len(nrow(audit))) {
     gsm_id <- audit$geo_accession[i]
-    if (is.na(gsm_id) || !grepl("^GSM[0-9]+$", gsm_id)) {
+    if (is.na(gsm_id) || !stage1_parse_canonical_gsm(gsm_id)$valid) {
       audit$retrieval_status[i] <- "invalid_accession"
       audit$error_message[i] <- "Mapped sample lacks a valid GSM accession"
       next
@@ -9247,477 +8845,15 @@ read_tabular_file <- function(path) {
 # groups or phenotypes. Generic condition/treatment/group fields are therefore
 # intentionally ineligible. GEO characteristic fields such as batch:ch1 are
 # accepted only through the complete-field bijection audit below.
-metadata_identity_field_columns <- function(metadata) {
-  if (is.null(metadata) || !ncol(metadata)) return(character())
-  normalized <- normalize_name(colnames(metadata))
-  eligible <- grepl(
-    paste0(
-      "^(batch|sample|source|run|experiment|library|sequencing)",
-      "(name|id|accession)?(ch[0-9]+)?$"
-    ),
-    normalized, perl = TRUE
-  ) | normalized %in% "description"
-  canonical <- normalized %in% c(
-    "geoaccession", "gsm", "title", "sampletitle"
-  )
-  colnames(metadata)[eligible & !canonical]
-}
 
-audit_metadata_field_bijections <- function(expr_names, metadata) {
-  candidate_fields <- metadata_identity_field_columns(metadata)
-  if (!length(candidate_fields)) {
-    return(data.frame(
-      identity_method = character(), projection = character(),
-      metadata_field = character(), metadata_rows = integer(),
-      complete_values = logical(), unique_values = logical(),
-      exact_expression_matches = integer(), complete_exact_bijection = logical(),
-      mapping_signature = character(), conflict = logical(),
-      decision = character(),
-      stringsAsFactors = FALSE
-    ))
-  }
 
-  rows <- lapply(candidate_fields, function(field) {
-    values <- safe_character(metadata[[field]])
-    complete_values <- length(values) == nrow(metadata) && !anyNA(values)
-    unique_values <- complete_values && !anyDuplicated(values)
-    expression_match_counts <- if (complete_values) {
-      vapply(values, function(value) sum(expr_names == value), integer(1))
-    } else {
-      integer()
-    }
-    expression_indices <- if (complete_values) match(values, expr_names) else integer()
-    complete_bijection <- unique_values &&
-      length(expr_names) == nrow(metadata) &&
-      !anyDuplicated(expr_names) &&
-      length(expression_indices) == nrow(metadata) &&
-      !anyNA(expression_indices) &&
-      all(expression_match_counts == 1L) &&
-      !anyDuplicated(expression_indices)
-    data.frame(
-      identity_method = "exact_metadata_field_bijection",
-      projection = "none",
-      metadata_field = field,
-      metadata_rows = nrow(metadata),
-      complete_values = complete_values,
-      unique_values = unique_values,
-      exact_expression_matches = if (complete_values) {
-        sum(expression_match_counts == 1L)
-      } else {
-        0L
-      },
-      complete_exact_bijection = complete_bijection,
-      mapping_signature = if (complete_bijection) {
-        paste(expression_indices, collapse = ",")
-      } else {
-        NA_character_
-      },
-      conflict = FALSE,
-      decision = if (complete_bijection) "eligible" else "rejected",
-      stringsAsFactors = FALSE
-    )
-  })
-  do.call(rbind, rows)
-}
 
-project_metadata_title_prefix <- function(metadata) {
-  title_col <- find_column(
-    metadata, c("title", "sample_title", "sampletitle")
-  )
-  if (is.na(title_col)) {
-    return(list(
-      available = FALSE, title_field = NA_character_,
-      values = character(), reason = "title field unavailable"
-    ))
-  }
-  titles <- safe_character(metadata[[title_col]])
-  complete <- length(titles) == nrow(metadata) && !anyNA(titles)
-  pieces <- if (complete) {
-    strsplit(titles, ": ", fixed = TRUE)
-  } else {
-    list()
-  }
-  exact_delimiter <- complete &&
-    length(pieces) == nrow(metadata) &&
-    all(lengths(pieces) == 2L)
-  prefixes <- if (exact_delimiter) {
-    vapply(pieces, `[[`, character(1), 1L)
-  } else {
-    character()
-  }
-  suffixes <- if (exact_delimiter) {
-    vapply(pieces, `[[`, character(1), 2L)
-  } else {
-    character()
-  }
-  nonempty <- exact_delimiter &&
-    all(nzchar(trimws(prefixes))) &&
-    all(nzchar(trimws(suffixes)))
-  list(
-    available = isTRUE(nonempty),
-    title_field = title_col,
-    values = if (isTRUE(nonempty)) prefixes else character(),
-    reason = if (!complete) {
-      "title values are incomplete"
-    } else if (!exact_delimiter) {
-      "each title must contain exactly one literal ': ' delimiter"
-    } else if (!nonempty) {
-      "title prefix and suffix must both be non-empty"
-    } else {
-      "strict title-prefix projection available"
-    }
-  )
-}
-
-audit_metadata_title_prefix_bijection <- function(expr_names, metadata) {
-  projection <- project_metadata_title_prefix(metadata)
-  if (is.na(projection$title_field)) {
-    return(audit_metadata_field_bijections(expr_names, metadata)[0, ])
-  }
-  values <- projection$values
-  complete_values <- isTRUE(projection$available) &&
-    length(values) == nrow(metadata)
-  unique_values <- complete_values && !anyDuplicated(values)
-  expression_match_counts <- if (complete_values) {
-    vapply(values, function(value) sum(expr_names == value), integer(1))
-  } else {
-    integer()
-  }
-  expression_indices <- if (complete_values) {
-    match(values, expr_names)
-  } else {
-    integer()
-  }
-  complete_bijection <- unique_values &&
-    length(expr_names) == nrow(metadata) &&
-    !anyDuplicated(expr_names) &&
-    length(expression_indices) == nrow(metadata) &&
-    !anyNA(expression_indices) &&
-    all(expression_match_counts == 1L) &&
-    !anyDuplicated(expression_indices)
-  data.frame(
-    identity_method = "exact_metadata_title_prefix_bijection",
-    projection = "metadata_title_prefix_before_colon_space",
-    metadata_field = projection$title_field,
-    metadata_rows = nrow(metadata),
-    complete_values = complete_values,
-    unique_values = unique_values,
-    exact_expression_matches = if (complete_values) {
-      sum(expression_match_counts == 1L)
-    } else {
-      0L
-    },
-    complete_exact_bijection = complete_bijection,
-    mapping_signature = if (complete_bijection) {
-      paste(expression_indices, collapse = ",")
-    } else {
-      NA_character_
-    },
-    conflict = FALSE,
-    decision = if (complete_bijection) {
-      "eligible"
-    } else {
-      paste0("rejected: ", projection$reason)
-    },
-    stringsAsFactors = FALSE
-  )
-}
 
 # Build an exact, auditable mapping between expression-column names and GEO
 # metadata. Canonical GEO identifiers/titles are tried first. A characteristic
 # or alias field is never mixed row-by-row with another field: one single field
 # must independently map every metadata row to exactly one expression column.
-build_sample_mapping <- function(expr_names, metadata,
-                                 validated_scale_id = NA_character_,
-                                 source_scale_ids = validated_scale_id) {
-  if (is.null(metadata) || !nrow(metadata)) {
-    out <- data.frame(
-      expression_column = expr_names,
-      geo_accession = NA_character_,
-      sample_title = NA_character_,
-      match_method = "metadata_unavailable",
-      match_field = NA_character_,
-      metadata_row = NA_integer_,
-      stringsAsFactors = FALSE
-    )
-    attr(out, "metadata_field_audit") <- data.frame()
-    attr(out, "metadata_field_mapping_status") <- "metadata_unavailable"
-    attr(out, "metadata_field_used") <- NA_character_
-    attr(out, "metadata_projection_used") <- NA_character_
-    attr(out, "identity_projection_candidates") <- data.frame()
-    attr(out, "identity_equivalent_alternatives") <- data.frame()
-    attr(out, "identity_projection_mapping") <- data.frame()
-    return(out)
-  }
 
-  gsm_col <- find_column(metadata, c("geo_accession", "geoaccession", "gsm"))
-  title_col <- find_column(metadata, c("title", "sample_title", "sampletitle"))
-  metadata_rownames <- safe_character(rownames(metadata))
-  informative_rownames <- !identical(
-    metadata_rownames, as.character(seq_len(nrow(metadata)))
-  )
-  gsm <- if (!is.na(gsm_col)) toupper(safe_character(metadata[[gsm_col]])) else toupper(rownames(metadata))
-  valid_gsm <- !is.na(gsm) & grepl("^GSM[0-9]+$", gsm)
-  gsm[!valid_gsm] <- NA_character_
-  title <- if (!is.na(title_col)) safe_character(metadata[[title_col]]) else rep(NA_character_, nrow(metadata))
-  if (is.null(gsm)) gsm <- rep(NA_character_, nrow(metadata))
-
-  out <- data.frame(
-    expression_column = expr_names,
-    geo_accession = NA_character_,
-    sample_title = NA_character_,
-    match_method = "unmatched",
-    match_field = NA_character_,
-    metadata_row = NA_integer_,
-    stringsAsFactors = FALSE
-  )
-
-  for (i in seq_along(expr_names)) {
-    nm <- expr_names[i]
-    extracted <- extract_gsm(nm)
-    hits <- integer()
-    method <- NA_character_
-    field <- NA_character_
-
-    if (!is.na(extracted)) {
-      hits <- which(gsm == extracted)
-      method <- "GSM_in_column_name"
-      field <- "geo_accession"
-    }
-    if (!length(hits)) {
-      hits <- which(normalize_name(gsm) == normalize_name(nm))
-      method <- "exact_GSM"
-      field <- "geo_accession"
-    }
-    if (!length(hits) && informative_rownames) {
-      hits <- which(normalize_name(metadata_rownames) == normalize_name(nm))
-      method <- "exact_metadata_rowname"
-      field <- "rownames(metadata)"
-    }
-    if (!length(hits) && any(!is.na(title))) {
-      hits <- which(normalize_name(title) == normalize_name(nm))
-      method <- "exact_title"
-      field <- title_col %||% "title"
-    }
-
-    if (length(hits) == 1L) {
-      out$geo_accession[i] <- gsm[hits]
-      out$sample_title[i] <- title[hits]
-      out$match_method[i] <- method
-      out$match_field[i] <- field
-      out$metadata_row[i] <- hits
-    } else if (length(hits) > 1L) {
-      out$match_method[i] <- "ambiguous"
-    }
-  }
-
-  canonical_complete <- nrow(out) == nrow(metadata) &&
-    !anyNA(out$metadata_row) && !anyDuplicated(out$metadata_row) &&
-    setequal(out$metadata_row, seq_len(nrow(metadata)))
-  field_audit <- audit_metadata_field_bijections(expr_names, metadata)
-  prefix_audit <- audit_metadata_title_prefix_bijection(expr_names, metadata)
-  mapping_audit <- rbind(field_audit, prefix_audit)
-  eligible <- which(mapping_audit$complete_exact_bijection)
-  eligible_signatures <- unique(mapping_audit$mapping_signature[eligible])
-  canonical_signature <- if (canonical_complete) {
-    paste(match(seq_len(nrow(metadata)), out$metadata_row), collapse = ",")
-  } else {
-    NA_character_
-  }
-
-  if (canonical_complete &&
-      (!length(eligible_signatures) ||
-       all(eligible_signatures == canonical_signature))) {
-    if (length(eligible)) {
-      mapping_audit$decision[eligible] <- "eligible_equivalent_to_canonical"
-    }
-    mapping_status <- "canonical_mapping_complete"
-    field_used <- NA_character_
-    projection_used <- NA_character_
-  } else if (canonical_complete) {
-    mapping_audit$conflict[eligible] <- TRUE
-    mapping_audit$decision[eligible] <-
-      "conflicting_complete_bijection_rejected"
-    out$geo_accession <- NA_character_
-    out$sample_title <- NA_character_
-    out$match_method <- "identity_conflict"
-    out$match_field <- NA_character_
-    out$metadata_row <- NA_integer_
-    mapping_status <- "conflicting_complete_identity_mappings_rejected"
-    field_used <- NA_character_
-    projection_used <- NA_character_
-  } else if (length(eligible) && length(eligible_signatures) == 1L) {
-    chosen <- eligible[1]
-    chosen_field <- mapping_audit$metadata_field[chosen]
-    chosen_method <- mapping_audit$identity_method[chosen]
-    chosen_projection <- mapping_audit$projection[chosen]
-    values <- if (
-      identical(
-        chosen_projection,
-        "metadata_title_prefix_before_colon_space"
-      )
-    ) {
-      project_metadata_title_prefix(metadata)$values
-    } else {
-      safe_character(metadata[[chosen_field]])
-    }
-    expression_indices <- match(values, expr_names)
-
-    # Discard every partial canonical match. The fallback result comes from one
-    # field only, which prevents mixed-identity mappings from passing validation.
-    out$geo_accession <- NA_character_
-    out$sample_title <- NA_character_
-    out$match_method <- "unmatched"
-    out$match_field <- NA_character_
-    out$metadata_row <- NA_integer_
-    out$geo_accession[expression_indices] <- gsm
-    out$sample_title[expression_indices] <- title
-    out$match_method[expression_indices] <- chosen_method
-    out$match_field[expression_indices] <- chosen_field
-    out$metadata_row[expression_indices] <- seq_len(nrow(metadata))
-    mapping_audit$decision[eligible] <- "eligible_equivalent"
-    mapping_audit$decision[chosen] <- "accepted"
-    mapping_status <- if (length(eligible) == 1L) {
-      chosen_method
-    } else {
-      "exact_identity_bijection_equivalent_methods"
-    }
-    field_used <- chosen_field
-    projection_used <- if (identical(chosen_projection, "none")) {
-      NA_character_
-    } else {
-      chosen_projection
-    }
-  } else {
-    if (length(eligible)) {
-      mapping_audit$conflict[eligible] <- TRUE
-      mapping_audit$decision[eligible] <-
-        "conflicting_complete_bijection_rejected"
-      mapping_status <- "conflicting_exact_identity_mappings_rejected"
-    } else {
-      mapping_status <- "no_exact_identity_bijection"
-    }
-    field_used <- NA_character_
-    projection_used <- NA_character_
-  }
-
-  scale_ids <- tolower(trimws(as.character(source_scale_ids)))
-  validated_scale <- tolower(trimws(as.character(validated_scale_id)))
-  affix_scale_valid <- length(validated_scale) == 1L &&
-    !is.na(validated_scale) && nzchar(validated_scale) &&
-    !is.na(stage1_affix_scale_token(validated_scale)) &&
-    length(scale_ids) >= 1L && !anyNA(scale_ids) && all(nzchar(scale_ids)) &&
-    length(unique(scale_ids)) == 1L &&
-    identical(unique(scale_ids), validated_scale)
-  projection_candidates <- data.frame()
-  equivalent_alternatives <- data.frame()
-  projection_mapping <- data.frame()
-  if (affix_scale_valid && !is.na(gsm_col)) {
-    authoritative_fields <- unique(c(
-      gsm_col, title_col, metadata_identity_field_columns(metadata)
-    ))
-    authoritative_fields <- authoritative_fields[
-      !is.na(authoritative_fields) & nzchar(authoritative_fields)
-    ]
-    affix_metadata <- metadata[, authoritative_fields, drop = FALSE]
-    affix_result <- tryCatch(
-      stage1_map_sample_headers(
-        expr_names, affix_metadata,
-        validated_scale_id = validated_scale,
-        source_scale_ids = scale_ids
-      ),
-      sop_geo_scientific_review_stop = identity
-    )
-    if (inherits(affix_result, "sop_geo_scientific_review_stop")) {
-      if (identical(
-        affix_result$reason_code,
-        "CONFLICTING_CANONICAL_GSM_BIJECTIONS"
-      )) {
-        stop(affix_result)
-      }
-    } else {
-      projection_candidates <- attr(
-        affix_result, "identity_projection_candidates"
-      ) %||% data.frame()
-      equivalent_alternatives <- attr(
-        affix_result, "identity_equivalent_alternatives"
-      ) %||% data.frame()
-      uses_affix <- any(
-        affix_result$identity_method ==
-          "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION"
-      )
-      affix_complete <- nrow(affix_result) == nrow(metadata) &&
-        !anyNA(affix_result$gsm) && !anyDuplicated(affix_result$gsm) &&
-        setequal(affix_result$gsm, gsm)
-      if (uses_affix && affix_complete) {
-        metadata_rows <- match(affix_result$gsm, gsm)
-        out$geo_accession <- affix_result$gsm
-        out$sample_title <- title[metadata_rows]
-        out$match_method <- affix_result$identity_method
-        out$match_field <- affix_result$identity_field
-        out$metadata_row <- metadata_rows
-        mapping_status <- "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION"
-        field_used <- unique(affix_result$identity_field[
-          affix_result$identity_method ==
-            "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION"
-        ])[[1L]]
-        projection_used <- "global_exact_boundary_affix_bijection"
-        projection_mapping <- affix_result
-      }
-    }
-  }
-  attr(out, "metadata_field_audit") <- mapping_audit
-  attr(out, "metadata_field_mapping_status") <- mapping_status
-  attr(out, "metadata_field_used") <- field_used
-  attr(out, "metadata_projection_used") <- projection_used
-  attr(out, "identity_projection_candidates") <- projection_candidates
-  attr(out, "identity_equivalent_alternatives") <- equivalent_alternatives
-  attr(out, "identity_projection_mapping") <- projection_mapping
-  out
-}
-
-validate_sample_bijection <- function(mapping, metadata, context = "expression matrix") {
-  reasons <- character()
-  if (is.null(metadata) || !nrow(metadata)) {
-    return(list(valid = FALSE, reasons = "sample metadata are unavailable"))
-  }
-  if (nrow(mapping) != nrow(metadata)) {
-    reasons <- c(
-      reasons,
-      paste0(
-        nrow(mapping), " expression columns versus ", nrow(metadata),
-        " metadata rows"
-      )
-    )
-  }
-  if (any(is.na(mapping$metadata_row))) {
-    reasons <- c(reasons, "one or more expression columns are unmatched or ambiguous")
-  }
-  mapped_rows <- mapping$metadata_row[!is.na(mapping$metadata_row)]
-  if (anyDuplicated(mapped_rows)) {
-    reasons <- c(reasons, "multiple expression columns map to the same metadata row")
-  }
-  missing_rows <- setdiff(seq_len(nrow(metadata)), mapped_rows)
-  if (length(missing_rows)) {
-    reasons <- c(
-      reasons,
-      paste0(length(missing_rows), " metadata row(s) have no expression column")
-    )
-  }
-  if (!length(reasons) && !setequal(mapped_rows, seq_len(nrow(metadata)))) {
-    reasons <- c(reasons, "mapped metadata rows do not form a complete set")
-  }
-  list(
-    valid = !length(reasons),
-    reasons = unique(reasons),
-    context = context,
-    n_expression_columns = nrow(mapping),
-    n_metadata_rows = nrow(metadata),
-    n_matched = length(mapped_rows),
-    n_unique_metadata_rows = length(unique(mapped_rows)),
-    n_missing_metadata_rows = length(missing_rows)
-  )
-}
 
 sanitize_output_sample_label <- function(x) {
   x <- safe_character(x)
@@ -9743,7 +8879,7 @@ build_output_sample_labels <- function(mapping) {
 
   source_names <- sanitize_output_sample_label(mapping$expression_column)
   geo_accessions <- toupper(sanitize_output_sample_label(mapping$geo_accession))
-  valid_geo <- !is.na(geo_accessions) & grepl("^GSM[0-9]+$", geo_accessions)
+  valid_geo <- stage1_parse_canonical_gsm(geo_accessions)$valid
   stable_identifier <- source_names
   stable_identifier[valid_geo] <- geo_accessions[valid_geo]
   if (any(is.na(stable_identifier) | !nzchar(stable_identifier))) {
@@ -9888,7 +9024,8 @@ parse_affymetrix_gene_assignment <- function(assignments, feature_ids = NULL) {
 
 identify_expression_columns <- function(
     df, metadata = NULL, excluded_columns = character(),
-    validated_scale_id = NA_character_, source_scale_ids = character()) {
+    validated_scale_id = NA_character_, source_scale_ids = character(),
+    mapping_fact = NULL, return_mapping_fact = FALSE) {
   numeric_fraction <- vapply(df, function(x) {
     x <- as.character(x)
     suppressWarnings(y <- as.numeric(x))
@@ -9904,37 +9041,20 @@ identify_expression_columns <- function(
   # Numeric appearance alone is not sufficient because annotation, length and
   # statistical-result columns are often numeric too.
   if (!is.null(metadata) && nrow(metadata)) {
-    mapping <- build_sample_mapping(
-      colnames(df)[available_idx], metadata,
-      validated_scale_id = validated_scale_id,
-      source_scale_ids = source_scale_ids
-    )
-    mapped <- which(!is.na(mapping$metadata_row))
-    if (!length(mapped)) {
-      title_projection <- project_metadata_title_prefix(metadata)
-      projected_values <- title_projection$values
-      projected_indices <- if (
-        isTRUE(title_projection$available) &&
-        !anyDuplicated(projected_values)
-      ) {
-        match(projected_values, colnames(df)[available_idx])
-      } else {
-        integer()
+    mapping <- if (is.null(mapping_fact)) {
+      build_sample_mapping(
+        colnames(df)[available_idx], metadata,
+        validated_scale_id = validated_scale_id,
+        source_scale_ids = source_scale_ids
+      )
+    } else {
+      fact_validation <- validate_validated_gsm_mapping_fact(mapping_fact)
+      if (!isTRUE(fact_validation$valid)) {
+        stop("Supplementary-table column discovery received a malformed mapping fact.")
       }
-      if (length(projected_indices) == nrow(metadata) &&
-          !anyNA(projected_indices) &&
-          !anyDuplicated(projected_indices)) {
-        mapped_idx <- available_idx[projected_indices]
-        if (any(numeric_fraction[mapped_idx] < 0.95)) {
-          bad <- colnames(df)[mapped_idx][numeric_fraction[mapped_idx] < 0.95]
-          stop(
-            "Title-prefix-mapped sample column(s) are not predominantly numeric: ",
-            paste(bad, collapse = ", ")
-          )
-        }
-        return(mapped_idx)
-      }
+      mapping_fact$mapping
     }
+    mapped <- which(!is.na(mapping$metadata_row))
     if (length(mapped)) {
       mapped_idx <- available_idx[mapped]
       if (length(mapped_idx) < 2L) {
@@ -9947,6 +9067,9 @@ identify_expression_columns <- function(
       }
       if (anyDuplicated(mapping$metadata_row[mapped])) {
         stop("Multiple expression columns map to the same GEO metadata row.")
+      }
+      if (isTRUE(return_mapping_fact)) {
+        return(list(indices = mapped_idx, mapping = mapping))
       }
       return(mapped_idx)
     }
@@ -9987,11 +9110,18 @@ parse_expression_table <- function(
 
   excluded_columns <- c(id_col, symbol_col, description_col)
   excluded_columns <- excluded_columns[!is.na(excluded_columns)]
-  expr_cols <- identify_expression_columns(
+  expression_selection <- identify_expression_columns(
     df, metadata, excluded_columns,
     validated_scale_id = validated_scale_id,
-    source_scale_ids = source_scale_ids
+    source_scale_ids = source_scale_ids,
+    return_mapping_fact = !is.null(metadata) && nrow(metadata) > 0L
   )
+  expr_cols <- if (is.list(expression_selection) &&
+      !is.null(expression_selection$indices)) {
+    expression_selection$indices
+  } else {
+    expression_selection
+  }
   expression_names <- tolower(colnames(df)[expr_cols])
   scale_patterns <- c(
     "raw[ _. -]*counts?|featurecounts|htseq",
@@ -10007,6 +9137,27 @@ parse_expression_table <- function(
     }
   }
   if (!length(expr_cols)) stop("No predominantly numeric expression columns were found.")
+
+  mapping_fact <- NULL
+  if (is.list(expression_selection) &&
+      !is.null(expression_selection$mapping)) {
+    mapping_rows <- match(
+      colnames(df)[expr_cols], expression_selection$mapping$expression_column
+    )
+    if (anyNA(mapping_rows)) {
+      stop("Selected expression columns are absent from the mapping-owner result.")
+    }
+    selected_mapping <- stage1_subset_sample_mapping(
+      expression_selection$mapping, mapping_rows
+    )
+    mapping_fact <- new_validated_gsm_mapping_fact(
+      selected_mapping, metadata,
+      variant = "PR-03-candidate",
+      authoritative_roster = metadata[[stage1_mapping_find_column(
+        metadata, c("geo_accession", "geoaccession", "gsm")
+      )]]
+    )
+  }
 
   non_expr <- setdiff(seq_len(ncol(df)), expr_cols)
   if (is.na(id_col) && length(non_expr)) id_col <- colnames(df)[non_expr[1]]
@@ -10036,7 +9187,8 @@ parse_expression_table <- function(
                                        strip_ensembl_version(feature_id), NA_character_)
 
   list(expr = expr, annotation = annotation, source_table = df,
-       id_column = id_col, symbol_column = symbol_col)
+       id_column = id_col, symbol_column = symbol_col,
+       mapping_fact = mapping_fact)
 }
 
 download_supplementary_file <- function(file_name) {
@@ -10148,11 +9300,19 @@ validate_supplementary_candidate <- function(
   } else {
     NA_character_
   }
-  mapping <- build_sample_mapping(
-    colnames(expr_candidate), metadata,
-    validated_scale_id = validated_scale_id,
-    source_scale_ids = validated_scale_id
-  )
+  mapping_fact <- parsed$mapping_fact
+  if (is.null(mapping_fact)) {
+    mapping_fact <- derive_validated_gsm_mapping_fact(
+      colnames(expr_candidate), metadata, variant = "PR-03-candidate",
+      validated_scale_id = validated_scale_id,
+      source_scale_ids = validated_scale_id
+    )
+  }
+  fact_validation <- validate_validated_gsm_mapping_fact(mapping_fact)
+  if (!isTRUE(fact_validation$valid)) {
+    stop("Supplementary candidate received a malformed mapping fact.")
+  }
+  mapping <- mapping_fact$mapping
   metadata_mapping_status <- attr(
     mapping, "metadata_field_mapping_status"
   ) %||% "not_recorded"
@@ -10182,9 +9342,7 @@ validate_supplementary_candidate <- function(
   }
   matched <- !is.na(mapping$metadata_row)
   n_unique_rows <- length(unique(mapping$metadata_row[matched]))
-  bijection <- validate_sample_bijection(
-    mapping, metadata, context = paste0("supplementary candidate ", file_name)
-  )
+  bijection <- mapping_fact$validation
 
   reasons <- character()
   if (nrow(expr_candidate) < 10L) reasons <- c(reasons, "fewer than 10 expression features")
@@ -10202,6 +9360,7 @@ validate_supplementary_candidate <- function(
     valid = is_valid,
     parsed = if (is_valid) parsed else NULL,
     mapping = mapping,
+    mapping_fact = mapping_fact,
     scale = scale,
     validated_scale_id = validated_scale_id,
     identity_projection_mapping = identity_projection_mapping,
@@ -10688,13 +9847,12 @@ if (study_class$technology == "microarray") {
       metadata_positions, , drop = FALSE
     ]
     rownames(ncbi_payload$metadata) <- eligible_columns
-    ncbi_mapping <- build_sample_mapping(
-      colnames(ncbi_payload$expr), ncbi_payload$metadata
+    ncbi_mapping_fact <- derive_validated_gsm_mapping_fact(
+      colnames(ncbi_payload$expr), ncbi_payload$metadata,
+      variant = "PR-02", authoritative_roster = eligible_columns,
+      final_strict = TRUE
     )
-    ncbi_bijection <- validate_sample_bijection(
-      ncbi_mapping, ncbi_payload$metadata,
-      context = "NCBI uniformly computed counts"
-    )
+    ncbi_bijection <- ncbi_mapping_fact$validation
     ncbi_scale <- classify_expression_scale(
       ncbi_payload$expr,
       authoritative_text = "NCBI raw counts generated with featureCounts",
@@ -10785,7 +9943,8 @@ if (study_class$technology == "microarray") {
       ncbi_object = gate_result$ncbi_object,
       ncbi_payload = ncbi_payload,
       coverage_audits = gate_result$coverage_audits,
-      study_class = accepted_study_class
+      study_class = accepted_study_class,
+      mapping_fact = ncbi_mapping_fact
     )
   }
 
@@ -11011,11 +10170,15 @@ if (study_class$technology == "microarray") {
       global_headers <- unlist(lapply(
         selected_units, function(result) colnames(result$parsed$expr)
       ), use.names = FALSE)
-      global_projection <- stage1_map_sample_headers(
+      global_mapping_fact <- derive_validated_gsm_mapping_fact(
         global_headers, supplementary_metadata,
+        variant = "PR-03-multi-GSE-wide",
+        authoritative_roster = expected_gsm$canonical,
         validated_scale_id = unique(unit_scale_ids)[[1L]],
-        source_scale_ids = unit_scale_ids
+        source_scale_ids = unit_scale_ids,
+        final_strict = TRUE
       )
+      global_projection <- global_mapping_fact$identity_projection_mapping
       if (nrow(global_projection) != length(global_headers) ||
           anyNA(global_projection$gsm) || anyDuplicated(global_projection$gsm) ||
           !setequal(global_projection$gsm, expected_gsm$canonical) ||
@@ -11060,6 +10223,7 @@ if (study_class$technology == "microarray") {
           global_candidates
         selected_units[[unit_index]]$identity_equivalent_alternatives <-
           global_equivalents
+        selected_units[[unit_index]]$gse_mapping_fact <- global_mapping_fact
         projection_offset <- projection_offset + unit_column_count
       }
       write_supplementary_inventory_report(unique(selected_names))
@@ -11099,6 +10263,7 @@ if (study_class$technology == "microarray") {
         ), collapse = " | "),
         scale_candidate_specific = TRUE,
         validated_scale_id = unique(unit_scale_ids)[[1L]],
+        mapping_fact = selected_units[[1L]]$mapping_fact,
         multi_unit_payload = Map(
           function(unit, metadata, result, source_name) {
             c(unit, list(
@@ -11167,12 +10332,12 @@ if (study_class$technology == "microarray") {
             supplementary_metadata_source
           if (isTRUE(candidate_results[[candidate]]$valid) &&
               isTRUE(supplementary_requires_eligible_roster)) {
-            candidate_mapping <- build_sample_mapping(
-              colnames(candidate_results[[candidate]]$parsed$expr),
-              supplementary_metadata
-            )
+            candidate_fact <- candidate_results[[candidate]]$mapping_fact
+            if (!isTRUE(validate_validated_gsm_mapping_fact(candidate_fact)$valid)) {
+              stop("Supplementary coverage received a malformed mapping fact.")
+            }
             candidate_coverage <- audit_mapped_expected_sample_coverage(
-              expected_gsm, candidate_mapping,
+              expected_gsm, candidate_fact$mapping,
               gate = "route2_supplementary_matrix"
             )
             candidate_coverage$detail <- paste0(
@@ -11334,6 +10499,7 @@ if (study_class$technology == "microarray") {
           candidate_results[[candidate]]$scale_candidate_specific,
         validated_scale_id =
           candidate_results[[candidate]]$validated_scale_id,
+        mapping_fact = candidate_results[[candidate]]$mapping_fact,
         identity_projection_mapping =
           candidate_results[[candidate]]$identity_projection_mapping,
         identity_projection_candidates =
@@ -11530,11 +10696,42 @@ log_stage("Verifying sample mapping...")
 if (is.null(sample_metadata) || !nrow(sample_metadata)) {
   stop("Sample metadata are required; expression-only output is not permitted by this SOP.")
 }
-sample_mapping <- build_sample_mapping(
-  colnames(expr), sample_metadata,
-  validated_scale_id = selected_validated_scale_id,
-  source_scale_ids = selected_validated_scale_id
+sample_mapping_fact <- route_result$mapping_fact
+if (is.null(sample_mapping_fact)) {
+  sample_mapping_fact <- derive_validated_gsm_mapping_fact(
+    colnames(expr), sample_metadata,
+    variant = if (identical(selected_source, "series_matrix")) {
+      "PR-01"
+    } else if (identical(selected_source, "ncbi_geo_uniform_counts")) {
+      "PR-02"
+    } else {
+      "PR-03"
+    },
+    authoritative_roster = if (
+      exists("stage1_population_facts", inherits = FALSE) &&
+      is.list(stage1_population_facts)
+    ) {
+      stage1_population_facts$in_scope_roster
+    } else {
+      NULL
+    },
+    validated_scale_id = selected_validated_scale_id,
+    source_scale_ids = selected_validated_scale_id,
+    final_strict = TRUE
+  )
+}
+mapping_fact_validation <- validate_validated_gsm_mapping_fact(
+  sample_mapping_fact
 )
+if (!isTRUE(mapping_fact_validation$valid)) {
+  stop("Final orchestration received a malformed validated GSM mapping fact.")
+}
+sample_mapping <- sample_mapping_fact$mapping
+if (!identical(
+  as.character(sample_mapping$expression_column), as.character(colnames(expr))
+)) {
+  stop("Final mapping fact does not correspond exactly to the selected matrix.")
+}
 metadata_field_mapping_audit <- attr(sample_mapping, "metadata_field_audit")
 metadata_field_mapping_status <- attr(
   sample_mapping, "metadata_field_mapping_status"
@@ -11550,9 +10747,7 @@ if (is.data.frame(metadata_field_mapping_audit) &&
   )
   write_tsv(metadata_field_mapping_audit, metadata_field_mapping_audit_path)
 }
-sample_bijection <- validate_sample_bijection(
-  sample_mapping, sample_metadata, context = "final selected expression matrix"
-)
+sample_bijection <- sample_mapping_fact$validation
 if (!isTRUE(sample_bijection$valid)) {
   stop(new_scientific_review_condition(
     "Expression columns and GEO metadata do not form a complete one-to-one mapping: ",
@@ -14419,11 +13614,12 @@ if (length(stage1_multi_unit_payload) > 1L) {
     payload <- stage1_multi_unit_payload[[unit_index]]
     result <- payload$result
     unit_expr <- result$parsed$expr
-    unit_mapping <- result$mapping
-    unit_bijection <- validate_sample_bijection(
-      unit_mapping, payload$metadata,
-      context = paste0("expression unit ", payload$unit_id)
-    )
+    unit_mapping_fact <- result$mapping_fact
+    if (!isTRUE(validate_validated_gsm_mapping_fact(unit_mapping_fact)$valid)) {
+      stop("A multi-unit source carries a malformed mapping fact.")
+    }
+    unit_mapping <- unit_mapping_fact$mapping
+    unit_bijection <- unit_mapping_fact$validation
     if (!isTRUE(unit_bijection$valid)) {
       stage1_stop_review(
         "CANONICAL_GSM_BIJECTION_UNRESOLVED",
@@ -14476,20 +13672,11 @@ if (length(stage1_multi_unit_payload) > 1L) {
       as.character(unit_mapping$expression_column)
     unit_metadata_out$gsm <- unit_gsm
     write_tsv(unit_metadata_out, unit_metadata_path)
-    identity_projection <- result$identity_projection_mapping %||%
-      data.frame()
-    if (!is.data.frame(identity_projection) || !nrow(identity_projection)) {
-      identity_projection <- data.frame(
-        original_header = as.character(unit_mapping$expression_column),
-        gsm = unit_gsm,
-        identity_method = ifelse(
-          grepl("GSM[0-9]+", toupper(unit_mapping$expression_column)),
-          "direct_gsm_token", "global_strict_metadata_bijection"
-        ),
-        identity_field = as.character(unit_mapping$match_field),
-        stringsAsFactors = FALSE
-      )
+    gse_mapping_fact <- result$gse_mapping_fact
+    if (!isTRUE(validate_validated_gsm_mapping_fact(gse_mapping_fact)$valid)) {
+      stop("A multi-unit source lacks the GSE-wide mapping fact.")
     }
+    identity_projection <- gse_mapping_fact$identity_projection_mapping
     projection_rows <- match(
       paste(unit_mapping$expression_column, unit_gsm, sep = "\034"),
       paste(
@@ -14591,6 +13778,7 @@ if (length(stage1_multi_unit_payload) > 1L) {
     population_facts = stage1_population_facts,
     unit_bundle = stage1_unit_bundle,
     units = resolved_units, sample_mapping = combined_mapping,
+    mapping_fact = stage1_multi_unit_payload[[1L]]$result$gse_mapping_fact,
     organism = if (identical(annotation_species, "human")) {
       "Homo sapiens"
     } else if (identical(annotation_species, "mouse")) {
@@ -15091,8 +14279,9 @@ writeLines(readme, file.path(project_dir, "README.md"))
 # changing their compatibility paths. The unit copies use canonical GSM
 # headers; the legacy top-level view retains the v0.8.1 readable labels.
 stage1_mapping_gsm <- toupper(as.character(sample_mapping$geo_accession))
+stage1_mapping_gsm_parsed <- stage1_parse_canonical_gsm(stage1_mapping_gsm)
 if (anyNA(stage1_mapping_gsm) || anyDuplicated(stage1_mapping_gsm) ||
-    any(!grepl("^GSM[0-9]+$", stage1_mapping_gsm))) {
+    any(!stage1_mapping_gsm_parsed$valid)) {
   stage1_stop_review(
     "CANONICAL_GSM_BIJECTION_UNRESOLVED",
     "The successful source did not retain one canonical GSM per matrix column."
@@ -15110,12 +14299,9 @@ if (isTRUE(gene_level_generated)) {
     collapsed$expr, collapsed$annotation, stage1_gene_role, stage1_mapping_gsm
   )
 }
-stage1_projection_map <- attr(
-  sample_mapping, "identity_projection_mapping"
-) %||% data.frame()
-stage1_projection_candidates <- attr(
-  sample_mapping, "identity_projection_candidates"
-) %||% data.frame()
+stage1_projection_map <- sample_mapping_fact$identity_projection_mapping
+stage1_projection_candidates <-
+  sample_mapping_fact$identity_projection_candidates
 stage1_projection_rows <- if (
   is.data.frame(stage1_projection_map) && nrow(stage1_projection_map)
 ) {
@@ -15132,13 +14318,14 @@ stage1_projection_rows <- if (
 } else {
   rep(NA_integer_, nrow(sample_mapping))
 }
-stage1_mapping_method <- ifelse(
-  sample_mapping$match_method == "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION",
-  "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION",
-  ifelse(
-    grepl("GSM[0-9]+", toupper(as.character(sample_mapping$expression_column))),
-    "direct_gsm_token", "global_strict_metadata_bijection"
+if (anyNA(stage1_projection_rows)) {
+  stage1_stop_review(
+    "CANONICAL_GSM_BIJECTION_UNRESOLVED",
+    "The mapping fact does not contain one identity projection per column."
   )
+}
+stage1_mapping_method <- as.character(
+  stage1_projection_map$identity_method[stage1_projection_rows]
 )
 projection_value <- function(field) {
   values <- rep(NA_character_, nrow(sample_mapping))
@@ -15346,6 +14533,7 @@ if (!isTRUE(stage1_multi_unit)) {
     population_facts = stage1_population_facts,
     unit_bundle = stage1_unit_bundle,
     sample_mapping = sample_mapping,
+    mapping_fact = sample_mapping_fact,
     organism = stage1_organism, taxid = stage1_taxid,
     assay_class = study_class$technology,
     route_id = stage1_route, source_id = stage1_source_id,
@@ -15404,6 +14592,7 @@ if (!isTRUE(stage1_multi_unit)) {
     population_facts = stage1_population_facts,
     unit_bundle = stage1_unit_bundle,
     units = stage1_delivery_units, sample_mapping = sample_mapping,
+    mapping_fact = sample_mapping_fact,
     organism = stage1_organism, taxid = stage1_taxid,
     assay_class = study_class$technology,
     route_id = stage1_route, source_id = stage1_source_id,

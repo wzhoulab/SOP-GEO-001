@@ -42,8 +42,10 @@ run_control <- function(id, description, fn) {
 
 engine_path <- "SOP_GEO_001_v0.8.1.R"
 owner_path <- "R/scientific_population_units.R"
+canonical_owner_path <- "R/canonical_gsm_identity.R"
 engine_blob <- paste(readLines(engine_path, warn = FALSE), collapse = "\n")
 owner_blob <- if (file.exists(owner_path)) paste(readLines(owner_path, warn = FALSE), collapse = "\n") else ""
+canonical_owner_blob <- if (file.exists(canonical_owner_path)) paste(readLines(canonical_owner_path, warn = FALSE), collapse = "\n") else ""
 moved <- c(
   "make_gsm_occurrences", "extract_expected_gsm_set",
   "validate_series_soft_membership_header",
@@ -73,7 +75,8 @@ run_test("A-02", "moved bindings have one module owner", function() {
                             "Owner ledger contains duplicate symbols.")
   for (symbol in moved) {
     stage2_3_expect_identical(binding_count(symbol), 1L, paste("Binding count changed for", symbol))
-    stage2_3_expect_true(grepl(paste0(symbol, " <- function"), owner_blob, fixed = TRUE),
+    expected_blob <- if (identical(symbol, "stage1_canonical_gsm")) canonical_owner_blob else owner_blob
+    stage2_3_expect_true(grepl(paste0(symbol, " <- function"), expected_blob, fixed = TRUE),
                          paste("Wrong owner for", symbol))
   }
 })

@@ -231,6 +231,11 @@ run_test("S1-SYN-11", "multi-unit schema and stable keys", function() {
     geo_accession = c("GSM1", "GSM2"), match_field = "geo_accession",
     metadata_row = 1:2, stringsAsFactors = FALSE
   )
+  mapping_fact <- api$new_validated_gsm_mapping_fact(
+    mapping,
+    data.frame(geo_accession = c("GSM1", "GSM2"), stringsAsFactors = FALSE),
+    variant = "PR-02", authoritative_roster = c("GSM1", "GSM2")
+  )
   population_snapshot <- unserialize(serialize(population_facts, NULL))
   unit_bundle_snapshot <- unserialize(serialize(unit_bundle, NULL))
   api$stage1_publish_multi_unit_contract(
@@ -238,7 +243,8 @@ run_test("S1-SYN-11", "multi-unit schema and stable keys", function() {
     script_sha256 = api$stage1_sha256_text("script"),
     population_facts = population_facts,
     unit_bundle = unit_bundle,
-    units = units, sample_mapping = mapping, organism = "Homo sapiens",
+    units = units, sample_mapping = mapping, mapping_fact = mapping_fact,
+    organism = "Homo sapiens",
     taxid = 9606L, assay_class = "rnaseq", route_id = "PR-02",
     source_id = "ncbi_geo_uniform_counts",
     source_display_name = "NCBI GEO uniformly computed RNA-seq counts",
