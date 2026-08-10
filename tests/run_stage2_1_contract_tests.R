@@ -292,6 +292,18 @@ run_test("S2-EQ-02", "software identity is verified rather than ignored", functi
   b <- list(software_tree_identity = "ignored")
   expect_identical(stage2_1_compare_values(a, b)$reason, "INVALID_SOFTWARE_TREE_IDENTITY",
                    "Malformed identity was ignored.")
+  comparator_blob <- paste(
+    readLines("tests/run_stage2_1_real_geo_comparators.R", warn = FALSE),
+    collapse = "\n"
+  )
+  expect_true(
+    grepl("current_runtime_identity <- paste0(", comparator_blob, fixed = TRUE),
+    "Real-GEO comparator does not derive the current runtime identity."
+  )
+  expect_true(
+    grepl("identical(identity, current_runtime_identity)", comparator_blob, fixed = TRUE),
+    "Real-GEO comparator does not fail closed on stale candidate identity."
+  )
 })
 run_test("S2-EQ-03", "multi-unit comparator allows only DR-S2-01/02 additions", function() {
   a <- list(roster = c("GSM1", "GSM2")); b <- c(a, list("qc_summary.tsv" = "x"))

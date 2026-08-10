@@ -67,6 +67,11 @@ sha256_file <- function(path) {
   sub("[[:space:]].*$", "", output[[1L]])
 }
 
+current_runtime_identity <- paste0(
+  "SOP_GEO_SOFTWARE_TREE_SHA256_V1:",
+  sha256_file(file.path(repo_root, "software_tree_manifest.tsv"))
+)
+
 files_relative <- function(root) {
   paths <- list.files(root, recursive = TRUE, all.files = TRUE,
                       full.names = TRUE, include.dirs = FALSE, no.. = TRUE)
@@ -247,6 +252,9 @@ compare_one <- function(gse, validator) {
   identity <- verify_composite_identity(candidate_project)
   expect(grepl("^SOP_GEO_SOFTWARE_TREE_SHA256_V1:[0-9a-f]{64}$", identity),
          "invalid composite identity: ", gse)
+  expect(identical(identity, current_runtime_identity),
+         "candidate composite identity does not equal current runtime identity: ",
+         gse, "; candidate=", identity, "; current=", current_runtime_identity)
 
   changed_allowed <- c(
     entry_path, paste0("08_logs/", gse, "_run.log"), "README.md", "SUCCESS",
