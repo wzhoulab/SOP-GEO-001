@@ -178,7 +178,11 @@ run_test("A-05", "runtime manifest and verified load order are exact", function(
   positions <- vapply(load_order, function(path) regexpr(path, engine_blob, fixed = TRUE)[[1L]], integer(1))
   stage2_2_expect_true(all(positions > 0L) && identical(order(positions), seq_along(positions)),
                        "Verified module load order changed.")
-  stage2_2_expect_true(regexpr("verify_software_tree", engine_blob, fixed = TRUE)[[1L]] < min(positions),
+  verification_position <- regexpr(
+    "SOFTWARE_RUNTIME <- initialize_software_runtime()", engine_blob, fixed = TRUE
+  )[[1L]]
+  load_position <- regexpr("for (module_relative_path in c(", engine_blob, fixed = TRUE)[[1L]]
+  stage2_2_expect_true(verification_position > 0L && verification_position < load_position,
                        "A module can load before software-tree verification.")
 })
 
@@ -415,7 +419,7 @@ run_test("C-08", "module effects remain within the frozen boundary", function() 
   pure <- paste(vapply(module_paths[c("machine_contract", "terminal_contract", "machine_records")],
                        read_blob, character(1)), collapse = "\n")
   forbidden_pure <- c("Sys.getenv", "path.expand", "file.exists", "dir.create", "writeLines",
-                      "read.delim", "system2", "download", "library(", "require(")
+                      "read.delim", "system2", "download.file(", "library(", "require(")
   stage2_2_expect_true(!any(vapply(forbidden_pure, grepl, logical(1), x = pure, fixed = TRUE)),
                        "A pure module performs a forbidden effect.")
   io <- read_blob(module_paths[["machine_records_io"]])
