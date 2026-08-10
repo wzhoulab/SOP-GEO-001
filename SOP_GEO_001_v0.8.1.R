@@ -350,7 +350,8 @@ SOFTWARE_TREE_ROLE_VALUES <- c(
 CURRENT_RUNTIME_ARTIFACTS <- c(
   "SOP_GEO_001_v0.8.1.R", "R/machine_contract.R",
   "R/terminal_contract.R", "R/machine_records.R",
-  "R/machine_records_io.R", "R/cli_contract.R"
+  "R/machine_records_io.R", "R/scientific_population_units.R",
+  "R/cli_contract.R"
 )
 
 software_sha256_file <- function(path) {
@@ -528,7 +529,8 @@ SOFTWARE_TREE_MANIFEST <- SOFTWARE_RUNTIME$manifest
 SOFTWARE_TREE_IDENTITY <- SOFTWARE_RUNTIME$identity
 for (module_relative_path in c(
     "R/machine_contract.R", "R/terminal_contract.R", "R/machine_records.R",
-    "R/machine_records_io.R", "R/cli_contract.R")) {
+    "R/machine_records_io.R", "R/scientific_population_units.R",
+    "R/cli_contract.R")) {
   sys.source(
     file.path(SOFTWARE_RUNTIME_ROOT, module_relative_path),
     envir = environment()
