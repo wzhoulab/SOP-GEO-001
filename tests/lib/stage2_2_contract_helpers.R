@@ -150,10 +150,18 @@ stage2_2_validator_matrix <- function(api) {
   base <- stage2_2_make_project(api)
   on.exit(unlink(base$root, recursive = TRUE, force = TRUE), add = TRUE)
   rows <- list()
-  add <- function(id, expected, mutate) {
+  add <- function(id, expected, mutate, prepare = NULL) {
     root <- stage2_2_clone_project(base$root)
     on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
     paths <- stage2_2_machine_paths(root, base$accession)
+    if (!is.null(prepare)) {
+      prepare(root, paths)
+      control <- stage2_2_validator_observation(api, root, base$accession)
+      stage2_2_expect_identical(
+        control$result, "accept",
+        paste0("Prepared validator control was not accepted for ", id, ".")
+      )
+    }
     mutate(root, paths)
     observed <- stage2_2_validator_observation(api, root, base$accession)
     rows[[length(rows) + 1L]] <<- data.frame(
@@ -174,6 +182,25 @@ stage2_2_validator_matrix <- function(api) {
   })
   add("bad_run_status", "reject", function(root, paths) {
     stage2_2_mutate_record(api, paths$manifest, function(x) { x$run_status <- "RUNNING"; x })
+  })
+  add("bad_reason", "reject", function(root, paths) {
+    stage2_2_mutate_record(api, paths$manifest, function(x) {
+      x$failure_reason_code <- "OUT_OF_VOCABULARY_REASON"; x
+    })
+  }, prepare = function(root, paths) {
+    stage2_2_mutate_record(api, paths$manifest, function(x) {
+      x$run_status <- "FAILED"
+      x$overall_qc_status <- "FAIL"
+      x$action_required_code <- "CONTACT_MAINTAINER"
+      x$failure_stage <- "PIPELINE_EXECUTION"
+      x$failure_reason_code <- "PIPELINE_ERROR"
+      x
+    })
+    stage2_2_mutate_record(api, paths$qc, function(x) {
+      x$status[[1L]] <- "FAIL"
+      x$action_required_code[[1L]] <- "CONTACT_MAINTAINER"
+      x
+    })
   })
   add("bad_action", "reject", function(root, paths) {
     stage2_2_mutate_record(api, paths$manifest, function(x) { x$action_required_code <- "OTHER"; x })

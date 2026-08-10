@@ -83,10 +83,12 @@ Complete baseline-to-evidence-HEAD commit list:
 | `763fccc163ea1336c119b02caf79022bada8384c` | Close unique-owner, dependency-DAG, runtime-closure and current-identity guards. |
 | `670c81081d2d6bcb1035e9230e9ca852999e9396` | Extend the strict real-GEO comparator to the four authorized modules. |
 | `e995f9833088c0a616f3d86f4e7c4fbec61379bd` | Synchronize authorized identity, ownership and test documentation. |
+| `456f2dce4dc7700ea0bcd454e8a78ea81a4840da` | Add the submitted Stage 2.2 validation report; changed only `validation/stage2_2_contract_substrate_report.md`. |
+| `f916aaf9217dcf0790309ee15d084b36c6e1dc1a` | Replace one HOME absolute path in that report with the repository hygiene placeholder; changed only `validation/stage2_2_contract_substrate_report.md`. |
 
-This report is committed after the evidence HEAD above. The external terminal
-handoff supplies the resulting final report-commit HEAD and tree, avoiding a
-self-referential commit identity claim.
+The evidence-correction commit containing the reconciled C-06 fixture and this
+corrected report is identified by the external terminal handoff, avoiding a
+self-referential final-commit identity claim.
 
 ## 5. Final runtime identities and composite identity
 
@@ -190,7 +192,7 @@ validate_machine_record_schema
 
 `sha256_file_machine` moved only to this project-artifact I/O owner.
 
-### Formal entry — KEEP (36)
+### Formal entry — KEEP (37)
 
 ```text
 lines_231_275_configuration
@@ -317,6 +319,7 @@ class and every rejection diagnostic was exact:
 | added column | reject | `Canonical qc columns do not match schema v1.` |
 | reordered column | reject | `Canonical qc columns do not match schema v1.` |
 | bad run status | reject | `Invalid run status vocabulary value.` |
+| bad failure reason | reject | `Invalid failure-reason code vocabulary value.` |
 | bad action | reject | `Invalid action-required code vocabulary value.` |
 | bad QC value | reject | `QC-summary controlled vocabulary is invalid.` |
 | removed QC identity | reject | `QC-summary core row identity or order is invalid.` |
@@ -324,7 +327,7 @@ class and every rejection diagnostic was exact:
 | reordered QC identity | reject | `QC-summary core row identity or order is invalid.` |
 | overall-QC mismatch | reject | `Run-manifest overall QC status does not match fixed derivation.` |
 | absolute path | reject | `Canonical manifest contains an absolute path or credential.` |
-| parent-traversing path | reject | `Run-manifest path contract failed: run_log_path` |
+| parent-traversing and project-escaping path `../outside` | reject | `Run-manifest path contract failed: run_log_path` |
 | missing artifact | reject | `Artifact inventory points to a missing file.` |
 | malformed SHA-256 | reject | `Artifact inventory contains an invalid SHA-256: 04_scripts/R/cli_contract.R` |
 | entry hash mismatch | reject | `Run-manifest script identity does not match the script artifact.` |
@@ -334,10 +337,25 @@ class and every rejection diagnostic was exact:
 | repeat serialization control | accept | direct validator not expanded; separate serialization bytes are identical |
 
 ```text
-Controlled matrix: 20/20 exact
+Controlled matrix: 21/21 exact
 Validator expansion: none
 Validator contraction: none
 ```
+
+The missing reason row was reconciled through an isolated comparison of the
+exact accepted baseline `c296037c71812e8be5486d9df9e640ee733ad448`
+against the Stage 2.2 candidate. For each authority an accepted technical-
+failure control used `failure_reason_code=PIPELINE_ERROR`; the mutation changed
+only that field to `OUT_OF_VOCABULARY_REASON`. Baseline and candidate both
+rejected with condition class `simpleError/error/condition` and complete
+diagnostic `Invalid failure-reason code vocabulary value.`
+
+The existing `parent_path` fixture is also the required project-escaping-path
+fixture: its exact manifest value is `run_log_path=../outside`, which leaves the
+project root through its parent. Baseline and candidate both reject it with
+condition class `simpleError/error/condition` and diagnostic
+`Run-manifest path contract failed: run_log_path`. No additional path mutation
+is needed.
 
 The documentation-to-direct-validator allocation discrepancy is recorded as a
 deferred governance item and was not resolved through new enforcement or loss
@@ -494,14 +512,15 @@ has moved, that all serializers/validators have moved, or that a future
 scientific-domain boundary has been approved. It creates no second runnable
 implementation and makes no language-migration decision.
 
-## 18. Clean worktree/index/untracked/tag/upstream proof
+## 18. Post-evidence commit boundary and final Git proof
 
-Immediately before adding this report, the evidence HEAD was:
+The submitted checkpoint passed an exact clean gate before this evidence-only
+correction:
 
 ```text
 branch: stage/stage2.2-contract-substrate
-HEAD: e995f9833088c0a616f3d86f4e7c4fbec61379bd
-tree: 9200149da3332369cb26c0f838bb42c0fb07ca98
+HEAD: f916aaf9217dcf0790309ee15d084b36c6e1dc1a
+tree: 54f0caa61ed167b6b372e5f43b85773c3540fe7b
 git status --short: empty
 index diff: empty
 untracked files: none
@@ -509,10 +528,18 @@ HEAD tags: none
 upstream: none
 ```
 
-The only post-proof repository change is this authorized validation report.
-It is committed separately, after which the external terminal handoff records
-the final HEAD/tree and repeats branch, runtime hashes, status, index,
-untracked, tag and upstream proofs.
+Commit-boundary inspection is exact:
+
+| Commit | Changed paths | Boundary result |
+| --- | --- | --- |
+| `456f2dce4dc7700ea0bcd454e8a78ea81a4840da` | added `validation/stage2_2_contract_substrate_report.md` | authorized validation report only |
+| `f916aaf9217dcf0790309ee15d084b36c6e1dc1a` | modified `validation/stage2_2_contract_substrate_report.md` | authorized validation report only |
+
+There was no other changed path in either commit. This correction changes only
+the Stage 2.2 test helper, frozen validator-observation fixture and validation
+report. It does not modify a production/runtime artifact. The external
+terminal handoff records the correction commit, final HEAD/tree, recomputed
+runtime hashes, and repeated worktree/index/untracked/tag/upstream proofs.
 
 ```text
 Stage checkpoint outcome: PASS

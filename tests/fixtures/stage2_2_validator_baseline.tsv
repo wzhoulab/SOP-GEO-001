@@ -4,6 +4,7 @@ removed_column	reject	reject	simpleError/error/condition	Canonical qc columns do
 added_column	reject	reject	simpleError/error/condition	Canonical qc columns do not match schema v1.
 reordered_column	reject	reject	simpleError/error/condition	Canonical qc columns do not match schema v1.
 bad_run_status	reject	reject	simpleError/error/condition	Invalid run status vocabulary value.
+bad_reason	reject	reject	simpleError/error/condition	Invalid failure-reason code vocabulary value.
 bad_action	reject	reject	simpleError/error/condition	Invalid action-required code vocabulary value.
 bad_qc_value	reject	reject	simpleError/error/condition	QC-summary controlled vocabulary is invalid.
 removed_qc_identity	reject	reject	simpleError/error/condition	QC-summary core row identity or order is invalid.
