@@ -48,6 +48,7 @@ runtime_additions <- c(
   "04_scripts/R/scientific_gsm_mapping.R",
   "04_scripts/R/scientific_matrix_integrity.R",
   "04_scripts/R/scientific_population_units.R",
+  "04_scripts/R/scientific_scale_authority.R",
   "04_scripts/R/terminal_contract.R",
   "04_scripts/software_tree_manifest.tsv"
 )
@@ -248,6 +249,7 @@ verify_composite_identity <- function(project_root) {
                      "R/scientific_gsm_mapping.R",
                      "R/scientific_matrix_integrity.R",
                      "R/scientific_population_units.R",
+                     "R/scientific_scale_authority.R",
                      "R/terminal_contract.R",
                      "SOP_GEO_001_v0.8.1.R"
                    )),
