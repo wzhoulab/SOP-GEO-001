@@ -191,7 +191,7 @@ oracle_names <- c(
 )
 oracle_production_anchors <- c(
   "accept_ncbi_route", "select_unique_validated_supplementary",
-  "stage1_source_inventory", "stage1_controlled_scale",
+  "stage1_source_inventory", "derive_expression_scale_fact",
   "STAGE1_NCBI_SOURCE_ID", "classify_failure_record",
   "finalize_success_project"
 )

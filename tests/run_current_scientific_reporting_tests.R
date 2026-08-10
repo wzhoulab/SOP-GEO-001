@@ -200,8 +200,7 @@ for (name in c(
   "choose_geo_object", "build_series_matrix_screening_source_decisions",
   "log2_metadata_pattern",
   "extract_complete_log2_description_consensus",
-  "quantile_normalization_pattern", "explicit_log_transformation_pattern",
-  "classify_expression_scale", "assess_quantile_linear_microarray",
+  "quantile_normalization_pattern",
   "rank_supplementary_files", "bind_supplementary_candidate_evidence",
   "metadata_identity_field_columns", "audit_metadata_field_bijections",
   "project_metadata_title_prefix",
@@ -237,45 +236,53 @@ science$run_id <- "synthetic_scientific_reference_install"
 science$log_message <- function(...) invisible(NULL)
 
 production_classify_study <- science$classify_study
-production_classify_expression_scale <- science$classify_expression_scale
-production_assess_quantile_linear_microarray <-
-  science$assess_quantile_linear_microarray
 
 science$classify_expression_scale <- function(
-    expr, ..., integrity_fact = NULL, validated_mapping_fact = NULL) {
-  if (!is.null(integrity_fact) && !is.null(validated_mapping_fact)) {
-    return(production_classify_expression_scale(
-      expr, ...,
-      integrity_fact = integrity_fact,
-      validated_mapping_fact = validated_mapping_fact
-    ))
-  }
-  bundle <- stage2_5_test_integrity_bundle(
-    science, expr, "TEST-scientific-scale"
+    expr, context_text = "", authoritative_text = "",
+    source_type = "", technology = "unknown",
+    candidate_specific_authoritative = FALSE,
+    sample_description_evidence = NULL,
+    gsm_value_evidence = NULL) {
+  integrity <- stage2_5_test_integrity_bundle(
+    science, expr, "TEST-scientific-scale-owner"
   )
-  production_classify_expression_scale(
-    bundle$matrix, ...,
-    integrity_fact = bundle$integrity_fact,
-    validated_mapping_fact = bundle$mapping_fact
+  evidence <- science$assemble_expression_scale_evidence_bundle(
+    scope_id = "TEST:scientific-scale-owner",
+    source_type = source_type,
+    source_identity = integrity$integrity_fact$source_identity,
+    technology = technology,
+    context_text = context_text,
+    authoritative_text = authoritative_text,
+    candidate_specific_authoritative = candidate_specific_authoritative,
+    sample_description_evidence = sample_description_evidence,
+    gsm_value_evidence = gsm_value_evidence
   )
+  science$derive_expression_scale_fact(integrity$integrity_fact, evidence)
 }
 
 science$assess_quantile_linear_microarray <- function(
-    expr, ..., integrity_fact = NULL, validated_mapping_fact = NULL) {
-  if (!is.null(integrity_fact) && !is.null(validated_mapping_fact)) {
-    return(production_assess_quantile_linear_microarray(
-      expr, ...,
-      integrity_fact = integrity_fact,
-      validated_mapping_fact = validated_mapping_fact
-    ))
-  }
-  bundle <- stage2_5_test_integrity_bundle(
-    science, expr, "TEST-scientific-quantile"
+    expr, authoritative_text = "", gsm_value_consensus = "",
+    source_type = "", technology = "unknown") {
+  fact <- science$classify_expression_scale(
+    expr,
+    authoritative_text = authoritative_text,
+    source_type = source_type,
+    technology = technology,
+    gsm_value_evidence = list(
+      status = "complete_consensus",
+      complete_consensus = TRUE,
+      consensus = gsm_value_consensus,
+      n_expected = 1L,
+      n_confirmed = 1L
+    )
   )
-  production_assess_quantile_linear_microarray(
-    bundle$matrix, ...,
-    integrity_fact = bundle$integrity_fact,
-    validated_mapping_fact = bundle$mapping_fact
+  list(
+    eligible = identical(fact$status, "eligible"),
+    status = fact$status,
+    explicit_log = grepl(
+      "log[[:space:]_-]*(base[[:space:]_-]*)?2|log[[:space:]_-]*transform",
+      paste(authoritative_text, gsm_value_consensus), ignore.case = TRUE
+    )
   )
 }
 
@@ -1515,13 +1522,13 @@ run_test(
     )
     scale <- science$classify_expression_scale(
       expression,
-      authoritative_text = paste(consensus$text, collapse = " "),
       source_type = "series_matrix",
-      technology = "microarray"
+      technology = "microarray",
+      sample_description_evidence = consensus
     )
-    scale$evidence <- unique(c(scale$evidence, consensus$evidence))
     expect_true(
-      scale$type == "processed_log_like" && scale$confidence == "high",
+      scale$type == "microarray_processed_log_like" &&
+        scale$confidence == "high",
       "Complete sample-description log2 consensus did not establish scale."
     )
     expect_true(
@@ -1543,9 +1550,11 @@ run_test(
     )
     incomplete_scale <- science$classify_expression_scale(
       expression,
-      authoritative_text = paste(incomplete_consensus$text, collapse = " "),
       source_type = "series_matrix",
-      technology = "microarray"
+      technology = "microarray",
+      sample_description_evidence = if (
+        nrow(incomplete_consensus)
+      ) incomplete_consensus else NULL
     )
     expect_true(
       incomplete_scale$type == "transformed_unknown" &&

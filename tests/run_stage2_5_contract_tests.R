@@ -79,8 +79,10 @@ definition_count <- function(symbol) sum(vapply(production_paths, function(path)
 
 engine_path <- "SOP_GEO_001_v0.8.1.R"
 owner_path <- "R/scientific_matrix_integrity.R"
+scale_owner_path <- "R/scientific_scale_authority.R"
 engine_blob <- read_blob(engine_path)
 owner_blob <- read_blob(owner_path)
+scale_owner_blob <- read_blob(scale_owner_path)
 mapping_blob <- read_blob("R/scientific_gsm_mapping.R")
 
 matrix_fixture <- function(values = c(0, 1, 2, 3, 4, 5), rows = 2L) {
@@ -117,22 +119,24 @@ acyclic <- function(edges) {
   !any(diag(reach))
 }
 
-scale_api <- stage2_4_extract_main_locals(api, c(
-  "log2_metadata_pattern", "explicit_log_transformation_pattern",
-  "quantile_normalization_pattern", "classify_expression_scale",
-  "assess_quantile_linear_microarray"
-))
 classify_scale <- function(matrix, authoritative_text = "", source_type = "",
                            technology = "rnaseq",
-                           candidate_specific_authoritative = FALSE) {
+                           candidate_specific_authoritative = FALSE,
+                           gsm_value_evidence = NULL) {
   b <- bundle(matrix, "TEST-scale")
-  scale_api$classify_expression_scale(
-    b$matrix, authoritative_text = authoritative_text,
-    source_type = source_type, technology = technology,
+  evidence <- list(
+    schema_id = "SOP_GEO_SCALE_EVIDENCE_BUNDLE_V1",
+    scope_id = "TEST:stage2.5-scale-owner",
+    source_type = source_type,
+    source_identity = b$integrity_fact$source_identity,
+    technology = technology,
+    context_text = "",
+    authoritative_text = authoritative_text,
     candidate_specific_authoritative = candidate_specific_authoritative,
-    integrity_fact = b$integrity_fact,
-    validated_mapping_fact = b$mapping_fact
+    sample_description_evidence = NULL,
+    gsm_value_evidence = gsm_value_evidence
   )
+  api$derive_expression_scale_fact(b$integrity_fact, evidence)
 }
 
 # A — owner/module/DAG: 8 cases / 30 assertions.
@@ -437,14 +441,14 @@ run_case("D-14", "route decision does not derive integrity", 2L, function() {
 
 # E — scale separation: 10 cases / 22 assertions.
 run_case("E-01", "scale provider remains separate", 3L, function() {
-  expect_identical(definition_count("classify_expression_scale"), 1L, "Scale provider count changed.")
-  expect_true(!grepl("classify_expression_scale", owner_blob, fixed = TRUE), "Scale entered owner.")
+  expect_identical(definition_count("derive_expression_scale_fact"), 1L, "Scale provider count changed.")
+  expect_true(!grepl("derive_expression_scale_fact", owner_blob, fixed = TRUE), "Scale entered the integrity owner.")
   expect_true(grepl("scale_authority", paste(dag$caller_consumer, collapse = " "), fixed = TRUE), "Scale DAG node absent.")
 })
 run_case("E-02", "numeric profile consumed from integrity", 3L, function() {
-  expect_true(grepl("p <- integrity_fact$numeric_profile", engine_blob, fixed = TRUE), "Scale does not consume profile fact.")
+  expect_true(grepl("profile <- integrity_fact$numeric_profile", scale_owner_blob, fixed = TRUE), "Scale does not consume profile fact.")
   expect_true(!grepl("profile_matrix", engine_blob, fixed = TRUE), "Scale can call raw profiler.")
-  expect_true(grepl("validate_matrix_integrity_fact(", engine_blob, fixed = TRUE), "Scale does not validate fact.")
+  expect_true(grepl("stage2_6_validate_integrity_input", scale_owner_blob, fixed = TRUE), "Scale does not validate fact.")
 })
 run_case("E-03", "raw counts", 2L, function() {
   result <- classify_scale(matrix_fixture(), "raw counts", "ncbi_geo_uniform_counts")
@@ -462,15 +466,21 @@ run_case("E-05", "TPM FPKM-like abundance", 2L, function() {
 })
 run_case("E-06", "microarray log2", 2L, function() {
   result <- classify_scale(matrix_fixture(), "log2 transformed expression", "series_matrix", "microarray")
-  expect_identical(result$type, "processed_log_like", "Microarray log2 changed.")
+  expect_identical(result$type, "microarray_processed_log_like", "Microarray log2 changed.")
   expect_identical(result$confidence, "high", "Microarray log2 confidence changed.")
 })
 run_case("E-07", "linear quantile behavior", 2L, function() {
   matrix <- matrix_fixture(c(20, 45, 90, 200, 500, 1000, 5000, 20000), 2L)
-  b <- bundle(matrix, "TEST-quantile")
-  result <- scale_api$assess_quantile_linear_microarray(b$matrix, authoritative_text = "Quantile normalization", gsm_value_consensus = "quantile normalized", source_type = "series_matrix", technology = "microarray", integrity_fact = b$integrity_fact, validated_mapping_fact = b$mapping_fact)
-  expect_true(result$eligible, "Quantile-linear eligibility changed.")
-  expect_identical(result$profile, b$integrity_fact$numeric_profile, "Quantile profile was rederived.")
+  result <- classify_scale(
+    matrix, "Quantile normalization", "series_matrix", "microarray",
+    gsm_value_evidence = list(
+      status = "complete_consensus", complete_consensus = TRUE,
+      consensus = "quantile normalized", n_expected = 4L,
+      n_confirmed = 4L
+    )
+  )
+  expect_true(identical(result$status, "eligible"), "Quantile-linear eligibility changed.")
+  expect_identical(result$type, "microarray_processed_linear_intensity", "Quantile profile decision changed.")
 })
 run_case("E-08", "low and conflict behavior", 2L, function() {
   expect_identical(classify_scale(matrix_fixture(), "", "supplementary_candidate")$confidence, "low", "Unlabeled confidence changed.")

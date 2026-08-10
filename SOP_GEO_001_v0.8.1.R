@@ -3686,38 +3686,6 @@ stage1_write_tsv <- function(value, path) {
   invisible(path)
 }
 
-stage1_controlled_scale <- function(legacy_scale, source_wording = legacy_scale) {
-  legacy_scale <- tolower(trimws(as.character(legacy_scale)))
-  mapping <- list(
-    rnaseq_raw_counts = c("raw_counts", "Raw counts", "none"),
-    rnaseq_estimated_counts = c("estimated_counts", "Estimated counts", "none"),
-    rnaseq_tpm = c("tpm", "TPM", "none"),
-    rnaseq_fpkm_rpkm = c("fpkm_or_rpkm", "FPKM/RPKM", "none"),
-    rnaseq_cpm = c("cpm", "CPM", "none"),
-    rnaseq_vst = c("vst", "VST", "variance_stabilizing_transform"),
-    rnaseq_rlog = c("rlog", "rlog", "regularized_log"),
-    microarray_processed_log_like = c(
-      "processed_signal_intensity", "Processed signal/intensity", "log_transformed"
-    ),
-    microarray_processed_linear_intensity = c(
-      "processed_signal_intensity", "Processed signal/intensity", "none"
-    ),
-    processed_log_like = c("processed_expression", "Processed expression", "log_transformed")
-  )
-  selected <- mapping[[legacy_scale]]
-  if (is.null(selected)) {
-    stage1_stop_review(
-      "SCALE_UNRESOLVED", "Expression scale lacks a controlled Stage 1 label: ",
-      legacy_scale, "."
-    )
-  }
-  list(
-    scale_id = selected[[1L]], scale_label = selected[[2L]],
-    source_declared_wording = as.character(source_wording),
-    transform_state = selected[[3L]]
-  )
-}
-
 stage1_source_inventory <- function(source_root, selected_paths = character()) {
   files <- sort(list.files(
     source_root, recursive = TRUE, full.names = TRUE, all.files = TRUE,
@@ -7549,276 +7517,6 @@ quantile_normalization_pattern <- paste0(
   "(^|[^a-z0-9])quantile[[:space:]_.-]*normali[sz]",
   "(ation|ed|e|ing)?([^a-z0-9]|$)"
 )
-
-# This broader pattern is used only to block a linear-intensity decision. It
-# intentionally includes explicit non-base-2 logarithms as well as RMA-family
-# methods, while log2_metadata_pattern remains the specific positive evidence
-# required for the processed-log2 route.
-explicit_log_transformation_pattern <- paste0(
-  log2_metadata_pattern, "|",
-  "(^|[^a-z0-9])log[[:space:]_-]*transform(ed|ation)?([^a-z0-9]|$)|",
-  "(^|[^a-z0-9])logarithm(ic|ically)?[[:space:]_-]*transform",
-  "(ed|ation)?([^a-z0-9]|$)|",
-  "(^|[^a-z0-9])log[[:space:]_-]*(base[[:space:]_-]*)?10",
-  "([^a-z0-9]|$)|",
-  "(^|[^a-z0-9])(natural[[:space:]_-]+log|ln[[:space:]_-]*transform)",
-  "([^a-z0-9]|$)|",
-  "(^|[^a-z0-9])(rma|gcrma|frma)([^a-z0-9]|$)|",
-  "robust multi[- ]?array average"
-)
-
-classify_expression_scale <- function(
-    expr, context_text = "", authoritative_text = "",
-    source_type = "", technology = "unknown",
-    candidate_specific_authoritative = FALSE,
-    integrity_fact = NULL, validated_mapping_fact = NULL) {
-  integrity_validation <- validate_matrix_integrity_fact(
-    integrity_fact, validated_mapping_fact
-  )
-  if (!isTRUE(integrity_validation$valid) ||
-      !identical(integrity_fact$matrix, expr)) {
-    stop("Scale classification requires a valid exact matrix integrity fact.")
-  }
-  p <- integrity_fact$numeric_profile
-  context <- tolower(context_text)
-  authoritative <- tolower(authoritative_text)
-  source_type <- tolower(source_type)
-  evidence <- character()
-  count_shape <- p$integer_fraction >= 0.999 && p$negative_fraction == 0
-  nonnegative <- p$negative_fraction == 0
-  complete_finite_nonnegative <-
-    identical(
-      integrity_fact$structural_evidence$finite_count,
-      length(integrity_fact$matrix)
-    ) && p$missing_fraction == 0 && nonnegative
-  processed_log_shape <- p$q99 <= 50 && p$maximum <= 100
-  microarray_linear_shape <- nonnegative && p$q99 > 100 && p$maximum > 1000
-  mas5_pattern <- paste0(
-    "(^|[^[:alnum:]])mas[[:space:]_.-]*5([.]0)?([^[:alnum:]]|$)|",
-    "microarray[[:space:]_.-]*suite[[:space:]_.-]*5([.]0)?"
-  )
-  mas5_authoritative <- grepl(mas5_pattern, authoritative)
-  explicit_log_transformation <- grepl(
-    explicit_log_transformation_pattern,
-    paste(authoritative, context)
-  )
-  label_patterns <- list(
-    raw_counts = "raw[ _.-]*(gene[ _.-]*)?counts?|featurecounts|htseq",
-    tpm = "(^|[^a-z])tpm([^a-z]|$)",
-    fpkm_rpkm = "fpkm|rpkm",
-    cpm = "(^|[^a-z])cpm([^a-z]|$)",
-    vst = "vst|variance stabil",
-    rlog = "rlog",
-    processed_log = paste0(
-      log2_metadata_pattern, "|log[- ]?transform|",
-      "logarithm(ic|ically)?[- ]?transform|",
-      "(^|[^a-z0-9])(rma|gcrma|frma)([^a-z0-9]|$)|",
-      "robust multi[- ]?array average"
-    )
-  )
-  context_hit <- vapply(label_patterns, grepl, logical(1), x = context)
-  authoritative_hit <- vapply(label_patterns, grepl, logical(1), x = authoritative)
-  declared_scales <- names(which(context_hit | authoritative_hit))
-  if (length(declared_scales) > 1L) {
-    return(list(
-      type = "conflicting_scale_labels",
-      confidence = "low",
-      evidence = paste(
-        "Conflicting scale labels detected:",
-        paste(declared_scales, collapse = ", ")
-      ),
-      profile = p
-    ))
-  }
-  explicit_candidate_count_metric <- isTRUE(
-    candidate_specific_authoritative
-  ) && grepl(
-    paste0(
-      "(^|[^a-z0-9])(raw|estimated)[ _.-]*",
-      "(gene[ _.-]*|transcript[ _.-]*|isoform[ _.-]*)?counts?",
-      "([^a-z0-9]|$)"
-    ),
-    authoritative, perl = TRUE
-  )
-  estimated_count_quantifier <- grepl(
-    "(^|[^a-z0-9])(salmon|rsem|kallisto)([^a-z0-9]|$)",
-    authoritative, perl = TRUE
-  )
-  estimated_count_conflict <- grepl(
-    paste0(
-      "(^|[^a-z0-9])(tpm|fpkm|rpkm|cpm)([^a-z0-9]|$)|",
-      "normalized[ _.-]*(abundance|expression)|",
-      "log([ _.-]*2)?[ _.-]*(transform|scale)|",
-      "fold[ _.-]*change|differential[ _.-]*(expression|statistic)|",
-      "p[ _.-]*value|q[ _.-]*value|(^|[^a-z0-9])fdr([^a-z0-9]|$)"
-    ),
-    authoritative, perl = TRUE
-  )
-  if (explicit_candidate_count_metric && estimated_count_conflict) {
-    return(list(
-      type = "conflicting_scale_labels",
-      confidence = "low",
-      evidence = paste0(
-        "Candidate-specific count evidence conflicts with normalized, ",
-        "transformed, abundance or differential-statistic evidence."
-      ),
-      profile = p
-    ))
-  }
-
-  if (source_type == "ncbi_geo_uniform_counts" && count_shape) {
-    type <- "rnaseq_raw_counts"; confidence <- "high"
-    evidence <- c(evidence, "NCBI uniformly computed counts source", "Matrix is non-negative and integer-like")
-  } else if (technology == "microarray" &&
-             source_type == "series_matrix" &&
-             mas5_authoritative &&
-             microarray_linear_shape &&
-             !explicit_log_transformation) {
-    type <- "microarray_processed_linear_intensity"
-    confidence <- "high"
-    evidence <- c(
-      evidence,
-      "Authoritative processing metadata identifies MAS 5.0",
-      paste0(
-        "Microarray Series Matrix is non-negative with a high dynamic range ",
-        "consistent with processed linear intensity"
-      )
-    )
-  } else if ((authoritative_hit["raw_counts"] || context_hit["raw_counts"]) && count_shape) {
-    type <- "rnaseq_raw_counts"
-    confidence <- if (authoritative_hit["raw_counts"]) "high" else "medium"
-    evidence <- c(evidence, "Raw-count label agrees with a non-negative integer-like matrix")
-  } else if (technology == "rnaseq" &&
-             explicit_candidate_count_metric &&
-             estimated_count_quantifier &&
-             complete_finite_nonnegative &&
-             p$integer_fraction < 0.999) {
-    type <- "rnaseq_estimated_counts"
-    confidence <- "high"
-    evidence <- c(
-      evidence,
-      "Candidate-specific metadata explicitly identifies count values",
-      paste0(
-        "Candidate-specific processing identifies transcript quantification ",
-        "that can yield fractional count estimates"
-      ),
-      paste0(
-        "Matrix is finite, non-negative and complete with integer fraction ",
-        format(p$integer_fraction, digits = 6)
-      )
-    )
-  } else if ((authoritative_hit["tpm"] || context_hit["tpm"]) && nonnegative) {
-    type <- "rnaseq_tpm"; confidence <- if (authoritative_hit["tpm"]) "high" else "medium"
-    evidence <- c(evidence, "TPM label agrees with a non-negative matrix")
-  } else if ((authoritative_hit["fpkm_rpkm"] || context_hit["fpkm_rpkm"]) && nonnegative) {
-    type <- "rnaseq_fpkm_rpkm"; confidence <- if (authoritative_hit["fpkm_rpkm"]) "high" else "medium"
-    evidence <- c(evidence, "FPKM/RPKM label agrees with a non-negative matrix")
-  } else if ((authoritative_hit["cpm"] || context_hit["cpm"]) && nonnegative) {
-    type <- "rnaseq_cpm"; confidence <- if (authoritative_hit["cpm"]) "high" else "medium"
-    evidence <- c(evidence, "CPM label agrees with a non-negative matrix")
-  } else if (authoritative_hit["vst"] || context_hit["vst"]) {
-    type <- "rnaseq_vst"; confidence <- if (authoritative_hit["vst"]) "high" else "medium"
-    evidence <- c(evidence, "VST label detected; high confidence requires processing metadata")
-  } else if (authoritative_hit["rlog"] || context_hit["rlog"]) {
-    type <- "rnaseq_rlog"; confidence <- if (authoritative_hit["rlog"]) "high" else "medium"
-    evidence <- c(evidence, "rlog label detected; high confidence requires processing metadata")
-  } else if ((authoritative_hit["processed_log"] || context_hit["processed_log"]) &&
-             processed_log_shape) {
-    type <- "processed_log_like"
-    confidence <- if (authoritative_hit["processed_log"]) "high" else "medium"
-    evidence <- c(evidence, "Processed log-scale label agrees with the reported processing context")
-  } else if (p$integer_fraction >= 0.999 && p$negative_fraction == 0 && p$maximum > 50) {
-    type <- "count_like_unknown"; confidence <- "low"
-    evidence <- c(evidence, "Numeric profile alone is count-like but does not establish raw counts")
-  } else if (p$negative_fraction == 0 && p$q99 <= 30 && p$maximum <= 100) {
-    type <- "processed_log_like"
-    confidence <- if (technology == "microarray" && source_type == "series_matrix") "medium" else "low"
-    evidence <- c(evidence, "Numeric range is compatible with processed log-scale expression but is not definitive")
-  } else if (p$negative_fraction == 0) {
-    type <- "linear_abundance_unknown"; confidence <- "low"
-    evidence <- c(evidence, "Matrix is non-negative but its scale is not identifiable")
-  } else {
-    type <- "transformed_unknown"; confidence <- "low"
-    evidence <- c(evidence, "Negative values indicate an unspecified transformed or centered scale")
-  }
-
-  list(type = type, confidence = confidence, evidence = evidence, profile = p)
-}
-
-assess_quantile_linear_microarray <- function(
-    expr, authoritative_text = "", gsm_value_consensus = "",
-    source_type = "", technology = "unknown",
-    integrity_fact = NULL, validated_mapping_fact = NULL) {
-  integrity_validation <- validate_matrix_integrity_fact(
-    integrity_fact, validated_mapping_fact
-  )
-  if (!isTRUE(integrity_validation$valid) ||
-      !identical(integrity_fact$matrix, expr)) {
-    stop("Quantile assessment requires a valid exact matrix integrity fact.")
-  }
-  p <- integrity_fact$numeric_profile
-  authoritative <- tolower(authoritative_text %||% "")
-  gsm_consensus <- tolower(gsm_value_consensus %||% "")
-  source_type <- tolower(source_type %||% "")
-  technology <- tolower(technology %||% "unknown")
-
-  primary_quantile <- grepl(
-    quantile_normalization_pattern, authoritative
-  )
-  gsm_quantile <- grepl(
-    quantile_normalization_pattern, gsm_consensus
-  )
-  explicit_log <- grepl(
-    explicit_log_transformation_pattern,
-    paste(authoritative, gsm_consensus)
-  )
-  linear_numeric_shape <-
-    p$negative_fraction == 0 && p$q99 > 100 && p$maximum > 1000
-  supported_context <-
-    technology == "microarray" && source_type == "series_matrix"
-
-  status <- if (!supported_context) {
-    "unsupported_context"
-  } else if (!primary_quantile) {
-    "primary_quantile_metadata_missing"
-  } else if (!gsm_quantile) {
-    "gsm_quantile_consensus_missing"
-  } else if (explicit_log) {
-    "explicit_log_conflict"
-  } else if (!linear_numeric_shape) {
-    "numeric_profile_mismatch"
-  } else {
-    "eligible"
-  }
-
-  list(
-    eligible = identical(status, "eligible"),
-    status = status,
-    primary_quantile = primary_quantile,
-    gsm_quantile = gsm_quantile,
-    explicit_log = explicit_log,
-    linear_numeric_shape = linear_numeric_shape,
-    supported_context = supported_context,
-    profile = p,
-    evidence = c(
-      if (primary_quantile) {
-        "Primary GEO processing metadata identifies quantile normalization"
-      },
-      if (gsm_quantile) {
-        "Complete GSM VALUE-description consensus identifies quantile-normalized values"
-      },
-      if (linear_numeric_shape) {
-        paste0(
-          "Series Matrix is non-negative with q99 > 100 and maximum > 1000, ",
-          "supporting processed linear intensity"
-        )
-      },
-      if (explicit_log) {
-        "Explicit log-transformation evidence conflicts with a linear-intensity decision"
-      }
-    )
-  )
-}
 
 normalize_gsm_value_description <- function(x) {
   x <- safe_character(x)
@@ -12924,12 +12622,7 @@ if (isTRUE(gsm_fallback_needed)) {
       if (identical(gsm_scale_fact$status, "eligible")) {
         selected_scale_evidence_bundle <- gsm_scale_evidence_bundle
         selected_scale_fact <- gsm_scale_fact
-        scale_class <- list(
-          type = "microarray_processed_linear_intensity",
-          confidence = "high",
-          evidence = gsm_scale_fact$evidence,
-          profile = matrix_integrity_fact$numeric_profile
-        )
+        scale_class <- selected_scale_fact
         gsm_value_description_status <-
           "complete_quantile_linear_consensus_used"
         gsm_value_description_used <- TRUE
@@ -12957,13 +12650,6 @@ if (isTRUE(gsm_fallback_needed)) {
     "; quantile-linear assessment: ",
     quantile_linear_assessment_status
   )
-}
-
-if (study_class$technology == "microarray" && scale_class$type == "processed_log_like") {
-  scale_class$type <- "microarray_processed_log_like"
-}
-if (study_class$technology == "microarray" && scale_class$type == "linear_abundance_unknown") {
-  scale_class$type <- "microarray_linear_intensity_unknown"
 }
 
 if (scale_class$confidence == "low") {
@@ -14064,9 +13750,10 @@ if (length(stage1_multi_unit_payload) > 1L) {
         unit_gene_path, unit_gsm
       )
     }
-    unit_scale <- stage1_controlled_scale(
-      result$scale$type, result$scale_authoritative_text
-    )
+    unit_scale <- result$scale_fact[c(
+      "scale_id", "scale_label", "source_declared_wording",
+      "transform_state"
+    )]
     payload$role_paths <- list(
       feature_level_matrix = unit_feature_path,
       sample_metadata = unit_metadata_path,
@@ -14821,9 +14508,9 @@ stage1_source_label <- if (identical(stage1_route, "PR-02")) {
 } else {
   selected_source_name
 }
-stage1_scale <- stage1_controlled_scale(
-  scale_class$type, authoritative_scale_text
-)
+stage1_scale <- selected_scale_fact[c(
+  "scale_id", "scale_label", "source_declared_wording", "transform_state"
+)]
 if (identical(stage1_route, "PR-01")) {
   stage1_population_facts <- derive_authoritative_population_facts(
     population_authority = "validated_pr01_mapped_roster",
