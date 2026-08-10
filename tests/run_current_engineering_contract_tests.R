@@ -19,7 +19,7 @@ CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.8.1"
 EXPECTED_LINE_COUNT <- 15030L
 EXPECTED_SHA256 <-
-  "3f7307d2b15a7ae5140e6ee9299e9bab8ef6dc0625bcc9a35f2144111d2eda5c"
+  "7a6cab675b3d27aaba124fca55ef4fac8661fb76aff0aff2f387a8163ba9e37b"
 
 tests_run <- 0L
 tests_passed <- 0L

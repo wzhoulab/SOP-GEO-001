@@ -9147,13 +9147,13 @@ parse_expression_table <- function(
     if (anyNA(mapping_rows)) {
       stop("Selected expression columns are absent from the mapping-owner result.")
     }
-    selected_mapping <- stage1_subset_sample_mapping(
-      expression_selection$mapping, mapping_rows
-    )
+    selected_mapping <- expression_selection$mapping[
+      mapping_rows, , drop = FALSE
+    ]
     mapping_fact <- new_validated_gsm_mapping_fact(
       selected_mapping, metadata,
       variant = "PR-03-candidate",
-      authoritative_roster = metadata[[stage1_mapping_find_column(
+      authoritative_roster = metadata[[find_column(
         metadata, c("geo_accession", "geoaccession", "gsm")
       )]]
     )
@@ -10198,11 +10198,12 @@ if (study_class$technology == "microarray") {
       global_equivalents <- attr(
         global_projection, "identity_equivalent_alternatives"
       ) %||% data.frame()
-      projection_offset <- 0L
       for (unit_index in seq_along(selected_units)) {
-        unit_column_count <- ncol(selected_units[[unit_index]]$parsed$expr)
-        projection_rows <- projection_offset + seq_len(unit_column_count)
-        unit_projection <- global_projection[projection_rows, , drop = FALSE]
+        unit_mapping_view <- stage1_subset_sample_mapping(
+          global_mapping_fact,
+          stage1_expression_units[[unit_index]]$gsm_roster
+        )
+        unit_projection <- unit_mapping_view$identity_projection_mapping
         local_gsm <- selected_units[[unit_index]]$mapping$geo_accession
         if (!identical(unit_projection$gsm, local_gsm) ||
             !setequal(
@@ -10224,7 +10225,6 @@ if (study_class$technology == "microarray") {
         selected_units[[unit_index]]$identity_equivalent_alternatives <-
           global_equivalents
         selected_units[[unit_index]]$gse_mapping_fact <- global_mapping_fact
-        projection_offset <- projection_offset + unit_column_count
       }
       write_supplementary_inventory_report(unique(selected_names))
       selected_candidate_provenance <<- paste(

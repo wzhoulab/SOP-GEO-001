@@ -929,15 +929,54 @@ validate_sample_bijection <- function(mapping, metadata, context = "expression m
   )
 }
 
-stage1_subset_sample_mapping <- function(mapping, rows) {
-  rows <- as.integer(rows)
-  out <- mapping[rows, , drop = FALSE]
+stage1_subset_sample_mapping <- function(
+    mapping_fact, authoritative_unit_roster) {
+  fact_validation <- validate_validated_gsm_mapping_fact(mapping_fact)
+  if (!isTRUE(fact_validation$valid) || !isTRUE(mapping_fact$valid)) {
+    stop("Mapping subset requires an already validated GSE-wide mapping fact.")
+  }
+  mapping <- mapping_fact$mapping
+  fact_roster <- mapping_fact$authoritative_roster
+  requested_roster <- authoritative_unit_roster
+  if (!is.character(fact_roster) || anyNA(fact_roster) ||
+      any(!nzchar(fact_roster)) || anyDuplicated(fact_roster) ||
+      !is.character(mapping$geo_accession) ||
+      !identical(nrow(mapping), length(fact_roster)) ||
+      anyNA(mapping$geo_accession) || anyDuplicated(mapping$geo_accession) ||
+      !setequal(mapping$geo_accession, fact_roster)) {
+    stop("GSE-wide mapping fact roster is not structurally complete.")
+  }
+  if (!is.character(requested_roster) || !length(requested_roster) ||
+      anyNA(requested_roster) || any(!nzchar(requested_roster)) ||
+      anyDuplicated(requested_roster) ||
+      length(requested_roster) >= length(fact_roster) ||
+      !all(requested_roster %in% fact_roster)) {
+    stop("Authoritative unit roster must be a strict legal subset of the GSE-wide fact roster.")
+  }
+  keep <- mapping$geo_accession %in% requested_roster
+  if (sum(keep) != length(requested_roster)) {
+    stop("Authoritative unit roster does not select exactly one existing mapping row per GSM.")
+  }
+  subset_mapping <- mapping[keep, , drop = FALSE]
   custom_attributes <- setdiff(
     names(attributes(mapping)), c("names", "row.names", "class")
   )
   for (attribute in custom_attributes) {
-    attr(out, attribute) <- attr(mapping, attribute, exact = TRUE)
+    attr(subset_mapping, attribute) <- attr(mapping, attribute, exact = TRUE)
   }
+  projection <- mapping_fact$identity_projection_mapping
+  if (!is.data.frame(projection) || nrow(projection) != nrow(mapping)) {
+    stop("GSE-wide mapping fact identity projection is not row-aligned.")
+  }
+  out <- mapping_fact
+  out$authoritative_roster <- requested_roster
+  out$mapping <- subset_mapping
+  out$identity_projection_mapping <- projection[keep, , drop = FALSE]
+  out$validation$n_expression_columns <- as.integer(sum(keep))
+  out$validation$n_metadata_rows <- as.integer(sum(keep))
+  out$validation$n_matched <- as.integer(sum(keep))
+  out$validation$n_unique_metadata_rows <- as.integer(sum(keep))
+  out$validation$n_missing_metadata_rows <- 0L
   out
 }
 
