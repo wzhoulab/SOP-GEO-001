@@ -231,6 +231,8 @@ run_test("S1-SYN-11", "multi-unit schema and stable keys", function() {
     geo_accession = c("GSM1", "GSM2"), match_field = "geo_accession",
     metadata_row = 1:2, stringsAsFactors = FALSE
   )
+  population_snapshot <- unserialize(serialize(population_facts, NULL))
+  unit_bundle_snapshot <- unserialize(serialize(unit_bundle, NULL))
   api$stage1_publish_multi_unit_contract(
     project_root = root, gse_id = "GSE900003", run_id = "synthetic",
     script_sha256 = api$stage1_sha256_text("script"),
@@ -245,6 +247,14 @@ run_test("S1-SYN-11", "multi-unit schema and stable keys", function() {
                  source_declared_wording = "raw counts", transform_state = "none"),
     feature_identity_type = "ensembl_gene_id", reference_identity = "GRCh38",
     annotation_level = "gene_level"
+  )
+  expect_identical(
+    population_facts, population_snapshot,
+    "Multi-unit publisher mutated authoritative population facts."
+  )
+  expect_identical(
+    unit_bundle, unit_bundle_snapshot,
+    "Multi-unit publisher mutated authoritative unit facts."
   )
   gse_json <- paste(readLines(file.path(root, "gse_manifest.json")), collapse = "\n")
   expect_true(grepl('"schema_id": "sop-geo-001/expression-units/1"', gse_json,

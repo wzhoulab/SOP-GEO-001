@@ -274,6 +274,28 @@ for (case in list(
   local({ item <- case; run_test(item[[1L]], item[[2L]], function() {
     stage2_3_expect_true(grepl("population_facts", engine_blob, fixed=TRUE) && grepl("unit_bundle", engine_blob, fixed=TRUE), "Immutable consumer boundary is absent.")
     stage2_3_expect_true(!grepl("stage1_authoritative_roster <-", engine_blob, fixed=TRUE), "Entry rebuilds authoritative population.")
+    if (identical(item[[1L]], "D-08")) {
+      gsm <- paste0("GSM", 941001:941004)
+      population <- stage2_3_population(api,"GSE941001",gsm,gsm)
+      metadata <- stage2_3_metadata(
+        gsm,gsm,platform=rep(c("GPL1","GPL2"),each=2)
+      )
+      bundle <- api$construct_authoritative_expression_unit_facts(
+        population,"GSE941001",metadata
+      )
+      population_snapshot <- unserialize(serialize(population,NULL))
+      bundle_snapshot <- unserialize(serialize(bundle,NULL))
+      delivery <- bundle$units
+      for (i in seq_along(delivery)) {
+        delivery[[i]]$route_id <- "PR-03"
+        delivery[[i]]$source_id <- "validated_author_source"
+        delivery[[i]]$gates_pass <- TRUE
+      }
+      api$validate_authoritative_population_unit_facts(population,bundle)
+      api$project_multi_unit_machine_facts(delivery,population$in_scope_roster)
+      stage2_3_expect_identical(population,population_snapshot,"Population facts mutated during consumers.")
+      stage2_3_expect_identical(bundle,bundle_snapshot,"Unit facts mutated during consumers.")
+    }
   }) })
 }
 
