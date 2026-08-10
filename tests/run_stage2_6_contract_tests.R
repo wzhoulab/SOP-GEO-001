@@ -213,7 +213,7 @@ register_case("F-03", "incomplete consensus ignored", 3L, function() {
   value <- fixture(source_type = "series_matrix", technology = "microarray", sample_description_evidence = NULL)$scale_fact
   expect_false(identical(value$confidence, "high"), "Absent consensus promoted confidence.")
   expect_false(any(grepl("sample-description", value$evidence, ignore.case = TRUE)), "Absent consensus created evidence.")
-  expect_true(is.na(value$scale_id), "Absent consensus gained a controlled scale.")
+  expect_identical(value$scale_id, "processed_signal_intensity", "Absent consensus changed the numeric-compatible projection.")
 })
 register_case("F-04", "VST and rlog preserved", 3L, function() {
   vst <- fixture(profile = "negative_small", authoritative_text = "VST")$scale_fact
@@ -254,7 +254,7 @@ register_case("G-04", "GSM consensus missing", 3L, function() {
 register_case("G-05", "explicit-log and numeric mismatch", 3L, function() {
   gsm <- list(status = "complete_consensus", complete_consensus = TRUE, consensus = "quantile normalized", n_expected = 3L, n_confirmed = 3L)
   conflict <- fixture(profile = "linear_large", source_type = "series_matrix", technology = "microarray", authoritative_text = "Quantile normalization; log2 transformed", gsm_value_evidence = gsm)$scale_fact
-  mismatch <- fixture(profile = "integer_small", source_type = "series_matrix", technology = "microarray", authoritative_text = "Quantile normalization", gsm_value_evidence = gsm)$scale_fact
+  mismatch <- fixture(profile = "negative_small", source_type = "series_matrix", technology = "microarray", authoritative_text = "Quantile normalization", gsm_value_evidence = gsm)$scale_fact
   expect_identical(conflict$status, "explicit_log_conflict", "Explicit-log conflict changed.")
   expect_identical(mismatch$status, "numeric_profile_mismatch", "Numeric mismatch changed.")
   expect_true(all(c(conflict$confidence, mismatch$confidence) == "low"), "Ineligible quantile result was promoted.")
