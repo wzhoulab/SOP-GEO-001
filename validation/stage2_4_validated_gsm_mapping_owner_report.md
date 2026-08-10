@@ -92,6 +92,10 @@ tag, upstream, RC, or Release was created.
 | `c90236d2e6ad39add409bee7b853f53dffdcc21b` | Slice 9 | `Record Stage 2.4 conformance evidence` |
 | `bdb183556ccd6603babaeffd2b2ba582b4d8a4da` | decision-layer reconciliation | `Reconcile Stage 2.4 evidence report` |
 | `8b1ba9d7a4888b9abb8d4cec7f65d4cfd4d9bc39` | R-02 bounded correction | `Reconcile Stage 2.4 R-02 subset contract` |
+| `eb8230d07dedb5dcdbaeb7411ada1d633440feb4` | R-02 report-only closure | `Document Stage 2.4 R-02 reconciliation` |
+| `2364e01f871d410baed1ae5a5785dcae44ce078f` | final-runtime identity gate | `Fail closed on stale real-GEO runtime identity` |
+| `123fe0a1fa3aa64f264625e529b91039e1112a23` | bounded real-GEO comparator evidence | `Reconcile final-runtime real-GEO evidence` |
+| `1c815e1c122949a202ba1dc72d928eaabfba5d03` | bounded offline-run evidence | `Bound offline real-GEO run evidence` |
 
 Slices 1–8 were committed atomically because the frozen denominator, two load
 boundaries, moved definitions, unique mapping owner, route-carried fact, and
@@ -100,7 +104,9 @@ would leave either unresolved bindings, two runnable mapping implementations,
 or a direct denominator that could not execute. Temporary duplicate ownership
 did not survive the commit. Slice 9 was the clean-HEAD full acceptance run.
 The final containing report-only commit is identified by the external Git
-handoff because this report cannot name its own commit in advance.
+handoff because this report cannot name its own commit in advance. Commits
+`2364e01...`, `123fe0a...`, and `1c815e1...` modify tests only; they do not
+modify production/runtime bytes.
 
 ## 6. Commit-to-path ledger
 
@@ -131,6 +137,12 @@ R-02 commit `8b1ba9d...` modified only the mapping owner, entry orchestration,
 runtime manifest, 29-row ledger, Stage 2.4 direct authority, and the current
 engine-identity assertion. No VERSION, launcher, installer, package, user
 schema, release file, or second report changed.
+
+The final-runtime reconciliation modifies only
+`tests/run_stage2_1_real_geo_comparators.R`,
+`tests/run_stage2_1_contract_tests.R`, and this primary report. The comparator
+now derives the current composite from the repository manifest and rejects a
+candidate unless its verified captured-runtime identity equals that composite.
 
 ## 7. Final module and symbol-owner ledger
 
@@ -572,15 +584,19 @@ part of each exact command. Every command exited 0.
 
 | Authority | Exact command | Result | Raw log identity |
 | --- | --- | ---: | --- |
-| Stage 2.4 direct | `SOP_GEO_STAGE2_4_BASELINE_ROOT=/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/baseline-root SOP_GEO_STAGE2_4_CANDIDATE_ROOT=/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/candidate-batch Rscript --vanilla tests/run_stage2_4_contract_tests.R > /tmp/stage2.4-r02-evidence.hbCszpb5/stage2_4_direct.log 2>&1` | 71/71 | 75 lines; 3,186 bytes; `ed853d3f9989465ece37c7e823b8a8e88190aec9473dc421926998db304d9f06` |
+| Stage 2.4 direct | `SOP_GEO_STAGE2_4_BASELINE_ROOT=/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/baseline-root SOP_GEO_STAGE2_4_CANDIDATE_ROOT=/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/candidate-batch-final Rscript --vanilla tests/run_stage2_4_contract_tests.R > /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/final_stage2_4_direct.log 2>&1` | 71/71 | 75 lines; 3,186 bytes; `ed853d3f9989465ece37c7e823b8a8e88190aec9473dc421926998db304d9f06` |
 | Stage 2.3 + matrix | `Rscript --vanilla tests/run_stage2_3_contract_tests.R > /tmp/stage2.4-r02-evidence.hbCszpb5/stage2_3_conformance.log 2>&1` | 40/40 + 52/52 | 97 lines; 4,454 bytes; `30308efe62facd7a6e1bb52f458c75caab4478bcc407c13f59203ee7e9dbc554` |
 | Stage 2.2 | `Rscript --vanilla tests/run_stage2_2_contract_tests.R > /tmp/stage2.4-r02-evidence.hbCszpb5/stage2_2_conformance.log 2>&1` | 27/27 | 52 lines; 3,462 bytes; `b6c82f48a4f378ac8e9832116b7309763412e5af37879e852e66c836b7a14435` |
 | Stage 2.1 | `Rscript --vanilla tests/run_stage2_1_contract_tests.R > /tmp/stage2.4-r02-evidence.hbCszpb5/stage2_1_conformance.log 2>&1` | 30/30 | 32 lines; 1,943 bytes; `5c9b49f27bcd036ed8693a7731915f02aa71c1973bad2d9290986b7eea4adf3a` |
 | Stage 1 current-source | `bash tests/run_current_source_acceptance_tests.sh > /tmp/stage2.4-r02-evidence.hbCszpb5/stage1_current_source.log 2>&1` | 177/177 | 223 lines; 13,479 bytes; `d87925076660ec567f4d289031c0486eb10bdf2dbea1b2eeb2f5de076a82e9b7` |
 
-Raw logs remain outside the repository under
-`/tmp/stage2.4-r02-evidence.hbCszpb5/`. The accepted baseline and candidate GEO
-evidence roots were read-only; no GEO evidence was modified.
+The earlier inherited raw logs remain outside the repository under
+`/tmp/stage2.4-r02-evidence.hbCszpb5/`. G-01 through G-04 were also executed by
+the final direct authority. Their production runtime identity is the same
+`aac786...` composite because no production/runtime byte changed after
+`8b1ba9d...`. Stage 2.1 was additionally rerun after the identity-gate change:
+30/30, 32 lines, 1,943 bytes, SHA-256
+`5c9b49f27bcd036ed8693a7731915f02aa71c1973bad2d9290986b7eea4adf3a`.
 
 ## 17. Four real-GEO comparators
 
@@ -591,10 +607,61 @@ evidence roots were read-only; no GEO evidence was modified.
 | GSE186775 | PR-03 ordinary; 34 GSM; rejection/selection, mapping, matrices and collapse exact |
 | GSE188397 | T=19/A=7/X=12; one GSE-wide mapping; two disjoint PR-03 units (5+2); TPM matrices and facts exact |
 
-Each previously generated accepted candidate records composite identity
-`SOP_GEO_SOFTWARE_TREE_SHA256_V1:bb873979ac3750a7d5c2c2105c8b0c945840a49d4f7e29e013d5d9239880272e`.
-The R-02 runtime identity is separately closed in Section 20; software identity
-is verified, not treated as an unauthorized scientific delta.
+### 17.1 Current-runtime candidate generation
+
+The final candidates were regenerated from the frozen local inputs under
+`/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/candidate-batch-final`.
+The working directory for all four commands was
+`/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage1`. The external
+offline harness was 110 lines, 4,050 bytes, SHA-256
+`bca61b8fb763d668a5fa63d9a914edf1064d42608bc20ea2910807686a6deb40`.
+It sourced the final repository runtime, staged only same-basename files from
+each frozen `00_source`, forced production acquisition through `local_reuse`,
+failed closed if a requested source was absent, and copied the frozen
+annotation files to the candidate's default project reference root only after
+per-file SHA-256 equality checks. It did not provide a network fallback.
+
+Exact commands, including redirection, were:
+
+```text
+R_LIBS_USER=/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/r-library Rscript --vanilla /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/run_current_runtime_candidate.R /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage1 GSE325374 /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/candidate-batch-final/GSE325374 /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.2-real-geo.rEY7E9DC/GSE325374/Lab_Project/Public_GEO/GSE325374 /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.2-real-geo.rEY7E9DC/GSE325374/Lab_Project/Public_GEO/GSE325374/07_reports/GSE325374_NCBI_RNAseq_link_audit.tsv /home/yangeforever/Lab_Project/Reference_Data/annotation > /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/generate_final_GSE325374.log 2>&1
+R_LIBS_USER=/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/r-library Rscript --vanilla /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/run_current_runtime_candidate.R /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage1 GSE164073 /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/candidate-batch-final/GSE164073 /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.2-real-geo.rEY7E9DC/GSE164073/Lab_Project/Public_GEO/GSE164073 /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.2-real-geo.rEY7E9DC/GSE164073/Lab_Project/Public_GEO/GSE164073/07_reports/GSE164073_NCBI_RNAseq_link_audit.tsv /home/yangeforever/Lab_Project/Reference_Data/annotation > /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/generate_final_GSE164073.log 2>&1
+R_LIBS_USER=/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/r-library Rscript --vanilla /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/run_current_runtime_candidate.R /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage1 GSE186775 /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/candidate-batch-final/GSE186775 /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.2-real-geo.rEY7E9DC/GSE186775/Lab_Project/Public_GEO/GSE186775 /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.2-real-geo.rEY7E9DC/GSE186775/Lab_Project/Public_GEO/GSE186775/07_reports/GSE186775_NCBI_RNAseq_link_audit.tsv /home/yangeforever/Lab_Project/Reference_Data/annotation > /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/generate_final_GSE186775.log 2>&1
+R_LIBS_USER=/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/r-library Rscript --vanilla /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/run_current_runtime_candidate.R /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage1 GSE188397 /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/candidate-batch-final/GSE188397 /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.2-real-geo.rEY7E9DC/GSE188397/Lab_Project/Public_GEO/GSE188397 /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.2-real-geo.rEY7E9DC/GSE188397/Lab_Project/Public_GEO/GSE188397/07_reports/GSE188397_NCBI_RNAseq_link_audit.tsv /home/yangeforever/Lab_Project/Reference_Data/annotation > /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/generate_final_GSE188397.log 2>&1
+```
+
+Every command exited 0. Each generation log is 4 lines and 318 bytes; their
+SHA-256 values in command order are
+`5267f9250dbcb1a4e834512656d9562b36043742d65e755496a6bde4bd64fd4d`,
+`9a46c842825e762fde0b6fcdac0b66974f639d622b23c2711a1eaf4493113e20`,
+`9f01456c4b5ae3918ff7061a9fe7f236aa2086570366f210c75958bc0ad5721b`,
+and `efd0a70867a81fc648e0d447fbbf84e5e0c3f36fc7795c3f65c9ccc5fa99f2d6`.
+
+### 17.2 Candidate record identities and identity gate
+
+| GEO | `gse_manifest.json` SHA-256 | Captured manifest SHA-256 / recorded composite |
+| --- | --- | --- |
+| GSE325374 | `05a7e59cb5a5f6faa292157ed41240406eb4dc315b402aaa5a4b62ebd0fccc88` | `aac78686896d16a6c6c7cdb41b8589aa150931ac9fb342df6318524810bd22b7` |
+| GSE164073 | `95b22d018fc94fceb1a3c7bc539ec87b610a44feb908da3cb5b808ab8d9c85a2` | `aac78686896d16a6c6c7cdb41b8589aa150931ac9fb342df6318524810bd22b7` |
+| GSE186775 | `f2d0860e45df1426f39173331261aba9b52718bf480dee762b2c75d9d76b723b` | `aac78686896d16a6c6c7cdb41b8589aa150931ac9fb342df6318524810bd22b7` |
+| GSE188397 | `d3d730bd07dece659187756aba7db369f46bced9047e9672d70292b39d43c3a8` | `aac78686896d16a6c6c7cdb41b8589aa150931ac9fb342df6318524810bd22b7` |
+
+Every record contains entry SHA-256 `7a6cab675b3d27aaba124fca55ef4fac8661fb76aff0aff2f387a8163ba9e37b`
+and the exact value:
+
+```text
+SOP_GEO_SOFTWARE_TREE_SHA256_V1:aac78686896d16a6c6c7cdb41b8589aa150931ac9fb342df6318524810bd22b7
+```
+
+The comparator independently hashes the repository manifest, verifies every
+captured runtime artifact and manifest row, derives each candidate composite,
+and requires candidate and current-runtime identities to be identical. The
+old `bb873979ac3750a7d5c2c2105c8b0c945840a49d4f7e29e013d5d9239880272e`
+batch therefore failed 0/4 with exit 1; its 6-line, 1,298-byte
+rejection log has SHA-256
+`c81a003470f483fa044a183acd24f2f6d7144ee7aa6fbceeae12d8de1f27d8ac`.
+
+### 17.3 Final strict comparator
 
 ```text
 REAL_GEO_COMPARATORS: 4/4
@@ -603,18 +670,29 @@ STATUS: PASS
 ```
 
 Raw-log SHA-256:
-`aa325478f9c710e087b618a290ffc9a712040cdc32738f7274f70f20761fe807`.
+`a21b17ffd9d06f80b7e60d38bcb710ba5a5af92b38f90b45178a68a355c2988d`.
 
 Exact comparator execution (same working directory as Section 16; exit 0):
 
 ```text
-Rscript --vanilla tests/run_stage2_1_real_geo_comparators.R /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/baseline-root /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/candidate-batch > /tmp/stage2.4-r02-evidence.hbCszpb5/real_geo_comparators.log 2>&1
+Rscript --vanilla tests/run_stage2_1_real_geo_comparators.R /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/baseline-root /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/candidate-batch-final > /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-r02-runtime-evidence.dPvFKkKD/final_runtime_real_geo_comparators.log 2>&1
 ```
 
-The raw log is 7 lines, 827 bytes, SHA-256
-`aa325478f9c710e087b618a290ffc9a712040cdc32738f7274f70f20761fe807`.
-The command consumed the existing accepted baseline and candidate evidence
-roots; it did not fetch GEO or rebuild either root.
+The raw log is 7 lines, 827 bytes. The comparator permits only frozen-run
+nondeterminism (timestamps, paths, durations, offline acquisition tokens,
+timezone, and network-discovery namespace loading), DR-S2-01/02 runtime
+capture, and the R-02 GSE-wide candidate-audit provenance correction. For
+R-02 it requires both unit records to share one candidate audit, requires every
+valid mapping signature to cover exactly A, and compares every other unit
+field exactly. No scientific or numeric field is normalized.
+
+The accepted baseline remained unchanged: its 184-file manifest before and
+after generation is byte-identical (`cmp` exit 0), 22,543 bytes, SHA-256
+`6908795f8cb454df7549abf33c820425ba0fda748acd99bfabae43e8155eb027`.
+The four frozen `00_source` roots likewise retain a byte-identical 21-file
+manifest (`cmp` exit 0), 2,476 bytes, SHA-256
+`89d3e653647b83e4ebf34f1e2957089a011e1bfb563ac1729ea34fc11a93c3d1`.
+No accepted baseline was rebuilt and no GEO or other network access occurred.
 
 ## 18. Numeric, source, annotation, and collapse evidence
 
@@ -633,6 +711,9 @@ candidate-derived real-GEO baseline was introduced.
 | GSE-wide fact to authoritative unit view | authorized R-02 correction | strict immutable subset; no remapping |
 | Runtime/module bytes, manifest, composite identity | authorized architecture delta | changed and rebound |
 | Tests/fixtures for new owner and runtime closure | authorized conformance delta | changed |
+| Candidate/runtime identity gate | authorized evidence delta | stale `bb873...` candidates rejected 4/4 |
+| Offline acquisition/session tokens | authorized run nondeterminism | bounded to acquisition tokens, timezone, and network-only namespace loading |
+| GSE-wide candidate-audit provenance in unit record | authorized R-02 correction | exact outside the one provenance member; both units share one fact covering A |
 | Science routes/precedence/source eligibility | unauthorized | 0 deltas |
 | Mapping recipes other than R-01 | unauthorized | 0 deltas |
 | T/A/X and unit facts | unauthorized | 0 deltas |
@@ -666,12 +747,12 @@ SOP_GEO_SOFTWARE_TREE_SHA256_V1:aac78686896d16a6c6c7cdb41b8589aa150931ac9fb342df
 
 ## 21. Final Git closure
 
-The exact R-02 reconciliation checkpoint was:
+The exact current-runtime reconciliation checkpoint was:
 
 ```text
 branch: stage/stage2.4-validated-gsm-mapping-owner
-HEAD:   bdb183556ccd6603babaeffd2b2ba582b4d8a4da
-tree:   f6f46a3410ed53a421d8399bf2c381715bd68a36
+HEAD:   eb8230d07dedb5dcdbaeb7411ada1d633440feb4
+tree:   07fd02d795af33a320c193f1cbe3fb831fe95299
 ```
 
 Complete accepted-baseline-to-pre-report commit list:
@@ -681,9 +762,16 @@ Complete accepted-baseline-to-pre-report commit list:
 c90236d2e6ad39add409bee7b853f53dffdcc21b 28e503650ccb0ca24ff2ec882290a7a67c6d2d77 Record Stage 2.4 conformance evidence
 bdb183556ccd6603babaeffd2b2ba582b4d8a4da f6f46a3410ed53a421d8399bf2c381715bd68a36 Reconcile Stage 2.4 evidence report
 8b1ba9d7a4888b9abb8d4cec7f65d4cfd4d9bc39 78aef194749b357a89b7dcd7e567ddf8e37379fd Reconcile Stage 2.4 R-02 subset contract
+eb8230d07dedb5dcdbaeb7411ada1d633440feb4 07fd02d795af33a320c193f1cbe3fb831fe95299 Document Stage 2.4 R-02 reconciliation
+2364e01f871d410baed1ae5a5785dcae44ce078f 69a51157cc0b01f35f91f2ed0c1a9189dbe4aee7 Fail closed on stale real-GEO runtime identity
+123fe0a1fa3aa64f264625e529b91039e1112a23 c77d2c292d35a594148682e26aaa5bc05d232d74 Reconcile final-runtime real-GEO evidence
+1c815e1c122949a202ba1dc72d928eaabfba5d03 eb1eb75622a10e56f22e226b9c6c3512a42bc861 Bound offline real-GEO run evidence
 ```
 
-The current reconciliation was bounded by these exact pre-commit checks:
+At the pre-report boundary, HEAD/tree are
+`1c815e1c122949a202ba1dc72d928eaabfba5d03` /
+`eb1eb75622a10e56f22e226b9c6c3512a42bc861`. The current reconciliation is
+bounded by these exact pre-commit checks:
 
 ```text
 git diff --name-status
@@ -698,17 +786,18 @@ git diff --check
   exit 0
 ```
 
-Therefore the final correction after `8b1ba9d...` contains only the single
-primary report. The containing commit and tree are necessarily reported in the
-external handoff to avoid making the report commit self-referential; the full
-five-commit Stage 2.4 list is verified with:
+The containing report-only commit and tree are necessarily reported in the
+external handoff to avoid making the report commit self-referential. The full
+Stage 2.4 list is verified with:
 
 ```text
-git diff-tree --no-commit-id --name-status -r 8b1ba9d7a4888b9abb8d4cec7f65d4cfd4d9bc39..HEAD
+git diff-tree --no-commit-id --name-status -r eb8230d07dedb5dcdbaeb7411ada1d633440feb4..HEAD
 git log --reverse --format='%H %T %s' fdc789ead68e0367e38f28064e799aba66c2f319..HEAD
 ```
 
-The first command must emit exactly one path with status `M`: this report.
+The first command must emit exactly three paths with status `M`:
+`tests/run_stage2_1_contract_tests.R`,
+`tests/run_stage2_1_real_geo_comparators.R`, and this report.
 
 ### 21.1 Exact Git/runtime verification ledger
 
@@ -731,30 +820,26 @@ od -An -tx1 VERSION
 sha256sum VERSION SOP_GEO_001_v0.8.1.R R/canonical_gsm_identity.R R/cli_contract.R R/machine_contract.R R/machine_records.R R/machine_records_io.R R/scientific_gsm_mapping.R R/scientific_population_units.R R/terminal_contract.R software_tree_manifest.tsv
 ```
 
-At the pre-report boundary: branch was the checkpoint branch; HEAD/tree were
-`8b1ba9d7a4888b9abb8d4cec7f65d4cfd4d9bc39` /
-`78aef194749b357a89b7dcd7e567ddf8e37379fd`;
-worktree contained only the report; index and untracked were empty; tag output
-was empty; upstream returned “no upstream configured”; submodule output was
-empty. `VERSION` was 6 bytes, byte sequence `30 2e 38 2e 31 0a`, value `0.8.1`,
+At the pre-report boundary the branch was the checkpoint branch; worktree
+contained only this report; index and untracked were empty; tag output was
+empty; upstream returned “no upstream configured”; submodule output was empty.
+`VERSION` was 6 bytes, byte sequence `30 2e 38 2e 31 0a`, value `0.8.1`,
 SHA-256 `aaf6721dc37c40b4233accfc081f25776ff3bd1d2a4b9d5cea760d1c2cf86665`.
 
-The exact pre-report runtime checksum log is `runtime_pre_report.log`: 11
-lines, 971 bytes, SHA-256
-`def04b1c0d81157b2af297fce94cfe181d69a7f8d2d3298fce97ee3a7d3a86fb`.
-Immediately before commit it was byte-compared with a fresh execution of the
-same `sha256sum` command and `cmp` returned 0. After the report-only commit the
-same command and comparison must again return 0, proving all production,
-module, VERSION and manifest bytes are unchanged.
+The runtime checksums in Section 20 equal the accepted final R-02 identities.
+After the report-only commit the same command is rerun, proving all production,
+module, VERSION and manifest bytes remain unchanged.
 
 ## 22. Authorization-boundary attestation
 
 No push, upstream, PR, merge, rebase, tag, RC, Release, product-version
 allocation, dependency installation, or subsequent Stage work occurred.
 `VERSION`, launcher, installer, packaging, formal release identity, and accepted
-earlier Stage branches were not changed. Real-GEO work was read-only comparison
-against external evidence copies; no GEO refresh or production download ran.
-The formal released product remains v0.8.1.
+earlier Stage branches were not changed. Real-GEO candidates were generated
+only in a new external evidence root from immutable frozen local source and
+annotation bytes; production acquisition executed only its `local_reuse` path.
+No GEO refresh, network access, accepted-baseline rewrite, or scientific
+contract change occurred. The formal released product remains v0.8.1.
 
 ## 23. Report identity and external handoff
 
@@ -762,5 +847,5 @@ This is the single primary Stage 2.4 in-repository report. Its exact line count,
 byte count, SHA-256, report-only commit, final HEAD/tree, runtime identity, and
 clean-state proof are supplied after the report-only commit in the external
 terminal handoff, avoiding a self-referential report hash or commit identity.
-The handoff also supplies the complete five-commit list and the exact output of
+The handoff also supplies the complete commit list and the exact output of
 the post-commit commands in Section 21.1.
