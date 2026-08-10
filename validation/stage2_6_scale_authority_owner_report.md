@@ -57,6 +57,29 @@ the entrypoint was
 `a2325db5eeb240cf6d79193175a49697ba21e0eebfa9e29ecc6e2a3683d1f0f0`;
 and `R/scientific_matrix_integrity.R` was
 `911b69658e2916d3a40e78506c265828f6f0c5f8a5cef502fc373ad6c7a156c4`.
+Tags at the accepted HEAD, branch upstream, and submodules were respectively
+`none / none / none`; the accepted tree contains no `.gitmodules` and zero
+gitlink entries. Reconnaissance commits were empty: reconnaissance was a
+read-only evidence activity and introduced no commit.
+
+The exact accepted Stage 2.4 anchor was
+`bdb183556ccd6603babaeffd2b2ba582b4d8a4da`, parent
+`c90236d2e6ad39add409bee7b853f53dffdcc21b`, tree
+`f6f46a3410ed53a421d8399bf2c381715bd68a36`, subject
+`Reconcile Stage 2.4 evidence report`. `git rev-list` independently proves
+exactly eight commits from that anchor to the accepted Stage 2.5 HEAD, with no
+extra commit:
+
+| Order | Commit | Parent | Tree | Subject |
+|---:|---|---|---|---|
+| 1 | `8b1ba9d7a4888b9abb8d4cec7f65d4cfd4d9bc39` | `bdb183556ccd6603babaeffd2b2ba582b4d8a4da` | `78aef194749b357a89b7dcd7e567ddf8e37379fd` | Reconcile Stage 2.4 R-02 subset contract |
+| 2 | `eb8230d07dedb5dcdbaeb7411ada1d633440feb4` | `8b1ba9d7a4888b9abb8d4cec7f65d4cfd4d9bc39` | `07fd02d795af33a320c193f1cbe3fb831fe95299` | Document Stage 2.4 R-02 reconciliation |
+| 3 | `2364e01f871d410baed1ae5a5785dcae44ce078f` | `eb8230d07dedb5dcdbaeb7411ada1d633440feb4` | `69a51157cc0b01f35f91f2ed0c1a9189dbe4aee7` | Fail closed on stale real-GEO runtime identity |
+| 4 | `123fe0a1fa3aa64f264625e529b91039e1112a23` | `2364e01f871d410baed1ae5a5785dcae44ce078f` | `c77d2c292d35a594148682e26aaa5bc05d232d74` | Reconcile final-runtime real-GEO evidence |
+| 5 | `1c815e1c122949a202ba1dc72d928eaabfba5d03` | `123fe0a1fa3aa64f264625e529b91039e1112a23` | `eb1eb75622a10e56f22e226b9c6c3512a42bc861` | Bound offline real-GEO run evidence |
+| 6 | `fbea1b06a4fffbd6c395c9fc285b7bdaeb939ba1` | `1c815e1c122949a202ba1dc72d928eaabfba5d03` | `c053ea94147e8ecab237da655b4eacbd727ac4b3` | Document final-runtime real-GEO reconciliation |
+| 7 | `c17bd29f0b5f2a03fdf96a4d20595ca030f3a6a8` | `fbea1b06a4fffbd6c395c9fc285b7bdaeb939ba1` | `78e710d129163c9b1e6eaf9aefd07da6e50a7148` | Implement Stage 2.5 matrix integrity owner |
+| 8 | `a59e84381ecc0c75807a64243cf02f525ce68b66` | `c17bd29f0b5f2a03fdf96a4d20595ca030f3a6a8` | `82ee2b15088d1c14999e46d939e883f923c2cdc5` | Document Stage 2.5 matrix integrity closure |
 
 Before branch creation, preserved attempt 1 was independently verified at
 branch `stage/stage2.6-scale-authority-owner`, commit
@@ -91,25 +114,19 @@ an ancestor. No merge, rebase, cherry-pick, reset, or history rewrite was used.
 
 ## 6. Commit-to-path ledger
 
-- Slice 1 added only `tests/evidence/stage2_6/slice1_test_first_proof.md`,
-  `tests/lib/stage2_6_contract_helpers.R`,
-  `tests/run_stage2_6_contract_tests.R`, and the five fixtures named in
-  Section 29. No production or inherited-runner path changed.
-- Slice 2 added `R/scientific_scale_authority.R` and modified the entrypoint,
-  manifest, Stage 2.6 helper/runner, and current-engineering runner.
-- Slice 3 modified only the owner, manifest, and Stage 2.6 runner.
-- Slice 4 modified the entrypoint, manifest, dependency-DAG fixture,
-  current-engineering runner, current-scientific-reporting runner, and Stage
-  2.6 runner.
-- Slice 5 modified the owner, entrypoint, manifest, and current-engineering
-  runner.
-- Slice 6 modified the entrypoint, manifest, current engineering/scientific
-  runners, and Stage 2.1, Stage 2.2, and Stage 2.5 contract runners.
-- Slice 7 modified the entrypoint, manifest, current-engineering runner, and
-  Stage 2.6 runner.
-- Slice 8 added `tests/evidence/stage2_6/slice8_acceptance_proof.md` and
-  mechanically extended `tests/run_stage2_1_real_geo_comparators.R` to the
-  exact 11-file runtime closure.
+The complete repository-relative A/M/D ledger is:
+
+| Commit | Parent | Tree | Count | Status and complete paths |
+|---|---|---|---:|---|
+| `0f87e2bacdfdcbb7a06ddf993d066859d83d2fde` | `a59e84381ecc0c75807a64243cf02f525ce68b66` | `6a7f4998d68cc0719c6b2453e896dab07835ceb4` | 8 | A `tests/evidence/stage2_6/slice1_test_first_proof.md`<br>A `tests/fixtures/stage2_6_contract_schema.tsv`<br>A `tests/fixtures/stage2_6_dependency_dag.tsv`<br>A `tests/fixtures/stage2_6_provider_call_region_ledger.tsv`<br>A `tests/fixtures/stage2_6_route_state_real_geo_ledger.tsv`<br>A `tests/fixtures/stage2_6_scale_baseline.tsv`<br>A `tests/lib/stage2_6_contract_helpers.R`<br>A `tests/run_stage2_6_contract_tests.R` |
+| `01a5e6874ea63433095944d58ac742cb32d81576` | `0f87e2bacdfdcbb7a06ddf993d066859d83d2fde` | `eea4926a2e80a2b26aaf4d990b15892fc335ee85` | 6 | A `R/scientific_scale_authority.R`<br>M `SOP_GEO_001_v0.8.1.R`<br>M `software_tree_manifest.tsv`<br>M `tests/lib/stage2_6_contract_helpers.R`<br>M `tests/run_current_engineering_contract_tests.R`<br>M `tests/run_stage2_6_contract_tests.R` |
+| `9d4b5998aa50f2388c78f529dce24444ae6d8ee6` | `01a5e6874ea63433095944d58ac742cb32d81576` | `d37566e511da36ff66fb1278ecf5e9dd5f59c59d` | 3 | M `R/scientific_scale_authority.R`<br>M `software_tree_manifest.tsv`<br>M `tests/run_stage2_6_contract_tests.R` |
+| `fabe8b86d063b216e1eb496d261b4050e6ba9b19` | `9d4b5998aa50f2388c78f529dce24444ae6d8ee6` | `41e1602f2ae542753cb23c98dddba8dc6254c34f` | 6 | M `SOP_GEO_001_v0.8.1.R`<br>M `software_tree_manifest.tsv`<br>M `tests/fixtures/stage2_6_dependency_dag.tsv`<br>M `tests/run_current_engineering_contract_tests.R`<br>M `tests/run_current_scientific_reporting_tests.R`<br>M `tests/run_stage2_6_contract_tests.R` |
+| `3d894a00ed4c0f2c968c9f3580a4c20b532a4bec` | `fabe8b86d063b216e1eb496d261b4050e6ba9b19` | `235427bf310d0f4f69691af15786a58f976b3fb8` | 4 | M `R/scientific_scale_authority.R`<br>M `SOP_GEO_001_v0.8.1.R`<br>M `software_tree_manifest.tsv`<br>M `tests/run_current_engineering_contract_tests.R` |
+| `cf65855f6216f6f89bfe70b4759d560f92e11551` | `3d894a00ed4c0f2c968c9f3580a4c20b532a4bec` | `95e71f20085144eda8c4c1686d280dd54e1eb985` | 7 | M `SOP_GEO_001_v0.8.1.R`<br>M `software_tree_manifest.tsv`<br>M `tests/run_current_engineering_contract_tests.R`<br>M `tests/run_current_scientific_reporting_tests.R`<br>M `tests/run_stage2_1_contract_tests.R`<br>M `tests/run_stage2_2_contract_tests.R`<br>M `tests/run_stage2_5_contract_tests.R` |
+| `c796d42257248008f0fc912b161a65023982578e` | `cf65855f6216f6f89bfe70b4759d560f92e11551` | `0d459e21dd0c7eaf0b5119f3c99590fec4798191` | 4 | M `SOP_GEO_001_v0.8.1.R`<br>M `software_tree_manifest.tsv`<br>M `tests/run_current_engineering_contract_tests.R`<br>M `tests/run_stage2_6_contract_tests.R` |
+| `e71224e6575732497b3646df39f43fd034752a00` | `c796d42257248008f0fc912b161a65023982578e` | `1be354c1e452603c9e7e9120b16222f85a8a31fe` | 2 | A `tests/evidence/stage2_6/slice8_acceptance_proof.md`<br>M `tests/run_stage2_1_real_geo_comparators.R` |
+| `6bce8159186602d3f24a4727b8aa825e2dce580b` | `e71224e6575732497b3646df39f43fd034752a00` | `d1cb8c41f9d21354caf8921a924c29ac49159068` | 1 | A `validation/stage2_6_scale_authority_owner_report.md` |
 
 No implementation commit modified `VERSION` or any path outside the frozen
 surface.
@@ -280,15 +297,60 @@ All 48/48 rows have an explicit disposition; no unresolved row remains.
 
 ## 15. Baseline-to-final whole-tree denominator reconciliation
 
-All frozen inventories were reconciled without reduction: 10/10 accepted
-baseline runtime files (now 11/11 after the authorized owner addition),
-484/484 physical production definitions, 9,525/9,525 direct named production
-calls, 33/33 scale-responsibility definitions, 88/88 scale-relevant calls,
-6/6 dynamic-environment sites, 78/78 scale-vocabulary records, 12/12 evidence
-source classes, 11/11 lifecycle traces, 9/9 derivation/comparison regions,
-14/14 mutation/I/O/global-state classes, 15/15 failure/review sites, and 24/24
-coverage-risk rows. Baseline-to-final diff is restricted to 18 authorized
-implementation/evidence paths before this report; no denominator disappeared.
+The final tree was independently reparsed; baseline counts were not copied
+from attempt 1. The method is identical to the accepted evidence method:
+parse the exact manifest first, parse every listed first-party runtime file
+with R `parse(path, keep.source=TRUE)`, obtain `getParseData`, count all
+`FUNCTION` tokens and all `SYMBOL_FUNCTION_CALL` tokens, then reconcile the
+frozen scale-bearing symbol ledger against those parser tokens. Parser-token
+counts include named and anonymous functions.
+
+| Frozen universe | Baseline | Additions | Removals | Final | Disposition and exact arithmetic |
+|---|---:|---:|---:|---:|---|
+| Runtime manifest artifacts | 10 | 1 | 0 | 11 | Added only `R/scientific_scale_authority.R`; `10+1-0=11` |
+| Physical production `FUNCTION` tokens | 484 | 17 | 1 | 500 | Owner contributes 17; entrypoint contracts 365→364; unchanged modules retain 119; `484+17-1=500` and `119+17+364=500` |
+| Entrypoint `FUNCTION` tokens | 365 | 0 | 1 | 364 | `365+0-1=364` |
+| Owner `FUNCTION` tokens | 0 | 17 | 0 | 17 | `0+17-0=17` |
+| Direct named production-call multiset | 9,525 | 296 | 13 | 9,808 | Callee-frequency multiset delta; `9525+296-13=9808` |
+| Entrypoint direct-call multiset | 7,105 | 34 | 94 | 7,045 | `7105+34-94=7045` |
+| Owner direct calls | 0 | 343 | 0 | 343 | `0+343-0=343` |
+| Scale-responsibility named definitions | 33 | 17 | 3 | 47 | Removed legacy D09/D11/D12 symbols; added all 17 owner-local/public named functions; `33+17-3=47` |
+| Scale-relevant direct calls | 88 | 59 | 9 | 138 | Retained frozen callees contribute 79, removed D09/D11/D12 calls were `3+5+1=9`, owner callees contribute 59; `88+59-9=138` and `79+59=138` |
+
+For direct calls, the full-tree source-bucket identity also closes as
+`2,420 unchanged-module calls + 7,045 entrypoint calls + 343 owner calls =
+9,808`. The full-tree callee multiset is the additions/removals authority;
+source-bucket counts independently corroborate its final total. For physical
+function tokens, file-origin cardinality is used because every parser token has
+the same literal text `function`; no semantic identity is inferred from line
+movement.
+
+The independently generated final parser inventory
+`/tmp/sop_geo_stage2_6_correction_final_parser_inventory.tsv` is 13 lines/535 bytes,
+SHA-256
+`c048dd315aa1350b38139d6cde83e9cc395617f3c582541f64fddd527995ab76`.
+The same-method parser `/tmp/sop_geo_stage2_6_correction_inventory.R` is 39
+lines/1,409 bytes, SHA-256
+`97c5aeda3d5633be4e22501b0ca3d6cd378f3b9e80ea7780a9110d84ae7cf03b`.
+The accepted-baseline parser inventory
+`/tmp/sop_geo_stage2_6_correction_baseline_parser_inventory.tsv` is 12
+lines/488 bytes, SHA-256
+`e7347ef501d3f03d25e6049aa4047693e2067e620ab319c849e79956df92568e`.
+The 47-definition/138-call reconciliation ledger
+`/tmp/sop_geo_stage2_6_correction_scale_universe.tsv` is 51 lines/2,118 bytes,
+SHA-256
+`8dd12edb6bb0950b3c6d147350f1de19c29d9f375e47d944fd45d9456c1175a1`.
+The complete call-delta ledger
+`/tmp/sop_geo_stage2_6_correction_call_delta.tsv` is 1,129 lines/42,401 bytes,
+SHA-256
+`8123201c0352664510b27540a713913432c2d6e809d3749da1e859aea7439c44`.
+
+The remaining frozen, non-parser cardinalities remain closed: dynamic sites
+6/6, vocabulary records 78/78, evidence classes 12/12, lifecycle traces 11/11,
+derivation/comparison regions 9/9, mutation/I/O/global-state classes 14/14,
+failure/review sites 15/15, and coverage-risk rows 24/24. Their disposition is
+KEEP/MOVE/COMPARE/DELETE as recorded in the 48-row migration ledger, not a
+false claim that the final physical token counts equal the baseline.
 
 ## 16. Unique provider and duplicate deletion
 
@@ -564,7 +626,31 @@ relaxation 0; skip/bypass 0; numeric tolerance addition 0; broad fixture
 regeneration 0. Fixtures were corrected only where required to express the
 frozen contract.
 
-### 29.7 Final reimplementation attestations
+### 29.7 Post-Slice-1 runner and fixture correction ledger
+
+| Correction | Commit and path | Pre-correction expression problem | Frozen authority | Exact post-correction effect | Delta ledger |
+|---|---|---|---|---|---|
+| F-03 | `9d4b5998aa50f2388c78f529dce24444ae6d8ee6`; `tests/run_stage2_6_contract_tests.R` | The third assertion required `NA` scale ID even though absent sample consensus must be ignored while the unchanged numeric-compatible low result still has its accepted controlled projection. | Contract §§1, 8, 17 F-03 and Slice 1 exact-current-object capture; corrected evidence §§9.2 and 25 F-group. | Requires exact `processed_signal_intensity`; does not promote confidence or add sample evidence. | cases 0; assertions 0; frozen behavior 0; relaxation 0; skip/bypass 0; tolerance 0; regeneration 0; implementation-derived expectation 0 |
+| G-05 | `9d4b5998aa50f2388c78f529dce24444ae6d8ee6`; `tests/run_stage2_6_contract_tests.R` | `integer_small` did not express the frozen incompatible numeric-profile branch for a quantile-linear mismatch. | Contract §§8, 17 G-05; corrected evidence quantile statuses and F06 failure row. | Uses `negative_small`, which independently exercises exact `numeric_profile_mismatch`; expected status/confidence are unchanged. | cases 0; assertions 0; frozen behavior 0; relaxation 0; skip/bypass 0; tolerance 0; regeneration 0; implementation-derived expectation 0 |
+| DAG policy name and dependency-DAG fixture | `fabe8b86d063b216e1eb496d261b4050e6ba9b19`; `tests/fixtures/stage2_6_dependency_dag.tsv` | Two PR-02 edges named the compare-only responsibility `pr02_raw_high_minimum` rather than the frozen policy boundary. | Contract PR-02 DAG/policy separation and K-02; corrected evidence PR-02 lifecycle plus R36 compare-only disposition. | Both exact rows now use `pr02_raw_high_minimum_policy`; edge count/order/mode remain unchanged. | cases 0; assertions 0; frozen behavior 0; relaxation 0; skip/bypass 0; tolerance 0; regenerated rows 0 (two bounded cells); implementation-derived expectation 0 |
+| K-05 | `fabe8b86d063b216e1eb496d261b4050e6ba9b19`; `tests/run_stage2_6_contract_tests.R` | A regex over one newline-containing blob had ambiguous line scope for the metadata-only/derive sentinel. | Contract K-05 and corrected evidence PR-01 metadata-only trace: no integrity, therefore no scale fact. | Applies the same forbidden pattern to individual production lines and rejects if any line matches; no route consequence changed. | cases 0; assertions 0; frozen behavior 0; relaxation 0; skip/bypass 0; tolerance 0; regeneration 0; implementation-derived expectation 0 |
+| O-02 | `c796d42257248008f0fc912b161a65023982578e`; `tests/run_stage2_6_contract_tests.R` | The alternation recognized only literal `scale_fact` or legacy `scale_class`, not all exact route-scoped names ending in `scale_fact`. | Contract O-02 and serialization boundary; exact machine-owner hashes remain frozen. | Requires `expression_scale = <alnum_or_underscore>scale_fact$type`; it broadens variable-name recognition only and still requires the final fact field exactly. | cases 0; assertions 0; frozen behavior 0; relaxation 0; skip/bypass 0; tolerance 0; regeneration 0; implementation-derived expectation 0 |
+
+Aggregate correction closure:
+
+```text
+Direct denominator reduction:       0
+Expected-behavior relaxation:       0
+New skip/bypass:                    0
+Numeric tolerance:                  0
+Broad fixture regeneration:         0
+Implementation-derived expectation: 0
+```
+
+Every correction is visible in one of the existing immutable commits above;
+this decision-layer correction changes none of those bytes or commits.
+
+### 29.8 Final reimplementation attestations
 
 Attempt-1 ancestry commits: 0. Slice-order violations: 0. Unresolved migration
 rows: 0. Duplicate final providers: 0. Direct denominator reductions: 0.
@@ -573,3 +659,16 @@ deltas: 0. Runtime I/O/global-state violations: 0. The preserved attempt branch
 is unchanged. All original completion, runtime, Git, exclusion, and
 authorization attestations remain binding and are satisfied. This work stops
 at Stage 2.6 and awaits decision-layer review.
+
+## 30. Decision-layer evidence correction
+
+Correction substantive assessment: NONE — REPORT EVIDENCE COMPLETION ONLY
+
+Decision-layer acceptance returned only the report evidence. Production,
+tests, fixtures, Slice 1/8 evidence, manifest, and VERSION were not rejected
+and remain byte-identical to tree
+`d1cb8c41f9d21354caf8921a924c29ac49159068` outside this report. The correction
+adds the independently recomputed inventories, complete nine-commit path
+ledger, post-Slice-1 correction chronology, and complete Stage 2.5 start-gate
+evidence. The correction commit is report-only and is identified externally
+after the report is committed.
