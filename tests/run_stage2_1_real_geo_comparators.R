@@ -2,7 +2,8 @@
 
 # Stage 2.1 real-GEO strict comparator. This does not run GEO acquisition.
 # It compares four completed candidate projects with the accepted Stage 1
-# projects and permits only DR-S2-01/02 plus frozen run nondeterminism.
+# projects and permits only DR-S2-01/02, the R-02 GSE-wide candidate-audit
+# provenance correction, and frozen run nondeterminism.
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 2L) {
@@ -89,6 +90,53 @@ read_json <- function(path) {
   jsonlite::fromJSON(path, simplifyVector = FALSE)
 }
 
+read_record_json <- function(path) {
+  value <- paste(readLines(path, warn = FALSE), collapse = "\n")
+  value <- gsub("\034", "<RECORD_SEPARATOR>", value, fixed = TRUE)
+  jsonlite::fromJSON(value, simplifyVector = FALSE)
+}
+
+compare_r02_unit_manifest <- function(baseline_path, candidate_path,
+                                      authoritative_roster,
+                                      expected_candidates = NULL) {
+  baseline <- read_record_json(baseline_path)
+  candidate <- read_record_json(candidate_path)
+  baseline_candidates <- baseline$provenance$identity_projection$candidates
+  candidate_candidates <- candidate$provenance$identity_projection$candidates
+  expect(length(candidate_candidates) > 0L,
+         "R-02 GSE-wide candidate audit is empty: ", candidate_path)
+  valid <- Filter(
+    function(value) isTRUE(value$valid_bijection), candidate_candidates
+  )
+  expect(length(valid) > 0L,
+         "R-02 GSE-wide candidate audit has no valid bijection: ", candidate_path)
+  expect(all(vapply(
+    valid,
+    function(value) {
+      signature_roster <- strsplit(
+        value$mapping_signature, "<RECORD_SEPARATOR>", fixed = TRUE
+      )[[1L]]
+      length(signature_roster) == length(authoritative_roster) &&
+        !anyDuplicated(signature_roster) &&
+        setequal(signature_roster, authoritative_roster)
+    },
+    logical(1)
+  )), "R-02 GSE-wide candidate audit is not bound to A: ", candidate_path)
+  if (!is.null(expected_candidates)) {
+    expect(identical(candidate_candidates, expected_candidates),
+           "R-02 unit candidate audits do not share one GSE-wide fact: ",
+           candidate_path)
+  }
+  baseline$provenance$identity_projection$candidates <-
+    "<AUTHORIZED_R02_GSE_WIDE_CANDIDATE_AUDIT>"
+  candidate$provenance$identity_projection$candidates <-
+    "<AUTHORIZED_R02_GSE_WIDE_CANDIDATE_AUDIT>"
+  expect(identical(baseline, candidate),
+         "unit manifest drift outside R-02 candidate-audit provenance: ",
+         candidate_path)
+  candidate_candidates
+}
+
 normalize_log <- function(path, output_root) {
   value <- readLines(path, warn = FALSE)
   value <- gsub("^\\[[^]]+\\]", "[<RUN_TIMESTAMP>]", value)
@@ -96,6 +144,18 @@ normalize_log <- function(path, output_root) {
   value <- gsub(output_root, "<OUTPUT_ROOT>", value, fixed = TRUE)
   value <- gsub("(elapsed_seconds|gene_provenance_elapsed_seconds)=[0-9.]+",
                 "\\1=<RUN_DURATION>", value, perl = TRUE)
+  value <- gsub(
+    paste0(
+      "attempt=[0-9]+ max_attempts=[0-9]+ http_status=(NA|[0-9]+) ",
+      "result=(success|local_reuse)"
+    ),
+    paste0(
+      "attempt=<FROZEN_ACQUISITION> max_attempts=<FROZEN_ACQUISITION> ",
+      "http_status=<FROZEN_ACQUISITION> result=<FROZEN_ACQUISITION>"
+    ),
+    value,
+    perl = TRUE
+  )
   value
 }
 
@@ -269,6 +329,12 @@ compare_one <- function(gse, validator) {
   }
   common <- intersect(baseline_files, candidate_files)
   exact_paths <- setdiff(common, changed_allowed)
+  if (identical(gse, multi_accession)) {
+    exact_paths <- setdiff(
+      exact_paths,
+      grep("^units/[^/]+/unit_manifest[.]json$", exact_paths, value = TRUE)
+    )
+  }
   for (path in exact_paths) {
     expect(identical(sha256_file(file.path(baseline_project, path)),
                      sha256_file(file.path(candidate_project, path))),
@@ -331,6 +397,20 @@ compare_one <- function(gse, validator) {
     expect(length(logical$expression_units) == 2L, "GSE188397 unit count changed.")
     expect(all(vapply(logical$expression_units, function(x) identical(x$route_id, "PR-03"), logical(1))),
            "GSE188397 route changed.")
+    unit_manifests <- grep(
+      "^units/[^/]+/unit_manifest[.]json$", candidate_files, value = TRUE
+    )
+    expect(length(unit_manifests) == 2L,
+           "GSE188397 unit-manifest count changed.")
+    gse_wide_candidates <- NULL
+    for (unit_manifest in unit_manifests) {
+      gse_wide_candidates <- compare_r02_unit_manifest(
+        file.path(baseline_project, unit_manifest),
+        file.path(candidate_project, unit_manifest),
+        logical$in_scope_roster,
+        gse_wide_candidates
+      )
+    }
     manifest <- read_tsv(file.path(
       candidate_project, "09_manifest", "GSE188397_run_manifest.tsv"
     ))
