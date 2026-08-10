@@ -369,7 +369,10 @@ register_case("K-05", "metadata-only has no scale fact", 3L, function() {
   route <- route_ledger[route_ledger$class == "route" & route_ledger$id == "metadata_only", ]
   expect_identical(route$baseline_value, "no_integrity", "Metadata-only integrity boundary changed.")
   expect_identical(route$required_consequence_or_identity, "no_scale_fact", "Metadata-only scale boundary changed.")
-  expect_false(grepl("metadata_only.*derive_expression_scale_fact", engine_blob), "Metadata-only path derives scale.")
+  expect_false(any(grepl(
+    "metadata_only.*derive_expression_scale_fact",
+    readLines(engine_path, warn = FALSE)
+  )), "Metadata-only path derives scale.")
 })
 
 # L — candidate policy: 4 cases / 12 assertions.

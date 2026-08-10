@@ -3167,6 +3167,8 @@ make_route_result <- function(outcome, status, detail = "", selected = FALSE,
                               mapping_fact = NULL,
                               parsed_candidate = NULL,
                               integrity_fact = NULL,
+                              scale_evidence_bundle = NULL,
+                              scale_fact = NULL,
                               identity_projection_mapping = data.frame(),
                               identity_projection_candidates = data.frame(),
                               identity_equivalent_alternatives = data.frame()) {
@@ -3185,6 +3187,8 @@ make_route_result <- function(outcome, status, detail = "", selected = FALSE,
     mapping_fact = mapping_fact,
     parsed_candidate = parsed_candidate,
     integrity_fact = integrity_fact,
+    scale_evidence_bundle = scale_evidence_bundle,
+    scale_fact = scale_fact,
     identity_projection_mapping = identity_projection_mapping,
     identity_projection_candidates = identity_projection_candidates,
     identity_equivalent_alternatives = identity_equivalent_alternatives
@@ -9410,6 +9414,27 @@ download_supplementary_file <- function(file_name) {
   candidate_path
 }
 
+assemble_expression_scale_evidence_bundle <- function(
+    scope_id, source_type, source_identity, technology,
+    context_text, authoritative_text,
+    candidate_specific_authoritative = FALSE,
+    sample_description_evidence = NULL,
+    gsm_value_evidence = NULL) {
+  list(
+    schema_id = "SOP_GEO_SCALE_EVIDENCE_BUNDLE_V1",
+    scope_id = scope_id,
+    source_type = source_type,
+    source_identity = source_identity,
+    technology = technology,
+    context_text = context_text,
+    authoritative_text = authoritative_text,
+    candidate_specific_authoritative =
+      candidate_specific_authoritative,
+    sample_description_evidence = sample_description_evidence,
+    gsm_value_evidence = gsm_value_evidence
+  )
+}
+
 validate_supplementary_candidate <- function(
     path, metadata, authoritative_text = "",
     candidate_specific_authoritative = FALSE,
@@ -9490,21 +9515,34 @@ validate_supplementary_candidate <- function(
   integrity_fact <- derive_matrix_integrity_fact(
     parsed$parsed_candidate, mapping_fact, "PR-03-candidate"
   )
-  scale <- classify_expression_scale(
-    expr_candidate,
-    context_text = paste(file_name, colnames(expr_candidate), collapse = " "),
-    authoritative_text = authoritative_text,
-    source_type = "supplementary_candidate",
-    technology = "rnaseq",
-    candidate_specific_authoritative = candidate_specific_authoritative,
-    integrity_fact = integrity_fact,
-    validated_mapping_fact = mapping_fact
-  )
-  validated_scale_id <- if (identical(scale$confidence, "high")) {
-    tryCatch(
-      stage1_controlled_scale(scale$type, authoritative_text)$scale_id,
-      sop_geo_scientific_review_stop = function(e) NA_character_
+  candidate_scale_evidence_bundle <-
+    assemble_expression_scale_evidence_bundle(
+      scope_id = paste0("PR-03-candidate:", file_name),
+      source_type = "supplementary_candidate",
+      source_identity = integrity_fact$source_identity,
+      technology = "rnaseq",
+      context_text = paste(
+        file_name, colnames(expr_candidate), collapse = " "
+      ),
+      authoritative_text = authoritative_text,
+      candidate_specific_authoritative = candidate_specific_authoritative,
+      sample_description_evidence = NULL,
+      gsm_value_evidence = NULL
     )
+  candidate_scale_fact <- derive_expression_scale_fact(
+    integrity_fact, candidate_scale_evidence_bundle
+  )
+  candidate_scale_validation <- validate_expression_scale_fact(
+    candidate_scale_fact, integrity_fact,
+    candidate_scale_evidence_bundle
+  )
+  if (!isTRUE(candidate_scale_validation$valid)) {
+    stop("Supplementary candidate received an invalid scale fact.")
+  }
+  validated_scale_id <- if (
+    identical(candidate_scale_fact$confidence, "high")
+  ) {
+    candidate_scale_fact$scale_id
   } else {
     NA_character_
   }
@@ -9554,8 +9592,12 @@ validate_supplementary_candidate <- function(
     reasons <- c(reasons, "non-finite or missing expression values")
   }
   if (!isTRUE(bijection$valid)) reasons <- c(reasons, bijection$reasons)
-  if (scale$confidence == "low") reasons <- c(reasons, "expression scale has low confidence")
-  if (scale$type %in% c("rnaseq_tpm", "rnaseq_fpkm_rpkm", "rnaseq_cpm") &&
+  if (candidate_scale_fact$confidence == "low") {
+    reasons <- c(reasons, "expression scale has low confidence")
+  }
+  if (candidate_scale_fact$type %in% c(
+      "rnaseq_tpm", "rnaseq_fpkm_rpkm", "rnaseq_cpm"
+    ) &&
       integrity_fact$numeric_profile$negative_fraction > 0) {
     reasons <- c(reasons, "negative values conflict with the declared abundance scale")
   }
@@ -9567,7 +9609,9 @@ validate_supplementary_candidate <- function(
     mapping = mapping,
     mapping_fact = mapping_fact,
     integrity_fact = integrity_fact,
-    scale = scale,
+    scale = candidate_scale_fact,
+    scale_evidence_bundle = candidate_scale_evidence_bundle,
+    scale_fact = candidate_scale_fact,
     validated_scale_id = validated_scale_id,
     identity_projection_mapping = identity_projection_mapping,
     identity_projection_candidates = identity_projection_candidates,
@@ -9581,8 +9625,8 @@ validate_supplementary_candidate <- function(
       n_samples = ncol(expr_candidate),
       matched_samples = sum(matched),
       unique_metadata_rows = n_unique_rows,
-      expression_scale = scale$type,
-      scale_confidence = scale$confidence,
+      expression_scale = candidate_scale_fact$type,
+      scale_confidence = candidate_scale_fact$confidence,
       metadata_mapping_status = metadata_mapping_status,
       metadata_mapping_field = metadata_mapping_field,
       metadata_mapping_projection = metadata_mapping_projection,
@@ -10090,14 +10134,28 @@ if (study_class$technology == "microarray") {
     ncbi_integrity_fact <- derive_matrix_integrity_fact(
       ncbi_parsed_candidate, ncbi_mapping_fact, "PR-02"
     )
-    ncbi_scale <- classify_expression_scale(
-      ncbi_payload$expr,
-      authoritative_text = "NCBI raw counts generated with featureCounts",
+    ncbi_scale_evidence_bundle <-
+      assemble_expression_scale_evidence_bundle(
+      scope_id = "PR-02:ncbi_geo_uniform_counts",
       source_type = "ncbi_geo_uniform_counts",
+      source_identity = ncbi_integrity_fact$source_identity,
       technology = "rnaseq",
-      integrity_fact = ncbi_integrity_fact,
-      validated_mapping_fact = ncbi_mapping_fact
+      context_text = "",
+      authoritative_text = "NCBI raw counts generated with featureCounts",
+      candidate_specific_authoritative = FALSE,
+      sample_description_evidence = NULL,
+      gsm_value_evidence = NULL
     )
+    ncbi_scale_fact <- derive_expression_scale_fact(
+      ncbi_integrity_fact, ncbi_scale_evidence_bundle
+    )
+    ncbi_scale_validation <- validate_expression_scale_fact(
+      ncbi_scale_fact, ncbi_integrity_fact,
+      ncbi_scale_evidence_bundle
+    )
+    if (!isTRUE(ncbi_scale_validation$valid)) {
+      stop("PR-02 received an invalid scale fact.")
+    }
     ncbi_reasons <- character()
     if (ncbi_integrity_fact$dimensions[["n_features"]] < 10L) {
       ncbi_reasons <- c(ncbi_reasons, "fewer than 10 features")
@@ -10111,8 +10169,8 @@ if (study_class$technology == "microarray") {
     )) {
       ncbi_reasons <- c(ncbi_reasons, "non-finite count values")
     }
-    if (ncbi_scale$type != "rnaseq_raw_counts" ||
-        ncbi_scale$confidence != "high") {
+    if (ncbi_scale_fact$type != "rnaseq_raw_counts" ||
+        ncbi_scale_fact$confidence != "high") {
       ncbi_reasons <- c(
         ncbi_reasons, "matrix is not validated high-confidence raw counts"
       )
@@ -10188,7 +10246,9 @@ if (study_class$technology == "microarray") {
       study_class = accepted_study_class,
       mapping_fact = ncbi_mapping_fact,
       parsed_candidate = ncbi_parsed_candidate,
-      integrity_fact = ncbi_integrity_fact
+      integrity_fact = ncbi_integrity_fact,
+      scale_evidence_bundle = ncbi_scale_evidence_bundle,
+      scale_fact = ncbi_scale_fact
     )
   }
 
@@ -10748,6 +10808,9 @@ if (study_class$technology == "microarray") {
         mapping_fact = candidate_results[[candidate]]$mapping_fact,
         parsed_candidate = parsed$parsed_candidate,
         integrity_fact = candidate_results[[candidate]]$integrity_fact,
+        scale_evidence_bundle =
+          candidate_results[[candidate]]$scale_evidence_bundle,
+        scale_fact = candidate_results[[candidate]]$scale_fact,
         identity_projection_mapping =
           candidate_results[[candidate]]$identity_projection_mapping,
         identity_projection_candidates =

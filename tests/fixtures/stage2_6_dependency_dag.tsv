@@ -14,8 +14,8 @@ PR-02	mapping	validated_mapping	population_unit	derive
 PR-02	integrity	matrix_integrity	validated_mapping	derive
 PR-02	scale	scale_authority	matrix_integrity	derive
 PR-02	scale	scale_authority	evidence_bundle	derive
-PR-02	policy	pr02_raw_high_minimum	scale_authority	compare_only
-PR-02	policy	route_source_policy	pr02_raw_high_minimum	select
+PR-02	policy	pr02_raw_high_minimum_policy	scale_authority	compare_only
+PR-02	policy	route_source_policy	pr02_raw_high_minimum_policy	select
 PR-02	downstream	annotation_collapse	route_source_policy	consume
 PR-02	downstream	reporting_serialization	scale_authority	consume
 PR-02	terminal	terminal_translation	route_source_policy	translate
