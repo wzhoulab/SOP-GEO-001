@@ -413,6 +413,26 @@ run_test("C-07", "machine modules have no scientific-owner dependency", function
                  "collapse_expression", "build_methods_draft", "build_run_summary")
   stage2_2_expect_true(!any(vapply(forbidden, grepl, logical(1), x = blob, fixed = TRUE)),
                        "A machine module depends on a scientific/reporting owner.")
+  dag <- read.delim(
+    "tests/fixtures/stage2_2_dependency_dag.tsv", sep = "\t", quote = "",
+    stringsAsFactors = FALSE, check.names = FALSE
+  )
+  nodes <- unique(c(dag$caller_consumer, dag$dependency_provider))
+  reach <- matrix(FALSE, length(nodes), length(nodes), dimnames = list(nodes, nodes))
+  reach[cbind(match(dag$caller_consumer, nodes), match(dag$dependency_provider, nodes))] <- TRUE
+  for (k in seq_along(nodes)) {
+    for (i in seq_along(nodes)) {
+      for (j in seq_along(nodes)) reach[i, j] <- reach[i, j] || (reach[i, k] && reach[k, j])
+    }
+  }
+  stage2_2_expect_true(!any(diag(reach)), "Frozen caller-to-provider graph contains a cycle.")
+  forbidden_edges <- data.frame(
+    caller = c("machine_contract", "terminal_contract", "machine_records", "machine_records_io"),
+    provider = c("terminal_contract", "machine_records", "machine_records_io", "formal_entry")
+  )
+  observed_edges <- paste(dag$caller_consumer, dag$dependency_provider, sep = "->")
+  stage2_2_expect_true(!any(paste(forbidden_edges$caller, forbidden_edges$provider, sep = "->") %in% observed_edges),
+                       "Frozen DAG contains a forbidden reverse edge.")
 })
 
 run_test("C-08", "module effects remain within the frozen boundary", function() {

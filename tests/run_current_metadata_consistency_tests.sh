@@ -83,11 +83,18 @@ test_version_and_engine_name() {
 
 test_engine_metadata() {
   local engine='SOP_GEO_001_v0.8.1.R'
+  local machine_contract='R/machine_contract.R'
   [[ -f $engine ]] || fail_with "missing current engine: $engine" || return 1
+  [[ -f $machine_contract ]] ||
+    fail_with "missing current machine contract: $machine_contract" || return 1
   require_fixed_line "$engine" '# Version: 0.8.1' || return 1
   require_fixed_line "$engine" '# Status: Current source; formal release identity is established externally' || return 1
   require_fixed_line "$engine" 'PIPELINE_VERSION <- "0.8.1"' || return 1
-  require_fixed_line "$engine" 'CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.8.1.R"' || return 1
+  require_fixed_line "$machine_contract" 'CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.8.1.R"' || return 1
+  if grep -Fqx 'CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.8.1.R"' "$engine"; then
+    fail_with 'current script filename has a duplicate engine binding'
+    return 1
+  fi
   if grep -Eqi '^# Status:.*(development candidate|not a formal release|not-for-release)' "$engine"; then
     fail_with 'engine header retains a development/not-formal status'
     return 1
