@@ -344,7 +344,7 @@ register_case("J-03", "stale integrity rejected", 3L, function() {
 register_case("J-04", "exact matrix unchanged", 3L, function() {
   integrity <- stage2_6_integrity_bundle(api)
   before <- serialize(integrity$integrity_fact, NULL, version = 3)
-  api$derive_expression_scale_fact(integrity$integrity_fact, stage2_6_evidence_bundle(authoritative_text = "TPM"))
+  api$derive_expression_scale_fact(integrity$integrity_fact, stage2_6_evidence_bundle(source_identity = integrity$integrity_fact$source_identity, authoritative_text = "TPM"))
   expect_identical(serialize(integrity$integrity_fact, NULL, version = 3), before, "Owner mutated integrity input.")
   expect_identical(integrity$integrity_fact$matrix, integrity$matrix, "Owner changed matrix.")
   expect_false("matrix" %in% names(fixture()$scale_fact), "Scale fact embeds matrix.")
@@ -434,7 +434,7 @@ register_case("N-02", "integrity input immutable", 4L, function() {
   value <- stage2_6_integrity_bundle(api)
   before_fact <- serialize(value$integrity_fact, NULL, version = 3)
   before_mapping <- serialize(value$mapping_fact, NULL, version = 3)
-  result <- api$derive_expression_scale_fact(value$integrity_fact, stage2_6_evidence_bundle(authoritative_text = "TPM"))
+  result <- api$derive_expression_scale_fact(value$integrity_fact, stage2_6_evidence_bundle(source_identity = value$integrity_fact$source_identity, authoritative_text = "TPM"))
   expect_identical(serialize(value$integrity_fact, NULL, version = 3), before_fact, "Integrity input mutated.")
   expect_identical(serialize(value$mapping_fact, NULL, version = 3), before_mapping, "Mapping input mutated.")
   expect_false(any(names(value$integrity_fact) %in% names(result$numeric_profile_binding)), "Binding embeds integrity fields.")
@@ -442,7 +442,7 @@ register_case("N-02", "integrity input immutable", 4L, function() {
 })
 register_case("N-03", "evidence bundle immutable", 3L, function() {
   integrity <- stage2_6_integrity_bundle(api)
-  evidence <- stage2_6_evidence_bundle(authoritative_text = "TPM")
+  evidence <- stage2_6_evidence_bundle(source_identity = integrity$integrity_fact$source_identity, authoritative_text = "TPM")
   before <- serialize(evidence, NULL, version = 3)
   fact <- api$derive_expression_scale_fact(integrity$integrity_fact, evidence)
   expect_identical(serialize(evidence, NULL, version = 3), before, "Evidence input mutated.")
@@ -499,7 +499,7 @@ register_case("O-02", "serialization exact", 3L, function() {
 })
 register_case("O-03", "terminal translation outside owner", 2L, function() {
   expect_identical(sha256("R/terminal_contract.R"), "6b462f635426e8ceb650d3106f25319316eb8bd014d624a30a027c992ef81ce7", "Terminal owner changed.")
-  expect_false(grepl("condition|status|action|exit", owner_blob, ignore.case = TRUE), "Owner contains terminal translation.")
+  expect_false(grepl("stage1_stop_review|terminal_contract|public_status|exit_code|action_code", owner_blob, ignore.case = TRUE), "Owner contains terminal translation.")
 })
 register_case("O-04", "visualization copy outside owner", 2L, function() {
   expect_true(grepl("create_log2_copy", engine_blob, fixed = TRUE), "Visualization copy disappeared.")

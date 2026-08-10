@@ -57,7 +57,7 @@ stage2_6_owner_fixture <- function(
   evidence <- stage2_6_evidence_bundle(
     scope_id = scope_id,
     source_type = source_type,
-    source_identity = list(candidate = scope_id, variant = variant),
+    source_identity = integrity$integrity_fact$source_identity,
     technology = technology,
     context_text = context_text,
     authoritative_text = authoritative_text,

@@ -352,7 +352,8 @@ CURRENT_RUNTIME_ARTIFACTS <- c(
   "R/terminal_contract.R", "R/machine_records.R",
   "R/machine_records_io.R", "R/canonical_gsm_identity.R",
   "R/scientific_population_units.R", "R/scientific_gsm_mapping.R",
-  "R/cli_contract.R", "R/scientific_matrix_integrity.R"
+  "R/cli_contract.R", "R/scientific_matrix_integrity.R",
+  "R/scientific_scale_authority.R"
 )
 
 software_sha256_file <- function(path) {
@@ -558,6 +559,25 @@ validate_matrix_integrity_fact <- get(
   inherits = FALSE
 )
 rm(matrix_integrity_module_environment)
+
+scale_authority_module_environment <- new.env(parent = environment())
+sys.source(
+  file.path(
+    SOFTWARE_RUNTIME_ROOT, "R/scientific_scale_authority.R"
+  ),
+  envir = scale_authority_module_environment
+)
+derive_expression_scale_fact <- get(
+  "derive_expression_scale_fact",
+  envir = scale_authority_module_environment,
+  inherits = FALSE
+)
+validate_expression_scale_fact <- get(
+  "validate_expression_scale_fact",
+  envir = scale_authority_module_environment,
+  inherits = FALSE
+)
+rm(scale_authority_module_environment)
 
 doctor_find_latest_failed_run <- function(
     failed_root = file.path(
