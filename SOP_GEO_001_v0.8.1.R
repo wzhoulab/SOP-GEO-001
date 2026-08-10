@@ -4119,23 +4119,30 @@ stage1_copy_role <- function(source, destination) {
 }
 
 stage1_publish_single_unit_contract <- function(
-    project_root, gse_id, run_id, script_sha256, authoritative_roster,
-    in_scope_roster, excluded_manifest, sample_mapping, platform_accession,
-    organism, taxid, assay_class, processing_semantics, route_id, source_id,
+    project_root, gse_id, run_id, script_sha256, population_facts,
+    unit_bundle, sample_mapping, organism, taxid, assay_class, route_id, source_id,
     source_display_name, selected_source_paths, scale, feature_identity_type,
     reference_identity, annotation_level, role_paths,
     reference_snapshot_identity = NA_character_) {
-  authoritative_roster <- sort(unique(stage1_canonical_gsm(
-    authoritative_roster, "Authoritative roster"
-  )))
-  in_scope_roster <- sort(unique(stage1_canonical_gsm(
-    in_scope_roster, "In-scope roster"
-  )))
-  if (!all(in_scope_roster %in% authoritative_roster)) {
-    stop("In-scope roster is not a subset of the authoritative roster.")
+  validate_authoritative_population_unit_facts(
+    population_facts, unit_bundle
+  )
+  if (length(unit_bundle$units) != 1L ||
+      !identical(unit_bundle$gse_id, gse_id)) {
+    stop("Single-unit publisher requires one matching authoritative unit.")
   }
-  identity <- stage1_unit_identity(gse_id, in_scope_roster)
-  stage1_validate_partition(in_scope_roster, list(identity$gsm_roster))
+  authoritative_roster <- population_facts$authoritative_roster
+  in_scope_roster <- population_facts$in_scope_roster
+  excluded_manifest <- population_facts$excluded_manifest
+  unit_fact <- unit_bundle$units[[1L]]
+  identity <- list(
+    unit_id = unit_fact$unit_id,
+    unit_digest_sha256 = unit_fact$unit_digest_sha256,
+    gsm_roster = unit_fact$gsm_roster
+  )
+  platform_accession <- unit_fact$platform_accession
+  processing_semantics <- unit_fact$processing_semantics
+  organism <- unit_fact$organism_boundary
   source_inventory <- stage1_source_inventory(
     file.path(project_root, "00_source"), selected_source_paths
   )
@@ -4180,12 +4187,14 @@ stage1_publish_single_unit_contract <- function(
 
   unit_manifest <- list(
     schema_id = STAGE1_SCHEMA_ID, unit_id = identity$unit_id,
-    unit_digest_sha256 = identity$unit_digest_sha256, unit_ordinal = 1L,
+    unit_digest_sha256 = identity$unit_digest_sha256,
+    unit_ordinal = unit_fact$unit_ordinal,
     gse_id = gse_id, organism = organism, taxid = as.integer(taxid),
     assay_class = assay_class, platform_accession = platform_accession,
     processing_semantics = processing_semantics,
-    experiment_membership_authority = "complete_validated_single_unit_roster",
-    gsm_roster = identity$gsm_roster, gsm_count = length(identity$gsm_roster),
+    experiment_membership_authority =
+      unit_fact$experiment_membership_authority,
+    gsm_roster = identity$gsm_roster, gsm_count = unit_fact$gsm_count,
     route_id = route_id, source_id = source_id,
     source_display_name = source_display_name,
     source_instance_id = source_instance$source_instance_id,
@@ -4308,21 +4317,23 @@ stage1_publish_single_unit_contract <- function(
 }
 
 stage1_publish_multi_unit_contract <- function(
-    project_root, gse_id, run_id, script_sha256, authoritative_roster,
-    in_scope_roster, excluded_manifest, units, sample_mapping,
+    project_root, gse_id, run_id, script_sha256, population_facts,
+    unit_bundle, units, sample_mapping,
     organism, taxid, assay_class, route_id, source_id, source_display_name,
     selected_source_paths, scale, feature_identity_type, reference_identity,
     annotation_level, reference_snapshot_identity = NA_character_) {
-  authoritative_roster <- sort(unique(stage1_canonical_gsm(
-    authoritative_roster, "Authoritative roster"
-  )))
-  in_scope_roster <- sort(unique(stage1_canonical_gsm(
-    in_scope_roster, "In-scope roster"
-  )))
-  if (!is.list(units) || length(units) < 2L) {
+  validate_authoritative_population_unit_facts(
+    population_facts, unit_bundle
+  )
+  authoritative_roster <- population_facts$authoritative_roster
+  in_scope_roster <- population_facts$in_scope_roster
+  excluded_manifest <- population_facts$excluded_manifest
+  scientific_units <- unit_bundle$units
+  if (!identical(unit_bundle$gse_id, gse_id) ||
+      !is.list(units) || length(units) < 2L ||
+      length(units) != length(scientific_units)) {
     stop("Multi-unit publisher requires at least two units.")
   }
-  stage1_validate_partition(in_scope_roster, lapply(units, `[[`, "gsm_roster"))
   source_inventory <- stage1_source_inventory(
     file.path(project_root, "00_source"), selected_source_paths
   )
@@ -4337,11 +4348,17 @@ stage1_publish_multi_unit_contract <- function(
   all_unit_ids <- character(length(units))
   for (i in seq_along(units)) {
     unit <- units[[i]]
-    identity <- stage1_unit_identity(gse_id, unit$gsm_roster)
-    all_unit_ids[[i]] <- identity$unit_id
-    if (!identical(identity$unit_id, unit$unit_id)) {
-      stop("Expression-unit identity changed between partition and serialization.")
+    unit_fact <- scientific_units[[i]]
+    if (!identical(unit$unit_id, unit_fact$unit_id) ||
+        !identical(unit$gsm_roster, unit_fact$gsm_roster)) {
+      stop("Delivery unit does not match its authoritative scientific unit.")
     }
+    identity <- list(
+      unit_id = unit_fact$unit_id,
+      unit_digest_sha256 = unit_fact$unit_digest_sha256,
+      gsm_roster = unit_fact$gsm_roster
+    )
+    all_unit_ids[[i]] <- identity$unit_id
     unit_source_paths <- unit$selected_source_paths %||% selected_source_paths
     unit_source_paths <- unit_source_paths[file.exists(unit_source_paths)]
     unit_source_sha256 <- vapply(
@@ -4401,10 +4418,11 @@ stage1_publish_multi_unit_contract <- function(
       unit_digest_sha256 = identity$unit_digest_sha256,
       unit_ordinal = as.integer(i), gse_id = gse_id,
       organism = organism, taxid = as.integer(taxid), assay_class = assay_class,
-      platform_accession = unit$platform_accession,
-      processing_semantics = unit$processing_semantics,
-      experiment_membership_authority = unit$experiment_membership_authority,
-      gsm_roster = identity$gsm_roster, gsm_count = length(identity$gsm_roster),
+      platform_accession = unit_fact$platform_accession,
+      processing_semantics = unit_fact$processing_semantics,
+      experiment_membership_authority =
+        unit_fact$experiment_membership_authority,
+      gsm_roster = identity$gsm_roster, gsm_count = unit_fact$gsm_count,
       route_id = unit_route_id, source_id = unit_source_id,
       source_display_name = unit_source_display_name,
       source_instance_id = source_instance$source_instance_id,
@@ -14567,28 +14585,11 @@ if (length(stage1_multi_unit_payload) > 1L) {
   })
   combined_mapping <- do.call(rbind, combined_mappings)
   rownames(combined_mapping) <- NULL
-  authoritative_roster <- sort(unique(full_expected_gsm$canonical))
-  in_scope_roster <- sort(unique(expected_gsm$canonical))
-  excluded_rows <- assay_roster_result$audit$status !=
-    "eligible_bulk_expression"
-  excluded_manifest <- data.frame(
-    gsm = assay_roster_result$audit$geo_accession[excluded_rows],
-    scope_reason = if (any(excluded_rows)) {
-      paste0(
-        "OUT_OF_SCOPE_ASSAY: ",
-        assay_roster_result$audit$direct_evidence[excluded_rows]
-      )
-    } else {
-      character()
-    },
-    stringsAsFactors = FALSE
-  )
   stage1_contract_result <- stage1_publish_multi_unit_contract(
     project_root = project_dir, gse_id = gse_id, run_id = run_id,
     script_sha256 = script_identity$sha256,
-    authoritative_roster = authoritative_roster,
-    in_scope_roster = in_scope_roster,
-    excluded_manifest = excluded_manifest,
+    population_facts = stage1_population_facts,
+    unit_bundle = stage1_unit_bundle,
     units = resolved_units, sample_mapping = combined_mapping,
     organism = if (identical(annotation_species, "human")) {
       "Homo sapiens"
@@ -14624,7 +14625,7 @@ if (length(stage1_multi_unit_payload) > 1L) {
   ), file.path(project_dir, "README.md"))
 
   multi_unit_facts <- project_multi_unit_machine_facts(
-    resolved_units, in_scope_roster
+    resolved_units, stage1_population_facts$in_scope_roster
   )
   run_completed_at <- Sys.time()
   multi_unit_qc <- build_success_qc_summary(
@@ -15191,33 +15192,6 @@ stage1_identity_map <- data.frame(
 )
 write_tsv(stage1_identity_map, stage1_identity_role)
 
-stage1_in_scope_roster <- sort(unique(stage1_mapping_gsm))
-stage1_authoritative_roster <- stage1_in_scope_roster
-stage1_excluded_manifest <- data.frame(
-  gsm = character(), scope_reason = character(), stringsAsFactors = FALSE
-)
-if (exists("full_expected_gsm", inherits = FALSE) &&
-    is.list(full_expected_gsm) && length(full_expected_gsm$canonical)) {
-  stage1_authoritative_roster <- sort(unique(full_expected_gsm$canonical))
-}
-if (exists("assay_roster_result", inherits = FALSE) &&
-    is.list(assay_roster_result) && is.data.frame(assay_roster_result$audit)) {
-  excluded_rows <- assay_roster_result$audit$status ==
-    "explicitly_out_of_scope_assay"
-  stage1_excluded_manifest <- data.frame(
-    gsm = assay_roster_result$audit$geo_accession[excluded_rows],
-    scope_reason = if (any(excluded_rows)) {
-      paste0(
-        "OUT_OF_SCOPE_ASSAY: ",
-        assay_roster_result$audit$direct_evidence[excluded_rows]
-      )
-    } else {
-      character()
-    },
-    stringsAsFactors = FALSE
-  )
-}
-
 stage1_source_paths <- character()
 if (identical(selected_source, "validated_supplementary_table")) {
   candidate_path <- file.path(dirs$source, selected_source_name)
@@ -15301,6 +15275,42 @@ stage1_source_label <- if (identical(stage1_route, "PR-02")) {
 stage1_scale <- stage1_controlled_scale(
   scale_class$type, authoritative_scale_text
 )
+if (identical(stage1_route, "PR-01")) {
+  stage1_population_facts <- derive_authoritative_population_facts(
+    population_authority = "validated_pr01_mapped_roster",
+    gse_id = gse_id,
+    validated_mapped_roster = stage1_mapping_gsm
+  )
+} else {
+  if (!is.list(stage1_population_facts) ||
+      !identical(
+        sort(unique(stage1_mapping_gsm), method = "radix"),
+        stage1_population_facts$in_scope_roster
+      )) {
+    stage1_stop_review(
+      "CANONICAL_GSM_BIJECTION_UNRESOLVED",
+      "Final mapping does not equal the authoritative in-scope roster."
+    )
+  }
+}
+if (!isTRUE(stage1_multi_unit)) {
+  stage1_unit_bundle <- construct_authoritative_expression_unit_facts(
+    population_facts = stage1_population_facts,
+    gse_id = gse_id,
+    metadata = if (identical(
+      stage1_population_facts$population_authority,
+      "series_soft_membership"
+    )) eligible_series_metadata else NULL,
+    platform_accession = platform_id,
+    organism_boundary = stage1_organism,
+    processing_semantics = paste(
+      study_class$processing_text, collapse = " | "
+    )
+  )
+}
+validate_authoritative_population_unit_facts(
+  stage1_population_facts, stage1_unit_bundle
+)
 stage1_role_paths <- list(
   feature_level_matrix = stage1_feature_role,
   sample_metadata = file.path(
@@ -15333,14 +15343,11 @@ if (!isTRUE(stage1_multi_unit)) {
   stage1_contract_result <- stage1_publish_single_unit_contract(
     project_root = project_dir, gse_id = gse_id, run_id = run_id,
     script_sha256 = script_identity$sha256,
-    authoritative_roster = stage1_authoritative_roster,
-    in_scope_roster = stage1_in_scope_roster,
-    excluded_manifest = stage1_excluded_manifest,
+    population_facts = stage1_population_facts,
+    unit_bundle = stage1_unit_bundle,
     sample_mapping = sample_mapping,
-    platform_accession = platform_id,
     organism = stage1_organism, taxid = stage1_taxid,
     assay_class = study_class$technology,
-    processing_semantics = paste(study_class$processing_text, collapse = " | "),
     route_id = stage1_route, source_id = stage1_source_id,
     source_display_name = stage1_source_label,
     selected_source_paths = stage1_source_paths, scale = stage1_scale,
@@ -15354,8 +15361,9 @@ if (!isTRUE(stage1_multi_unit)) {
   stage1_unit_temp_root <- tempfile(paste0(gse_id, "_units_"))
   dir.create(stage1_unit_temp_root, recursive = TRUE, showWarnings = FALSE)
   on.exit(unlink(stage1_unit_temp_root, recursive = TRUE, force = TRUE), add = TRUE)
-  for (unit_index in seq_along(stage1_expression_units)) {
-    unit <- stage1_expression_units[[unit_index]]
+  stage1_delivery_units <- stage1_unit_bundle$units
+  for (unit_index in seq_along(stage1_delivery_units)) {
+    unit <- stage1_delivery_units[[unit_index]]
     positions <- match(unit$gsm_roster, stage1_mapping_gsm)
     if (anyNA(positions) || anyDuplicated(positions)) {
       stage1_stop_review(
@@ -15388,15 +15396,14 @@ if (!isTRUE(stage1_multi_unit)) {
       provenance = stage1_role_paths$provenance,
       gene_level_matrix = if (isTRUE(gene_level_generated)) unit_gene else NA_character_
     )
-    stage1_expression_units[[unit_index]] <- unit
+    stage1_delivery_units[[unit_index]] <- unit
   }
   stage1_contract_result <- stage1_publish_multi_unit_contract(
     project_root = project_dir, gse_id = gse_id, run_id = run_id,
     script_sha256 = script_identity$sha256,
-    authoritative_roster = stage1_authoritative_roster,
-    in_scope_roster = stage1_in_scope_roster,
-    excluded_manifest = stage1_excluded_manifest,
-    units = stage1_expression_units, sample_mapping = sample_mapping,
+    population_facts = stage1_population_facts,
+    unit_bundle = stage1_unit_bundle,
+    units = stage1_delivery_units, sample_mapping = sample_mapping,
     organism = stage1_organism, taxid = stage1_taxid,
     assay_class = study_class$technology,
     route_id = stage1_route, source_id = stage1_source_id,

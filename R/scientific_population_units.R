@@ -750,6 +750,41 @@ construct_authoritative_expression_unit_facts <- function(
     population_facts$population_authority, "series_soft_membership"
   )) {
     raw_units <- stage1_partition_soft_metadata(gse_id, roster, metadata)
+    if (length(raw_units) == 1L) {
+      if (!is.null(platform_accession)) {
+        platform_accession <- toupper(trimws(as.character(platform_accession)))
+        if (length(platform_accession) != 1L || is.na(platform_accession) ||
+            !grepl("^GPL[0-9]+$", platform_accession)) {
+          stage1_stop_review(
+            "EXPRESSION_UNIT_MEMBERSHIP_UNRESOLVED",
+            "Validated single-unit platform evidence is invalid."
+          )
+        }
+        raw_units[[1L]]$platform_accession <- platform_accession
+      }
+      if (!is.null(organism_boundary)) {
+        organism_boundary <- trimws(as.character(organism_boundary))
+        if (length(organism_boundary) != 1L || is.na(organism_boundary) ||
+            !nzchar(organism_boundary)) {
+          stage1_stop_review(
+            "EXPRESSION_UNIT_MEMBERSHIP_UNRESOLVED",
+            "Validated single-unit organism evidence is invalid."
+          )
+        }
+        raw_units[[1L]]$organism_boundary <- organism_boundary
+      }
+      if (!is.null(processing_semantics)) {
+        processing_semantics <- as.character(processing_semantics)
+        if (length(processing_semantics) != 1L ||
+            is.na(processing_semantics)) {
+          stage1_stop_review(
+            "EXPRESSION_UNIT_MEMBERSHIP_UNRESOLVED",
+            "Validated single-unit processing evidence is invalid."
+          )
+        }
+        raw_units[[1L]]$processing_semantics <- processing_semantics
+      }
+    }
   } else if (identical(
     population_facts$population_authority,
     "validated_pr01_mapped_roster"

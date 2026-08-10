@@ -186,13 +186,28 @@ run_test("S1-SYN-11", "multi-unit schema and stable keys", function() {
   common_provenance <- file.path(root, "provenance.tsv")
   writeLines("feature\tgene\nENSG1\tENSG1", common_annotation)
   writeLines("feature\tsource\nENSG1\tcounts.tsv", common_provenance)
-  units <- api$stage1_build_expression_units(
-    "GSE900003", c("GSM1", "GSM2"),
-    data.frame(
-      gsm = c("GSM1", "GSM2"), platform_accession = "GPL1",
-      experiment_id = c("EXP1", "EXP2"), stringsAsFactors = FALSE
+  membership <- list(
+    valid = TRUE,
+    occurrences = api$make_gsm_occurrences(
+      c("GSM1", "GSM2"), "Series_SOFT_header", "expected"
     )
   )
+  metadata <- data.frame(
+    geo_accession = c("GSM1", "GSM2"), platform_id = "GPL1",
+    title = "RNA-seq expression", library_strategy_ch1 = "RNA-Seq",
+    library_source_ch1 = "TRANSCRIPTOMIC",
+    library_selection_ch1 = "cDNA", organism_ch1 = "Homo sapiens",
+    experiment_id = c("EXP1", "EXP2"),
+    data_processing = c("experiment 1", "experiment 2"),
+    stringsAsFactors = FALSE
+  )
+  population_facts <- api$derive_authoritative_population_facts(
+    "series_soft_membership", "GSE900003", membership, metadata
+  )
+  unit_bundle <- api$construct_authoritative_expression_unit_facts(
+    population_facts, "GSE900003", metadata
+  )
+  units <- unit_bundle$units
   for (i in seq_along(units)) {
     role_root <- file.path(root, paste0("roles", i))
     dir.create(role_root)
@@ -219,9 +234,8 @@ run_test("S1-SYN-11", "multi-unit schema and stable keys", function() {
   api$stage1_publish_multi_unit_contract(
     project_root = root, gse_id = "GSE900003", run_id = "synthetic",
     script_sha256 = api$stage1_sha256_text("script"),
-    authoritative_roster = c("GSM1", "GSM2"),
-    in_scope_roster = c("GSM1", "GSM2"),
-    excluded_manifest = data.frame(gsm = character(), scope_reason = character()),
+    population_facts = population_facts,
+    unit_bundle = unit_bundle,
     units = units, sample_mapping = mapping, organism = "Homo sapiens",
     taxid = 9606L, assay_class = "rnaseq", route_id = "PR-02",
     source_id = "ncbi_geo_uniform_counts",
