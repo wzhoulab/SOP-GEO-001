@@ -9136,7 +9136,7 @@ assemble_expression_scale_evidence_bundle <- function(
 validate_supplementary_candidate <- function(
     path, metadata, authoritative_text = "",
     candidate_specific_authoritative = FALSE,
-    candidate_evidence_detail = "") {
+    candidate_evidence_detail = "", scale_scope_id = NULL) {
   file_name <- basename(path)
   independent_scale_id <- NA_character_
   if (isTRUE(candidate_specific_authoritative)) {
@@ -9215,7 +9215,8 @@ validate_supplementary_candidate <- function(
   )
   candidate_scale_evidence_bundle <-
     assemble_expression_scale_evidence_bundle(
-      scope_id = paste0("PR-03-candidate:", file_name),
+      scope_id = scale_scope_id %||%
+        paste0("PR-03-candidate:", file_name),
       source_type = "supplementary_candidate",
       source_identity = integrity_fact$source_identity,
       technology = "rnaseq",
@@ -10072,7 +10073,10 @@ if (study_class$technology == "microarray") {
                 authoritative_text = candidate_evidence$authoritative_text,
                 candidate_specific_authoritative =
                   candidate_evidence$candidate_specific,
-                candidate_evidence_detail = candidate_evidence$detail
+                candidate_evidence_detail = candidate_evidence$detail,
+                scale_scope_id = paste0(
+                  "PR-03-multi:", unit$unit_id, ":", candidate
+                )
               )
             })
           }
@@ -10157,9 +10161,25 @@ if (study_class$technology == "microarray") {
         selected$duplicate_source_names <- selection$all_valid_candidates
         selected_units[[unit_index]] <- selected
       }
-      unit_scale_ids <- vapply(
+      unit_scale_facts <- lapply(
+        selected_units, function(result) result$scale_fact
+      )
+      unit_scale_valid <- vapply(
         selected_units,
-        function(result) as.character(result$validated_scale_id %||% NA_character_),
+        function(result) isTRUE(validate_expression_scale_fact(
+          result$scale_fact, result$integrity_fact,
+          result$scale_evidence_bundle
+        )$valid),
+        logical(1)
+      )
+      if (!all(unit_scale_valid)) {
+        stop("Multi-unit route received an invalid scale fact.")
+      }
+      unit_scale_ids <- vapply(
+        unit_scale_facts,
+        function(unit_scale_fact) as.character(
+          unit_scale_fact$scale_id %||% NA_character_
+        ),
         character(1)
       )
       if (anyNA(unit_scale_ids) || any(!nzchar(unit_scale_ids)) ||
@@ -10268,6 +10288,9 @@ if (study_class$technology == "microarray") {
         mapping_fact = selected_units[[1L]]$mapping_fact,
         parsed_candidate = selected_units[[1L]]$parsed$parsed_candidate,
         integrity_fact = selected_units[[1L]]$integrity_fact,
+        scale_evidence_bundle =
+          selected_units[[1L]]$scale_evidence_bundle,
+        scale_fact = selected_units[[1L]]$scale_fact,
         multi_unit_payload = Map(
           function(unit, metadata, result, source_name) {
             c(unit, list(
@@ -12489,7 +12512,6 @@ selected_scale_validation <- validate_expression_scale_fact(
 if (!isTRUE(selected_scale_validation$valid)) {
   stop("Selected expression matrix received an invalid scale fact.")
 }
-scale_class <- selected_scale_fact
 sample_description_log2_consensus <-
   extract_complete_log2_description_consensus(sample_metadata_out)
 if (nrow(sample_description_log2_consensus)) {
@@ -12520,7 +12542,6 @@ if (nrow(sample_description_log2_consensus)) {
   }
   selected_scale_evidence_bundle <- staged_scale_evidence_bundle
   selected_scale_fact <- staged_scale_fact
-  scale_class <- selected_scale_fact
   authoritative_scale_text <- paste(
     initial_authoritative_scale_text,
     paste(sample_description_log2_consensus$text, collapse = " ")
@@ -12544,7 +12565,7 @@ quantile_linear_assessment_status <- "not_evaluated"
 gsm_fallback_needed <-
   study_class$technology == "microarray" &&
   selected_source == "series_matrix" &&
-  scale_class$confidence == "low"
+    selected_scale_fact$confidence == "low"
 
 if (isTRUE(gsm_fallback_needed)) {
   log_message(
@@ -12609,7 +12630,6 @@ if (isTRUE(gsm_fallback_needed)) {
           gsm_scale_fact$confidence == "high") {
         selected_scale_evidence_bundle <- gsm_scale_evidence_bundle
         selected_scale_fact <- gsm_scale_fact
-        scale_class <- selected_scale_fact
         gsm_value_description_status <- "complete_log2_consensus_used"
         gsm_value_description_used <- TRUE
       } else {
@@ -12622,7 +12642,6 @@ if (isTRUE(gsm_fallback_needed)) {
       if (identical(gsm_scale_fact$status, "eligible")) {
         selected_scale_evidence_bundle <- gsm_scale_evidence_bundle
         selected_scale_fact <- gsm_scale_fact
-        scale_class <- selected_scale_fact
         gsm_value_description_status <-
           "complete_quantile_linear_consensus_used"
         gsm_value_description_used <- TRUE
@@ -12652,14 +12671,14 @@ if (isTRUE(gsm_fallback_needed)) {
   )
 }
 
-if (scale_class$confidence == "low") {
+if (selected_scale_fact$confidence == "low") {
   stop(new_scientific_review_condition(
     "Expression scale could not be classified with adequate confidence: ",
-    scale_class$type, ". GSM VALUE-description fallback status: ",
+    selected_scale_fact$type, ". GSM VALUE-description fallback status: ",
     gsm_value_description_status, ". No final expression files were written."
   ))
 }
-failure_context$expression_scale <- scale_class$type
+failure_context$expression_scale <- selected_scale_fact$type
 
 feature_type <- infer_feature_type(annotation_std, study_class$technology)
 gene_collapse_started_at <- Sys.time()
@@ -12667,10 +12686,11 @@ log_message(
   "INFO", "Stable-key gene collapse started: eligible_features=",
   sum(!is.na(choose_gene_key(annotation_std))),
   "; feature_type=", feature_type,
-  "; scale_type=", scale_class$type
+  "; scale_type=", selected_scale_fact$type
 )
 collapsed <- collapse_expression(
-  expr, annotation_std, study_class$technology, scale_class$type, feature_type,
+  expr, annotation_std, study_class$technology, selected_scale_fact$type,
+  feature_type,
   field_provenance = annotation_field_provenance
 )
 gene_collapse_elapsed_seconds <- as.numeric(
@@ -13693,7 +13713,7 @@ if (length(stage1_multi_unit_payload) > 1L) {
       unit_provenance <- unit_resolution$provenance
       unit_feature_type <- infer_feature_type(unit_annotation, "rnaseq")
       unit_collapsed <- collapse_expression(
-        unit_expr, unit_annotation, "rnaseq", result$scale$type,
+        unit_expr, unit_annotation, "rnaseq", result$scale_fact$type,
         unit_feature_type, field_provenance = unit_provenance
       )
     }
@@ -13750,7 +13770,15 @@ if (length(stage1_multi_unit_payload) > 1L) {
         unit_gene_path, unit_gsm
       )
     }
-    unit_scale <- result$scale_fact[c(
+    unit_scale_fact <- result$scale_fact
+    unit_scale_validation <- validate_expression_scale_fact(
+      unit_scale_fact, result$integrity_fact,
+      result$scale_evidence_bundle
+    )
+    if (!isTRUE(unit_scale_validation$valid)) {
+      stop("A multi-unit output received an invalid scale fact.")
+    }
+    unit_scale <- unit_scale_fact[c(
       "scale_id", "scale_label", "source_declared_wording",
       "transform_state"
     )]
@@ -13779,7 +13807,7 @@ if (length(stage1_multi_unit_payload) > 1L) {
       unit_gene_generated
     ) "gene_level" else "feature_level"
     payload$technology <- "rnaseq"
-    payload$expression_scale <- result$scale$type
+    payload$expression_scale <- unit_scale_fact$type
     payload$selected_source_type <- "validated_supplementary_table"
     payload$selected_source_name <- payload$source_name
     payload$annotation_reference_status <- annotation_machine_status
@@ -14043,7 +14071,7 @@ visualization_output_status <- if (CREATE_LOG2_VISUALIZATION_COPY) {
 if (CREATE_LOG2_VISUALIZATION_COPY) {
   log_input_is_gene_level <- gene_level_generated
   log_input <- if (log_input_is_gene_level) collapsed$expr else expr
-  log_expr <- create_log2_copy(log_input, scale_class$type)
+  log_expr <- create_log2_copy(log_input, selected_scale_fact$type)
   if (!is.null(log_expr)) {
     primary_output_paths[["Visualization matrix"]] <- file.path(
       "03_expression",
@@ -14063,7 +14091,7 @@ if (CREATE_LOG2_VISUALIZATION_COPY) {
     }
     visualization_output_status <- "generated"
   } else if (grepl(
-    "processed_log|vst|rlog|transformed", scale_class$type
+    "processed_log|vst|rlog|transformed", selected_scale_fact$type
   )) {
     visualization_output_status <- "not_generated_input_already_transformed"
   } else if (any(log_input < 0, na.rm = TRUE)) {
@@ -14121,7 +14149,9 @@ eligible_key_counts <- table(annotation_std$gene_key[
 ])
 gene_level_duplicate_groups <- sum(eligible_key_counts > 1L)
 
-profile_df <- as.data.frame(scale_class$profile, stringsAsFactors = FALSE)
+profile_df <- as.data.frame(
+  matrix_integrity_fact$numeric_profile, stringsAsFactors = FALSE
+)
 type_report <- data.frame(
   gse_id = gse_id,
   technology = study_class$technology,
@@ -14140,8 +14170,8 @@ type_report <- data.frame(
   unsupported_direct_assay_evidence = study_class$unsupported_direct_assay,
   unsupported_series_narrative_mention =
     study_class$unsupported_narrative_mention,
-  expression_scale = scale_class$type,
-  scale_confidence = scale_class$confidence,
+  expression_scale = selected_scale_fact$type,
+  scale_confidence = selected_scale_fact$confidence,
   gsm_value_description_status = gsm_value_description_status,
   gsm_value_description_used = gsm_value_description_used,
   gsm_value_description_consensus_log2 =
@@ -14217,7 +14247,7 @@ type_report <- data.frame(
   microarray_evidence_categories = study_class$microarray_categories,
   rnaseq_evidence_categories = study_class$rnaseq_categories,
   technology_evidence = paste(study_class$evidence, collapse = " | "),
-  scale_evidence = paste(scale_class$evidence, collapse = " | "),
+  scale_evidence = paste(selected_scale_fact$evidence, collapse = " | "),
   stringsAsFactors = FALSE
 )
 type_report <- cbind(type_report, profile_df)
@@ -14241,7 +14271,7 @@ methods_draft <- build_methods_draft(
   technology = study_class$technology,
   selected_source = selected_source,
   selected_source_name = selected_source_name,
-  expression_scale = scale_class$type,
+  expression_scale = selected_scale_fact$type,
   geoquery_version = geoquery_version,
   sample_mapping_complete = sample_bijection$valid,
   annotation_reference_status = annotation_snapshot_status,
@@ -14278,7 +14308,7 @@ run_summary <- build_run_summary(
   technology = study_class$technology,
   selected_source = selected_source,
   selected_source_name = selected_source_name,
-  expression_scale = scale_class$type,
+  expression_scale = selected_scale_fact$type,
   sample_mapping_complete = sample_bijection$valid,
   feature_dimensions = feature_dimensions,
   gene_dimensions = gene_dimensions,
@@ -14298,7 +14328,7 @@ detailed_records <- build_detailed_records()
 applicable_limitations <- build_applicable_limitations(
   technology = study_class$technology,
   selected_source = selected_source,
-  expression_scale = scale_class$type,
+  expression_scale = selected_scale_fact$type,
   gene_level_generated = gene_level_generated,
   gene_level_features_excluded = gene_level_features_excluded,
   scope_report_relative_path = scope_report_relative_path
@@ -14661,7 +14691,7 @@ qc_summary <- build_success_qc_summary(
   accession = gse_id,
   technology = study_class$technology,
   selected_source_type = selected_source,
-  expression_scale = scale_class$type,
+  expression_scale = selected_scale_fact$type,
   sample_count = sample_count,
   annotation_reference_status = annotation_machine_status,
   gene_level_status = gene_machine_status,
@@ -14704,7 +14734,7 @@ run_manifest <- build_run_manifest_record(
   run_started_at = run_started_at,
   run_completed_at = run_completed_at,
   technology = study_class$technology,
-  expression_scale = scale_class$type,
+  expression_scale = selected_scale_fact$type,
   selected_source_type = selected_source,
   selected_source_name = selected_source_name,
   sample_count = sample_count,
@@ -14739,7 +14769,7 @@ matrix_metadata <- data.frame(
   rows = feature_row_count,
   columns = sample_count,
   data_level = "feature",
-  expression_scale = scale_class$type,
+  expression_scale = selected_scale_fact$type,
   stringsAsFactors = FALSE
 )
 if (isTRUE(gene_level_generated)) {
@@ -14750,7 +14780,7 @@ if (isTRUE(gene_level_generated)) {
       rows = gene_row_count,
       columns = sample_count,
       data_level = "gene",
-      expression_scale = scale_class$type,
+      expression_scale = selected_scale_fact$type,
       stringsAsFactors = FALSE
     )
   )

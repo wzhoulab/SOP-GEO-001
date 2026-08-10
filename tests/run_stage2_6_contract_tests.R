@@ -498,7 +498,10 @@ register_case("O-01", "reports compare/consume only", 3L, function() {
 register_case("O-02", "serialization exact", 3L, function() {
   expect_identical(sha256("R/machine_records.R"), "9b233d775cb5b15cff1b8e6830708eaeb22a38c4758941b6289ed39cc94f2465", "Machine record owner changed.")
   expect_identical(sha256("R/machine_records_io.R"), "ece1f059b2e5c9a5aa4b2d0b11e43f01ce530ee06eb8c1f21b212444347164d0", "Machine I/O owner changed.")
-  expect_true(grepl("expression_scale = scale_fact\\$type|expression_scale = scale_class\\$type", engine_blob), "Scale serialization no longer consumes final type.")
+  expect_true(grepl(
+    "expression_scale = [[:alnum:]_]*scale_fact\\$type",
+    engine_blob
+  ), "Scale serialization no longer consumes final type.")
 })
 register_case("O-03", "terminal translation outside owner", 2L, function() {
   expect_identical(sha256("R/terminal_contract.R"), "6b462f635426e8ceb650d3106f25319316eb8bd014d624a30a027c992ef81ce7", "Terminal owner changed.")
