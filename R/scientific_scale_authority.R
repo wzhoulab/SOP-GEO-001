@@ -634,8 +634,28 @@ derive_expression_scale_fact <- function(integrity_fact, evidence_bundle) {
   gsm_quantile <- grepl(
     stage2_6_quantile_pattern, tolower(gsm_consensus)
   )
-  if ((primary_quantile || gsm_quantile) &&
-      tolower(stage2_6_text(evidence_bundle$technology)) == "microarray") {
+  if (!is.null(gsm) && isTRUE(gsm$complete_consensus) &&
+      grepl(stage2_6_log2_pattern, tolower(gsm_consensus))) {
+    gsm_decision <- stage2_6_core_decision(
+      integrity_fact, evidence_bundle,
+      paste(authoritative, gsm_consensus, collapse = " ")
+    )
+    if (gsm_decision$type == "processed_log_like" &&
+        gsm_decision$confidence == "high") {
+      decision <- gsm_decision
+      decision$evidence <- unique(c(
+        decision$evidence,
+        paste0(
+          "Complete GSM VALUE-description consensus across ",
+          gsm$n_confirmed, "/", gsm$n_expected, " samples: ", gsm_consensus
+        )
+      ))
+      decision$path <- paste0(decision$path, "+gsm_log2")
+    }
+  } else if ((primary_quantile || gsm_quantile) &&
+             tolower(stage2_6_text(
+               evidence_bundle$technology
+             )) == "microarray") {
     assessment <- stage2_6_quantile_linear_decision(
       integrity_fact$numeric_profile, tolower(authoritative),
       tolower(gsm_consensus),
@@ -656,24 +676,6 @@ derive_expression_scale_fact <- function(integrity_fact, evidence_bundle) {
         )),
         path = "quantile_linear"
       )
-    }
-  } else if (!is.null(gsm) && isTRUE(gsm$complete_consensus) &&
-             grepl(stage2_6_log2_pattern, tolower(gsm_consensus))) {
-    gsm_decision <- stage2_6_core_decision(
-      integrity_fact, evidence_bundle,
-      paste(authoritative, gsm_consensus, collapse = " ")
-    )
-    if (gsm_decision$type == "processed_log_like" &&
-        gsm_decision$confidence == "high") {
-      decision <- gsm_decision
-      decision$evidence <- unique(c(
-        decision$evidence,
-        paste0(
-          "Complete GSM VALUE-description consensus across ",
-          gsm$n_confirmed, "/", gsm$n_expected, " samples: ", gsm_consensus
-        )
-      ))
-      decision$path <- paste0(decision$path, "+gsm_log2")
     }
   }
 

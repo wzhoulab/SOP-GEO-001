@@ -18,9 +18,9 @@ source("tests/lib/stage2_5_contract_helpers.R", local = TRUE)
 CANDIDATE_NAME <- "SOP_GEO_001_v0.8.1.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.8.1"
-EXPECTED_LINE_COUNT <- 15380L
+EXPECTED_LINE_COUNT <- 15392L
 EXPECTED_SHA256 <-
-  "4da8907b4a97573d9caea4ebdd3c04735eb878bfe861a767c99a7ea891adf7af"
+  "74faad9e2de13a5c9798f54edc18f9f961e70c7cc12fd840751c499ff19c272b"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -893,7 +893,7 @@ run_test("coarse stage call sites follow the real successful control flow", func
     "Annotation stage is not gated by a complete sample mapping."
   )
   scale_class_lines <- grep(
-    "scale_class <- classify_expression_scale(",
+    "selected_scale_fact <- derive_expression_scale_fact(",
     candidate_lines, fixed = TRUE
   )
   expect_true(

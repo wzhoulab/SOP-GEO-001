@@ -12768,45 +12768,65 @@ authoritative_scale_text <- if (selected_source == "ncbi_geo_uniform_counts") {
     collapse = " "
   )
 }
-scale_class <- classify_expression_scale(
-  expr,
-  context_text = context_text,
-  authoritative_text = authoritative_scale_text,
-  source_type = selected_source,
-  technology = study_class$technology,
-  candidate_specific_authoritative = selected_scale_candidate_specific,
-  integrity_fact = matrix_integrity_fact,
-  validated_mapping_fact = sample_mapping_fact
+initial_authoritative_scale_text <- authoritative_scale_text
+selected_scale_evidence_bundle <-
+  assemble_expression_scale_evidence_bundle(
+    scope_id = paste0("PR-01:selected:", gse_id, ":", selected_source),
+    source_type = selected_source,
+    source_identity = matrix_integrity_fact$source_identity,
+    technology = study_class$technology,
+    context_text = context_text,
+    authoritative_text = initial_authoritative_scale_text,
+    candidate_specific_authoritative = selected_scale_candidate_specific,
+    sample_description_evidence = NULL,
+    gsm_value_evidence = NULL
+  )
+selected_scale_fact <- derive_expression_scale_fact(
+  matrix_integrity_fact, selected_scale_evidence_bundle
 )
+selected_scale_validation <- validate_expression_scale_fact(
+  selected_scale_fact, matrix_integrity_fact,
+  selected_scale_evidence_bundle
+)
+if (!isTRUE(selected_scale_validation$valid)) {
+  stop("Selected expression matrix received an invalid scale fact.")
+}
+scale_class <- selected_scale_fact
 sample_description_log2_consensus <-
   extract_complete_log2_description_consensus(sample_metadata_out)
 if (nrow(sample_description_log2_consensus)) {
-  scale_without_sample_description <- scale_class
+  staged_scale_evidence_bundle <-
+    assemble_expression_scale_evidence_bundle(
+      scope_id = paste0(
+        "PR-01:selected:", gse_id, ":", selected_source,
+        ":sample-description"
+      ),
+      source_type = selected_source,
+      source_identity = matrix_integrity_fact$source_identity,
+      technology = study_class$technology,
+      context_text = context_text,
+      authoritative_text = initial_authoritative_scale_text,
+      candidate_specific_authoritative = selected_scale_candidate_specific,
+      sample_description_evidence = sample_description_log2_consensus,
+      gsm_value_evidence = NULL
+    )
+  staged_scale_fact <- derive_expression_scale_fact(
+    matrix_integrity_fact, staged_scale_evidence_bundle
+  )
+  staged_scale_validation <- validate_expression_scale_fact(
+    staged_scale_fact, matrix_integrity_fact,
+    staged_scale_evidence_bundle
+  )
+  if (!isTRUE(staged_scale_validation$valid)) {
+    stop("Staged sample-description evidence produced an invalid scale fact.")
+  }
+  selected_scale_evidence_bundle <- staged_scale_evidence_bundle
+  selected_scale_fact <- staged_scale_fact
+  scale_class <- selected_scale_fact
   authoritative_scale_text <- paste(
-    authoritative_scale_text,
+    initial_authoritative_scale_text,
     paste(sample_description_log2_consensus$text, collapse = " ")
   )
-  scale_class <- classify_expression_scale(
-    expr,
-    context_text = context_text,
-    authoritative_text = authoritative_scale_text,
-    source_type = selected_source,
-    technology = study_class$technology,
-    candidate_specific_authoritative = selected_scale_candidate_specific,
-    integrity_fact = matrix_integrity_fact,
-    validated_mapping_fact = sample_mapping_fact
-  )
-  sample_description_helped <-
-    scale_class$type == "processed_log_like" &&
-    scale_class$confidence == "high" &&
-    !(scale_without_sample_description$type == "processed_log_like" &&
-      scale_without_sample_description$confidence == "high")
-  if (isTRUE(sample_description_helped)) {
-    scale_class$evidence <- unique(c(
-      scale_class$evidence,
-      sample_description_log2_consensus$evidence
-    ))
-  }
 }
 primary_quantile_metadata <- grepl(
   quantile_normalization_pattern,
@@ -12858,33 +12878,40 @@ if (isTRUE(gsm_fallback_needed)) {
       quantile_normalization_pattern,
       tolower(gsm_value_description_consensus)
     )
+    gsm_scale_evidence_bundle <-
+      assemble_expression_scale_evidence_bundle(
+      scope_id = paste0(
+        "PR-01:selected:", gse_id, ":", selected_source, ":gsm-value"
+      ),
+      source_type = selected_source,
+      source_identity = matrix_integrity_fact$source_identity,
+      technology = study_class$technology,
+      context_text = context_text,
+      authoritative_text = initial_authoritative_scale_text,
+      candidate_specific_authoritative =
+        selected_scale_candidate_specific,
+      sample_description_evidence = if (
+        nrow(sample_description_log2_consensus)
+      ) sample_description_log2_consensus else NULL,
+      gsm_value_evidence = gsm_summary
+    )
+    gsm_scale_fact <- derive_expression_scale_fact(
+      matrix_integrity_fact, gsm_scale_evidence_bundle
+    )
+    gsm_scale_validation <- validate_expression_scale_fact(
+      gsm_scale_fact, matrix_integrity_fact,
+      gsm_scale_evidence_bundle
+    )
+    if (!isTRUE(gsm_scale_validation$valid)) {
+      stop("Staged GSM VALUE evidence produced an invalid scale fact.")
+    }
     if (isTRUE(gsm_value_description_consensus_log2)) {
       quantile_linear_assessment_status <- "not_evaluated_log2_consensus"
-      scale_with_gsm_evidence <- classify_expression_scale(
-        expr,
-        context_text = context_text,
-        authoritative_text = paste(
-          authoritative_scale_text,
-          gsm_value_description_consensus,
-          collapse = " "
-        ),
-        source_type = selected_source,
-        technology = study_class$technology,
-        integrity_fact = matrix_integrity_fact,
-        validated_mapping_fact = sample_mapping_fact
-      )
-      if (scale_with_gsm_evidence$type == "processed_log_like" &&
-          scale_with_gsm_evidence$confidence == "high") {
-        scale_class <- scale_with_gsm_evidence
-        scale_class$evidence <- unique(c(
-          scale_class$evidence,
-          paste0(
-            "Complete GSM VALUE-description consensus across ",
-            gsm_value_description_n_confirmed, "/",
-            gsm_value_description_n_expected, " samples: ",
-            gsm_value_description_consensus
-          )
-        ))
+      if (gsm_scale_fact$type == "microarray_processed_log_like" &&
+          gsm_scale_fact$confidence == "high") {
+        selected_scale_evidence_bundle <- gsm_scale_evidence_bundle
+        selected_scale_fact <- gsm_scale_fact
+        scale_class <- selected_scale_fact
         gsm_value_description_status <- "complete_log2_consensus_used"
         gsm_value_description_used <- TRUE
       } else {
@@ -12892,31 +12919,16 @@ if (isTRUE(gsm_fallback_needed)) {
           "complete_log2_consensus_numeric_mismatch"
       }
     } else if (isTRUE(gsm_value_description_consensus_quantile)) {
-      quantile_linear_assessment <- assess_quantile_linear_microarray(
-        expr,
-        authoritative_text = authoritative_scale_text,
-        gsm_value_consensus = gsm_value_description_consensus,
-        source_type = selected_source,
-        technology = study_class$technology,
-        integrity_fact = matrix_integrity_fact,
-        validated_mapping_fact = sample_mapping_fact
-      )
       quantile_linear_assessment_status <-
-        quantile_linear_assessment$status
-      if (isTRUE(quantile_linear_assessment$eligible)) {
+        gsm_scale_fact$status
+      if (identical(gsm_scale_fact$status, "eligible")) {
+        selected_scale_evidence_bundle <- gsm_scale_evidence_bundle
+        selected_scale_fact <- gsm_scale_fact
         scale_class <- list(
           type = "microarray_processed_linear_intensity",
           confidence = "high",
-          evidence = unique(c(
-            quantile_linear_assessment$evidence,
-            paste0(
-              "Complete GSM VALUE-description consensus across ",
-              gsm_value_description_n_confirmed, "/",
-              gsm_value_description_n_expected, " samples: ",
-              gsm_value_description_consensus
-            )
-          )),
-          profile = quantile_linear_assessment$profile
+          evidence = gsm_scale_fact$evidence,
+          profile = matrix_integrity_fact$numeric_profile
         )
         gsm_value_description_status <-
           "complete_quantile_linear_consensus_used"
@@ -12924,7 +12936,7 @@ if (isTRUE(gsm_fallback_needed)) {
       } else {
         gsm_value_description_status <- paste0(
           "complete_quantile_consensus_",
-          quantile_linear_assessment$status
+          gsm_scale_fact$status
         )
       }
     } else {
