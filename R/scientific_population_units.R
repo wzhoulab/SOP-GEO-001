@@ -511,3 +511,368 @@ derive_authoritative_population_facts <- function(
     valid = TRUE
   )
 }
+
+stage1_sha256_text <- function(value) {
+  value <- paste0(as.character(value), collapse = "")
+  path <- tempfile("sop_geo_stage1_digest_")
+  on.exit(unlink(path, force = TRUE), add = TRUE)
+  connection <- file(path, open = "wb")
+  on.exit(try(close(connection), silent = TRUE), add = TRUE)
+  writeBin(charToRaw(enc2utf8(value)), connection)
+  close(connection)
+  sha256_file_machine(path)
+}
+
+stage1_canonical_gsm <- function(values, field = "GSM roster") {
+  values <- toupper(trimws(as.character(values)))
+  if (!length(values) || anyNA(values) ||
+      any(!grepl("^GSM[0-9]+$", values))) {
+    stage1_stop_review(
+      "CANONICAL_GSM_IDENTITY_INVALID", field,
+      " must contain only canonical GSM accessions."
+    )
+  }
+  values
+}
+
+stage1_unit_identity <- function(gse_id, gsm_roster) {
+  gse_id <- toupper(trimws(as.character(gse_id)))
+  if (length(gse_id) != 1L || is.na(gse_id) ||
+      !grepl("^GSE[0-9]+$", gse_id)) {
+    stop("Expression-unit GSE identity is invalid.")
+  }
+  gsm_roster <- sort(unique(stage1_canonical_gsm(gsm_roster)))
+  digest <- stage1_sha256_text(paste(gsm_roster, collapse = "\n"))
+  list(
+    unit_id = paste0(gse_id, "__EU__", substring(digest, 1L, 16L)),
+    unit_digest_sha256 = digest,
+    gsm_roster = gsm_roster
+  )
+}
+
+
+stage1_validate_partition <- function(authoritative_in_scope, unit_rosters) {
+  authoritative_in_scope <- sort(unique(stage1_canonical_gsm(
+    authoritative_in_scope, "Authoritative in-scope roster"
+  )))
+  if (!is.list(unit_rosters) || !length(unit_rosters)) {
+    stage1_stop_review(
+      "GSE_UNIT_UNION_INCOMPLETE", "No non-empty expression unit was produced."
+    )
+  }
+  units <- lapply(unit_rosters, function(x) {
+    values <- stage1_canonical_gsm(x, "Expression-unit roster")
+    if (anyDuplicated(values)) {
+      stage1_stop_review(
+        "DUPLICATE_GSM_WITHIN_UNIT", "An expression unit contains duplicate GSMs."
+      )
+    }
+    sort(values)
+  })
+  combined <- unlist(units, use.names = FALSE)
+  if (anyDuplicated(combined)) {
+    stage1_stop_review(
+      "GSE_UNITS_NOT_DISJOINT", "A canonical GSM belongs to multiple expression units."
+    )
+  }
+  if (!identical(sort(combined), authoritative_in_scope)) {
+    stage1_stop_review(
+      "GSE_UNIT_UNION_INCOMPLETE",
+      "Expression-unit union does not equal the authoritative in-scope roster."
+    )
+  }
+  invisible(TRUE)
+}
+
+stage1_build_expression_units <- function(gse_id, authoritative_in_scope,
+                                          membership_records) {
+  roster <- sort(unique(stage1_canonical_gsm(authoritative_in_scope)))
+  required <- c("gsm", "platform_accession", "experiment_id")
+  if (!is.data.frame(membership_records) ||
+      !all(required %in% colnames(membership_records))) {
+    stop("Expression-unit membership records lack required fields.")
+  }
+  records <- membership_records
+  records$gsm <- stage1_canonical_gsm(records$gsm, "Membership GSM")
+  if (anyDuplicated(records$gsm) || !setequal(records$gsm, roster)) {
+    stage1_stop_review(
+      "EXPRESSION_UNIT_MEMBERSHIP_UNRESOLVED",
+      "Membership evidence does not map every in-scope GSM exactly once."
+    )
+  }
+  for (field in c("platform_accession", "experiment_id")) {
+    records[[field]] <- trimws(as.character(records[[field]]))
+    if (anyNA(records[[field]]) || any(!nzchar(records[[field]]))) {
+      stage1_stop_review(
+        "EXPRESSION_UNIT_MEMBERSHIP_UNRESOLVED",
+        "Unit membership requires complete platform and experiment authority."
+      )
+    }
+  }
+  grouping <- paste(records$platform_accession, records$experiment_id, sep = "\034")
+  grouped <- split(records$gsm, grouping)
+  units <- lapply(grouped, function(unit_gsm) {
+    identity <- stage1_unit_identity(gse_id, unit_gsm)
+    indices <- match(identity$gsm_roster, records$gsm)
+    c(identity, list(
+      platform_accession = unique(records$platform_accession[indices])[[1L]],
+      experiment_membership_authority = "author_declared_experiment_id",
+      experiment_id = unique(records$experiment_id[indices])[[1L]],
+      gsm_count = length(identity$gsm_roster)
+    ))
+  })
+  unit_ids <- vapply(units, `[[`, character(1), "unit_id")
+  if (anyDuplicated(unit_ids)) {
+    stop("Truncated expression-unit digest collision.")
+  }
+  units <- units[order(unit_ids)]
+  for (i in seq_along(units)) units[[i]]$unit_ordinal <- as.integer(i)
+  stage1_validate_partition(roster, lapply(units, `[[`, "gsm_roster"))
+  units
+}
+
+stage1_partition_soft_metadata <- function(gse_id, authoritative_in_scope,
+                                           metadata) {
+  roster <- sort(unique(stage1_canonical_gsm(authoritative_in_scope)))
+  if (!is.data.frame(metadata) || !nrow(metadata)) {
+    stage1_stop_review(
+      "EXPRESSION_UNIT_MEMBERSHIP_UNRESOLVED",
+      "Series SOFT sample metadata are unavailable for unit partitioning."
+    )
+  }
+  normalized <- gsub("[^a-z0-9]", "", tolower(colnames(metadata)))
+  accession_field <- which(normalized == "geoaccession")
+  if (length(accession_field) != 1L) {
+    stage1_stop_review(
+      "EXPRESSION_UNIT_MEMBERSHIP_UNRESOLVED",
+      "Unit partitioning requires one Series SOFT geo_accession field."
+    )
+  }
+  accession <- toupper(trimws(as.character(metadata[[accession_field]])))
+  index <- match(roster, accession)
+  if (anyNA(index) || anyDuplicated(index)) {
+    stage1_stop_review(
+      "EXPRESSION_UNIT_MEMBERSHIP_UNRESOLVED",
+      "Series SOFT metadata do not cover every in-scope GSM exactly once."
+    )
+  }
+  selected <- metadata[index, , drop = FALSE]
+  collapse_fields <- function(fields) {
+    if (!length(fields)) return(rep(NA_character_, nrow(selected)))
+    vapply(seq_len(nrow(selected)), function(i) {
+      values <- trimws(as.character(unlist(
+        selected[i, fields, drop = FALSE], use.names = FALSE
+      )))
+      values <- values[!is.na(values) & nzchar(values)]
+      if (!length(values)) NA_character_ else
+        paste(tolower(gsub("[[:space:]]+", " ", values)), collapse = " | ")
+    }, character(1))
+  }
+  platform_fields <- which(normalized == "platformid")
+  organism_fields <- which(grepl("^(organism|taxid)(ch[0-9]+)?[0-9]*$", normalized))
+  if (length(platform_fields) != 1L || !length(organism_fields)) {
+    stage1_stop_review(
+      "EXPRESSION_UNIT_MEMBERSHIP_UNRESOLVED",
+      "Unit partitioning requires complete platform and organism metadata."
+    )
+  }
+  platform <- toupper(trimws(as.character(selected[[platform_fields]])))
+  organism <- collapse_fields(organism_fields)
+  if (anyNA(platform) || any(!grepl("^GPL[0-9]+$", platform)) ||
+      anyNA(organism)) {
+    stage1_stop_review(
+      "EXPRESSION_UNIT_MEMBERSHIP_UNRESOLVED",
+      "Platform or organism membership evidence is incomplete."
+    )
+  }
+  explicit_fields <- which(grepl(
+    "^(experimentid|experimentaccession|experimentidentifier|experimentname)[0-9]*$",
+    normalized
+  ))
+  processing_fields <- which(grepl("^dataprocessing[0-9]*$", normalized))
+  explicit <- collapse_fields(explicit_fields)
+  processing <- collapse_fields(processing_fields)
+  experiment <- if (length(explicit_fields) && !anyNA(explicit)) {
+    paste0("AUTHOR_EXPERIMENT__", explicit)
+  } else if (length(processing_fields) && !anyNA(processing)) {
+    paste0("PROCESSING_SEMANTICS__", processing)
+  } else {
+    rep("COMPLETE_SINGLE_EXPERIMENT", length(roster))
+  }
+  records <- data.frame(
+    gsm = roster, platform_accession = platform,
+    experiment_id = paste(organism, experiment, sep = "\035"),
+    stringsAsFactors = FALSE
+  )
+  units <- stage1_build_expression_units(gse_id, roster, records)
+  for (i in seq_along(units)) {
+    unit_rows <- match(units[[i]]$gsm_roster, roster)
+    units[[i]]$experiment_membership_authority <- if (
+      startsWith(experiment[unit_rows[[1L]]], "AUTHOR_EXPERIMENT__")
+    ) {
+      "author_declared_experiment_identifier"
+    } else if (startsWith(
+      experiment[unit_rows[[1L]]], "PROCESSING_SEMANTICS__"
+    )) {
+      "complete_author_declared_processing_semantics"
+    } else {
+      "complete_single_experiment_roster"
+    }
+    units[[i]]$processing_semantics <- unique(processing[unit_rows])[[1L]] %||%
+      "not_separately_declared"
+    units[[i]]$organism_boundary <- unique(organism[unit_rows])[[1L]]
+  }
+  units
+}
+
+construct_authoritative_expression_unit_facts <- function(
+    population_facts, gse_id, metadata = NULL, platform_accession = NULL,
+    organism_boundary = NULL, processing_semantics = NULL,
+    experiment_id = NULL) {
+  required_population_fields <- c(
+    "authoritative_roster", "in_scope_roster", "excluded_manifest",
+    "unresolved_roster", "ordered_occurrences", "classification_audit",
+    "counts", "population_authority", "valid"
+  )
+  if (!is.list(population_facts) ||
+      !identical(names(population_facts), required_population_fields) ||
+      !isTRUE(population_facts$valid)) {
+    stop("Unit construction requires one valid authoritative population object.")
+  }
+  gse_id <- toupper(trimws(as.character(gse_id)))
+  if (length(gse_id) != 1L || is.na(gse_id) ||
+      !grepl("^GSE[0-9]+$", gse_id)) {
+    stop("Expression-unit GSE identity is invalid.")
+  }
+
+  roster <- population_facts$in_scope_roster
+  if (identical(
+    population_facts$population_authority, "series_soft_membership"
+  )) {
+    raw_units <- stage1_partition_soft_metadata(gse_id, roster, metadata)
+  } else if (identical(
+    population_facts$population_authority,
+    "validated_pr01_mapped_roster"
+  )) {
+    platform_accession <- toupper(trimws(as.character(platform_accession)))
+    organism_boundary <- trimws(as.character(organism_boundary))
+    processing_semantics <- as.character(processing_semantics)
+    experiment_id <- if (is.null(experiment_id)) {
+      "COMPLETE_SINGLE_EXPERIMENT"
+    } else {
+      as.character(experiment_id)
+    }
+    if (length(platform_accession) != 1L || is.na(platform_accession) ||
+        !grepl("^GPL[0-9]+$", platform_accession) ||
+        length(organism_boundary) != 1L || is.na(organism_boundary) ||
+        !nzchar(organism_boundary) ||
+        length(processing_semantics) != 1L ||
+        is.na(processing_semantics)) {
+      stage1_stop_review(
+        "EXPRESSION_UNIT_MEMBERSHIP_UNRESOLVED",
+        "PR-01 unit construction requires validated platform, organism, and processing evidence."
+      )
+    }
+    identity <- stage1_unit_identity(gse_id, roster)
+    raw_units <- list(c(identity, list(
+      platform_accession = platform_accession,
+      experiment_membership_authority =
+        "complete_validated_single_unit_roster",
+      experiment_id = experiment_id,
+      gsm_count = as.integer(length(identity$gsm_roster)),
+      unit_ordinal = 1L,
+      processing_semantics = processing_semantics,
+      organism_boundary = organism_boundary
+    )))
+  } else {
+    stop("Population authority is not a frozen Stage 2.3 variant.")
+  }
+
+  stage1_validate_partition(roster, lapply(raw_units, `[[`, "gsm_roster"))
+  unit_ids <- vapply(raw_units, `[[`, character(1), "unit_id")
+  digests <- vapply(raw_units, `[[`, character(1), "unit_digest_sha256")
+  if (anyDuplicated(unit_ids)) stop("Truncated expression-unit digest collision.")
+  if (anyDuplicated(digests)) stop("Expression-unit full digest is duplicated.")
+  raw_units <- raw_units[order(unit_ids, method = "radix")]
+  partition_summary <- list(
+    union_equals_A = TRUE,
+    units_disjoint = TRUE,
+    delivered_count = as.integer(length(roster))
+  )
+  units <- lapply(seq_along(raw_units), function(i) {
+    unit <- raw_units[[i]]
+    authority <- if (length(raw_units) == 1L) {
+      "complete_validated_single_unit_roster"
+    } else {
+      as.character(unit$experiment_membership_authority)
+    }
+    list(
+      gse_id = gse_id,
+      unit_id = as.character(unit$unit_id),
+      unit_digest_sha256 = as.character(unit$unit_digest_sha256),
+      unit_ordinal = as.integer(i),
+      gsm_roster = as.character(unit$gsm_roster),
+      gsm_count = as.integer(length(unit$gsm_roster)),
+      platform_accession = as.character(unit$platform_accession),
+      experiment_membership_authority = authority,
+      experiment_id = as.character(unit$experiment_id),
+      processing_semantics = as.character(unit$processing_semantics),
+      organism_boundary = as.character(unit$organism_boundary),
+      partition_summary = partition_summary
+    )
+  })
+  list(
+    gse_id = gse_id,
+    population_authority = population_facts$population_authority,
+    units = units,
+    partition_summary = partition_summary
+  )
+}
+
+validate_authoritative_population_unit_facts <- function(
+    population_facts, unit_bundle) {
+  population_names <- c(
+    "authoritative_roster", "in_scope_roster", "excluded_manifest",
+    "unresolved_roster", "ordered_occurrences", "classification_audit",
+    "counts", "population_authority", "valid"
+  )
+  bundle_names <- c(
+    "gse_id", "population_authority", "units", "partition_summary"
+  )
+  unit_names <- c(
+    "gse_id", "unit_id", "unit_digest_sha256", "unit_ordinal",
+    "gsm_roster", "gsm_count", "platform_accession",
+    "experiment_membership_authority", "experiment_id",
+    "processing_semantics", "organism_boundary", "partition_summary"
+  )
+  if (!is.list(population_facts) ||
+      !identical(names(population_facts), population_names) ||
+      !isTRUE(population_facts$valid) ||
+      !is.list(unit_bundle) || !identical(names(unit_bundle), bundle_names) ||
+      !identical(unit_bundle$population_authority,
+                 population_facts$population_authority) ||
+      !is.list(unit_bundle$units) || !length(unit_bundle$units) ||
+      !all(vapply(unit_bundle$units, function(unit) {
+        is.list(unit) && identical(names(unit), unit_names)
+      }, logical(1)))) {
+    stop("Authoritative population/unit fact shape is invalid.")
+  }
+  stage1_validate_partition(
+    population_facts$in_scope_roster,
+    lapply(unit_bundle$units, `[[`, "gsm_roster")
+  )
+  expected_counts <- c(
+    T = as.integer(length(population_facts$authoritative_roster)),
+    A = as.integer(length(population_facts$in_scope_roster)),
+    X = as.integer(nrow(population_facts$excluded_manifest)),
+    unresolved = as.integer(length(population_facts$unresolved_roster))
+  )
+  if (!identical(population_facts$counts, expected_counts) ||
+      !identical(unit_bundle$partition_summary, list(
+        union_equals_A = TRUE, units_disjoint = TRUE,
+        delivered_count = as.integer(length(population_facts$in_scope_roster))
+      ))) {
+    stop("Authoritative population/unit fact invariant failed.")
+  }
+  invisible(TRUE)
+}

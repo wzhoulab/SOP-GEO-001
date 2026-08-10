@@ -161,7 +161,7 @@ run_test("B-10", "invalid-population lifecycle remains exact", function() {
   })
 })
 
-unit_bundle <- function(population, metadata = NULL, ...) api$construct_authoritative_expression_unit_facts(population, metadata = metadata, ...)
+unit_bundle <- function(population, metadata = NULL, gse_id = "GSE923101", ...) api$construct_authoritative_expression_unit_facts(population, gse_id = gse_id, metadata = metadata, ...)
 run_test("C-01", "PR-01 unit facts are exact", function() {
   p <- stage2_3_pr01_population(api); b <- unit_bundle(p, platform_accession="GPL9231", organism_boundary="homo sapiens", processing_semantics="not_separately_declared")
   stage2_3_expect_identical(length(b$units), 1L, "PR-01 unit count changed.")
