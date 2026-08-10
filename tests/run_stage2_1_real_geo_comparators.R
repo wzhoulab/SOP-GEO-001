@@ -43,6 +43,7 @@ runtime_additions <- c(
   "04_scripts/R/machine_contract.R",
   "04_scripts/R/machine_records.R",
   "04_scripts/R/machine_records_io.R",
+  "04_scripts/R/scientific_population_units.R",
   "04_scripts/R/terminal_contract.R",
   "04_scripts/software_tree_manifest.tsv"
 )
@@ -144,6 +145,7 @@ verify_composite_identity <- function(project_root) {
                      "R/machine_contract.R",
                      "R/machine_records.R",
                      "R/machine_records_io.R",
+                     "R/scientific_population_units.R",
                      "R/terminal_contract.R",
                      "SOP_GEO_001_v0.8.1.R"
                    )),

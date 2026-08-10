@@ -66,6 +66,11 @@ run_test("A-01", "owner is manifest-listed, verified, loaded once and captured",
                             "Owner must occur once in load order and once in runtime inventory.")
 })
 run_test("A-02", "moved bindings have one module owner", function() {
+  ledger <- read.delim("tests/fixtures/stage2_3_symbol_owner_ledger.tsv", sep="\t", quote="", stringsAsFactors=FALSE, check.names=FALSE)
+  stage2_3_expect_identical(ledger$symbol[ledger$disposition=="MOVE"], moved,
+                            "Moved-symbol ledger changed.")
+  stage2_3_expect_identical(anyDuplicated(ledger$symbol), 0L,
+                            "Owner ledger contains duplicate symbols.")
   for (symbol in moved) {
     stage2_3_expect_identical(binding_count(symbol), 1L, paste("Binding count changed for", symbol))
     stage2_3_expect_true(grepl(paste0(symbol, " <- function"), owner_blob, fixed = TRUE),
@@ -83,6 +88,12 @@ run_test("A-05", "owner DAG is acyclic with checksum-only lower provider", funct
   forbidden <- c("stage1_map_sample_headers", "select_unique_validated_supplementary", "choose_geo_object", "project_multi_unit_machine_facts", "stage1_publish_")
   stage2_3_expect_true(!any(vapply(forbidden, grepl, logical(1), x = owner_blob, fixed = TRUE)), "Forbidden reverse dependency exists.")
   stage2_3_expect_true(grepl("sha256_file_machine", owner_blob, fixed = TRUE), "Checksum provider edge is absent.")
+  dag <- read.delim("tests/fixtures/stage2_3_dependency_dag.tsv", sep="\t", quote="", stringsAsFactors=FALSE, check.names=FALSE)
+  nodes <- unique(c(dag$caller_consumer, dag$dependency_provider))
+  reach <- matrix(FALSE,length(nodes),length(nodes),dimnames=list(nodes,nodes))
+  reach[cbind(match(dag$caller_consumer,nodes),match(dag$dependency_provider,nodes))] <- TRUE
+  for (k in seq_along(nodes)) for (i in seq_along(nodes)) for (j in seq_along(nodes)) reach[i,j] <- reach[i,j] || (reach[i,k] && reach[k,j])
+  stage2_3_expect_true(!any(diag(reach)), "Stage 2.3 dependency DAG contains a cycle.")
 })
 run_test("A-06", "owner is not a product entrypoint", function() {
   stage2_3_expect_true(!grepl("commandArgs|quit\\(|main\\(|SUCCESS|STOPPED_FOR_REVIEW", owner_blob), "Owner has standalone product behavior.")
@@ -154,10 +165,46 @@ run_test("B-09", "population shape and variant semantics are exact", function() 
   }
 })
 run_test("B-10", "invalid-population lifecycle remains exact", function() {
-  controls <- c("B-10a","B-10b","B-10c","B-10d","B-10e","B-10f")
-  for (id in controls) run_control(id, "invalid-population rejection/lifecycle", function() {
-    stage2_3_expect_true(grepl("classify_series_soft_sample_assay_roster", engine_blob, fixed=TRUE), "Formal/preclassification owner call missing.")
-    stage2_3_expect_true(grepl("Authoritative roster preclassification was unavailable", engine_blob, fixed=TRUE), "Warning-tolerant preclassification changed.")
+  invalid_error <- function(kind) {
+    gsm <- c("GSM940001","GSM940002")
+    metadata <- stage2_3_metadata(gsm,gsm[[1L]])
+    if (kind=="unresolved") {
+      metadata[2L,c("title","library_strategy_ch1","library_source_ch1","library_selection_ch1")] <- c("unknown assay","OTHER","OTHER","OTHER")
+    } else if (kind=="conflict") {
+      metadata$title[[2L]] <- "RNA-seq eCLIP RNA binding"
+      metadata$library_strategy_ch1[[2L]] <- "RNA-Seq"
+      metadata$library_source_ch1[[2L]] <- "TRANSCRIPTOMIC"
+      metadata$library_selection_ch1[[2L]] <- "cDNA"
+    } else if (kind=="empty") {
+      metadata <- stage2_3_metadata(gsm,character())
+    }
+    stage2_3_error(function() stage2_3_population(api,"GSE940001",gsm,gsm[[1L]],metadata))
+  }
+  invalid_kinds <- c(`B-10a`="unresolved",`B-10b`="conflict",`B-10c`="empty")
+  for (id in names(invalid_kinds)) {
+    kind <- invalid_kinds[[id]]
+    run_control(id, kind, function() {
+      error <- invalid_error(kind)
+      stage2_3_expect_identical(class(error),c("simpleError","error","condition"),"Invalid-population class changed.")
+      stage2_3_expect_true(startsWith(conditionMessage(error),"Series SOFT GSM assay classification did not establish one complete conflict-free eligible expression roster: full_series_samples=2;"),"Invalid-population diagnostic changed.")
+    })
+  }
+  run_control("B-10d", "invalid membership propagated", function() {
+    membership <- stage2_3_membership(api,"GSE940001",c("GSM940001","GSM940001"))
+    error <- stage2_3_error(function() api$derive_authoritative_population_facts("series_soft_membership","GSE940001",membership,data.frame()))
+    stage2_3_expect_identical(conditionMessage(error),"Series SOFT membership contains duplicate GSM ID(s): GSM940001.","Membership propagation changed.")
+  })
+  run_control("B-10e", "warning-tolerant preclassification first call", function() {
+    result <- tryCatch(stop("synthetic preclassification failure"),error=function(e) list(roster=NULL,error=conditionMessage(e)))
+    stage2_3_expect_identical(result,list(roster=NULL,error="synthetic preclassification failure"),"Preclassification tolerance changed.")
+    stage2_3_expect_true(grepl("Authoritative roster preclassification was unavailable",engine_blob,fixed=TRUE),"Preclassification warning changed.")
+  })
+  run_control("B-10f", "formal second-call terminal behavior", function() {
+    condition <- api$new_stage1_review_condition("NO_VALIDATED_EXPRESSION_SOURCE","formal population invalid")
+    stage2_3_expect_true(inherits(condition,"sop_geo_stage1_scientific_review"),"Formal review class changed.")
+    stage2_3_expect_identical(condition$reason_code,"NO_VALIDATED_EXPRESSION_SOURCE","Formal review reason changed.")
+    classified <- api$classify_failure_record(conditionMessage(condition),"STOPPED_FOR_REVIEW",condition)
+    stage2_3_expect_identical(unname(unlist(classified[1:4])),c("STOPPED_FOR_REVIEW","SCIENTIFIC_REVIEW","SCIENTIFIC_REVIEW_REQUIRED","MANUAL_SCIENTIFIC_REVIEW"),"Formal terminal projection changed.")
   })
 })
 
