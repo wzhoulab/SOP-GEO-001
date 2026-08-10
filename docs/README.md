@@ -25,6 +25,17 @@ annotated tags.
 - [Expression-units schema v1](expression_units_schema_v1.md)
 - [Software-tree identity v1](software_tree_identity_v1.md)
 
+The current non-scientific contract substrate is split into unique owners for
+immutable machine constants, terminal semantics, pure machine-record builders,
+and machine-record I/O/validation. The formal entry remains the sole runtime
+bootstrap and orchestration owner; scientific responsibilities remain in the
+accepted engine.
+
+## Architecture conformance evidence
+
+- [Stage 2.1 architecture foundation](../validation/stage2_1_architecture_foundation_report.md)
+- [Stage 2.2 contract substrate](../validation/stage2_2_contract_substrate_report.md)
+
 ## Installation and deployment
 
 - [Annotation reference deployment v1](annotation_reference_deployment_v1.md)

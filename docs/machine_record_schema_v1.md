@@ -16,6 +16,15 @@ event logging, a doctor/preflight interface or a maintenance CLI. Stage 1 also
 writes logical schema `sop-geo-001/expression-units/1`; see
 [expression-units schema v1](expression_units_schema_v1.md).
 
+The Stage 2.2 responsibility substrate assigns one production owner to each
+non-scientific layer: `R/machine_contract.R` owns immutable schema constants
+and vocabularies; `R/terminal_contract.R` owns status/reason/action/exit
+projection; `R/machine_records.R` owns pure canonical record construction and
+serialization; and `R/machine_records_io.R` owns project-artifact hashing,
+record persistence and the current direct schema validator. The formal entry
+continues to own bootstrap software hashing and orchestration. These ownership
+boundaries do not change this schema or any scientific fact.
+
 ## Canonical files
 
 Every final or retained run for which the staging project was established has:
@@ -434,3 +443,22 @@ directory publication. The same validator and atomic publication owner apply
 to ordinary and multi-unit success. Schema v1 creates no additional
 publication or migration mechanism and does not modify historical tagged code
 or old run directories.
+
+### Recorded validator-governance discrepancy
+
+The validation list above is the existing documented combined validation
+surface; it is not a statement that every check is performed inside the one
+`validate_machine_record_schema` call. At the accepted Stage 2.1 checkpoint,
+the direct validator rejects missing canonical files; canonical column drift;
+invalid controlled values; missing, duplicated or reordered QC identities;
+inconsistent overall QC; unsafe paths; missing referenced artifacts; malformed
+SHA-256 text; formal-entry identity inconsistency; and duplicate artifact
+paths. It preserves acceptance for a same-length non-entry artifact tamper with
+a still well-formed recorded hash and for a same-length README prose tamper.
+Independent checksum-integrity, README/contract and deterministic
+serialization tests own those separate checks.
+
+Stage 2.2 preserves those direct enforcement and non-enforcement boundaries
+exactly. The broader documentation-to-direct-validator allocation remains a
+deferred governance item; this stage neither expands the validator nor removes
+any separately enforced authority surface.

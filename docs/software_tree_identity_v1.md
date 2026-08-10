@@ -7,9 +7,9 @@ runtime closure used by a run. It is independent of Git identity, third-party
 R packages, annotation snapshots, output data and the launcher/installer/
 release archive delivery identity.
 
-The current runtime closure contains one formal R entry script followed by one
-non-scientific CLI request-contract module. The entry remains the only
-production entrypoint and loads the module in a deterministic order only after
+The current runtime closure contains one formal R entry script and five
+non-scientific contract modules. The entry remains the only production
+entrypoint and loads the modules in a deterministic provider order only after
 manifest validation succeeds.
 
 ## Canonical manifest and digest
@@ -37,11 +37,15 @@ The current canonical manifest is:
 ```text
 relative_posix_path	role	sha256
 R/cli_contract.R	R_MODULE	d5c64a3e02547ae270374108b650e2767290ac6fafdf59734650a087fa8cd075
-SOP_GEO_001_v0.8.1.R	R_ENTRYPOINT	04cad2aa113b2aef4adbd41885a0c706b5d90f8878b90ff86b01f5ce716b4695
+R/machine_contract.R	R_MODULE	a6f84b3f25c22d8fe627dffbdd6d3033b0f793cd585358bbe23a0bae5d69b8a0
+R/machine_records.R	R_MODULE	9b233d775cb5b15cff1b8e6830708eaeb22a38c4758941b6289ed39cc94f2465
+R/machine_records_io.R	R_MODULE	ece1f059b2e5c9a5aa4b2d0b11e43f01ce530ee06eb8c1f21b212444347164d0
+R/terminal_contract.R	R_MODULE	6b462f635426e8ceb650d3106f25319316eb8bd014d624a30a027c992ef81ce7
+SOP_GEO_001_v0.8.1.R	R_ENTRYPOINT	dc85d9e4171acfff2b5ab90f6f0e81d9ca92010b1a6aff38c30a3729cf3d06bd
 ```
 
 Its manifest SHA-256 is
-`11941831518e37b6c95e12b504c0c518d828895a70138ec942e96ffae4d9627a`.
+`8738bcb58d54e20c7bca186b74b76cd488795c2485803be23a905d795f0d0171`.
 
 ## Runtime and capture contract
 
@@ -51,7 +55,9 @@ Before dependency, GEO, network or analysis effects, runtime initialization:
 2. reads and structurally validates the explicit manifest;
 3. proves that the explicit loaded-artifact set equals the manifest set;
 4. recomputes each listed artifact SHA-256; and
-5. only then loads `R/cli_contract.R` into the entry environment.
+5. only then loads `R/machine_contract.R`, `R/terminal_contract.R`,
+   `R/machine_records.R`, `R/machine_records_io.R` and `R/cli_contract.R`, in
+   that dependency order, into the entry environment.
 
 Missing, duplicated, unlisted or hash-mismatched runtime artifacts are
 technical failures and cannot silently continue.

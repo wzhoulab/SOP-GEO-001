@@ -212,6 +212,31 @@ deltas, validates captured runtime identity and canonical files, and compares
 scientific source/roster/mapping/matrix/collapse/README content exactly with no
 numeric tolerance.
 
+## Stage 2.2 contract-substrate authority
+
+Stage 2.2 adds a separate 27-case current-source conformance denominator; it
+does not alter or absorb either the 30 Stage 2.1 cases or the 177 Stage 1
+cases:
+
+```sh
+bash tests/run_stage2_2_contract_tests.sh
+```
+
+The frozen groups cover exact symbol disposition and unique owners; immutable
+machine-contract bindings; distinct terminal constructors and status/action/
+exit projection; pure record builders and deterministic serialization;
+machine-record I/O and the complete controlled validator matrix; caller-to-
+provider dependency direction; verified runtime load/capture closure; and
+current identity/documentation guards. The suite is synthetic/static and does
+not run GEO acquisition.
+
+The same four-project comparator command remains the real-GEO authority for
+Stage 2.2. Its authorized runtime closure now adds
+`R/machine_contract.R`, `R/terminal_contract.R`, `R/machine_records.R` and
+`R/machine_records_io.R` alongside the existing CLI module and software-tree
+manifest. No scientific, numeric, schema, status, reason, action, exit,
+README, Methods or claim delta is permitted; numeric tolerance remains NONE.
+
 ## v0.8.1 metadata-only engine comparison
 
 Run this non-default Git-aware comparison in the authoritative repository:
