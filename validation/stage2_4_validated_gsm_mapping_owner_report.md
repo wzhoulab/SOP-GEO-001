@@ -10,7 +10,10 @@ ordinary, and PR-03 multi-unit execution now transport one immutable mapping
 fact through route selection, coverage, publication, serialization, and
 reporting. The only product-behavior change is the R-01 correction: a header
 containing multiple distinct GSM tokens is rejected as ambiguous instead of
-being accepted by first-token extraction.
+being accepted by first-token extraction. The R-02 decision supplement also
+formally authorizes exactly one public subset/view API. Its bounded correction
+projects an already validated GSE-wide fact onto an explicit authoritative
+unit roster without running a mapping recipe or changing scientific identity.
 
 ```text
 Stage 2.4 direct:               71/71 PASS
@@ -52,7 +55,9 @@ was used.
 | Stage 1 capability-closure report | `a08e227c1123ddba9b1957c330a6ba7f57b20d7e7d63e10e2e8e9e3529b041c6` |
 | `docs/scientific_contracts.md`; 147 lines; 8,228 bytes | `46d71181cfb1f31b52f2562d35ba32ad3b84a42700bbc57233f93f52a91f7579` |
 
-R-01 was applied as the higher decision supplement. The superseded draft hash
+R-01 and the inline frozen R-02 decision supplement were applied as the higher
+decision authorities. R-02 authorizes only `stage1_subset_sample_mapping` and
+leaves every other frozen-contract term unchanged. The superseded draft hash
 `ef0f1203...` and the excluded Summary 5, v0.4.15, v0.5.0-dev, and historical
 downloader were not used.
 
@@ -84,6 +89,9 @@ tag, upstream, RC, or Release was created.
 | Commit | Slices | Result |
 | --- | --- | --- |
 | `1b6b94cddb20a038e7e82b82b7d9949e29f80d42` | Slices 1–8 | `Establish validated GSM mapping ownership` |
+| `c90236d2e6ad39add409bee7b853f53dffdcc21b` | Slice 9 | `Record Stage 2.4 conformance evidence` |
+| `bdb183556ccd6603babaeffd2b2ba582b4d8a4da` | decision-layer reconciliation | `Reconcile Stage 2.4 evidence report` |
+| `8b1ba9d7a4888b9abb8d4cec7f65d4cfd4d9bc39` | R-02 bounded correction | `Reconcile Stage 2.4 R-02 subset contract` |
 
 Slices 1–8 were committed atomically because the frozen denominator, two load
 boundaries, moved definitions, unique mapping owner, route-carried fact, and
@@ -91,7 +99,7 @@ consumer closure share one executable entry: committing an intermediate state
 would leave either unresolved bindings, two runnable mapping implementations,
 or a direct denominator that could not execute. Temporary duplicate ownership
 did not survive the commit. Slice 9 was the clean-HEAD full acceptance run.
-The separately containing report-only commit is identified by the external Git
+The final containing report-only commit is identified by the external Git
 handoff because this report cannot name its own commit in advance.
 
 ## 6. Commit-to-path ledger
@@ -107,7 +115,7 @@ The implementation commit changed only the following authorized paths:
 | M | `software_tree_manifest.tsv` | exact nine-artifact runtime closure |
 | A | `tests/run_stage2_4_contract_tests.R` | frozen 71-case authority |
 | A | `tests/lib/stage2_4_contract_helpers.R` | test-only assertions/loaders |
-| A | `tests/fixtures/stage2_4_symbol_owner_ledger.tsv` | 28-symbol disposition |
+| A | `tests/fixtures/stage2_4_symbol_owner_ledger.tsv` | 29-symbol disposition |
 | A | `tests/fixtures/stage2_4_dependency_dag.tsv` | route-labelled DAG |
 | A | `tests/fixtures/stage2_4_mapping_schema.tsv` | six-field mapping schema |
 | M | `tests/run_stage2_1_real_geo_comparators.R` | authorized runtime closure additions |
@@ -119,8 +127,10 @@ The implementation commit changed only the following authorized paths:
 | M | `tests/run_current_scientific_reporting_tests.R` | resolve moved top-level symbols |
 | M | `tests/run_stage1_contract_tests.R` | consume explicit mapping fact in publisher test |
 
-No documentation, VERSION, launcher, installer, package, user schema, or
-release file changed in the implementation commit.
+R-02 commit `8b1ba9d...` modified only the mapping owner, entry orchestration,
+runtime manifest, 29-row ledger, Stage 2.4 direct authority, and the current
+engine-identity assertion. No VERSION, launcher, installer, package, user
+schema, release file, or second report changed.
 
 ## 7. Final module and symbol-owner ledger
 
@@ -132,9 +142,9 @@ fact validation, PR-02 projection, and mapping subsetting. The entry remains
 the sole orchestrator. Population/unit ownership remains in
 `R/scientific_population_units.R`.
 
-The complete committed 28-row disposition ledger follows. Its exact fixture is
-`tests/fixtures/stage2_4_symbol_owner_ledger.tsv` (28 data rows; SHA-256
-`74336e00b4b6dcc707b6d0a5c05880a83594236630e4db33cf9535c0b4e3ad43`).
+The complete committed 29-row disposition ledger follows. Its exact fixture is
+`tests/fixtures/stage2_4_symbol_owner_ledger.tsv` (29 data rows; SHA-256
+`218361fd05ad74248ba5a5d8bcf836cc92f05dff51cb181b40032d660bd1c264`).
 
 | # | Symbol | Previous owner | Current owner | Disposition | Responsibility |
 | ---: | --- | --- | --- | --- | --- |
@@ -156,23 +166,22 @@ The complete committed 28-row disposition ledger follows. Its exact fixture is
 | 16 | `audit_metadata_title_prefix_bijection` | `SOP_GEO_001_v0.8.1.R` | `R/scientific_gsm_mapping.R` | MOVE | title-candidate audit |
 | 17 | `build_sample_mapping` | `SOP_GEO_001_v0.8.1.R` | `R/scientific_gsm_mapping.R` | MOVE | compatibility mapping surface |
 | 18 | `validate_sample_bijection` | `SOP_GEO_001_v0.8.1.R` | `R/scientific_gsm_mapping.R` | MOVE | mapping validation |
-| 19 | `new_validated_gsm_mapping_fact` | none | `R/scientific_gsm_mapping.R` | NEW | immutable fact construction |
-| 20 | `derive_validated_gsm_mapping_fact` | none | `R/scientific_gsm_mapping.R` | NEW | coarse mapping-fact derivation |
-| 21 | `validate_validated_gsm_mapping_fact` | none | `R/scientific_gsm_mapping.R` | NEW | compare-only fact validation |
-| 22 | `derive_pr02_canonical_mapping_fact` | none | `R/scientific_gsm_mapping.R` | NEW | PR-02 explicit projection |
-| 23 | `extract_gsm` | `SOP_GEO_001_v0.8.1.R` | none | DELETE_DUPLICATE | first-match extraction removed |
-| 24 | `make_gsm_occurrences` | `R/scientific_population_units.R` | `R/scientific_population_units.R` | KEEP | population occurrence construction |
-| 25 | `extract_expected_gsm_set` | `R/scientific_population_units.R` | `R/scientific_population_units.R` | KEEP | population roster projection |
-| 26 | `audit_mapped_expected_sample_coverage` | `SOP_GEO_001_v0.8.1.R` | `SOP_GEO_001_v0.8.1.R` | KEEP | mapping-fact coverage validation |
-| 27 | `sanitize_output_sample_label` | `SOP_GEO_001_v0.8.1.R` | `SOP_GEO_001_v0.8.1.R` | KEEP | presentation only |
-| 28 | `build_output_sample_labels` | `SOP_GEO_001_v0.8.1.R` | `SOP_GEO_001_v0.8.1.R` | KEEP | presentation only |
+| 19 | `stage1_subset_sample_mapping` | none | `R/scientific_gsm_mapping.R` | NEW | immutable GSE-wide mapping-fact subset |
+| 20 | `new_validated_gsm_mapping_fact` | none | `R/scientific_gsm_mapping.R` | NEW | immutable fact construction |
+| 21 | `derive_validated_gsm_mapping_fact` | none | `R/scientific_gsm_mapping.R` | NEW | coarse mapping-fact derivation |
+| 22 | `validate_validated_gsm_mapping_fact` | none | `R/scientific_gsm_mapping.R` | NEW | compare-only fact validation |
+| 23 | `derive_pr02_canonical_mapping_fact` | none | `R/scientific_gsm_mapping.R` | NEW | PR-02 explicit projection |
+| 24 | `extract_gsm` | `SOP_GEO_001_v0.8.1.R` | none | DELETE_DUPLICATE | first-match extraction removed |
+| 25 | `make_gsm_occurrences` | `R/scientific_population_units.R` | `R/scientific_population_units.R` | KEEP | population occurrence construction |
+| 26 | `extract_expected_gsm_set` | `R/scientific_population_units.R` | `R/scientific_population_units.R` | KEEP | population roster projection |
+| 27 | `audit_mapped_expected_sample_coverage` | `SOP_GEO_001_v0.8.1.R` | `SOP_GEO_001_v0.8.1.R` | KEEP | mapping-fact coverage validation |
+| 28 | `sanitize_output_sample_label` | `SOP_GEO_001_v0.8.1.R` | `SOP_GEO_001_v0.8.1.R` | KEEP | presentation only |
+| 29 | `build_output_sample_labels` | `SOP_GEO_001_v0.8.1.R` | `SOP_GEO_001_v0.8.1.R` | KEEP | presentation only |
 
-Correct totals are `MOVE=16`, `NEW=6`, `DELETE_DUPLICATE=1`, and `KEEP=5`.
-The earlier `MOVE=15/NEW=7` prose was a report-count error; the machine-readable
-fixture, implementation and 28-row total were unchanged. The additional
-`stage1_subset_sample_mapping` binding is a new coarse-owner auxiliary API and
-is intentionally outside the frozen formal 28-row disposition denominator.
-Every moved/new formal binding has cardinality one; `extract_gsm` has zero.
+Frozen R-02 totals are `MOVE=16`, `NEW=7`, `DELETE_DUPLICATE=1`, and
+`KEEP=5`, total 29. Every moved/new formal binding has cardinality one;
+`stage1_subset_sample_mapping` has one provider and one production call site;
+`extract_gsm` has zero bindings.
 
 ### 7.1 Definition/helper and direct-call denominator closure
 
@@ -189,8 +198,8 @@ No baseline item disappeared without a disposition.
 | parser/presentation named consumers | 6 | 6 KEEP | 6 |
 | nested/local helpers | 13 | 13 retained with enclosing owners | 13 |
 | new canonical owner helpers | 0 | NEW: parser + ambiguity validator | 2 |
-| new mapping-owner public fact APIs | 0 | NEW: constructor/derive/validate/PR-02 | 4 |
-| new mapping-owner auxiliary helpers/APIs | 0 | `%mapping_or%`, safe character, normalize, find-column, subset | 5 |
+| new mapping-owner public fact APIs | 0 | NEW: constructor/derive/validate/PR-02/subset | 5 |
+| new mapping-owner auxiliary helpers | 0 | `%mapping_or%`, safe character, normalize, find-column | 4 |
 | **Total** | **42** | **42/42 closed** | **52 physical final definitions** |
 
 The 13 nested/local helpers are: GSE-matrix `add_values`; token, boundary,
@@ -256,7 +265,7 @@ new primitive/fact calls account for the physical increase. The sole removed
 edge is the `extract_gsm` first-match duplicate, as frozen by R-01.
 
 The independent static accounting used parsed calls, not text substitution;
-the committed 28-row fixture plus the list above permits reproduction of both
+the committed 29-row fixture plus the list above permits reproduction of both
 the symbol lineage and direct-call closure.
 
 ## 8. Final route-labelled DAG and cycle proof
@@ -341,6 +350,30 @@ valid                                logical scalar
 The outer fact has only its `names` attribute. Construction validates the
 bijection and authoritative roster; validation is compare-only and does not
 mutate the fact.
+
+### 10.1 R-02 bounded subset/view contract
+
+`stage1_subset_sample_mapping(mapping_fact, authoritative_unit_roster)` first
+requires a structurally valid fact whose own `valid` member is true. It accepts
+only a nonempty, duplicate-free, exact-character roster that is a strict subset
+of the fact roster. Equal, empty, duplicate, invalid, or foreign rosters fail.
+
+Selection is a membership view over recorded `geo_accession` values, so mapping
+rows and identity-projection rows retain original source-header order even if
+the authoritative unit roster is presented in another order. The output keeps
+the exact 15-member fact schema, member types, mapping/projection schemas and
+types, custom attributes, non-view fact members, and provenance. Only the
+authoritative roster, row views, and corresponding validation counts change.
+The input fact is byte-identical under R serialization before and after.
+
+The production call appears exactly once, in PR-03 multi after derivation of
+the validated GSE-wide fact and before the existing local-versus-global
+identity comparison. It replaces the former positional projection slice; it
+does not replace the per-unit metadata-row mapping. Sentinels replace all
+direct, metadata, title, boundary-affix, PR-02, construction, and other mapping
+recipes with fail-fast functions while R-02 subsetting succeeds, proving no
+recipe is rerun. The owner still reads no external state and decides no route,
+source, population, unit, status, action, or exit.
 
 ## 11. R-01 and D-06 proof
 
@@ -437,8 +470,9 @@ boundary explicit.
 
 Both new modules are top-level-definition-only and contain no filesystem,
 network, process, output, option, environment, or working-directory side
-effect. Fact validation and all consumers leave the input object structurally
-identical. Mapping scientific uncertainty continues through the existing
+effect. Fact validation, R-02 subsetting, and all consumers leave the input
+object structurally identical. Mapping scientific uncertainty continues
+through the existing
 `stage1_stop_review`/terminal owner; neither module calls `quit`, writes status,
 or owns exit translation. Candidate-phase rejection remains phase-specific;
 terminal ambiguity retains the frozen reason/message above.
@@ -452,9 +486,9 @@ intra-case subcontrol; it does not mean zero assertions.
 | Case | Exact result | Named subcontrols and status | Assertions |
 | --- | --- | --- | ---: |
 | A-01 | PASS — module/load/capture/manifest identities | none | 8 |
-| A-02 | PASS — ledger closes MOVE/KEEP/NEW/DELETE | none | 3 |
-| A-03 | PASS — moved/new bindings unique | none | 23 |
-| A-04 | PASS — callers resolve providers | none | 3 |
+| A-02 | PASS — 29-row ledger and 16/7/1/5 totals | none | 4 |
+| A-03 | PASS — moved/new bindings unique | none | 24 |
+| A-04 | PASS — public/internal closure, unique subset provider/call | none | 9 |
 | A-05 | PASS — route DAG acyclic | none | 2 |
 | A-06 | PASS — no forbidden dependency/effect | none | 4 |
 | B-01 | PASS — uppercase canonicalization | none | 1 |
@@ -497,9 +531,9 @@ intra-case subcontrol; it does not mean zero assertions.
 | E-03 | PASS — coverage consumes fact | none | 1 |
 | E-04 | PASS — final consumes route fact | none | 1 |
 | E-05 | PASS — PR-01 population consumes roster | none | 1 |
-| E-06 | PASS — multi retains GSE-wide fact | none | 1 |
+| E-06 | PASS — full R-02 immutable GSE-wide subset contract | no-remap sentinels; schema/type/attribute/provenance/order; four invalid-roster classes | 21 |
 | E-07 | PASS — publisher/serializer no method regex | none | 2 |
-| E-08 | PASS — whole-fact immutability | none | 1 |
+| E-08 | PASS — validation/subset whole-fact immutability | none | 2 |
 | F-01 | PASS — route mutation sentinel | none | 1 |
 | F-02 | PASS — source mutation sentinel | none | 1 |
 | F-03 | PASS — checksum mutation sentinel | none | 1 |
@@ -523,11 +557,11 @@ intra-case subcontrol; it does not mean zero assertions.
 | G-04 | PASS — Stage 1 current-source | current-source denominator: 177/177 PASS | 3 orchestration assertions |
 | G-05 | PASS — real-GEO closure | GSE325374, GSE164073, GSE186775, GSE188397: each PASS; tolerance NONE | 5 orchestration assertions |
 
-Totals are `71/71` top-level cases and 143 direct Stage 2.4 assertions:
-`A=43`, `B=12`, `C=18`, `D=26`, `E=9`, `F=17`, `G=18`.
+Totals are `71/71` top-level cases and 172 direct Stage 2.4 assertions:
+`A=51`, `B=12`, `C=18`, `D=26`, `E=30`, `F=17`, `G=18`.
 The inherited denominators invoked as named G controls are separately counted,
-not added to 143. The rerun raw log is
-`reconciliation_stage2_4_71.log`: 75 lines, 3,186 bytes, SHA-256
+not added to 172. The rerun raw log is `stage2_4_direct.log`: 75 lines,
+3,186 bytes, SHA-256
 `ed853d3f9989465ece37c7e823b8a8e88190aec9473dc421926998db304d9f06`.
 
 ## 16. Inherited acceptance
@@ -538,15 +572,15 @@ part of each exact command. Every command exited 0.
 
 | Authority | Exact command | Result | Raw log identity |
 | --- | --- | ---: | --- |
-| Stage 2.4 direct | `SOP_GEO_STAGE2_4_BASELINE_ROOT=/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/baseline-root SOP_GEO_STAGE2_4_CANDIDATE_ROOT=/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/candidate-batch Rscript --vanilla tests/run_stage2_4_contract_tests.R > /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/reconciliation_stage2_4_71.log 2>&1` | 71/71 | 75 lines; 3,186 bytes; `ed853d3f9989465ece37c7e823b8a8e88190aec9473dc421926998db304d9f06` |
-| Stage 2.3 + matrix | `bash tests/run_stage2_3_contract_tests.sh > /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/reconciliation_stage2_3_40_52.log 2>&1` | 40/40 + 52/52 | 97 lines; 4,454 bytes; `30308efe62facd7a6e1bb52f458c75caab4478bcc407c13f59203ee7e9dbc554` |
-| Stage 2.2 | `bash tests/run_stage2_2_contract_tests.sh > /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/reconciliation_stage2_2_27.log 2>&1` | 27/27 | 52 lines; 3,462 bytes; `b6c82f48a4f378ac8e9832116b7309763412e5af37879e852e66c836b7a14435` |
-| Stage 2.1 | `bash tests/run_stage2_1_contract_tests.sh > /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/reconciliation_stage2_1_30.log 2>&1` | 30/30 | 32 lines; 1,943 bytes; `5c9b49f27bcd036ed8693a7731915f02aa71c1973bad2d9290986b7eea4adf3a` |
-| Stage 1 current-source | `bash tests/run_current_source_acceptance_tests.sh > /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/reconciliation_stage1_177.log 2>&1` | 177/177 | 223 lines; 13,479 bytes; `654e250c18283a1be16c1b5a9b8e0ffaf894a91f956f6cae548d8b9578864056` |
+| Stage 2.4 direct | `SOP_GEO_STAGE2_4_BASELINE_ROOT=/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/baseline-root SOP_GEO_STAGE2_4_CANDIDATE_ROOT=/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/candidate-batch Rscript --vanilla tests/run_stage2_4_contract_tests.R > /tmp/stage2.4-r02-evidence.hbCszpb5/stage2_4_direct.log 2>&1` | 71/71 | 75 lines; 3,186 bytes; `ed853d3f9989465ece37c7e823b8a8e88190aec9473dc421926998db304d9f06` |
+| Stage 2.3 + matrix | `Rscript --vanilla tests/run_stage2_3_contract_tests.R > /tmp/stage2.4-r02-evidence.hbCszpb5/stage2_3_conformance.log 2>&1` | 40/40 + 52/52 | 97 lines; 4,454 bytes; `30308efe62facd7a6e1bb52f458c75caab4478bcc407c13f59203ee7e9dbc554` |
+| Stage 2.2 | `Rscript --vanilla tests/run_stage2_2_contract_tests.R > /tmp/stage2.4-r02-evidence.hbCszpb5/stage2_2_conformance.log 2>&1` | 27/27 | 52 lines; 3,462 bytes; `b6c82f48a4f378ac8e9832116b7309763412e5af37879e852e66c836b7a14435` |
+| Stage 2.1 | `Rscript --vanilla tests/run_stage2_1_contract_tests.R > /tmp/stage2.4-r02-evidence.hbCszpb5/stage2_1_conformance.log 2>&1` | 30/30 | 32 lines; 1,943 bytes; `5c9b49f27bcd036ed8693a7731915f02aa71c1973bad2d9290986b7eea4adf3a` |
+| Stage 1 current-source | `bash tests/run_current_source_acceptance_tests.sh > /tmp/stage2.4-r02-evidence.hbCszpb5/stage1_current_source.log 2>&1` | 177/177 | 223 lines; 13,479 bytes; `d87925076660ec567f4d289031c0486eb10bdf2dbea1b2eeb2f5de076a82e9b7` |
 
-Raw evidence remains outside the repository under
-`/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/`.
-No test source, fixture, baseline, runtime byte, or GEO evidence was modified.
+Raw logs remain outside the repository under
+`/tmp/stage2.4-r02-evidence.hbCszpb5/`. The accepted baseline and candidate GEO
+evidence roots were read-only; no GEO evidence was modified.
 
 ## 17. Four real-GEO comparators
 
@@ -557,8 +591,10 @@ No test source, fixture, baseline, runtime byte, or GEO evidence was modified.
 | GSE186775 | PR-03 ordinary; 34 GSM; rejection/selection, mapping, matrices and collapse exact |
 | GSE188397 | T=19/A=7/X=12; one GSE-wide mapping; two disjoint PR-03 units (5+2); TPM matrices and facts exact |
 
-Each candidate independently reproduced composite identity
+Each previously generated accepted candidate records composite identity
 `SOP_GEO_SOFTWARE_TREE_SHA256_V1:bb873979ac3750a7d5c2c2105c8b0c945840a49d4f7e29e013d5d9239880272e`.
+The R-02 runtime identity is separately closed in Section 20; software identity
+is verified, not treated as an unauthorized scientific delta.
 
 ```text
 REAL_GEO_COMPARATORS: 4/4
@@ -572,7 +608,7 @@ Raw-log SHA-256:
 Exact comparator execution (same working directory as Section 16; exit 0):
 
 ```text
-bash tests/run_stage2_1_real_geo_comparators.sh /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/baseline-root /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/candidate-batch > /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/reconciliation_real_geo_4.log 2>&1
+Rscript --vanilla tests/run_stage2_1_real_geo_comparators.R /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/baseline-root /home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage2.4-evidence.MChZ0v/candidate-batch > /tmp/stage2.4-r02-evidence.hbCszpb5/real_geo_comparators.log 2>&1
 ```
 
 The raw log is 7 lines, 827 bytes, SHA-256
@@ -594,6 +630,7 @@ candidate-derived real-GEO baseline was introduced.
 | Surface | Classification | Result |
 | --- | --- | --- |
 | Multi-distinct-GSM header | authorized R-01 correction | first-token acceptance -> ambiguous rejection |
+| GSE-wide fact to authoritative unit view | authorized R-02 correction | strict immutable subset; no remapping |
 | Runtime/module bytes, manifest, composite identity | authorized architecture delta | changed and rebound |
 | Tests/fixtures for new owner and runtime closure | authorized conformance delta | changed |
 | Science routes/precedence/source eligibility | unauthorized | 0 deltas |
@@ -609,39 +646,41 @@ candidate-derived real-GEO baseline was introduced.
 
 | Runtime file | SHA-256 |
 | --- | --- |
-| `SOP_GEO_001_v0.8.1.R` | `3f7307d2b15a7ae5140e6ee9299e9bab8ef6dc0625bcc9a35f2144111d2eda5c` |
+| `SOP_GEO_001_v0.8.1.R` | `7a6cab675b3d27aaba124fca55ef4fac8661fb76aff0aff2f387a8163ba9e37b` |
 | `R/canonical_gsm_identity.R` | `753fc2c07f912dfe25abd0ab72aa1bbc8c8d97919552126fb868a9e8dbe7a832` |
 | `R/cli_contract.R` | `d5c64a3e02547ae270374108b650e2767290ac6fafdf59734650a087fa8cd075` |
 | `R/machine_contract.R` | `a6f84b3f25c22d8fe627dffbdd6d3033b0f793cd585358bbe23a0bae5d69b8a0` |
 | `R/machine_records.R` | `9b233d775cb5b15cff1b8e6830708eaeb22a38c4758941b6289ed39cc94f2465` |
 | `R/machine_records_io.R` | `ece1f059b2e5c9a5aa4b2d0b11e43f01ce530ee06eb8c1f21b212444347164d0` |
-| `R/scientific_gsm_mapping.R` | `a1ebf1675a4e902e5423f9faeec3e8a22ddc1a9a16b6db24ced0eef0ccf8087a` |
+| `R/scientific_gsm_mapping.R` | `a712c5eaa984c194feae55abb6c71534120a1ec2f439a6bfdea97a76e3a12e3a` |
 | `R/scientific_population_units.R` | `59c31ee50cca03e58e2c9c9e1a82e9a322357c4e7eb057fdbe1311a5904024c0` |
 | `R/terminal_contract.R` | `6b462f635426e8ceb650d3106f25319316eb8bd014d624a30a027c992ef81ce7` |
-| `software_tree_manifest.tsv` | `bb873979ac3750a7d5c2c2105c8b0c945840a49d4f7e29e013d5d9239880272e` |
+| `software_tree_manifest.tsv` | `aac78686896d16a6c6c7cdb41b8589aa150931ac9fb342df6318524810bd22b7` |
 | `VERSION` | `aaf6721dc37c40b4233accfc081f25776ff3bd1d2a4b9d5cea760d1c2cf86665` |
 
 Composite identity:
 
 ```text
-SOP_GEO_SOFTWARE_TREE_SHA256_V1:bb873979ac3750a7d5c2c2105c8b0c945840a49d4f7e29e013d5d9239880272e
+SOP_GEO_SOFTWARE_TREE_SHA256_V1:aac78686896d16a6c6c7cdb41b8589aa150931ac9fb342df6318524810bd22b7
 ```
 
 ## 21. Final Git closure
 
-The accepted reconciliation start gate was:
+The exact R-02 reconciliation checkpoint was:
 
 ```text
 branch: stage/stage2.4-validated-gsm-mapping-owner
-HEAD:   c90236d2e6ad39add409bee7b853f53dffdcc21b
-tree:   28e503650ccb0ca24ff2ec882290a7a67c6d2d77
+HEAD:   bdb183556ccd6603babaeffd2b2ba582b4d8a4da
+tree:   f6f46a3410ed53a421d8399bf2c381715bd68a36
 ```
 
-Complete accepted-baseline-to-pre-reconciliation commit list:
+Complete accepted-baseline-to-pre-report commit list:
 
 ```text
 1b6b94cddb20a038e7e82b82b7d9949e29f80d42 a2bbae637f9fc93a49e774b351c0b12275c08b9e Establish validated GSM mapping ownership
 c90236d2e6ad39add409bee7b853f53dffdcc21b 28e503650ccb0ca24ff2ec882290a7a67c6d2d77 Record Stage 2.4 conformance evidence
+bdb183556ccd6603babaeffd2b2ba582b4d8a4da f6f46a3410ed53a421d8399bf2c381715bd68a36 Reconcile Stage 2.4 evidence report
+8b1ba9d7a4888b9abb8d4cec7f65d4cfd4d9bc39 78aef194749b357a89b7dcd7e567ddf8e37379fd Reconcile Stage 2.4 R-02 subset contract
 ```
 
 The current reconciliation was bounded by these exact pre-commit checks:
@@ -659,13 +698,13 @@ git diff --check
   exit 0
 ```
 
-Therefore the reconciliation commit relative to `c90236d2...` contains only
-the single primary report. The containing commit and tree are necessarily
-reported in the external handoff to avoid making the report commit
-self-referential; they are verified with:
+Therefore the final correction after `8b1ba9d...` contains only the single
+primary report. The containing commit and tree are necessarily reported in the
+external handoff to avoid making the report commit self-referential; the full
+five-commit Stage 2.4 list is verified with:
 
 ```text
-git diff-tree --no-commit-id --name-status -r c90236d2e6ad39add409bee7b853f53dffdcc21b..HEAD
+git diff-tree --no-commit-id --name-status -r 8b1ba9d7a4888b9abb8d4cec7f65d4cfd4d9bc39..HEAD
 git log --reverse --format='%H %T %s' fdc789ead68e0367e38f28064e799aba66c2f319..HEAD
 ```
 
@@ -692,15 +731,17 @@ od -An -tx1 VERSION
 sha256sum VERSION SOP_GEO_001_v0.8.1.R R/canonical_gsm_identity.R R/cli_contract.R R/machine_contract.R R/machine_records.R R/machine_records_io.R R/scientific_gsm_mapping.R R/scientific_population_units.R R/terminal_contract.R software_tree_manifest.tsv
 ```
 
-At the pre-commit boundary: branch and HEAD/tree matched the gate above;
+At the pre-report boundary: branch was the checkpoint branch; HEAD/tree were
+`8b1ba9d7a4888b9abb8d4cec7f65d4cfd4d9bc39` /
+`78aef194749b357a89b7dcd7e567ddf8e37379fd`;
 worktree contained only the report; index and untracked were empty; tag output
 was empty; upstream returned “no upstream configured”; submodule output was
 empty. `VERSION` was 6 bytes, byte sequence `30 2e 38 2e 31 0a`, value `0.8.1`,
 SHA-256 `aaf6721dc37c40b4233accfc081f25776ff3bd1d2a4b9d5cea760d1c2cf86665`.
 
-The exact pre-report runtime checksum log is
-`reconciliation_runtime_pre_report.log`: 11 lines, 971 bytes, SHA-256
-`ebca93320f2e04e20c85e4ce66e92865952f110ba2d59d6b6168e47fd840a2cd`.
+The exact pre-report runtime checksum log is `runtime_pre_report.log`: 11
+lines, 971 bytes, SHA-256
+`def04b1c0d81157b2af297fce94cfe181d69a7f8d2d3298fce97ee3a7d3a86fb`.
 Immediately before commit it was byte-compared with a fresh execution of the
 same `sha256sum` command and `cmp` returned 0. After the report-only commit the
 same command and comparison must again return 0, proving all production,
@@ -721,5 +762,5 @@ This is the single primary Stage 2.4 in-repository report. Its exact line count,
 byte count, SHA-256, report-only commit, final HEAD/tree, runtime identity, and
 clean-state proof are supplied after the report-only commit in the external
 terminal handoff, avoiding a self-referential report hash or commit identity.
-The handoff also supplies the complete three-commit list and the exact output of
+The handoff also supplies the complete five-commit list and the exact output of
 the post-commit commands in Section 21.1.
