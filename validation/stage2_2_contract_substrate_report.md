@@ -46,7 +46,7 @@ Slice 0 passed in full before branch creation or file mutation:
 
 | Identity | Required and observed value |
 | --- | --- |
-| Repository root | `/home/yangeforever/SOP_GEO_Development/SOP-GEO-001-stage1` |
+| Repository root | `<HOME>/SOP_GEO_Development/SOP-GEO-001-stage1` (snapshot-safe rendering of the exact user-supplied root) |
 | Branch | `stage/stage2.1-architecture-foundation` |
 | HEAD | `c296037c71812e8be5486d9df9e640ee733ad448` |
 | HEAD tree | `c8691043d2b1d35484745ec4fef0c220bee94d70` |
