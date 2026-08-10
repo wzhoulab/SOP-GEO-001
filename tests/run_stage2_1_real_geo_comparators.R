@@ -40,6 +40,10 @@ multi_accession <- "GSE188397"
 entry_path <- "04_scripts/SOP_GEO_001_v0.8.1.R"
 runtime_additions <- c(
   "04_scripts/R/cli_contract.R",
+  "04_scripts/R/machine_contract.R",
+  "04_scripts/R/machine_records.R",
+  "04_scripts/R/machine_records_io.R",
+  "04_scripts/R/terminal_contract.R",
   "04_scripts/software_tree_manifest.tsv"
 )
 multi_additions <- c(
@@ -135,7 +139,14 @@ verify_composite_identity <- function(project_root) {
   expect(!anyDuplicated(manifest$relative_posix_path),
          "software manifest contains duplicate paths: ", project_root)
   expect(identical(manifest$relative_posix_path,
-                   c("R/cli_contract.R", "SOP_GEO_001_v0.8.1.R")),
+                   c(
+                     "R/cli_contract.R",
+                     "R/machine_contract.R",
+                     "R/machine_records.R",
+                     "R/machine_records_io.R",
+                     "R/terminal_contract.R",
+                     "SOP_GEO_001_v0.8.1.R"
+                   )),
          "captured runtime closure differs from the authorized closure: ", project_root)
   for (i in seq_len(nrow(manifest))) {
     captured <- file.path(project_root, "04_scripts", manifest$relative_posix_path[[i]])
