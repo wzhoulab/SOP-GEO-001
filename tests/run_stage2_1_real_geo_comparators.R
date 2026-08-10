@@ -196,6 +196,33 @@ compare_source_manifest <- function(baseline_path, candidate_path) {
   expect(identical(baseline, candidate), "source bytes/provenance changed: ", candidate_path)
 }
 
+normalize_session_info <- function(path) {
+  value <- readLines(path, warn = FALSE)
+  value <- sub("^time zone: .*$", "time zone: <RUN_TIME_ZONE>", value)
+  namespace_header <- which(
+    value == "loaded via a namespace (and not attached):"
+  )
+  expect(length(namespace_header) == 1L,
+         "sessionInfo namespace section is malformed: ", path)
+  prefix <- value[seq_len(namespace_header)]
+  namespace_lines <- value[seq.int(namespace_header + 1L, length(value))]
+  namespace_lines <- gsub("^ ?\\[[0-9]+\\] ?", "", namespace_lines)
+  namespaces <- unlist(strsplit(namespace_lines, "[[:space:]]+"))
+  namespaces <- namespaces[nzchar(namespaces)]
+  expect(all(grepl("^[A-Za-z0-9.]+_[^[:space:]]+$", namespaces)),
+         "sessionInfo namespace token is malformed: ", path)
+  network_only <- grepl("^(curl|httr2|httr|rvest|selectr)_", namespaces)
+  list(prefix = prefix, namespaces = sort(namespaces[!network_only]))
+}
+
+compare_session_info <- function(baseline_path, candidate_path) {
+  expect(identical(
+    normalize_session_info(baseline_path),
+    normalize_session_info(candidate_path)
+  ), "sessionInfo drift outside time zone/network-only namespace loading: ",
+  candidate_path)
+}
+
 verify_composite_identity <- function(project_root) {
   manifest_path <- file.path(project_root, "04_scripts/software_tree_manifest.tsv")
   manifest <- read_tsv(manifest_path)
@@ -271,6 +298,7 @@ compare_artifact_inventory <- function(gse, baseline_path, candidate_path,
     entry_path, paste0("08_logs/", gse, "_run.log"),
     paste0("09_manifest/", gse, "_artifact_inventory.tsv"),
     paste0("09_manifest/", gse, "_run_manifest.tsv"),
+    paste0("09_manifest/", gse, "_sessionInfo.txt"),
     "README.md", "SUCCESS", "gse_manifest.json", "run_status.json", "source_manifest.tsv"
   )
   baseline$artifact_id <- candidate$artifact_id <- "<ORDERED_ARTIFACT_ID>"
@@ -334,6 +362,11 @@ compare_one <- function(gse, validator) {
       exact_paths,
       grep("^units/[^/]+/unit_manifest[.]json$", exact_paths, value = TRUE)
     )
+  } else {
+    exact_paths <- setdiff(
+      exact_paths,
+      paste0("09_manifest/", gse, "_sessionInfo.txt")
+    )
   }
   for (path in exact_paths) {
     expect(identical(sha256_file(file.path(baseline_project, path)),
@@ -378,6 +411,14 @@ compare_one <- function(gse, validator) {
                           file.path(candidate_project, "source_manifest.tsv"))
 
   if (!identical(gse, multi_accession)) {
+    compare_session_info(
+      file.path(
+        baseline_project, "09_manifest", paste0(gse, "_sessionInfo.txt")
+      ),
+      file.path(
+        candidate_project, "09_manifest", paste0(gse, "_sessionInfo.txt")
+      )
+    )
     compare_run_manifest(
       file.path(baseline_project, "09_manifest", paste0(gse, "_run_manifest.tsv")),
       file.path(candidate_project, "09_manifest", paste0(gse, "_run_manifest.tsv")),
