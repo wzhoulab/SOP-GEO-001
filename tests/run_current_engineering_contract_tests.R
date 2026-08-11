@@ -18,9 +18,9 @@ source("tests/lib/stage2_5_contract_helpers.R", local = TRUE)
 CANDIDATE_NAME <- "SOP_GEO_001_v0.8.1.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.8.1"
-EXPECTED_LINE_COUNT <- 15301L
+EXPECTED_LINE_COUNT <- 15949L
 EXPECTED_SHA256 <-
-  "1c7d83fa840480a47171ed3cbe70902fee4467c6e1080ba0dda2f46378b0906c"
+  "ce746bb6a7c454baaba1aa237d7dc9106660d8589de53e9b6a9d5f0575b096ed"
 
 tests_run <- 0L
 tests_passed <- 0L

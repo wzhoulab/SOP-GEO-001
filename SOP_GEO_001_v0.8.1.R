@@ -354,7 +354,8 @@ CURRENT_RUNTIME_ARTIFACTS <- c(
   "R/scientific_population_units.R", "R/scientific_gsm_mapping.R",
   "R/cli_contract.R", "R/scientific_matrix_integrity.R",
   "R/scientific_scale_authority.R", "R/scientific_candidate_assessment.R",
-  "R/scientific_aggregate_consistency.R"
+  "R/scientific_aggregate_consistency.R",
+  "R/scientific_route_source_resolution.R"
 )
 
 software_sha256_file <- function(path) {
@@ -617,6 +618,30 @@ validate_aggregate_consistency_fact <- get(
   inherits = FALSE
 )
 rm(aggregate_consistency_module_environment)
+
+route_source_resolution_module_environment <- new.env(parent = environment())
+sys.source(
+  file.path(
+    SOFTWARE_RUNTIME_ROOT, "R/scientific_route_source_resolution.R"
+  ),
+  envir = route_source_resolution_module_environment
+)
+for (route_source_api_name in c(
+    "derive_route_source_evaluation_directive",
+    "validate_route_source_evaluation_directive",
+    "derive_route_source_resolution_fact",
+    "validate_route_source_resolution_fact")) {
+  assign(
+    route_source_api_name,
+    get(
+      route_source_api_name,
+      envir = route_source_resolution_module_environment,
+      inherits = FALSE
+    ),
+    envir = environment()
+  )
+}
+rm(route_source_api_name, route_source_resolution_module_environment)
 
 doctor_find_latest_failed_run <- function(
     failed_root = file.path(
@@ -3210,6 +3235,10 @@ make_route_result <- function(outcome, status, detail = "", selected = FALSE,
                               scale_fact = NULL,
                               candidate_assessment = NULL,
                               aggregate_consistency_fact = NULL,
+                              route_source_resolution_fact = NULL,
+                              owner_a_resolution_contexts = list(),
+                              owner_b_resolution_contexts = list(),
+                              source_identity_records = NULL,
                               identity_projection_mapping = data.frame(),
                               identity_projection_candidates = data.frame(),
                               identity_equivalent_alternatives = data.frame()) {
@@ -3232,9 +3261,152 @@ make_route_result <- function(outcome, status, detail = "", selected = FALSE,
     scale_fact = scale_fact,
     candidate_assessment = candidate_assessment,
     aggregate_consistency_fact = aggregate_consistency_fact,
+    route_source_resolution_fact = route_source_resolution_fact,
+    owner_a_resolution_contexts = owner_a_resolution_contexts,
+    owner_b_resolution_contexts = owner_b_resolution_contexts,
+    source_identity_records = source_identity_records,
     identity_projection_mapping = identity_projection_mapping,
     identity_projection_candidates = identity_projection_candidates,
     identity_equivalent_alternatives = identity_equivalent_alternatives
+  )
+}
+
+route_source_ordering_context <- function() {
+  list(
+    collation_engine = "R_order", lc_collate = Sys.getlocale("LC_COLLATE"),
+    order_method = "auto", na_last = TRUE, decreasing = FALSE,
+    separator_hex = "1C"
+  )
+}
+
+empty_route_observations <- function() {
+  data.frame(
+    observation_id = character(), route = character(),
+    evidence_stage = character(), evidence_outcome = character(),
+    status_code = character(), detail = character(),
+    evidence_digest = character(), stringsAsFactors = FALSE
+  )
+}
+
+new_route_observation <- function(observation_id, route, evidence_stage,
+                                  evidence_outcome, status_code, detail = "") {
+  row <- data.frame(
+    observation_id = observation_id, route = route,
+    evidence_stage = evidence_stage, evidence_outcome = evidence_outcome,
+    status_code = status_code, detail = detail, stringsAsFactors = FALSE
+  )
+  sha256_raw <- getExportedValue("openssl", "sha256")
+  row$evidence_digest <- paste0(sha256_raw(serialize(
+    as.list(row[1L, , drop = FALSE]), connection = NULL,
+    ascii = FALSE, version = 3
+  )))
+  row
+}
+
+empty_source_identity_records <- function() {
+  data.frame(
+    selection_scope_id = character(), unit_ordinal = integer(),
+    unit_id = character(), member_identity = character(),
+    candidate_identity = character(), source_url = character(),
+    archive_member_path = character(), source_sha256 = character(),
+    inventory_provenance = character(), stringsAsFactors = FALSE
+  )
+}
+
+empty_route_evaluation_history <- function() {
+  data.frame(
+    sequence = integer(), phase = character(), action = character(),
+    authorized_route = character(), finalization_authorized = logical(),
+    directive_digest = character(), input_digest = character(),
+    policy_digest = character(), stringsAsFactors = FALSE
+  )
+}
+
+append_route_evaluation_history <- function(history, directive) {
+  rbind(history, data.frame(
+    sequence = as.integer(directive$directive_sequence),
+    phase = directive$phase, action = directive$action,
+    authorized_route = directive$authorized_route,
+    finalization_authorized = directive$finalization_authorized,
+    directive_digest = directive$directive_digest,
+    input_digest = directive$input_digest,
+    policy_digest = directive$policy_digest,
+    stringsAsFactors = FALSE
+  ))
+}
+
+execute_route_source_evaluation_directive <- function(directive, callbacks) {
+  if (!is.list(directive) || !is.list(callbacks)) {
+    stop("Route/source dispatcher requires a validated directive and callbacks.")
+  }
+  action <- directive$action
+  if (identical(action, "FINALIZE")) return(invisible(NULL))
+  callback <- callbacks[[action]]
+  if (!is.function(callback)) {
+    stop("Validated route/source directive names no available callback: ", action)
+  }
+  callback()
+}
+
+bind_owner_a_resolution_context <- function(
+    binding_id, assessment_fact, parsed_candidate, mapping_fact,
+    integrity_fact, scale_fact, scale_evidence_bundle, route_evidence) {
+  list(
+    binding_id = binding_id,
+    candidate_identity = assessment_fact$candidate_identity,
+    context_identity = assessment_fact$context_identity,
+    route = assessment_fact$route,
+    assessment_fact = assessment_fact,
+    parsed_candidate = parsed_candidate, mapping_fact = mapping_fact,
+    integrity_fact = integrity_fact, scale_fact = scale_fact,
+    scale_evidence_bundle = scale_evidence_bundle,
+    route_evidence = route_evidence
+  )
+}
+
+bind_owner_b_resolution_context <- function(
+    binding_id, aggregate_consistency_fact, member_assessment_binding_ids,
+    aggregate_evidence) {
+  list(
+    binding_id = binding_id,
+    scope_identity = aggregate_consistency_fact$scope_identity,
+    scope_kind = aggregate_consistency_fact$scope_kind,
+    route = aggregate_consistency_fact$route,
+    aggregate_consistency_fact = aggregate_consistency_fact,
+    member_assessment_binding_ids = member_assessment_binding_ids,
+    aggregate_evidence = aggregate_evidence
+  )
+}
+
+project_route_source_decisions <- function(
+    route_source_resolution_fact, inventory_source, candidate_count,
+    inventory_status) {
+  decisions <- route_source_resolution_fact$route_decisions
+  data.frame(
+    priority = decisions$priority,
+    source = ifelse(
+      decisions$route == "PR-02", "NCBI uniformly computed raw counts",
+      ifelse(
+        decisions$route == "PR-03", "Author supplementary expression table",
+        "GEO Series Matrix"
+      )
+    ),
+    available = as.character(decisions$availability %in%
+      c("available", "accepted", "rejected", "blocked", "ambiguous")),
+    attempted = as.character(decisions$evaluated),
+    status = decisions$reason_code,
+    selected = as.character(decisions$selected),
+    detail = decisions$reason,
+    inventory_source = inventory_source,
+    supplementary_candidate_count = as.integer(candidate_count),
+    inventory_status = inventory_status,
+    selected_candidate_provenance = if (
+      nrow(route_source_resolution_fact$selected_sources)
+    ) paste(
+      route_source_resolution_fact$selected_sources$inventory_provenance,
+      collapse = " | "
+    ) else NA_character_,
+    stringsAsFactors = FALSE
   )
 }
 
@@ -3469,8 +3641,9 @@ write_blocked_rnaseq_failure <- function(status, detail, evidence_paths,
   invisible(decisions)
 }
 
-select_unique_validated_supplementary <- function(candidate_results,
-                                                   candidate_scores = NULL) {
+select_unique_validated_supplementary <- function(
+    candidate_results, candidate_scores = NULL,
+    choose_representative = TRUE) {
   if (!is.list(candidate_results)) {
     stop("Supplementary candidate results must be a list.")
   }
@@ -3554,14 +3727,19 @@ select_unique_validated_supplementary <- function(candidate_results,
     aggregate_consistency_fact$reason_member_identities
   }
   if (identical(aggregate_consistency_fact$outcome, "accepted")) {
-    source_keys <- vapply(valid_candidates, function(candidate) {
-      result <- candidate_results[[candidate]]
-      paste(
-        result$source_url %||% "", result$archive_member_path %||% candidate,
-        result$source_sha256 %||% "", sep = "\034"
-      )
-    }, character(1))
-    chosen <- valid_candidates[order(source_keys)][[1L]]
+    chosen <- if (isTRUE(choose_representative)) {
+      source_keys <- vapply(valid_candidates, function(candidate) {
+        result <- candidate_results[[candidate]]
+        paste(
+          result$source_url %||% "",
+          result$archive_member_path %||% candidate,
+          result$source_sha256 %||% "", sep = "\034"
+        )
+      }, character(1))
+      valid_candidates[order(source_keys)][[1L]]
+    } else {
+      NA_character_
+    }
     return(list(
       status = "accepted", selected_candidate = chosen,
       valid_candidates = valid_candidates,
@@ -3569,7 +3747,8 @@ select_unique_validated_supplementary <- function(candidate_results,
       duplicate_candidates = if (length(valid_candidates) > 1L) {
         sort(valid_candidates)
       } else NULL,
-      aggregate_consistency_fact = aggregate_consistency_fact
+      aggregate_consistency_fact = aggregate_consistency_fact,
+      aggregate_evidence = aggregate_evidence
     ))
   }
   legacy_status <- switch(
@@ -3582,7 +3761,117 @@ select_unique_validated_supplementary <- function(candidate_results,
     status = legacy_status, selected_candidate = NA_character_,
     valid_candidates = valid_candidates,
     all_valid_candidates = valid_candidates,
-    aggregate_consistency_fact = aggregate_consistency_fact
+    aggregate_consistency_fact = aggregate_consistency_fact,
+    aggregate_evidence = aggregate_evidence
+  )
+}
+
+build_supplementary_owner_c_bindings <- function(
+    candidate_results, aggregate_consistency_fact, aggregate_evidence,
+    selection_scope_id, scope_kind, unit_ordinal = 1L,
+    unit_id = NA_character_, inventory = data.frame()) {
+  assessment_members <- aggregate_consistency_fact$member_assessment_identities
+  owner_a_contexts <- list()
+  member_bindings <- stats::setNames(character(length(assessment_members)),
+                                    assessment_members)
+  for (member in assessment_members) {
+    result <- candidate_results[[member]]
+    binding_id <- paste("A", selection_scope_id, member, sep = "::")
+    route_evidence <- result$candidate_assessment$scientific_evidence
+    owner_a_contexts[[binding_id]] <- bind_owner_a_resolution_context(
+      binding_id, result$candidate_assessment,
+      result$parsed$parsed_candidate %||% NULL, result$mapping_fact %||% NULL,
+      result$integrity_fact %||% NULL, result$scale_fact %||% NULL,
+      result$scale_evidence_bundle %||% NULL, route_evidence
+    )
+    member_bindings[[member]] <- binding_id
+  }
+  binding_b <- paste("B", selection_scope_id, sep = "::")
+  owner_b_contexts <- list()
+  owner_b_contexts[[binding_b]] <- bind_owner_b_resolution_context(
+    binding_b, aggregate_consistency_fact, member_bindings,
+    aggregate_evidence
+  )
+  admissible <- if (identical(
+    aggregate_consistency_fact$outcome, "accepted"
+  )) unique(unlist(
+    aggregate_consistency_fact$admissible_member_sets, use.names = FALSE
+  )) else character()
+  source_records <- empty_source_identity_records()
+  if (length(admissible)) {
+    rows <- lapply(admissible, function(member) {
+      result <- candidate_results[[member]]
+      inventory_row <- if (is.data.frame(inventory) && nrow(inventory) &&
+          "file_name" %in% names(inventory)) {
+        inventory[inventory$file_name == member, , drop = FALSE]
+      } else data.frame()
+      source_url <- result$source_url %||% if (
+        nrow(inventory_row) && "url" %in% names(inventory_row)
+      ) inventory_row$url[[1L]] else NA_character_
+      source_path <- result$source_path %||% NA_character_
+      data.frame(
+        selection_scope_id = selection_scope_id,
+        unit_ordinal = as.integer(unit_ordinal), unit_id = unit_id,
+        member_identity = member, candidate_identity = member,
+        source_url = source_url,
+        archive_member_path = result$archive_member_path %||% NA_character_,
+        source_sha256 = result$source_sha256 %||% if (
+          length(source_path) == 1L && !is.na(source_path) &&
+            file.exists(source_path)
+        ) sha256_file_machine(source_path) else NA_character_,
+        inventory_provenance = if (
+          nrow(inventory_row) && "provenance" %in% names(inventory_row)
+        ) inventory_row$provenance[[1L]] else NA_character_,
+        stringsAsFactors = FALSE
+      )
+    })
+    source_records <- do.call(rbind, rows)
+    rownames(source_records) <- NULL
+  }
+  list(
+    owner_a_contexts = owner_a_contexts,
+    owner_b_contexts = owner_b_contexts,
+    source_identity_records = source_records,
+    member_assessment_binding_ids = member_bindings
+  )
+}
+
+build_multi_supplementary_owner_c_bindings <- function(
+    unit_candidate_results, unit_selections, expression_units,
+    gse_aggregate_consistency_fact, gse_aggregate_evidence,
+    inventory = data.frame()) {
+  owner_a_contexts <- list()
+  owner_b_contexts <- list()
+  source_records <- empty_source_identity_records()
+  gse_member_bindings <- character()
+  for (unit_index in seq_along(expression_units)) {
+    unit <- expression_units[[unit_index]]
+    selection <- unit_selections[[unit_index]]
+    bindings <- build_supplementary_owner_c_bindings(
+      unit_candidate_results[[unit_index]],
+      selection$aggregate_consistency_fact, selection$aggregate_evidence,
+      paste0("PR-03:expression-unit:", unit$unit_id),
+      "expression_unit", unit_index, unit$unit_id, inventory
+    )
+    owner_a_contexts <- c(owner_a_contexts, bindings$owner_a_contexts)
+    owner_b_contexts <- c(owner_b_contexts, bindings$owner_b_contexts)
+    source_records <- rbind(source_records, bindings$source_identity_records)
+    for (member in names(bindings$member_assessment_binding_ids)) {
+      gse_member_bindings[[paste(unit$unit_id, member, sep = "::")]] <-
+        bindings$member_assessment_binding_ids[[member]]
+    }
+  }
+  gse_binding <- paste0(
+    "B::", gse_aggregate_consistency_fact$scope_identity
+  )
+  owner_b_contexts[[gse_binding]] <- bind_owner_b_resolution_context(
+    gse_binding, gse_aggregate_consistency_fact, gse_member_bindings,
+    gse_aggregate_evidence
+  )
+  list(
+    owner_a_contexts = owner_a_contexts,
+    owner_b_contexts = owner_b_contexts,
+    source_identity_records = source_records
   )
 }
 
@@ -9708,6 +9997,51 @@ if (study_class$technology == "microarray") {
     }
   }
 
+  route_observations <- new_route_observation(
+    "PR02_PROBE", "PR-02", "PROBE",
+    if (!is.null(roster_error)) "blocked" else if (
+      isTRUE(ncbi_probe$available)
+    ) "available" else "unavailable",
+    if (!is.null(roster_error)) "assay_roster_unresolved" else ncbi_probe$status,
+    paste0(
+      "Validated-link observation: available=", isTRUE(ncbi_probe$available),
+      "; status=", ncbi_probe$status
+    )
+  )
+  route_evaluation_history <- empty_route_evaluation_history()
+  initial_route_directive <- derive_route_source_evaluation_directive(
+    gse_id, "rnaseq", "INITIAL", list(), list(), route_observations,
+    empty_source_identity_records(), route_evaluation_history,
+    route_source_ordering_context()
+  )
+  initial_route_directive_validation <-
+    validate_route_source_evaluation_directive(
+      initial_route_directive, gse_id, "rnaseq", "INITIAL", list(), list(),
+      route_observations, empty_source_identity_records(),
+      route_evaluation_history, route_source_ordering_context()
+    )
+  if (!isTRUE(initial_route_directive_validation$valid)) {
+    stop("Initial Owner C route directive is invalid.")
+  }
+  route_evaluation_history <- append_route_evaluation_history(
+    route_evaluation_history, initial_route_directive
+  )
+  ncbi_evaluation_authorized <- FALSE
+  pr03_evaluation_authorized <- FALSE
+  execute_route_source_evaluation_directive(
+    initial_route_directive,
+    list(
+      EVALUATE_PR02 = function() {
+        ncbi_evaluation_authorized <<- TRUE
+        invisible(NULL)
+      },
+      EVALUATE_PR03 = function() {
+        pr03_evaluation_authorized <<- TRUE
+        invisible(NULL)
+      }
+    )
+  )
+
   if (!is.null(roster_error)) {
     ncbi_result <- make_route_result(
       "blocked", "assay_roster_unresolved",
@@ -9721,7 +10055,7 @@ if (study_class$technology == "microarray") {
         list()
       }
     )
-  } else if (ncbi_probe$available) {
+  } else if (isTRUE(ncbi_evaluation_authorized)) {
     log_message(
       "INFO",
       "Using the authoritative eligible-expression roster for NCBI counts."
@@ -10044,6 +10378,41 @@ if (study_class$technology == "microarray") {
       "not_needed", FALSE,
       "A higher-priority standardized NCBI count source was accepted"
     )
+    ncbi_owner_a_binding <- "A::PR-02:ncbi_geo_uniform_counts"
+    ncbi_owner_a_contexts <- list()
+    ncbi_owner_a_contexts[[ncbi_owner_a_binding]] <-
+      bind_owner_a_resolution_context(
+        ncbi_owner_a_binding, ncbi_candidate_assessment,
+        ncbi_parsed_candidate, ncbi_mapping_fact, ncbi_integrity_fact,
+        ncbi_scale_fact, ncbi_scale_evidence_bundle,
+        list(
+          mode = "raw_counts_minimum",
+          source_identity = ncbi_integrity_fact$source_identity
+        )
+      )
+    ncbi_member_bindings <- c(
+      ncbi_geo_uniform_counts = ncbi_owner_a_binding
+    )
+    ncbi_owner_b_binding <- "B::PR-02:ncbi-candidate-set"
+    ncbi_owner_b_contexts <- list()
+    ncbi_owner_b_contexts[[ncbi_owner_b_binding]] <-
+      bind_owner_b_resolution_context(
+        ncbi_owner_b_binding, ncbi_aggregate_consistency_fact,
+        ncbi_member_bindings, ncbi_aggregate_evidence
+      )
+    ncbi_source_identity_records <- data.frame(
+      selection_scope_id = "PR-02:ncbi-candidate-set",
+      unit_ordinal = 1L, unit_id = NA_character_,
+      member_identity = "ncbi_geo_uniform_counts",
+      candidate_identity = "ncbi_geo_uniform_counts",
+      source_url = raw_count_url, archive_member_path = NA_character_,
+      source_sha256 = if (
+        length(raw_count_path) == 1L && !is.na(raw_count_path) &&
+          file.exists(raw_count_path)
+      ) sha256_file_machine(raw_count_path) else NA_character_,
+      inventory_provenance = "validated_ncbi_link_pair",
+      stringsAsFactors = FALSE
+    )
     make_route_result(
       "selected", "accepted", selected = TRUE,
       source = "ncbi_geo_uniform_counts",
@@ -10064,7 +10433,10 @@ if (study_class$technology == "microarray") {
       scale_evidence_bundle = ncbi_scale_evidence_bundle,
       scale_fact = ncbi_scale_fact,
       candidate_assessment = ncbi_candidate_assessment,
-      aggregate_consistency_fact = ncbi_aggregate_consistency_fact
+      aggregate_consistency_fact = ncbi_aggregate_consistency_fact,
+      owner_a_resolution_contexts = ncbi_owner_a_contexts,
+      owner_b_resolution_contexts = ncbi_owner_b_contexts,
+      source_identity_records = ncbi_source_identity_records
     )
   }
 
@@ -10215,6 +10587,9 @@ if (study_class$technology == "microarray") {
           result$source_url <- supp_inventory$url[
             match(candidate, supp_inventory$file_name)
           ][[1L]]
+          result$source_sha256 <- if (
+            !inherits(candidate_path, "error") && file.exists(candidate_path)
+          ) sha256_file_machine(candidate_path) else NA_character_
           result$report$unit_id <- unit$unit_id
           result$report$candidate_evidence_status <- candidate_evidence$status
           result$report$candidate_evidence_role <- candidate_evidence$role
@@ -10247,12 +10622,14 @@ if (study_class$technology == "microarray") {
       selected_units <- vector("list", length(stage1_expression_units))
       selected_names <- character(length(stage1_expression_units))
       unit_aggregate_facts <- vector("list", length(stage1_expression_units))
+      unit_selections <- vector("list", length(stage1_expression_units))
       for (unit_index in seq_along(stage1_expression_units)) {
         selection <- select_unique_validated_supplementary(
           unit_candidate_results[[unit_index]],
           candidate_scores = stats::setNames(
             ranked$score, ranked$file_name
-          )
+          ),
+          choose_representative = FALSE
         )
         if (!identical(selection$status, "accepted")) {
           detail <- if (identical(selection$status, "ambiguous")) {
@@ -10272,43 +10649,56 @@ if (study_class$technology == "microarray") {
             "blocked", "NO_VALIDATED_EXPRESSION_SOURCE", detail
           ))
         }
-        selected_names[[unit_index]] <- selection$selected_candidate
-        selected <- unit_candidate_results[[unit_index]][[
-          selection$selected_candidate
-        ]]
-        selected$duplicate_source_names <- selection$all_valid_candidates
-        selected_units[[unit_index]] <- selected
+        unit_selections[[unit_index]] <- selection
         unit_aggregate_facts[[unit_index]] <-
           selection$aggregate_consistency_fact
       }
-      unit_scale_facts <- lapply(
-        selected_units, function(result) result$scale_fact
+      invariant_results <- lapply(seq_along(unit_selections), function(index) {
+        admissible <- unit_selections[[index]]$all_valid_candidates
+        unit_candidate_results[[index]][admissible]
+      })
+      substitution_scale_ids <- lapply(invariant_results, function(results) {
+        vapply(results, function(result) {
+          validation <- validate_expression_scale_fact(
+            result$scale_fact, result$integrity_fact,
+            result$scale_evidence_bundle
+          )
+          if (!isTRUE(validation$valid)) {
+            stop("Multi-unit route received an invalid scale fact.")
+          }
+          as.character(result$scale_fact$scale_id %||% NA_character_)
+        }, character(1))
+      })
+      substitution_mapping_gsm <- lapply(
+        invariant_results, function(results) lapply(results, function(result) {
+          as.character(result$mapping$geo_accession)
+        })
       )
-      unit_scale_valid <- vapply(
-        selected_units,
-        function(result) isTRUE(validate_expression_scale_fact(
-          result$scale_fact, result$integrity_fact,
-          result$scale_evidence_bundle
-        )$valid),
-        logical(1)
-      )
-      if (!all(unit_scale_valid)) {
-        stop("Multi-unit route received an invalid scale fact.")
+      substitution_invariant <- vapply(seq_along(invariant_results), function(index) {
+        scales <- substitution_scale_ids[[index]]
+        mappings <- substitution_mapping_gsm[[index]]
+        !anyNA(scales) && length(unique(scales)) == 1L &&
+          all(vapply(mappings, identical, logical(1), mappings[[1L]]))
+      }, logical(1))
+      if (!all(substitution_invariant)) {
+        stop(
+          "Owner B substitution invariant failed before PR-03 representative selection."
+        )
       }
       unit_scale_ids <- vapply(
-        unit_scale_facts,
-        function(unit_scale_fact) as.character(
-          unit_scale_fact$scale_id %||% NA_character_
-        ),
-        character(1)
+        substitution_scale_ids, `[[`, character(1), 1L
       )
       names(unit_scale_ids) <- vapply(
         stage1_expression_units, `[[`, character(1), "unit_id"
       )
       scale_ready <- !anyNA(unit_scale_ids) && all(nzchar(unit_scale_ids)) &&
         length(unique(unit_scale_ids)) == 1L
+      invariant_representatives <- lapply(
+        invariant_results, `[[`, 1L
+      )
       global_headers <- if (scale_ready) unlist(lapply(
-        selected_units, function(result) colnames(result$parsed$expr)
+        invariant_representatives,
+        function(result) colnames(result$parsed$expr)
       ), use.names = FALSE) else character()
       global_mapping_fact <- if (scale_ready) {
         derive_validated_gsm_mapping_fact(
@@ -10349,9 +10739,7 @@ if (study_class$technology == "microarray") {
         stage1_expression_units, `[[`, "gsm_roster"
       ), names(unit_scale_ids))
       local_mapping_gsm <- stats::setNames(lapply(
-        selected_units, function(result) as.character(
-          result$mapping$geo_accession
-        )
+        substitution_mapping_gsm, `[[`, 1L
       ), names(unit_scale_ids))
       gse_aggregate_evidence <- list(
         mode = "multi_unit_gse",
@@ -10405,6 +10793,39 @@ if (study_class$technology == "microarray") {
       }
       if (!identical(gse_aggregate_consistency_fact$outcome, "accepted")) {
         stop("Multi-unit aggregate-consistency outcome is invalid.")
+      }
+      multi_owner_c_bindings <- build_multi_supplementary_owner_c_bindings(
+        unit_candidate_results, unit_selections, stage1_expression_units,
+        gse_aggregate_consistency_fact, gse_aggregate_evidence,
+        supp_inventory
+      )
+      multi_owner_c_provisional <- make_route_result(
+        "selected", "accepted", selected = TRUE,
+        owner_a_resolution_contexts = multi_owner_c_bindings$owner_a_contexts,
+        owner_b_resolution_contexts = multi_owner_c_bindings$owner_b_contexts,
+        source_identity_records = multi_owner_c_bindings$source_identity_records
+      )
+      multi_owner_c_provisional <- finalize_owner_c_route(
+        multi_owner_c_provisional, "POST_PR03", "PR-03"
+      )
+      selected_source_rows <-
+        multi_owner_c_provisional$route_source_resolution_fact$selected_sources
+      for (unit_index in seq_along(stage1_expression_units)) {
+        unit <- stage1_expression_units[[unit_index]]
+        selection_scope <- paste0("PR-03:expression-unit:", unit$unit_id)
+        selected_member <- selected_source_rows$member_identity[
+          selected_source_rows$selection_scope_id == selection_scope
+        ]
+        if (length(selected_member) != 1L) {
+          stop("Owner C did not select exactly one source for each unit.")
+        }
+        selected_names[[unit_index]] <- selected_member[[1L]]
+        selected <- unit_candidate_results[[unit_index]][[
+          selected_member[[1L]]
+        ]]
+        selected$duplicate_source_names <-
+          unit_selections[[unit_index]]$all_valid_candidates
+        selected_units[[unit_index]] <- selected
       }
       global_candidates <- attr(
         global_projection, "identity_projection_candidates"
@@ -10473,6 +10894,12 @@ if (study_class$technology == "microarray") {
           selected_units[[1L]]$candidate_assessment,
         aggregate_consistency_fact =
           gse_aggregate_consistency_fact,
+        owner_a_resolution_contexts = multi_owner_c_bindings$owner_a_contexts,
+        owner_b_resolution_contexts = multi_owner_c_bindings$owner_b_contexts,
+        source_identity_records =
+          multi_owner_c_bindings$source_identity_records,
+        route_source_resolution_fact =
+          multi_owner_c_provisional$route_source_resolution_fact,
         multi_unit_payload = Map(
           function(unit, metadata, result, source_name) {
             c(unit, list(
@@ -10540,6 +10967,12 @@ if (study_class$technology == "microarray") {
               "; metadata_roster_source=", supplementary_metadata_source
             )
           )
+          candidate_results[[candidate]]$source_path <- candidate_path
+          candidate_results[[candidate]]$source_url <- supp_inventory$url[
+            match(candidate, supp_inventory$file_name)
+          ][[1L]]
+          candidate_results[[candidate]]$source_sha256 <-
+            sha256_file_machine(candidate_path)
           candidate_results[[candidate]]$report$candidate_evidence_status <-
             candidate_evidence$status
           candidate_results[[candidate]]$report$candidate_evidence_role <-
@@ -10617,7 +11050,8 @@ if (study_class$technology == "microarray") {
 
     candidate_selection <- select_unique_validated_supplementary(
       candidate_results,
-      candidate_scores = stats::setNames(ranked$score, ranked$file_name)
+      candidate_scores = stats::setNames(ranked$score, ranked$file_name),
+      choose_representative = FALSE
     )
     valid_candidates <- candidate_selection$valid_candidates
 
@@ -10638,7 +11072,24 @@ if (study_class$technology == "microarray") {
           candidate_selection$aggregate_consistency_fact
       ))
     } else if (identical(candidate_selection$status, "accepted")) {
-      candidate <- candidate_selection$selected_candidate
+      owner_c_bindings <- build_supplementary_owner_c_bindings(
+        candidate_results,
+        candidate_selection$aggregate_consistency_fact,
+        candidate_selection$aggregate_evidence,
+        "PR-03:supplementary-candidate-set", "candidate_set",
+        inventory = supp_inventory
+      )
+      owner_c_provisional <- make_route_result(
+        "selected", "accepted", selected = TRUE,
+        owner_a_resolution_contexts = owner_c_bindings$owner_a_contexts,
+        owner_b_resolution_contexts = owner_c_bindings$owner_b_contexts,
+        source_identity_records = owner_c_bindings$source_identity_records
+      )
+      owner_c_provisional <- finalize_owner_c_route(
+        owner_c_provisional, "POST_PR03", "PR-03"
+      )
+      candidate <- owner_c_provisional$route_source_resolution_fact$
+        selected_sources$member_identity[[1L]]
       parsed <- candidate_results[[candidate]]$parsed
       selected_candidate_provenance <<- supp_inventory$provenance[
         match(candidate, supp_inventory$file_name)
@@ -10696,6 +11147,11 @@ if (study_class$technology == "microarray") {
           candidate_results[[candidate]]$candidate_assessment,
         aggregate_consistency_fact =
           candidate_selection$aggregate_consistency_fact,
+        owner_a_resolution_contexts = owner_c_bindings$owner_a_contexts,
+        owner_b_resolution_contexts = owner_c_bindings$owner_b_contexts,
+        source_identity_records = owner_c_bindings$source_identity_records,
+        route_source_resolution_fact =
+          owner_c_provisional$route_source_resolution_fact,
         identity_projection_mapping =
           candidate_results[[candidate]]$identity_projection_mapping,
         identity_projection_candidates =
@@ -10720,6 +11176,70 @@ if (study_class$technology == "microarray") {
     )
   }
 
+  finalize_owner_c_route <- function(result, phase, route) {
+    evidence_outcome <- if (identical(result$outcome, "selected")) {
+      "accepted"
+    } else if (identical(result$outcome, "blocked")) {
+      "blocked"
+    } else if (identical(result$outcome, "rejected")) {
+      "rejected"
+    } else {
+      "unavailable"
+    }
+    observation_id <- paste(route, phase, nrow(route_observations) + 1L,
+                            sep = "::")
+    route_observations <<- rbind(
+      route_observations,
+      new_route_observation(
+        observation_id, route, "VALIDATION", evidence_outcome,
+        result$status, result$detail
+      )
+    )
+    owner_a_contexts <- result$owner_a_resolution_contexts %||% list()
+    owner_b_contexts <- result$owner_b_resolution_contexts %||% list()
+    source_records <- result$source_identity_records
+    if (!is.data.frame(source_records)) {
+      source_records <- empty_source_identity_records()
+    }
+    final_directive <- derive_route_source_evaluation_directive(
+      gse_id, "rnaseq", phase, owner_a_contexts, owner_b_contexts,
+      route_observations, source_records, route_evaluation_history,
+      route_source_ordering_context()
+    )
+    final_directive_validation <- validate_route_source_evaluation_directive(
+      final_directive, gse_id, "rnaseq", phase, owner_a_contexts,
+      owner_b_contexts, route_observations, source_records,
+      route_evaluation_history, route_source_ordering_context()
+    )
+    if (!isTRUE(final_directive_validation$valid) ||
+        !identical(final_directive$action, "FINALIZE")) {
+      stop("Owner C did not authorize final route/source resolution.")
+    }
+    route_evaluation_history <<- append_route_evaluation_history(
+      route_evaluation_history, final_directive
+    )
+    execute_route_source_evaluation_directive(final_directive, list())
+    fact <- derive_route_source_resolution_fact(
+      gse_id, "rnaseq", phase, owner_a_contexts, owner_b_contexts,
+      route_observations, source_records, route_evaluation_history,
+      route_source_ordering_context()
+    )
+    validation <- validate_route_source_resolution_fact(
+      fact, gse_id, "rnaseq", phase, owner_a_contexts, owner_b_contexts,
+      route_observations, source_records, route_evaluation_history,
+      route_source_ordering_context()
+    )
+    if (!isTRUE(validation$valid)) {
+      stop("Final Owner C route/source fact is invalid.")
+    }
+    if (identical(result$outcome, "selected") &&
+        !identical(fact$selected_route, route)) {
+      stop("Owner C selected route does not match its upstream payload adapter.")
+    }
+    result$route_source_resolution_fact <- fact
+    result
+  }
+
   if (identical(ncbi_result$outcome, "blocked")) {
     write_blocked_rnaseq_failure(
       ncbi_result$status, ncbi_result$detail, evidence_paths,
@@ -10735,7 +11255,7 @@ if (study_class$technology == "microarray") {
       supplementary_available = length(supp_names) > 0L,
       series_matrix_available = !is.null(primary_geo_object)
     )
-    route_result <- ncbi_result
+    route_result <- finalize_owner_c_route(ncbi_result, "POST_PR02", "PR-02")
   } else if (identical(ncbi_result$outcome, "available")) {
     route_result <- capture_acquisition_result(
       function() accept_ncbi_route(ncbi_result)
@@ -10763,10 +11283,48 @@ if (study_class$technology == "microarray") {
         series_matrix_available = !is.null(primary_geo_object)
       )
     }
+    route_result <- finalize_owner_c_route(
+      route_result, "POST_PR02", "PR-02"
+    )
   } else {
     if (!identical(ncbi_result$outcome, "unavailable") &&
         !isTRUE(fallback_from_incomplete_ncbi)) {
       stop("RNA-seq routing received an invalid NCBI route outcome.")
+    }
+    if (isTRUE(fallback_from_incomplete_ncbi)) {
+      route_observations <- rbind(
+        route_observations,
+        new_route_observation(
+          "PR02_NARROW_REJECTION", "PR-02", "VALIDATION", "rejected",
+          ncbi_result$status, ncbi_result$detail
+        )
+      )
+      fallback_directive <- derive_route_source_evaluation_directive(
+        gse_id, "rnaseq", "POST_PR02", list(), list(),
+        route_observations, empty_source_identity_records(),
+        route_evaluation_history, route_source_ordering_context()
+      )
+      fallback_validation <- validate_route_source_evaluation_directive(
+        fallback_directive, gse_id, "rnaseq", "POST_PR02", list(), list(),
+        route_observations, empty_source_identity_records(),
+        route_evaluation_history, route_source_ordering_context()
+      )
+      if (!isTRUE(fallback_validation$valid)) {
+        stop("Narrow-fallback Owner C directive is invalid.")
+      }
+      route_evaluation_history <- append_route_evaluation_history(
+        route_evaluation_history, fallback_directive
+      )
+      execute_route_source_evaluation_directive(
+        fallback_directive,
+        list(EVALUATE_PR03 = function() {
+          pr03_evaluation_authorized <<- TRUE
+          invisible(NULL)
+        })
+      )
+    }
+    if (!isTRUE(pr03_evaluation_authorized)) {
+      stop("PR-03 mechanics were not authorized by Owner C.")
     }
     route_result <- capture_acquisition_result(supplementary_route)
     if (inherits(route_result, "error")) {
@@ -10787,6 +11345,11 @@ if (study_class$technology == "microarray") {
       )
       route_result <- make_route_result(
         "blocked", "NO_VALIDATED_EXPRESSION_SOURCE", forbidden_detail
+      )
+    }
+    if (is.null(route_result$route_source_resolution_fact)) {
+      route_result <- finalize_owner_c_route(
+        route_result, "POST_PR03", "PR-03"
       )
     }
   }
@@ -10832,6 +11395,7 @@ selected_parsed_candidate <- route_result$parsed_candidate
 matrix_integrity_fact <- route_result$integrity_fact
 route_candidate_assessment <- route_result$candidate_assessment
 route_aggregate_consistency <- route_result$aggregate_consistency_fact
+route_source_resolution_fact <- route_result$route_source_resolution_fact
 selected_identity_projection_mapping <-
   route_result$identity_projection_mapping %||% data.frame()
 selected_identity_projection_candidates <-
@@ -12850,25 +13414,116 @@ selected_candidate_identity <- paste0(
 selected_candidate_context <- paste0(
   "PR-01:selected:", gse_id, ":", selected_source
 )
-selected_candidate_assessment <- derive_candidate_local_assessment(
-  selected_candidate_identity, selected_candidate_context, "PR-01",
-  selected_parsed_candidate, sample_mapping_fact, matrix_integrity_fact,
-  selected_scale_fact, selected_scale_evidence_bundle,
-  selected_assessment_evidence
-)
-selected_assessment_validation <- validate_candidate_local_assessment(
-  selected_candidate_assessment, selected_candidate_identity,
-  selected_candidate_context, "PR-01", selected_parsed_candidate,
-  sample_mapping_fact, matrix_integrity_fact, selected_scale_fact,
-  selected_scale_evidence_bundle, selected_assessment_evidence
-)
-if (!isTRUE(selected_assessment_validation$valid)) {
-  stop("Selected expression matrix received an invalid local assessment.")
-}
-if (!identical(selected_candidate_assessment$outcome, "accepted")) {
-  stop(new_scientific_review_condition(
-    paste(selected_candidate_assessment$reasons, collapse = " | ")
-  ))
+if (identical(selected_source, "series_matrix")) {
+  selected_candidate_assessment <- derive_candidate_local_assessment(
+    selected_candidate_identity, selected_candidate_context, "PR-01",
+    selected_parsed_candidate, sample_mapping_fact, matrix_integrity_fact,
+    selected_scale_fact, selected_scale_evidence_bundle,
+    selected_assessment_evidence
+  )
+  selected_assessment_validation <- validate_candidate_local_assessment(
+    selected_candidate_assessment, selected_candidate_identity,
+    selected_candidate_context, "PR-01", selected_parsed_candidate,
+    sample_mapping_fact, matrix_integrity_fact, selected_scale_fact,
+    selected_scale_evidence_bundle, selected_assessment_evidence
+  )
+  if (!isTRUE(selected_assessment_validation$valid)) {
+    stop("Selected expression matrix received an invalid local assessment.")
+  }
+  if (!identical(selected_candidate_assessment$outcome, "accepted")) {
+    stop(new_scientific_review_condition(
+      paste(selected_candidate_assessment$reasons, collapse = " | ")
+    ))
+  }
+  pr01_member_assessments <- list()
+  pr01_member_assessments[[selected_candidate_identity]] <-
+    selected_candidate_assessment
+  pr01_aggregate_evidence <- list(
+    mode = "platform_candidate_set",
+    platform_records = data.frame(
+      member_identity = selected_candidate_identity,
+      platform_id = selected_source_name,
+      status = selected_candidate_assessment$outcome,
+      stringsAsFactors = FALSE
+    ),
+    authoritative_metadata_platforms = selected_source_name
+  )
+  pr01_scope_identity <- paste0("PR-01:selected-candidate-set:", gse_id)
+  pr01_aggregate_fact <- derive_aggregate_consistency_fact(
+    pr01_scope_identity, "candidate_set", "PR-01",
+    pr01_member_assessments, pr01_aggregate_evidence
+  )
+  pr01_aggregate_validation <- validate_aggregate_consistency_fact(
+    pr01_aggregate_fact, pr01_scope_identity, "candidate_set", "PR-01",
+    pr01_member_assessments, pr01_aggregate_evidence
+  )
+  if (!isTRUE(pr01_aggregate_validation$valid)) {
+    stop("Final PR-01 Owner B binding is invalid.")
+  }
+  pr01_owner_a_binding <- paste0("A::", selected_candidate_context)
+  pr01_owner_a_contexts <- list()
+  pr01_owner_a_contexts[[pr01_owner_a_binding]] <-
+    bind_owner_a_resolution_context(
+      pr01_owner_a_binding, selected_candidate_assessment,
+      selected_parsed_candidate, sample_mapping_fact, matrix_integrity_fact,
+      selected_scale_fact, selected_scale_evidence_bundle,
+      selected_assessment_evidence
+    )
+  pr01_member_bindings <- stats::setNames(
+    pr01_owner_a_binding, selected_candidate_identity
+  )
+  pr01_owner_b_binding <- paste0("B::", pr01_scope_identity)
+  pr01_owner_b_contexts <- list()
+  pr01_owner_b_contexts[[pr01_owner_b_binding]] <-
+    bind_owner_b_resolution_context(
+      pr01_owner_b_binding, pr01_aggregate_fact, pr01_member_bindings,
+      pr01_aggregate_evidence
+    )
+  pr01_source_records <- data.frame(
+    selection_scope_id = pr01_scope_identity, unit_ordinal = 1L,
+    unit_id = NA_character_, member_identity = selected_candidate_identity,
+    candidate_identity = selected_source_name, source_url = NA_character_,
+    archive_member_path = NA_character_, source_sha256 = NA_character_,
+    inventory_provenance = "selected_series_matrix_object",
+    stringsAsFactors = FALSE
+  )
+  pr01_observations <- new_route_observation(
+    "PR01_FINAL_ASSESSMENT", "PR-01", "VALIDATION", "accepted",
+    "accepted", "The final PR-01 candidate-local and singleton facts passed."
+  )
+  pr01_history <- empty_route_evaluation_history()
+  pr01_directive <- derive_route_source_evaluation_directive(
+    gse_id, "microarray", "INITIAL", pr01_owner_a_contexts,
+    pr01_owner_b_contexts, pr01_observations, pr01_source_records,
+    pr01_history, route_source_ordering_context()
+  )
+  pr01_directive_validation <- validate_route_source_evaluation_directive(
+    pr01_directive, gse_id, "microarray", "INITIAL",
+    pr01_owner_a_contexts, pr01_owner_b_contexts, pr01_observations,
+    pr01_source_records, pr01_history, route_source_ordering_context()
+  )
+  if (!isTRUE(pr01_directive_validation$valid)) {
+    stop("Final PR-01 Owner C directive is invalid.")
+  }
+  pr01_history <- append_route_evaluation_history(
+    pr01_history, pr01_directive
+  )
+  execute_route_source_evaluation_directive(pr01_directive, list())
+  route_source_resolution_fact <- derive_route_source_resolution_fact(
+    gse_id, "microarray", "INITIAL", pr01_owner_a_contexts,
+    pr01_owner_b_contexts, pr01_observations, pr01_source_records,
+    pr01_history, route_source_ordering_context()
+  )
+  pr01_fact_validation <- validate_route_source_resolution_fact(
+    route_source_resolution_fact, gse_id, "microarray", "INITIAL",
+    pr01_owner_a_contexts, pr01_owner_b_contexts, pr01_observations,
+    pr01_source_records, pr01_history, route_source_ordering_context()
+  )
+  if (!isTRUE(pr01_fact_validation$valid)) {
+    stop("Final PR-01 Owner C fact is invalid.")
+  }
+} else {
+  selected_candidate_assessment <- route_candidate_assessment
 }
 failure_context$expression_scale <- selected_scale_fact$type
 
@@ -14710,19 +15365,12 @@ stage1_organism <- if (length(stage1_organism_values)) {
 } else {
   stage1_species_support(stage1_taxid)$organism
 }
-stage1_route <- switch(
-  selected_source,
-  series_matrix = "PR-01",
-  ncbi_geo_uniform_counts = "PR-02",
-  validated_supplementary_table = "PR-03",
-  stop("Selected source lacks a Stage 1 route identity.")
-)
-stage1_source_id <- switch(
-  selected_source,
-  series_matrix = "geo_series_matrix",
-  ncbi_geo_uniform_counts = STAGE1_NCBI_SOURCE_ID,
-  validated_supplementary_table = "validated_author_source"
-)
+if (!is.list(route_source_resolution_fact) ||
+    !identical(route_source_resolution_fact$resolution_outcome, "selected")) {
+  stop("Publication requires one immutable selected Owner C fact.")
+}
+stage1_route <- route_source_resolution_fact$selected_route
+stage1_source_id <- route_source_resolution_fact$publication_source_id
 stage1_source_label <- if (identical(stage1_route, "PR-02")) {
   STAGE1_NCBI_SOURCE_NAME
 } else if (identical(stage1_route, "PR-01")) {

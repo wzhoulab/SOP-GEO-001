@@ -515,8 +515,8 @@ run_case("B-24", "directive history is the only attempted-state authority", func
 
 # C — PR-01 policy: 5 cases.
 run_case("C-01", "single-object standardized FALSE remains selectable", function() {
-  c(grepl("length(gse_objects) == 1L", entry_blob, fixed = TRUE),
-    grepl("return(gse_objects[[1L]])", entry_blob, fixed = TRUE),
+  c(grepl("gse_objects\\[\\[valid\\[\\[1L\\]\\]\\]\\]", entry_blob),
+    grepl("if \\(length\\(valid\\) > 1L\\)", entry_blob),
     grepl("standardized_counts_available = FALSE", entry_blob, fixed = TRUE),
     grepl("choose_geo_object <- function", entry_blob, fixed = TRUE))
 })
@@ -524,11 +524,11 @@ run_case("C-01", "single-object standardized FALSE remains selectable", function
 run_case("C-02", "single-object standardized TRUE remains same object", function() {
   start <- regexpr("choose_geo_object <- function", entry_blob, fixed = TRUE)[[1L]]
   body <- substr(entry_blob, start, start + 6500L)
-  single <- regexpr("length(gse_objects) == 1L", body, fixed = TRUE)[[1L]]
+  single <- regexpr("if (length(valid) > 1L)", body, fixed = TRUE)[[1L]]
   standard <- regexpr("isTRUE(standardized_counts_available)", body,
                       fixed = TRUE)[[1L]]
   c(single > 0L, standard > single,
-    grepl("return(gse_objects[[1L]])", substr(body, single, standard), fixed = TRUE),
+    grepl("gse_objects[[valid[[1L]]]]", body, fixed = TRUE),
     grepl("if (isTRUE(standardized_counts_available))", body, fixed = TRUE))
 })
 
@@ -544,7 +544,7 @@ run_case("C-04", "multi-object standardized TRUE suppresses PR-01", function() {
   body <- substr(entry_blob, start, start + 6500L)
   c(grepl("if (isTRUE(standardized_counts_available))", body, fixed = TRUE),
     grepl("return(NULL)", body, fixed = TRUE),
-    grepl("length(gse_objects) == 1L", body, fixed = TRUE),
+    grepl("if (length(valid) > 1L)", body, fixed = TRUE),
     !grepl("Sys.setlocale", body, fixed = TRUE))
 })
 
