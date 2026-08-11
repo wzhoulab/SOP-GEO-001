@@ -290,10 +290,23 @@ register_case("E-01", "one aggregate derive and validate provider with pure owne
   expect_false(grepl("stage1_stop_review|new_.*condition|quit\\(", owner_blob), "Owner B contains terminal behavior.")
 })
 register_case("E-02", "Owner A C and terminal boundaries structurally protected", function() {
-  expect_false(grepl("derive_candidate_local_assessment|assessment\\$outcome[[:space:]]*<-", owner_blob), "Owner B rederives or mutates Owner A.")
+  expect_false(
+    grepl("derive_candidate_local_assessment|assessment\\$outcome[[:space:]]*<-", owner_blob) ||
+      grepl("candidate_results, function\\(x\\).*x\\$valid", engine_blob),
+    "Owner B rederives Owner A validity or mutates an Owner A fact."
+  )
   expect_false(grepl("selected_candidate|selected_route|selected_source|priority|fallback", owner_blob), "Selected or policy state enters Owner B.")
-  expect_true(grepl("derive_aggregate_consistency_fact", engine_blob, fixed = TRUE), "Entrypoint does not consume Owner B.")
-  expect_false(grepl("aggregate_consistency_fact\\$outcome[[:space:]]*<-|aggregate_consistency_fact\\$reasons[[:space:]]*<-", engine_blob), "Downstream Owner B overwrite exists.")
+  expect_true(
+    grepl("derive_aggregate_consistency_fact", engine_blob, fixed = TRUE) &&
+      !grepl("(^|\\n)[[:space:]]*equivalent <- function", engine_blob),
+    "Entrypoint lacks Owner B or retains the old inline equivalence producer."
+  )
+  expect_false(
+    grepl("aggregate_consistency_fact\\$outcome[[:space:]]*<-|aggregate_consistency_fact\\$reasons[[:space:]]*<-", engine_blob) ||
+      grepl("!identical\\(unit_projection\\$gsm", engine_blob) ||
+      grepl("nrow\\(global_projection\\)[[:space:]]*!=", engine_blob),
+    "Downstream Owner B overwrite or aggregate recomputation exists."
+  )
 })
 
 if ("--inventory" %in% commandArgs(TRUE)) {
