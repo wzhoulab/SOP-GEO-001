@@ -309,7 +309,7 @@ run_case("D-13", "fuzzy substring positional manual mixed-field rejection", func
 # E — fact reuse and immutability (8)
 run_case("E-01", "column discovery has no title fallback producer", function() stage2_4_expect_true(!grepl("project_metadata_title_prefix(metadata)", engine_blob, fixed = TRUE), "Column discovery retains title fallback."))
 run_case("E-02", "candidate validation transports parser fact", function() stage2_4_expect_true(grepl("mapping_fact <- parsed$mapping_fact", engine_blob, fixed = TRUE), "Candidate validation re-derives mapping."))
-run_case("E-03", "coverage consumes carried fact", function() stage2_4_expect_true(grepl("candidate_fact$mapping", engine_blob, fixed = TRUE), "Coverage lacks fact consumption."))
+run_case("E-03", "coverage consumes carried fact", function() stage2_4_expect_true(grepl("expected_gsm, mapping_fact$mapping", engine_blob, fixed = TRUE), "Coverage lacks fact consumption."))
 run_case("E-04", "final orchestration consumes route fact", function() stage2_4_expect_true(grepl("sample_mapping_fact <- route_result$mapping_fact", engine_blob, fixed = TRUE), "Final orchestration re-derives unconditionally."))
 run_case("E-05", "PR-01 population consumes mapped roster", function() stage2_4_expect_true(grepl("validated_mapped_roster = stage1_mapping_gsm", engine_blob, fixed = TRUE), "PR-01 mapped roster handoff is absent."))
 run_case("E-06", "multi-unit path retains GSE-wide fact", function() {

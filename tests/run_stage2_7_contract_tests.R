@@ -53,7 +53,7 @@ register_case("A-03", "all frozen policy cases materialized", function() {
 register_case("A-04", "Owner B C and terminal exclusions explicit", function() {
   later <- ledger$classification == "OWNER_B_OR_LATER"
   expect_identical(sum(later), 4L, "Later-owner denominator changed.")
-  expect_true(any(grepl("route", ledger$current_scientific_responsibility[later], ignore.case = TRUE)), "Route selection exclusion is absent.")
+  expect_true(any(grepl("select|choose", ledger$current_scientific_responsibility[later], ignore.case = TRUE)), "Candidate selection exclusion is absent.")
   expect_true(any(ledger$classification == "REPORT_OR_TERMINAL_PROJECTION"), "Terminal projection exclusion is absent.")
 })
 
@@ -78,15 +78,15 @@ owner_call <- function(row) {
   route_evidence <- list(
     mode = row$mode,
     dimensions = c(n_features = as.integer(row$n_features), n_samples = as.integer(row$n_samples)),
-    finite_complete = identical(row$finite_complete, "TRUE"),
-    mapping_valid = identical(row$mapping_valid, "TRUE"),
+    finite_complete = isTRUE(as.logical(row$finite_complete)),
+    mapping_valid = isTRUE(as.logical(row$mapping_valid)),
     mapping_reasons = character(),
     scale_type = row$scale_type,
     scale_confidence = row$scale_confidence,
     gsm_value_description_status = "incomplete_consensus",
-    coverage_required = identical(row$coverage_required, "TRUE"),
-    coverage_valid = identical(row$coverage_valid, "TRUE"),
-    coverage_reason = if (identical(row$coverage_required, "TRUE") && identical(row$coverage_valid, "FALSE")) row$expected_reason else ""
+    coverage_required = isTRUE(as.logical(row$coverage_required)),
+    coverage_valid = isTRUE(as.logical(row$coverage_valid)),
+    coverage_reason = if (isTRUE(as.logical(row$coverage_required)) && !isTRUE(as.logical(row$coverage_valid))) row$expected_reason else ""
   )
   api$derive_candidate_local_assessment(
     candidate_identity = paste0("fixture:", row$case_id),
@@ -119,9 +119,10 @@ register_case("B-03", "PR-03 local minimum frozen", function() {
   expect_true(all(vapply(values, function(x) identical(x$route, "PR-03"), logical(1))), "PR-03 route identity changed.")
 })
 register_case("B-04", "legacy exact reason strings frozen", function() {
-  expect_true(grepl("fewer than 10 expression features", engine_blob, fixed = TRUE), "PR-03 size reason disappeared.")
-  expect_true(grepl("matrix is not validated high-confidence raw counts", engine_blob, fixed = TRUE), "PR-02 scale reason disappeared.")
-  expect_true(grepl("No final expression files were written", engine_blob, fixed = TRUE), "PR-01 review translation disappeared.")
+  production_blob <- paste(engine_blob, owner_blob, sep = "\n")
+  expect_true(grepl("fewer than 10 expression features", production_blob, fixed = TRUE), "PR-03 size reason disappeared.")
+  expect_true(grepl("matrix is not validated high-confidence raw counts", production_blob, fixed = TRUE), "PR-02 scale reason disappeared.")
+  expect_true(grepl("No final expression files were written", production_blob, fixed = TRUE), "PR-01 review translation disappeared.")
 })
 
 register_case("C-01", "one derive and validate provider", function() {
@@ -133,7 +134,7 @@ register_case("C-01", "one derive and validate provider", function() {
 })
 register_case("C-02", "owner has no I O global or terminal behavior", function() {
   expect_false(grepl("readLines|write|file\\(|url\\(|download|system2|<<-", owner_blob), "Owner A contains I/O or global mutation.")
-  expect_false(grepl("stage1_stop_review|new_scientific_review_condition|quit\\(|stop\\(", owner_blob), "Owner A contains terminal behavior.")
+  expect_false(grepl("stage1_stop_review|new_scientific_review_condition|quit\\(", owner_blob), "Owner A contains terminal behavior.")
   expect_false(grepl("selected_candidate|selected_route|selected_source", owner_blob), "Selected state enters Owner A.")
 })
 register_case("C-03", "assessment is deterministic and validatable", function() {

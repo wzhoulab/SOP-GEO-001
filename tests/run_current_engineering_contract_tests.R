@@ -18,9 +18,9 @@ source("tests/lib/stage2_5_contract_helpers.R", local = TRUE)
 CANDIDATE_NAME <- "SOP_GEO_001_v0.8.1.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.8.1"
-EXPECTED_LINE_COUNT <- 15109L
+EXPECTED_LINE_COUNT <- 15141L
 EXPECTED_SHA256 <-
-  "e3479a556097d7f64ac6fbb759a332c178cf568bb0b877ae5681e66fe06e9a39"
+  "9908bd22354c881bf5bd278afdc8583fdb80c9baf7ce6f9014e84f14e4cee023"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -1937,7 +1937,11 @@ run_test("snapshot text is LF-only and snapshot hygiene rejects risky content", 
   # Accepted stage reports intentionally record exact local Git/evidence handoff
   # paths; they are evidence documents rather than delivered runtime snapshots.
   grep_files <- files[!grepl(
-    "^validation/stage[0-9_].*_report[.]md$", files, perl = TRUE
+    paste0(
+      "^(validation/stage[0-9_].*_report[.]md|",
+      "tests/evidence/stage[0-9_]+/.*[.]md)$"
+    ),
+    files, perl = TRUE
   )]
   for (pattern in grep_patterns) {
     matches <- vapply(grep_files, function(path) {

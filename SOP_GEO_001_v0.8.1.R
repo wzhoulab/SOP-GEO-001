@@ -353,7 +353,7 @@ CURRENT_RUNTIME_ARTIFACTS <- c(
   "R/machine_records_io.R", "R/canonical_gsm_identity.R",
   "R/scientific_population_units.R", "R/scientific_gsm_mapping.R",
   "R/cli_contract.R", "R/scientific_matrix_integrity.R",
-  "R/scientific_scale_authority.R"
+  "R/scientific_scale_authority.R", "R/scientific_candidate_assessment.R"
 )
 
 software_sha256_file <- function(path) {
@@ -578,6 +578,25 @@ validate_expression_scale_fact <- get(
   inherits = FALSE
 )
 rm(scale_authority_module_environment)
+
+candidate_assessment_module_environment <- new.env(parent = environment())
+sys.source(
+  file.path(
+    SOFTWARE_RUNTIME_ROOT, "R/scientific_candidate_assessment.R"
+  ),
+  envir = candidate_assessment_module_environment
+)
+derive_candidate_local_assessment <- get(
+  "derive_candidate_local_assessment",
+  envir = candidate_assessment_module_environment,
+  inherits = FALSE
+)
+validate_candidate_local_assessment <- get(
+  "validate_candidate_local_assessment",
+  envir = candidate_assessment_module_environment,
+  inherits = FALSE
+)
+rm(candidate_assessment_module_environment)
 
 doctor_find_latest_failed_run <- function(
     failed_root = file.path(
@@ -3169,6 +3188,7 @@ make_route_result <- function(outcome, status, detail = "", selected = FALSE,
                               integrity_fact = NULL,
                               scale_evidence_bundle = NULL,
                               scale_fact = NULL,
+                              candidate_assessment = NULL,
                               identity_projection_mapping = data.frame(),
                               identity_projection_candidates = data.frame(),
                               identity_equivalent_alternatives = data.frame()) {
@@ -3189,6 +3209,7 @@ make_route_result <- function(outcome, status, detail = "", selected = FALSE,
     integrity_fact = integrity_fact,
     scale_evidence_bundle = scale_evidence_bundle,
     scale_fact = scale_fact,
+    candidate_assessment = candidate_assessment,
     identity_projection_mapping = identity_projection_mapping,
     identity_projection_candidates = identity_projection_candidates,
     identity_equivalent_alternatives = identity_equivalent_alternatives
@@ -6481,38 +6502,52 @@ classify_geo_object_assay_eligibility <- function(x) {
   sample_count <- ncol(payload$expr)
   feature_count <- nrow(payload$expr)
   platform_id <- payload$platform_id %||% "unknown_GPL"
-  unresolved <- function(
-      detail, expression_evidence = character(),
-      unsupported_evidence = character(), microarray_evidence = character(),
-      rnaseq_evidence = character(), technology_conflict = FALSE,
-                         technology_detail = "") {
-    list(
-      platform_id = platform_id,
-      status = "unresolved",
-      expression_evidence = expression_evidence,
-      unsupported_evidence = unsupported_evidence,
-      technology_hint = "unresolved", microarray_evidence = microarray_evidence,
-      rnaseq_evidence = rnaseq_evidence,
-      technology_conflict = isTRUE(technology_conflict),
-      technology_detail = technology_detail,
+  assess_platform <- function(evidence) {
+    defaults <- list(
+      mode = "platform_assay", platform_id = platform_id,
       sample_count = as.integer(sample_count),
       feature_count = as.integer(feature_count),
-      detail = detail
+      source_identity = list(
+        platform_id = platform_id, object_type = payload$object_type,
+        assay_name = payload$assay_name
+      ),
+      precondition_detail = NULL,
+      expression_evidence = character(), unsupported_evidence = character(),
+      microarray_evidence = "", rnaseq_evidence = "",
+      technology_conflict = FALSE,
+      technology_detail =
+        "Platform-specific expression technology remained unresolved.",
+      complete_rna = FALSE, complete_expression = FALSE,
+      expression_conflict = FALSE, complete_genomic = FALSE,
+      complete_unsupported = FALSE, unsupported_conflict = FALSE,
+      qualified_microarray = FALSE, qualified_rnaseq = FALSE
     )
+    route_evidence <- utils::modifyList(defaults, evidence)
+    assessment <- derive_candidate_local_assessment(
+      candidate_identity = platform_id,
+      context_identity = "PR-01:platform-assay", route = "PR-01",
+      parsed_candidate = NULL, mapping_fact = NULL, integrity_fact = NULL,
+      scale_fact = NULL, scale_evidence_bundle = NULL,
+      route_evidence = route_evidence
+    )
+    projection <- assessment$scientific_evidence$legacy_projection
+    attr(projection, "candidate_assessment") <- assessment
+    projection
   }
 
   if (!sample_count || !feature_count) {
-    return(unresolved(
-      "The platform object has no feature-by-sample assay structure."
-    ))
+    return(assess_platform(list(
+      precondition_detail =
+        "The platform object has no feature-by-sample assay structure."
+    )))
   }
   if (!nrow(metadata) || nrow(metadata) != sample_count) {
-    return(unresolved(
-      paste0(
+    return(assess_platform(list(
+      precondition_detail = paste0(
         "Platform-specific sample metadata rows (", nrow(metadata),
         ") do not match assay columns (", sample_count, ")."
       )
-    ))
+    )))
   }
 
   field_names <- colnames(metadata)
@@ -6759,74 +6794,21 @@ classify_geo_object_assay_eligibility <- function(x) {
 
   expression_conflict <- any(genomic_rows) || any(unsupported_rows)
   unsupported_conflict <- any(rna_rows) || any(expression_rows)
-  if (complete_rna && complete_expression && !expression_conflict) {
-    technology_hint <- if (technology_conflict) "unresolved" else
-      if (qualified_microarray) "microarray" else
-        if (qualified_rnaseq) "rnaseq" else "unresolved"
-    technology_detail <- if (technology_conflict) {
-      paste0(
-        "Conflicting platform-specific expression technology evidence: ",
-        "microarray={", microarray_evidence, "}; rnaseq={", rnaseq_evidence, "}.")
-    } else if (identical(technology_hint, "microarray")) {
-      paste0(
-        "Platform-specific expression technology hint=microarray; ",
-        "evidence_classes=", microarray_evidence, ".")
-    } else if (identical(technology_hint, "rnaseq")) {
-      paste0(
-        "Platform-specific expression technology hint=rnaseq; ",
-        "evidence_classes=", rnaseq_evidence, ".")
-    } else {
-      "Platform-specific expression technology remained unresolved."
-    }
-    detail <- paste(c(expression_evidence, technology_detail), collapse = " ")
-    return(list(
-      platform_id = platform_id,
-      status = "eligible_expression",
-      expression_evidence = expression_evidence,
-      unsupported_evidence = unsupported_evidence,
-      technology_hint = technology_hint, microarray_evidence = microarray_evidence,
-      rnaseq_evidence = rnaseq_evidence,
-      technology_conflict = technology_conflict,
-      technology_detail = technology_detail,
-      sample_count = as.integer(sample_count),
-      feature_count = as.integer(feature_count),
-      detail = detail
-    ))
-  }
-  if (complete_genomic && complete_unsupported &&
-      !unsupported_conflict) {
-    detail <- paste(
-      c(
-        unsupported_evidence,
-        "The assay matrix is valid but outside the bulk-expression SOP."
-      ),
-      collapse = " "
-    )
-    return(list(
-      platform_id = platform_id,
-      status = "explicitly_unsupported_nonexpression",
-      expression_evidence = expression_evidence,
-      unsupported_evidence = unsupported_evidence,
-      technology_hint = "unresolved", microarray_evidence = "",
-      rnaseq_evidence = "", technology_conflict = FALSE,
-      technology_detail = "Expression technology is not applicable to this unsupported assay.",
-      sample_count = as.integer(sample_count),
-      feature_count = as.integer(feature_count),
-      detail = detail
-    ))
-  }
-
-  unresolved(
-    paste0(
-      "Platform-specific evidence did not establish one conflict-free ",
-      "expression or explicitly unsupported non-expression identity."
-    ),
+  assess_platform(list(
     expression_evidence = expression_evidence,
     unsupported_evidence = unsupported_evidence,
-    microarray_evidence = microarray_evidence, rnaseq_evidence = rnaseq_evidence,
+    microarray_evidence = microarray_evidence,
+    rnaseq_evidence = rnaseq_evidence,
     technology_conflict = technology_conflict,
-    technology_detail = "Platform-specific expression technology remained unresolved."
-  )
+    complete_rna = complete_rna,
+    complete_expression = complete_expression,
+    expression_conflict = expression_conflict,
+    complete_genomic = complete_genomic,
+    complete_unsupported = complete_unsupported,
+    unsupported_conflict = unsupported_conflict,
+    qualified_microarray = qualified_microarray,
+    qualified_rnaseq = qualified_rnaseq
+  ))
 }
 
 get_geo_series_objects <- function(accession, destination) {
@@ -9136,7 +9118,9 @@ assemble_expression_scale_evidence_bundle <- function(
 validate_supplementary_candidate <- function(
     path, metadata, authoritative_text = "",
     candidate_specific_authoritative = FALSE,
-    candidate_evidence_detail = "", scale_scope_id = NULL) {
+    candidate_evidence_detail = "", scale_scope_id = NULL,
+    expected_gsm = NULL, coverage_gate = "route2_supplementary_matrix",
+    coverage_detail = "") {
   file_name <- basename(path)
   independent_scale_id <- NA_character_
   if (isTRUE(candidate_specific_authoritative)) {
@@ -9275,34 +9259,63 @@ validate_supplementary_candidate <- function(
   }
   matched <- !is.na(mapping$metadata_row)
   n_unique_rows <- length(unique(mapping$metadata_row[matched]))
-  bijection <- mapping_fact$validation
-
-  reasons <- character()
-  if (integrity_fact$dimensions[["n_features"]] < 10L) {
-    reasons <- c(reasons, "fewer than 10 expression features")
+  coverage_required <- is.list(expected_gsm)
+  candidate_coverage <- if (coverage_required) {
+    audit <- audit_mapped_expected_sample_coverage(
+      expected_gsm, mapping_fact$mapping, gate = coverage_gate
+    )
+    audit$detail <- coverage_detail
+    audit
+  } else {
+    NULL
   }
-  if (integrity_fact$dimensions[["n_samples"]] < 2L) {
-    reasons <- c(reasons, "fewer than two sample columns")
+  coverage_reason <- if (
+      coverage_required && !isTRUE(candidate_coverage$valid)
+  ) {
+    paste0(
+      "authoritative Series SOFT coverage failed: expected=",
+      candidate_coverage$summary$n_expected,
+      ", observed=", candidate_coverage$summary$n_observed,
+      ", matched=", candidate_coverage$summary$n_matched,
+      ", missing=", candidate_coverage$summary$n_missing,
+      ", unexpected=", candidate_coverage$summary$n_unexpected,
+      ", duplicate_observed=",
+      candidate_coverage$summary$n_duplicate_observed,
+      ", unparseable_observed=",
+      candidate_coverage$summary$n_unparseable_observed
+    )
+  } else {
+    ""
   }
-  if (!identical(
-    integrity_fact$structural_evidence$finite_count,
-    length(integrity_fact$matrix)
-  )) {
-    reasons <- c(reasons, "non-finite or missing expression values")
+  assessment_route_evidence <- list(
+    mode = "supplementary_minimum",
+    source_identity = integrity_fact$source_identity,
+    coverage_required = coverage_required,
+    coverage_valid = !coverage_required || isTRUE(candidate_coverage$valid),
+    coverage_reason = coverage_reason
+  )
+  candidate_assessment <- derive_candidate_local_assessment(
+    candidate_identity = file_name,
+    context_identity = scale_scope_id %||%
+      paste0("PR-03-candidate:", file_name),
+    route = "PR-03", parsed_candidate = parsed$parsed_candidate,
+    mapping_fact = mapping_fact, integrity_fact = integrity_fact,
+    scale_fact = candidate_scale_fact,
+    scale_evidence_bundle = candidate_scale_evidence_bundle,
+    route_evidence = assessment_route_evidence
+  )
+  assessment_validation <- validate_candidate_local_assessment(
+    candidate_assessment, file_name,
+    scale_scope_id %||% paste0("PR-03-candidate:", file_name),
+    "PR-03", parsed$parsed_candidate, mapping_fact, integrity_fact,
+    candidate_scale_fact, candidate_scale_evidence_bundle,
+    assessment_route_evidence
+  )
+  if (!isTRUE(assessment_validation$valid)) {
+    stop("Supplementary candidate received an invalid local assessment.")
   }
-  if (!isTRUE(bijection$valid)) reasons <- c(reasons, bijection$reasons)
-  if (candidate_scale_fact$confidence == "low") {
-    reasons <- c(reasons, "expression scale has low confidence")
-  }
-  if (candidate_scale_fact$type %in% c(
-      "rnaseq_tpm", "rnaseq_fpkm_rpkm", "rnaseq_cpm"
-    ) &&
-      integrity_fact$numeric_profile$negative_fraction > 0) {
-    reasons <- c(reasons, "negative values conflict with the declared abundance scale")
-  }
-
-  is_valid <- !length(reasons)
-  list(
+  is_valid <- identical(candidate_assessment$outcome, "accepted")
+  result <- list(
     valid = is_valid,
     parsed = if (is_valid) parsed else NULL,
     mapping = mapping,
@@ -9311,6 +9324,7 @@ validate_supplementary_candidate <- function(
     scale = candidate_scale_fact,
     scale_evidence_bundle = candidate_scale_evidence_bundle,
     scale_fact = candidate_scale_fact,
+    candidate_assessment = candidate_assessment,
     validated_scale_id = validated_scale_id,
     identity_projection_mapping = identity_projection_mapping,
     identity_projection_candidates = identity_projection_candidates,
@@ -9319,7 +9333,8 @@ validate_supplementary_candidate <- function(
     report = data.frame(
       file_name = file_name,
       validation_status = if (is_valid) "accepted" else "rejected",
-      reason = if (is_valid) "all automatic-selection checks passed" else paste(unique(reasons), collapse = " | "),
+      reason = if (is_valid) "all automatic-selection checks passed" else
+        paste(candidate_assessment$reasons, collapse = " | "),
       n_features = nrow(expr_candidate),
       n_samples = ncol(expr_candidate),
       matched_samples = sum(matched),
@@ -9344,6 +9359,13 @@ validate_supplementary_candidate <- function(
     scale_authoritative_text = authoritative_text,
     scale_candidate_specific = isTRUE(candidate_specific_authoritative)
   )
+  coverage_applied <- isTRUE(
+    candidate_assessment$scientific_evidence$coverage_applied
+  )
+  if (coverage_applied) {
+    result$coverage_audit <- candidate_coverage
+  }
+  result
 }
 
 # ============================================================================
@@ -9805,7 +9827,6 @@ if (study_class$technology == "microarray") {
       variant = "PR-02", authoritative_roster = eligible_columns,
       final_strict = TRUE
     )
-    ncbi_bijection <- ncbi_mapping_fact$validation
     ncbi_parsed_candidate <- adapt_matrix_integrity_candidate(
       ncbi_payload$expr,
       source_identity = list(
@@ -9855,35 +9876,40 @@ if (study_class$technology == "microarray") {
     if (!isTRUE(ncbi_scale_validation$valid)) {
       stop("PR-02 received an invalid scale fact.")
     }
-    ncbi_reasons <- character()
-    if (ncbi_integrity_fact$dimensions[["n_features"]] < 10L) {
-      ncbi_reasons <- c(ncbi_reasons, "fewer than 10 features")
-    }
-    if (ncbi_integrity_fact$dimensions[["n_samples"]] < 2L) {
-      ncbi_reasons <- c(ncbi_reasons, "fewer than two samples")
-    }
-    if (!identical(
-      ncbi_integrity_fact$structural_evidence$finite_count,
-      length(ncbi_integrity_fact$matrix)
-    )) {
-      ncbi_reasons <- c(ncbi_reasons, "non-finite count values")
-    }
-    if (ncbi_scale_fact$type != "rnaseq_raw_counts" ||
-        ncbi_scale_fact$confidence != "high") {
-      ncbi_reasons <- c(
-        ncbi_reasons, "matrix is not validated high-confidence raw counts"
+    ncbi_candidate_assessment <- derive_candidate_local_assessment(
+      candidate_identity = "ncbi_geo_uniform_counts",
+      context_identity = "PR-02:ncbi_geo_uniform_counts", route = "PR-02",
+      parsed_candidate = ncbi_parsed_candidate,
+      mapping_fact = ncbi_mapping_fact,
+      integrity_fact = ncbi_integrity_fact,
+      scale_fact = ncbi_scale_fact,
+      scale_evidence_bundle = ncbi_scale_evidence_bundle,
+      route_evidence = list(
+        mode = "raw_counts_minimum",
+        source_identity = ncbi_integrity_fact$source_identity
       )
+    )
+    ncbi_assessment_validation <- validate_candidate_local_assessment(
+      ncbi_candidate_assessment, "ncbi_geo_uniform_counts",
+      "PR-02:ncbi_geo_uniform_counts", "PR-02", ncbi_parsed_candidate,
+      ncbi_mapping_fact, ncbi_integrity_fact, ncbi_scale_fact,
+      ncbi_scale_evidence_bundle,
+      list(
+        mode = "raw_counts_minimum",
+        source_identity = ncbi_integrity_fact$source_identity
+      )
+    )
+    if (!isTRUE(ncbi_assessment_validation$valid)) {
+      stop("PR-02 received an invalid candidate-local assessment.")
     }
-    if (!isTRUE(ncbi_bijection$valid)) {
-      ncbi_reasons <- c(ncbi_reasons, ncbi_bijection$reasons)
-    }
-    if (length(ncbi_reasons)) {
+    if (!identical(ncbi_candidate_assessment$outcome, "accepted")) {
       return(make_route_result(
         "blocked", "validation_failed",
-        paste(unique(ncbi_reasons), collapse = " | "),
+        paste(ncbi_candidate_assessment$reasons, collapse = " | "),
         ncbi_object = gate_result$ncbi_object,
         ncbi_payload = ncbi_payload,
-        coverage_audits = gate_result$coverage_audits
+        coverage_audits = gate_result$coverage_audits,
+        candidate_assessment = ncbi_candidate_assessment
       ))
     }
 
@@ -9947,7 +9973,8 @@ if (study_class$technology == "microarray") {
       parsed_candidate = ncbi_parsed_candidate,
       integrity_fact = ncbi_integrity_fact,
       scale_evidence_bundle = ncbi_scale_evidence_bundle,
-      scale_fact = ncbi_scale_fact
+      scale_fact = ncbi_scale_fact,
+      candidate_assessment = ncbi_candidate_assessment
     )
   }
 
@@ -10291,6 +10318,8 @@ if (study_class$technology == "microarray") {
         scale_evidence_bundle =
           selected_units[[1L]]$scale_evidence_bundle,
         scale_fact = selected_units[[1L]]$scale_fact,
+        candidate_assessment =
+          selected_units[[1L]]$candidate_assessment,
         multi_unit_payload = Map(
           function(unit, metadata, result, source_name) {
             c(unit, list(
@@ -10349,7 +10378,14 @@ if (study_class$technology == "microarray") {
             authoritative_text = candidate_evidence$authoritative_text,
             candidate_specific_authoritative =
               candidate_evidence$candidate_specific,
-            candidate_evidence_detail = candidate_evidence$detail
+            candidate_evidence_detail = candidate_evidence$detail,
+            expected_gsm = if (
+              isTRUE(supplementary_requires_eligible_roster)
+            ) expected_gsm else NULL,
+            coverage_detail = paste0(
+              "Candidate=", candidate,
+              "; metadata_roster_source=", supplementary_metadata_source
+            )
           )
           candidate_results[[candidate]]$report$candidate_evidence_status <-
             candidate_evidence$status
@@ -10357,22 +10393,9 @@ if (study_class$technology == "microarray") {
             candidate_evidence$role
           candidate_results[[candidate]]$report$metadata_roster_source <-
             supplementary_metadata_source
-          if (isTRUE(candidate_results[[candidate]]$valid) &&
-              isTRUE(supplementary_requires_eligible_roster)) {
-            candidate_fact <- candidate_results[[candidate]]$mapping_fact
-            if (!isTRUE(validate_validated_gsm_mapping_fact(candidate_fact)$valid)) {
-              stop("Supplementary coverage received a malformed mapping fact.")
-            }
-            candidate_coverage <- audit_mapped_expected_sample_coverage(
-              expected_gsm, candidate_fact$mapping,
-              gate = "route2_supplementary_matrix"
-            )
-            candidate_coverage$detail <- paste0(
-              "Candidate=", candidate,
-              "; metadata_roster_source=", supplementary_metadata_source
-            )
-            candidate_results[[candidate]]$coverage_audit <-
-              candidate_coverage
+          candidate_coverage <-
+            candidate_results[[candidate]]$coverage_audit %||% NULL
+          if (is.list(candidate_coverage)) {
             candidate_results[[candidate]]$report$authoritative_coverage_status <-
               candidate_coverage$summary$status
             candidate_results[[candidate]]$report$authoritative_expected_samples <-
@@ -10381,24 +10404,6 @@ if (study_class$technology == "microarray") {
               candidate_coverage$summary$n_observed
             candidate_results[[candidate]]$report$authoritative_matched_samples <-
               candidate_coverage$summary$n_matched
-            if (!isTRUE(candidate_coverage$valid)) {
-              candidate_results[[candidate]]$valid <- FALSE
-              candidate_results[[candidate]]$parsed <- NULL
-              candidate_results[[candidate]]$report$validation_status <-
-                "rejected"
-              candidate_results[[candidate]]$report$reason <- paste0(
-                "authoritative Series SOFT coverage failed: expected=",
-                candidate_coverage$summary$n_expected,
-                ", observed=", candidate_coverage$summary$n_observed,
-                ", matched=", candidate_coverage$summary$n_matched,
-                ", missing=", candidate_coverage$summary$n_missing,
-                ", unexpected=", candidate_coverage$summary$n_unexpected,
-                ", duplicate_observed=",
-                candidate_coverage$summary$n_duplicate_observed,
-                ", unparseable_observed=",
-                candidate_coverage$summary$n_unparseable_observed
-              )
-            }
           }
         }
       }
@@ -10532,6 +10537,8 @@ if (study_class$technology == "microarray") {
         scale_evidence_bundle =
           candidate_results[[candidate]]$scale_evidence_bundle,
         scale_fact = candidate_results[[candidate]]$scale_fact,
+        candidate_assessment =
+          candidate_results[[candidate]]$candidate_assessment,
         identity_projection_mapping =
           candidate_results[[candidate]]$identity_projection_mapping,
         identity_projection_candidates =
@@ -10664,6 +10671,7 @@ selected_validated_scale_id <-
   route_result$validated_scale_id %||% NA_character_
 selected_parsed_candidate <- route_result$parsed_candidate
 matrix_integrity_fact <- route_result$integrity_fact
+route_candidate_assessment <- route_result$candidate_assessment
 selected_identity_projection_mapping <-
   route_result$identity_projection_mapping %||% data.frame()
 selected_identity_projection_candidates <-
@@ -12671,11 +12679,35 @@ if (isTRUE(gsm_fallback_needed)) {
   )
 }
 
-if (selected_scale_fact$confidence == "low") {
+selected_assessment_evidence <- list(
+  mode = "scale_minimum",
+  source_identity = matrix_integrity_fact$source_identity,
+  gsm_value_description_status = gsm_value_description_status
+)
+selected_candidate_identity <- paste0(
+  selected_source, ":", selected_source_name
+)
+selected_candidate_context <- paste0(
+  "PR-01:selected:", gse_id, ":", selected_source
+)
+selected_candidate_assessment <- derive_candidate_local_assessment(
+  selected_candidate_identity, selected_candidate_context, "PR-01",
+  selected_parsed_candidate, sample_mapping_fact, matrix_integrity_fact,
+  selected_scale_fact, selected_scale_evidence_bundle,
+  selected_assessment_evidence
+)
+selected_assessment_validation <- validate_candidate_local_assessment(
+  selected_candidate_assessment, selected_candidate_identity,
+  selected_candidate_context, "PR-01", selected_parsed_candidate,
+  sample_mapping_fact, matrix_integrity_fact, selected_scale_fact,
+  selected_scale_evidence_bundle, selected_assessment_evidence
+)
+if (!isTRUE(selected_assessment_validation$valid)) {
+  stop("Selected expression matrix received an invalid local assessment.")
+}
+if (!identical(selected_candidate_assessment$outcome, "accepted")) {
   stop(new_scientific_review_condition(
-    "Expression scale could not be classified with adequate confidence: ",
-    selected_scale_fact$type, ". GSM VALUE-description fallback status: ",
-    gsm_value_description_status, ". No final expression files were written."
+    paste(selected_candidate_assessment$reasons, collapse = " | ")
   ))
 }
 failure_context$expression_scale <- selected_scale_fact$type

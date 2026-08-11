@@ -80,9 +80,11 @@ definition_count <- function(symbol) sum(vapply(production_paths, function(path)
 engine_path <- "SOP_GEO_001_v0.8.1.R"
 owner_path <- "R/scientific_matrix_integrity.R"
 scale_owner_path <- "R/scientific_scale_authority.R"
+candidate_owner_path <- "R/scientific_candidate_assessment.R"
 engine_blob <- read_blob(engine_path)
 owner_blob <- read_blob(owner_path)
 scale_owner_blob <- read_blob(scale_owner_path)
+candidate_owner_blob <- read_blob(candidate_owner_path)
 mapping_blob <- read_blob("R/scientific_gsm_mapping.R")
 
 matrix_fixture <- function(values = c(0, 1, 2, 3, 4, 5), rows = 2L) {
@@ -423,7 +425,7 @@ run_case("D-10", "ambiguous candidates", 2L, function() {
 })
 run_case("D-11", "rejected-candidate evidence", 2L, function() {
   expect_true(grepl("validation_status = if (is_valid) \"accepted\" else \"rejected\"", engine_blob, fixed = TRUE), "Candidate evidence changed.")
-  expect_true(grepl("structural_evidence", engine_blob, fixed = TRUE), "Candidate does not consume integrity evidence.")
+  expect_true(grepl("structural_evidence", candidate_owner_blob, fixed = TRUE), "Candidate owner does not consume integrity evidence.")
 })
 run_case("D-12", "unit subsets and disjointness", 2L, function() {
   expect_true(grepl("stage1_subset_sample_mapping", mapping_blob, fixed = TRUE), "Unit mapping view owner changed.")
