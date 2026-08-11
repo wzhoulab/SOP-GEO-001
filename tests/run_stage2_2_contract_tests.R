@@ -58,6 +58,7 @@ engine_path <- "SOP_GEO_001_v0.8.1.R"
 module_paths <- c(
   machine_contract = "R/machine_contract.R",
   terminal_contract = "R/terminal_contract.R",
+  lifecycle_terminal_decision = "R/lifecycle_terminal_decision.R",
   machine_records = "R/machine_records.R",
   machine_records_io = "R/machine_records_io.R"
 )
@@ -169,7 +170,7 @@ run_test("A-04", "excluded constants remain outside immutable owner", function()
 run_test("A-05", "runtime manifest and verified load order are exact", function() {
   manifest <- read.delim("software_tree_manifest.tsv", sep = "\t", quote = "",
                          stringsAsFactors = FALSE, check.names = FALSE)
-  expected <- c("R/canonical_gsm_identity.R", "R/cli_contract.R", "R/machine_contract.R", "R/machine_records.R",
+  expected <- c("R/canonical_gsm_identity.R", "R/cli_contract.R", "R/lifecycle_terminal_decision.R", "R/machine_contract.R", "R/machine_records.R",
                 "R/machine_records_io.R", "R/scientific_aggregate_consistency.R",
                 "R/scientific_candidate_assessment.R",
                 "R/scientific_gsm_mapping.R", "R/scientific_matrix_integrity.R", "R/scientific_population_units.R",
@@ -186,7 +187,8 @@ run_test("A-05", "runtime manifest and verified load order are exact", function(
                   "R/scientific_scale_authority.R",
                   "R/scientific_candidate_assessment.R",
                   "R/scientific_aggregate_consistency.R",
-                  "R/scientific_route_source_resolution.R")
+                  "R/scientific_route_source_resolution.R",
+                  "R/lifecycle_terminal_decision.R")
   positions <- vapply(load_order, function(path) regexpr(path, engine_blob, fixed = TRUE)[[1L]], integer(1))
   stage2_2_expect_true(all(positions > 0L) && identical(order(positions), seq_along(positions)),
                        "Verified module load order changed.")
@@ -448,7 +450,10 @@ run_test("C-07", "machine modules have no scientific-owner dependency", function
 })
 
 run_test("C-08", "module effects remain within the frozen boundary", function() {
-  pure <- paste(vapply(module_paths[c("machine_contract", "terminal_contract", "machine_records")],
+  pure <- paste(vapply(module_paths[c(
+    "machine_contract", "terminal_contract", "lifecycle_terminal_decision",
+    "machine_records"
+  )],
                        read_blob, character(1)), collapse = "\n")
   forbidden_pure <- c("Sys.getenv", "path.expand", "file.exists", "dir.create", "writeLines",
                       "read.delim", "system2", "download.file(", "library(", "require(")

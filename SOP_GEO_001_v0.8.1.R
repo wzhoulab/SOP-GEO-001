@@ -355,7 +355,8 @@ CURRENT_RUNTIME_ARTIFACTS <- c(
   "R/cli_contract.R", "R/scientific_matrix_integrity.R",
   "R/scientific_scale_authority.R", "R/scientific_candidate_assessment.R",
   "R/scientific_aggregate_consistency.R",
-  "R/scientific_route_source_resolution.R"
+  "R/scientific_route_source_resolution.R",
+  "R/lifecycle_terminal_decision.R"
 )
 
 software_sha256_file <- function(path) {
@@ -642,6 +643,30 @@ for (route_source_api_name in c(
   )
 }
 rm(route_source_api_name, route_source_resolution_module_environment)
+
+lifecycle_terminal_module_environment <- new.env(parent = environment())
+sys.source(
+  file.path(
+    SOFTWARE_RUNTIME_ROOT, "R/lifecycle_terminal_decision.R"
+  ),
+  envir = lifecycle_terminal_module_environment
+)
+for (lifecycle_terminal_api_name in c(
+    "derive_lifecycle_terminal_directive",
+    "validate_lifecycle_terminal_directive",
+    "derive_lifecycle_terminal_fact",
+    "validate_lifecycle_terminal_fact")) {
+  assign(
+    lifecycle_terminal_api_name,
+    get(
+      lifecycle_terminal_api_name,
+      envir = lifecycle_terminal_module_environment,
+      inherits = FALSE
+    ),
+    envir = environment()
+  )
+}
+rm(lifecycle_terminal_api_name, lifecycle_terminal_module_environment)
 
 doctor_find_latest_failed_run <- function(
     failed_root = file.path(
@@ -4071,12 +4096,35 @@ stage1_copy_role <- function(source, destination) {
   destination
 }
 
+stage1_validate_terminal_projection <- function(terminal_projection) {
+  if (!is.list(terminal_projection) || !identical(
+    names(terminal_projection),
+    c("terminal_status", "exit_code", "reason_codes", "success_marker")
+  ) || !terminal_projection$terminal_status %in%
+      c("SUCCESS", "STOPPED_FOR_REVIEW", "FAILED") ||
+      !is.integer(terminal_projection$exit_code) ||
+      length(terminal_projection$exit_code) != 1L ||
+      !is.character(terminal_projection$reason_codes) ||
+      !is.logical(terminal_projection$success_marker) ||
+      length(terminal_projection$success_marker) != 1L ||
+      !identical(
+        terminal_projection$success_marker,
+        identical(terminal_projection$terminal_status, "SUCCESS")
+      )) {
+    stop("Stage-1 publisher requires one validated Owner D terminal projection.")
+  }
+  terminal_projection
+}
+
 stage1_publish_single_unit_contract <- function(
     project_root, gse_id, run_id, script_sha256, population_facts,
     unit_bundle, sample_mapping, mapping_fact, organism, taxid, assay_class, route_id, source_id,
     source_display_name, selected_source_paths, scale, feature_identity_type,
-    reference_identity, annotation_level, role_paths,
+    reference_identity, annotation_level, role_paths, terminal_projection,
     reference_snapshot_identity = NA_character_) {
+  terminal_projection <- stage1_validate_terminal_projection(
+    terminal_projection
+  )
   validate_authoritative_population_unit_facts(
     population_facts, unit_bundle
   )
@@ -4229,7 +4277,11 @@ stage1_publish_single_unit_contract <- function(
   stage1_write_tsv(manifest, file.path(project_root, "gsm_manifest.tsv"))
   stage1_write_tsv(source_inventory, file.path(project_root, "source_manifest.tsv"))
 
-  terminal <- list(terminal_status = "SUCCESS", exit_code = 0L, reason_codes = list())
+  terminal <- list(
+    terminal_status = terminal_projection$terminal_status,
+    exit_code = terminal_projection$exit_code,
+    reason_codes = as.list(terminal_projection$reason_codes)
+  )
   gse_manifest <- list(
     gse_id = gse_id, schema_id = STAGE1_SCHEMA_ID,
     authoritative_roster = authoritative_roster,
@@ -4272,7 +4324,11 @@ stage1_publish_multi_unit_contract <- function(
     unit_bundle, units, sample_mapping, mapping_fact,
     organism, taxid, assay_class, route_id, source_id, source_display_name,
     selected_source_paths, scale, feature_identity_type, reference_identity,
-    annotation_level, reference_snapshot_identity = NA_character_) {
+    annotation_level, terminal_projection,
+    reference_snapshot_identity = NA_character_) {
+  terminal_projection <- stage1_validate_terminal_projection(
+    terminal_projection
+  )
   validate_authoritative_population_unit_facts(
     population_facts, unit_bundle
   )
@@ -4484,7 +4540,9 @@ stage1_publish_multi_unit_contract <- function(
       delivered_count = sum(vapply(units, function(x) length(x$gsm_roster), integer(1))),
       union_equals_in_scope = TRUE, units_disjoint = TRUE
     ),
-    terminal_status = "SUCCESS", exit_code = 0L, reason_codes = list(),
+    terminal_status = terminal_projection$terminal_status,
+    exit_code = terminal_projection$exit_code,
+    reason_codes = as.list(terminal_projection$reason_codes),
     source_inventory = "source_manifest.tsv",
     provenance = list(gsm_manifest = "gsm_manifest.tsv", units_directory = "units"),
     reference_snapshot_identity = reference_snapshot_identity,
@@ -4497,7 +4555,9 @@ stage1_publish_multi_unit_contract <- function(
   stage1_write_json(gse_manifest, file.path(project_root, "gse_manifest.json"))
   stage1_write_json(list(
     gse_id = gse_id, schema_id = STAGE1_SCHEMA_ID,
-    terminal_status = "SUCCESS", exit_code = 0L, reason_codes = list(),
+    terminal_status = terminal_projection$terminal_status,
+    exit_code = terminal_projection$exit_code,
+    reason_codes = as.list(terminal_projection$reason_codes),
     completed_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
   ), file.path(project_root, "run_status.json"))
   invisible(list(units = manifest_units, gse_manifest = gse_manifest))
@@ -4876,12 +4936,69 @@ build_configuration_snapshot <- function(
 
 
 
+owner_d_execution_context <- function(failure_context) {
+  if (!is.environment(failure_context)) {
+    stop("Owner D execution context requires the run failure context.")
+  }
+  final_exists <- file.exists(failure_context$final_project_dir)
+  list(
+    accession = failure_context$gse_id,
+    run_id = failure_context$run_id,
+    request_kind = "ANALYSIS_RUN",
+    staging_state = if (dir.exists(failure_context$project_dir)) {
+      "CREATED"
+    } else "NOT_CREATED",
+    preserve_failed_runs = isTRUE(failure_context$preserve_failed_runs),
+    replace_existing_project = isTRUE(failure_context$replace_existing_project),
+    final_project_observation = if (final_exists) "PRESENT" else "ABSENT",
+    public_project_locator = failure_context$final_project_dir,
+    retained_project_locator = failure_context$failed_dir
+  )
+}
+
+owner_d_apply_message_segments <- function(fact, include_signal = FALSE) {
+  for (segment in fact$message_segments) {
+    if (identical(segment$delivery, "SIGNAL_ERROR")) {
+      if (isTRUE(include_signal)) {
+        stop(segment$rendered_lines[[1L]], call. = FALSE)
+      }
+      next
+    }
+    connection <- if (identical(segment$delivery, "WRITE_STDOUT")) {
+      stdout()
+    } else stderr()
+    writeLines(segment$rendered_lines, con = connection, useBytes = TRUE)
+  }
+  invisible(fact$exit_code)
+}
+
+apply_owner_d_qc_projection <- function(qc_summary, owner_d_directive) {
+  if (!is.data.frame(qc_summary) || !is.list(owner_d_directive) ||
+      !is.list(owner_d_directive$terminal_projection)) {
+    stop("QC projection requires one validated Owner D directive.")
+  }
+  projection <- owner_d_directive$terminal_projection$
+    compatibility_projections$qc_summary
+  if (!is.data.frame(projection) || nrow(projection) != nrow(qc_summary) ||
+      !identical(projection$check_id, qc_summary$check_id) ||
+      !identical(projection$category, qc_summary$category) ||
+      !identical(projection$status, qc_summary$status) ||
+      !identical(
+        projection$action_required_code, qc_summary$action_required_code
+      )) {
+    stop("QC compatibility projection differs from accepted raw evidence.")
+  }
+  qc_summary$status <- projection$status
+  qc_summary$action_required_code <- projection$action_required_code
+  qc_summary
+}
+
 finalize_success_project <- function(
     project_dir, final_project_dir, archived_project_dir, accession,
     run_completed_at, inventory_path, matrix_metadata = NULL,
     close_logging_fn, log_message_fn, status_path_fn, write_status_fn,
     replace_existing_project = REPLACE_EXISTING_PROJECT,
-    failure_context = NULL, run_context = NULL) {
+    failure_context = NULL, run_context = NULL, owner_d_session = NULL) {
   log_message_fn("INFO", "Workflow outputs prepared; validating final artifacts.")
   log_message_fn("INFO", "Final publication target: ", final_project_dir)
   log_message_fn(
@@ -4907,6 +5024,21 @@ finalize_success_project <- function(
   )
   write_canonical_tsv(artifact_inventory, inventory_path)
   validate_machine_record_schema(project_dir, accession)
+  if (!is.null(owner_d_session)) {
+    if (!identical(owner_d_session$directive$action,
+                   "VALIDATE_SUCCESS_RECORDS")) {
+      stop("Owner D did not authorize success-record validation.")
+    }
+    owner_d_observe(
+      owner_d_session, "completed", "VALIDATED",
+      records_written_count = as.integer(nrow(artifact_inventory)),
+      location_state = "STAGING", archive_state = "NOT_APPLICABLE",
+      adapter_locator = project_dir
+    )
+    if (!identical(owner_d_session$directive$action, "ARCHIVE_EXISTING")) {
+      stop("Owner D did not authorize existing-project archive mechanics.")
+    }
+  }
 
   archived_existing <- FALSE
   if (file.exists(final_project_dir)) {
@@ -4917,20 +5049,96 @@ finalize_success_project <- function(
       )
     }
     if (!isTRUE(file.rename(final_project_dir, archived_project_dir))) {
+      if (!is.null(owner_d_session)) {
+        owner_d_observe(
+          owner_d_session, "failed", "VALIDATED",
+          records_written_count = as.integer(nrow(artifact_inventory)),
+          location_state = "STAGING", archive_state = "UNCHANGED",
+          error_condition_classes = "simpleError/error/condition",
+          error_message = paste0(
+            "Could not archive the existing finalized project: ",
+            final_project_dir
+          ), adapter_locator = final_project_dir
+        )
+      }
       stop("Could not archive the existing finalized project: ", final_project_dir)
     }
     archived_existing <- TRUE
   }
+  if (!is.null(owner_d_session)) {
+    owner_d_observe(
+      owner_d_session,
+      if (archived_existing) "completed" else "not_available",
+      "VALIDATED", records_written_count = as.integer(nrow(artifact_inventory)),
+      location_state = "STAGING",
+      archive_state = if (archived_existing) "ARCHIVED" else "UNCHANGED",
+      adapter_locator = if (archived_existing) archived_project_dir else
+        final_project_dir
+    )
+    if (!identical(owner_d_session$directive$action, "PUBLISH_ATOMIC")) {
+      stop("Owner D did not authorize atomic publication.")
+    }
+  }
 
   published <- isTRUE(file.rename(project_dir, final_project_dir))
   if (!published) {
+    if (!is.null(owner_d_session)) {
+      owner_d_observe(
+        owner_d_session, "failed", "VALIDATED",
+        records_written_count = as.integer(nrow(artifact_inventory)),
+        location_state = "STAGING",
+        archive_state = if (archived_existing) "ARCHIVED" else "UNCHANGED",
+        error_condition_classes = "simpleError/error/condition",
+        error_message = paste0(
+          "Could not atomically publish the completed staging directory to: ",
+          final_project_dir
+        ), adapter_locator = project_dir
+      )
+    }
     if (archived_existing && !file.exists(final_project_dir)) {
-      try(file.rename(archived_project_dir, final_project_dir), silent = TRUE)
+      restored <- isTRUE(file.rename(archived_project_dir, final_project_dir))
+      if (!is.null(owner_d_session)) {
+        if (!identical(owner_d_session$directive$action, "RESTORE_ARCHIVED")) {
+          stop("Owner D did not authorize archive restoration.")
+        }
+        owner_d_observe(
+          owner_d_session, if (restored) "completed" else "failed",
+          "VALIDATED", records_written_count = as.integer(nrow(artifact_inventory)),
+          location_state = "STAGING",
+          archive_state = if (restored) "RESTORED" else "RESTORE_FAILED",
+          error_condition_classes = if (restored) NA_character_ else
+            "simpleError/error/condition",
+          error_message = if (restored) NA_character_ else paste0(
+            "Could not restore the archived finalized project: ",
+            archived_project_dir
+          ), adapter_locator = if (restored) final_project_dir else
+            archived_project_dir
+        )
+      }
     }
     stop(
       "Could not atomically publish the completed staging directory to: ",
       final_project_dir
     )
+  }
+
+  if (!is.null(owner_d_session)) {
+    owner_d_observe(
+      owner_d_session, "completed", "VALIDATED",
+      records_written_count = as.integer(nrow(artifact_inventory)),
+      location_state = "FINAL_ROOT",
+      archive_state = if (archived_existing) "ARCHIVED" else "UNCHANGED",
+      adapter_locator = final_project_dir
+    )
+    if (!identical(owner_d_session$directive$action, "FINALIZE")) {
+      stop("Owner D did not authorize successful finalization.")
+    }
+    owner_d_fact <- owner_d_finalize(owner_d_session)
+    if (!identical(owner_d_fact$terminal_status, "SUCCESS") ||
+        !identical(owner_d_fact$record_projection_authority, "VALIDATED")) {
+      stop("Owner D successful final fact is invalid.")
+    }
+    if (is.environment(run_context)) run_context$owner_d_fact <- owner_d_fact
   }
 
   if (is.environment(failure_context)) failure_context$run_success <- TRUE
@@ -4961,9 +5169,6 @@ build_failure_readme <- function(
   actual_error <- gsub(
     "[|\t\r\n]+", " ", scalar_text(reason, "actual error")
   )
-  if (is.null(classification)) {
-    classification <- classify_failure_record(actual_error, run_status)
-  }
   if (!is.list(classification) || !all(c(
     "run_status", "failure_stage", "failure_reason_code",
     "action_required_code", "note"
@@ -4987,7 +5192,8 @@ build_failure_readme <- function(
     scalar_text(action_required_code, "action-required code")
   }
   project_dir <- scalar_text(project_dir, "failed project directory")
-  action_required <- action_required_text(action_required_code)
+  action_required <- classification$action_required_text %||%
+    action_required_text(action_required_code)
   candidates <- c(
     "Source-decision report" = file.path(
       "07_reports", paste0(gse_id, "_source_decision.tsv")
@@ -5157,9 +5363,8 @@ write_failure_machine_records <- function(
 
   qc <- build_failure_qc_summary(classification, "FAILED")
   write_canonical_tsv(qc, paths$qc_summary)
-  overall <- derive_overall_qc_status(
-    classification$run_status, qc$status
-  )
+  overall <- classification$overall_qc_status %||%
+    derive_overall_qc_status(classification$run_status, qc$status)
   run_log_relative <- file.path(
     "08_logs", paste0(gse_id, "_run.log")
   )
@@ -5269,7 +5474,6 @@ write_failure_machine_records <- function(
     paths$artifact_inventory
   )
   write_canonical_tsv(inventory, paths$artifact_inventory)
-  validate_machine_record_schema(project_root, gse_id)
   invisible(list(
     run_manifest = manifest, qc_summary = qc,
     configuration_snapshot = configuration,
@@ -5278,7 +5482,8 @@ write_failure_machine_records <- function(
 }
 
 prepare_failed_run <- function(failure_context, close_logging_fn,
-                               file_rename_fn = file.rename) {
+                               file_rename_fn = file.rename,
+                               authorized_action = NULL) {
   if (!is.environment(failure_context)) {
     stop("failure_context must be an environment.")
   }
@@ -5303,8 +5508,16 @@ prepare_failed_run <- function(failure_context, close_logging_fn,
   project_dir <- failure_context$project_dir
   if (!dir.exists(project_dir)) return(invisible(NULL))
 
+  action <- if (is.null(authorized_action)) {
+    if (isTRUE(failure_context$preserve_failed_runs)) {
+      "RETAIN_NONFINAL"
+    } else "DISCARD_NONFINAL"
+  } else as.character(authorized_action)
+  if (!action %in% c("RETAIN_NONFINAL", "DISCARD_NONFINAL")) {
+    stop("Failure preparation received an unauthorized mechanics action.")
+  }
   retained_dir <- NULL
-  if (isTRUE(failure_context$preserve_failed_runs)) {
+  if (identical(action, "RETAIN_NONFINAL")) {
     moved <- isTRUE(file_rename_fn(project_dir, failure_context$failed_dir))
     retained_dir <- if (moved) failure_context$failed_dir else project_dir
     rebase_failure_context(failure_context, retained_dir)
@@ -5551,11 +5764,13 @@ failure_context$run_started_at <- run_started_at
 failure_context$project_dir <- project_dir
 failure_context$final_project_dir <- final_project_dir
 failure_context$failed_dir <- file.path(failed_root, paste0(gse_id, "_", run_id))
-failure_context$preserve_failed_runs <- PRESERVE_FAILED_RUNS
+  failure_context$preserve_failed_runs <- PRESERVE_FAILED_RUNS
+  failure_context$replace_existing_project <- REPLACE_EXISTING_PROJECT
 failure_context$run_context <- run_context
 failure_context$evidence_paths <- evidence_paths
 failure_context$run_success <- FALSE
-failure_context$failure_prepared <- FALSE
+  failure_context$failure_prepared <- FALSE
+  failure_context$owner_d_session <- NULL
 failure_context$failure_log_fn <- function() {
   if (isTRUE(logging_active)) {
     message("[", format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
@@ -5569,10 +5784,13 @@ if (!is.null(run_context)) {
 
 on.exit({
   if (!isTRUE(failure_context$run_success)) {
-    try(
-      prepare_failed_run(failure_context, close_logging),
-      silent = TRUE
+    try(failure_context$failure_log_fn(), silent = TRUE)
+    unlink(
+      c(failure_context$evidence_paths$running,
+        failure_context$evidence_paths$success),
+      force = TRUE
     )
+    close_logging()
   } else {
     close_logging()
   }
@@ -11394,6 +11612,9 @@ write_source_decision_report()
 failure_context$technology <- study_class$technology
 failure_context$selected_source_type <- selected_source
 failure_context$selected_source_name <- selected_source_name
+failure_context$owner_a_fact <- route_candidate_assessment
+failure_context$owner_b_fact <- route_aggregate_consistency
+failure_context$owner_c_fact <- route_source_resolution_fact
 
 if (is.null(expr) || !nrow(expr) || !ncol(expr)) stop("No usable expression matrix was produced.")
 if (is.null(rownames(expr))) rownames(expr) <- paste0("feature_", seq_len(nrow(expr)))
@@ -14674,6 +14895,44 @@ if (length(stage1_multi_unit_payload) > 1L) {
   })
   combined_mapping <- do.call(rbind, combined_mappings)
   rownames(combined_mapping) <- NULL
+  multi_unit_facts <- project_multi_unit_machine_facts(
+    resolved_units, stage1_population_facts$in_scope_roster
+  )
+  multi_unit_qc <- build_success_qc_summary(
+    accession = gse_id,
+    technology = multi_unit_facts$technology,
+    selected_source_type = multi_unit_facts$selected_source_type,
+    expression_scale = multi_unit_facts$expression_scale,
+    sample_count = multi_unit_facts$sample_count,
+    annotation_reference_status = multi_unit_facts$annotation_reference_status,
+    gene_level_status = multi_unit_facts$gene_level_status,
+    feature_row_count = multi_unit_facts$feature_row_count,
+    gene_row_count = multi_unit_facts$gene_row_count
+  )
+  first_unit_id <- resolved_units[[1L]]$unit_id
+  first_unit_root <- file.path("units", first_unit_id)
+  first_unit_manifest <- file.path(first_unit_root, "unit_manifest.json")
+  multi_unit_qc$evidence_path[[2L]] <- first_unit_manifest
+  multi_unit_qc$evidence_path[[4L]] <- first_unit_manifest
+  multi_unit_qc$evidence_path[[5L]] <- "gsm_manifest.tsv"
+  multi_unit_qc$evidence_path[[6L]] <- file.path(
+    first_unit_root, "feature_annotation.tsv"
+  )
+  first_gene_path <- file.path(first_unit_root, "gene_level_matrix.tsv")
+  multi_unit_qc$evidence_path[[7L]] <- if (identical(
+    resolved_units[[1L]]$gene_level_status, "GENERATED"
+  )) first_gene_path else file.path(first_unit_root, "feature_annotation.tsv")
+  owner_d_session <- start_owner_d_success_session(
+    failure_context, multi_unit_qc,
+    owner_a = route_candidate_assessment,
+    owner_b = route_aggregate_consistency,
+    owner_c = route_source_resolution_fact
+  )
+  owner_d_projection <- owner_d_session$directive$terminal_projection
+  owner_d_stage1_projection <-
+    owner_d_projection$compatibility_projections$stage1_terminal
+  owner_d_manifest_projection <-
+    owner_d_projection$compatibility_projections$run_manifest_terminal
   stage1_contract_result <- stage1_publish_multi_unit_contract(
     project_root = project_dir, gse_id = gse_id, run_id = run_id,
     script_sha256 = script_identity$sha256,
@@ -14703,6 +14962,7 @@ if (length(stage1_multi_unit_payload) > 1L) {
     feature_identity_type = "unit_specific",
     reference_identity = "unit_specific",
     annotation_level = "unit_specific",
+    terminal_projection = owner_d_stage1_projection,
     reference_snapshot_identity = if (
       identical(annotation_snapshot_status, "available")
     ) annotation_reference_sha256 else NA_character_
@@ -14714,41 +14974,7 @@ if (length(stage1_multi_unit_payload) > 1L) {
     "Gene-level output was generated only for units with fixed-reference-compatible gene features; no additional normalization or batch correction was performed."
   ), file.path(project_dir, "README.md"))
 
-  multi_unit_facts <- project_multi_unit_machine_facts(
-    resolved_units, stage1_population_facts$in_scope_roster
-  )
   run_completed_at <- Sys.time()
-  multi_unit_qc <- build_success_qc_summary(
-    accession = gse_id,
-    technology = multi_unit_facts$technology,
-    selected_source_type = multi_unit_facts$selected_source_type,
-    expression_scale = multi_unit_facts$expression_scale,
-    sample_count = multi_unit_facts$sample_count,
-    annotation_reference_status = multi_unit_facts$annotation_reference_status,
-    gene_level_status = multi_unit_facts$gene_level_status,
-    feature_row_count = multi_unit_facts$feature_row_count,
-    gene_row_count = multi_unit_facts$gene_row_count
-  )
-  first_unit_id <- resolved_units[[1L]]$unit_id
-  first_unit_root <- file.path("units", first_unit_id)
-  first_unit_manifest <- file.path(first_unit_root, "unit_manifest.json")
-  multi_unit_qc$evidence_path[[2L]] <- first_unit_manifest
-  multi_unit_qc$evidence_path[[4L]] <- first_unit_manifest
-  multi_unit_qc$evidence_path[[5L]] <- "gsm_manifest.tsv"
-  multi_unit_qc$evidence_path[[6L]] <- file.path(
-    first_unit_root, "feature_annotation.tsv"
-  )
-  first_gene_path <- file.path(first_unit_root, "gene_level_matrix.tsv")
-  multi_unit_qc$evidence_path[[7L]] <- if (file.exists(file.path(
-    project_dir, first_gene_path
-  ))) {
-    first_gene_path
-  } else {
-    file.path(first_unit_root, "feature_annotation.tsv")
-  }
-  overall_qc_status <- derive_overall_qc_status(
-    "SUCCESS", multi_unit_qc$status
-  )
   configuration_snapshot <- build_configuration_snapshot(
     accession = gse_id,
     annotation_reference_filename = annotation_reference_filename,
@@ -14757,13 +14983,16 @@ if (length(stage1_multi_unit_payload) > 1L) {
   write_canonical_tsv(
     configuration_snapshot, evidence_paths$configuration_snapshot
   )
+  multi_unit_qc <- apply_owner_d_qc_projection(
+    multi_unit_qc, owner_d_session$directive
+  )
   write_canonical_tsv(multi_unit_qc, evidence_paths$qc_summary)
   multi_unit_manifest <- build_run_manifest_record(
     accession = gse_id,
     run_id = run_id,
-    run_status = "SUCCESS",
-    overall_qc_status = overall_qc_status,
-    action_required_code = "NONE",
+    run_status = owner_d_manifest_projection$run_status,
+    overall_qc_status = owner_d_manifest_projection$overall_qc_status,
+    action_required_code = owner_d_manifest_projection$action_required_code,
     pipeline_name = PIPELINE_NAME,
     pipeline_version = PIPELINE_VERSION,
     script_filename = script_identity$filename,
@@ -14801,6 +15030,11 @@ if (length(stage1_multi_unit_payload) > 1L) {
     evidence_paths$final_session_info,
     useBytes = TRUE
   )
+  owner_d_observe(
+    owner_d_session, "completed", "MATERIALIZED",
+    records_written_count = 4L, location_state = "STAGING",
+    archive_state = "NOT_APPLICABLE", adapter_locator = project_dir
+  )
   finalized <- finalize_success_project(
     project_dir = project_dir,
     final_project_dir = final_project_dir,
@@ -14814,7 +15048,7 @@ if (length(stage1_multi_unit_payload) > 1L) {
     status_path_fn = status_path,
     write_status_fn = write_status,
     failure_context = failure_context,
-    run_context = run_context
+    run_context = run_context, owner_d_session = owner_d_session
   )
   return(invisible(finalized))
 }
@@ -15427,6 +15661,31 @@ stage1_reference_snapshot_identity <- if (identical(
 } else {
   NA_character_
 }
+qc_summary <- build_success_qc_summary(
+  accession = gse_id,
+  technology = study_class$technology,
+  selected_source_type = selected_source,
+  expression_scale = selected_scale_fact$type,
+  sample_count = sample_count,
+  annotation_reference_status = annotation_machine_status,
+  gene_level_status = gene_machine_status,
+  feature_row_count = feature_row_count,
+  gene_row_count = gene_row_count,
+  source_fallback = source_fallback_from_incomplete_ncbi,
+  annotation_excluded_count = gene_level_features_excluded,
+  duplicate_group_count = gene_level_duplicate_groups
+)
+owner_d_session <- start_owner_d_success_session(
+  failure_context, qc_summary,
+  owner_a = route_candidate_assessment,
+  owner_b = route_aggregate_consistency,
+  owner_c = route_source_resolution_fact
+)
+owner_d_projection <- owner_d_session$directive$terminal_projection
+owner_d_stage1_projection <-
+  owner_d_projection$compatibility_projections$stage1_terminal
+owner_d_manifest_projection <-
+  owner_d_projection$compatibility_projections$run_manifest_terminal
 if (!isTRUE(stage1_multi_unit)) {
   stage1_contract_result <- stage1_publish_single_unit_contract(
     project_root = project_dir, gse_id = gse_id, run_id = run_id,
@@ -15444,6 +15703,7 @@ if (!isTRUE(stage1_multi_unit)) {
     reference_identity = stage1_reference_identity,
     annotation_level = if (isTRUE(gene_level_generated)) "gene_level" else "feature_level",
     role_paths = stage1_role_paths,
+    terminal_projection = owner_d_stage1_projection,
     reference_snapshot_identity = stage1_reference_snapshot_identity
   )
 } else {
@@ -15502,6 +15762,7 @@ if (!isTRUE(stage1_multi_unit)) {
     feature_identity_type = feature_type,
     reference_identity = stage1_reference_identity,
     annotation_level = if (isTRUE(gene_level_generated)) "gene_level" else "feature_level",
+    terminal_projection = owner_d_stage1_projection,
     reference_snapshot_identity = stage1_reference_snapshot_identity
   )
 }
@@ -15509,31 +15770,6 @@ if (!isTRUE(stage1_multi_unit)) {
 # Final canonical machine records and software versions
 run_completed_at <- Sys.time()
 # Canonical schema-v1 records are constructed below from the final run state.
-qc_summary <- build_success_qc_summary(
-  accession = gse_id,
-  technology = study_class$technology,
-  selected_source_type = selected_source,
-  expression_scale = selected_scale_fact$type,
-  sample_count = sample_count,
-  annotation_reference_status = annotation_machine_status,
-  gene_level_status = gene_machine_status,
-  feature_row_count = feature_row_count,
-  gene_row_count = gene_row_count,
-  source_fallback = source_fallback_from_incomplete_ncbi,
-  annotation_excluded_count = gene_level_features_excluded,
-  duplicate_group_count = gene_level_duplicate_groups
-)
-qc_actions <- unique(qc_summary$action_required_code)
-action_required_code <- if (
-  "MANUAL_SCIENTIFIC_REVIEW" %in% qc_actions
-) {
-  "MANUAL_SCIENTIFIC_REVIEW"
-} else if ("REVIEW_NOTES" %in% qc_actions) {
-  "REVIEW_NOTES"
-} else {
-  "NONE"
-}
-overall_qc_status <- derive_overall_qc_status("SUCCESS", qc_summary$status)
 configuration_snapshot <- build_configuration_snapshot(
   accession = gse_id,
   annotation_reference_filename = annotation_reference_filename,
@@ -15542,13 +15778,16 @@ configuration_snapshot <- build_configuration_snapshot(
 write_canonical_tsv(
   configuration_snapshot, evidence_paths$configuration_snapshot
 )
+qc_summary <- apply_owner_d_qc_projection(
+  qc_summary, owner_d_session$directive
+)
 write_canonical_tsv(qc_summary, evidence_paths$qc_summary)
 run_manifest <- build_run_manifest_record(
   accession = gse_id,
   run_id = run_id,
-  run_status = "SUCCESS",
-  overall_qc_status = overall_qc_status,
-  action_required_code = action_required_code,
+  run_status = owner_d_manifest_projection$run_status,
+  overall_qc_status = owner_d_manifest_projection$overall_qc_status,
+  action_required_code = owner_d_manifest_projection$action_required_code,
   pipeline_name = PIPELINE_NAME,
   pipeline_version = PIPELINE_VERSION,
   script_filename = script_identity$filename,
@@ -15582,6 +15821,11 @@ write_canonical_tsv(run_manifest, evidence_paths$run_manifest)
 writeLines(
   utils::capture.output(utils::sessionInfo()), evidence_paths$final_session_info,
   useBytes = TRUE
+)
+owner_d_observe(
+  owner_d_session, "completed", "MATERIALIZED",
+  records_written_count = 4L, location_state = "STAGING",
+  archive_state = "NOT_APPLICABLE", adapter_locator = project_dir
 )
 
 # The inventory is the final staged file. It replaces the v0.6.2 MD5/mtime
@@ -15644,7 +15888,7 @@ finalize_success_project(
   status_path_fn = status_path,
   write_status_fn = write_status,
   failure_context = failure_context,
-  run_context = run_context
+  run_context = run_context, owner_d_session = owner_d_session
 )
 }
 
@@ -15711,120 +15955,277 @@ finalize_success_project(
 # This block reports and preserves failures. It does not retry the workflow,
 # bypass scientific stop conditions or convert a failed run into SUCCESS.
 ###############################################################################
-execute_pipeline <- function(gse_id) {
+owner_d_record_count <- function(failure_context) {
+  paths <- unlist(failure_context$evidence_paths[c(
+    "run_manifest", "qc_summary", "configuration_snapshot",
+    "artifact_inventory", "final_session_info"
+  )], use.names = FALSE)
+  as.integer(sum(file.exists(paths)))
+}
+
+owner_d_observe_pending_failure <- function(session, error, failure_context) {
+  action <- session$directive$action
+  if (action %in% c("RETAIN_NONFINAL", "DISCARD_NONFINAL", "FINALIZE")) {
+    return(invisible(session))
+  }
+  count <- owner_d_record_count(failure_context)
+  detail <- gsub("[\t\r\n]+", " ", conditionMessage(error))
+  classes <- paste(class(error), collapse = "/")
+  if (identical(action, "MATERIALIZE_SUCCESS_RECORDS")) {
+    owner_d_observe(
+      session, "failed", if (count) "PARTIAL" else "NONE", count,
+      "STAGING", "NOT_APPLICABLE", classes, detail,
+      failure_context$project_dir
+    )
+  } else if (identical(action, "VALIDATE_SUCCESS_RECORDS")) {
+    owner_d_observe(
+      session, "failed", "MATERIALIZED", max(1L, count),
+      "STAGING", "NOT_APPLICABLE", classes, detail,
+      failure_context$project_dir
+    )
+  }
+  invisible(session)
+}
+
+owner_d_failure_classification_projection <- function(projection) {
+  list(
+    run_status = projection$terminal_status,
+    overall_qc_status = projection$overall_qc_status,
+    failure_stage = projection$failure_stage,
+    failure_reason_code = tail(
+      projection$normalized_public_reason_codes, 1L
+    ),
+    action_required_code = projection$action_required_code,
+    action_required_text = projection$action_required_text,
+    note = switch(
+      projection$failure_stage,
+      SCIENTIFIC_REVIEW = paste0(
+        "The run stopped at an existing scientific-review boundary. ",
+        "Review the detailed reports and run log."
+      ),
+      EXTERNAL_ACCESS = paste0(
+        "The run failed because required external access was unavailable. ",
+        "Review the run log and rerun after access recovers."
+      ),
+      ENVIRONMENT_SETUP = paste0(
+        "The run failed during environment setup. Review package and session ",
+        "records, correct the environment and rerun."
+      ),
+      OUTPUT_VALIDATION = paste0(
+        "The run failed final required-output validation. Review the retained ",
+        "records and contact the SOP maintainer."
+      ),
+      paste0(
+        "The run failed during pipeline execution. Review the run log and ",
+        "contact the SOP maintainer."
+      )
+    )
+  )
+}
+
+owner_d_complete_failure_protocol <- function(run_context, error) {
+  failure_context <- run_context$failure_context
+  if (!is.environment(failure_context)) return(NULL)
+  session <- failure_context$owner_d_session
+  if (is.null(session)) {
+    context <- owner_d_execution_context(failure_context)
+    session <- new_owner_d_session(
+      paste0(context$accession, ":", context$run_id), context,
+      owner_d_scientific_bindings(
+        failure_context_value(failure_context, "owner_a_fact", NULL),
+        failure_context_value(failure_context, "owner_b_fact", NULL),
+        failure_context_value(failure_context, "owner_c_fact", NULL)
+      ),
+      owner_d_reason_evidence_from_condition(
+        error, paste0(context$accession, ":", context$run_id)
+      ),
+      owner_d_operational_evidence(error)
+    )
+    failure_context$owner_d_session <- session
+  } else {
+    owner_d_observe_pending_failure(session, error, failure_context)
+  }
+  action <- session$directive$action
+  if (!action %in% c("RETAIN_NONFINAL", "DISCARD_NONFINAL")) {
+    stop("Owner D did not authorize failure disposition mechanics.")
+  }
+  source_dir <- failure_context$project_dir
+  retained <- prepare_failed_run(
+    failure_context, close_logging_fn = function() invisible(NULL),
+    authorized_action = action
+  )
+  if (identical(action, "RETAIN_NONFINAL")) {
+    outcome <- if (is.null(retained)) {
+      "not_available"
+    } else if (identical(
+      normalizePath(retained, winslash = "/", mustWork = FALSE),
+      normalizePath(failure_context$failed_dir, winslash = "/", mustWork = FALSE)
+    )) "completed" else "fallback_retained_in_place"
+    location <- switch(
+      outcome, completed = "FAILED_ROOT",
+      fallback_retained_in_place = "STAGING", not_available = "ABSENT"
+    )
+    error_class <- if (identical(outcome, "fallback_retained_in_place")) {
+      "file_rename_returned_false"
+    } else NA_character_
+    error_message <- if (identical(outcome, "fallback_retained_in_place")) {
+      "Failed-run rename returned false; staging was retained in place."
+    } else NA_character_
+  } else {
+    retained <- NULL
+    outcome <- if (dir.exists(source_dir)) "failed" else "completed"
+    location <- if (identical(outcome, "completed")) "ABSENT" else "STAGING"
+    error_class <- if (identical(outcome, "failed")) {
+      "discard_returned_without_removal"
+    } else NA_character_
+    error_message <- if (identical(outcome, "failed")) {
+      "Failed-run discard did not remove the staging directory."
+    } else NA_character_
+  }
+  prior_record <- if (nrow(session$action_observations)) {
+    tail(session$action_observations$record_set_state, 1L)
+  } else "NONE"
+  prior_count <- if (nrow(session$action_observations)) {
+    tail(session$action_observations$records_written_count, 1L)
+  } else 0L
+  if (is.na(prior_count)) prior_count <- 0L
+  prior_archive <- if (nrow(session$action_observations)) {
+    tail(session$action_observations$archive_state, 1L)
+  } else "NOT_APPLICABLE"
+  no_records <- identical(outcome, "not_available") ||
+    identical(action, "DISCARD_NONFINAL") && identical(outcome, "completed")
+  owner_d_observe(
+    session, outcome, if (no_records) "NONE" else prior_record,
+    if (no_records) 0L else prior_count, location, prior_archive,
+    error_class, error_message,
+    if (is.null(retained)) NA_character_ else retained
+  )
+  if (identical(session$directive$action,
+                "MATERIALIZE_NON_SUCCESS_RECORDS")) {
+    classification <- owner_d_failure_classification_projection(
+      session$directive$terminal_projection
+    )
+    actual_error <- gsub("[\t\r\n]+", " ", conditionMessage(error))
+    before_count <- owner_d_record_count(failure_context)
+    write_error <- tryCatch({
+      write_failure_machine_records(
+        failure_context, retained, classification, actual_error,
+        original_condition = error
+      )
+      NULL
+    }, error = identity)
+    after_count <- owner_d_record_count(failure_context)
+    if (inherits(write_error, "error")) {
+      owner_d_observe(
+        session, "failed", if (after_count) "PARTIAL" else "NONE",
+        after_count, location, prior_archive,
+        paste(class(write_error), collapse = "/"),
+        gsub("[\t\r\n]+", " ", conditionMessage(write_error)), retained
+      )
+    } else {
+      owner_d_observe(
+        session, "completed", "MATERIALIZED",
+        max(1L, after_count - before_count), location, prior_archive,
+        adapter_locator = retained
+      )
+      validation_error <- tryCatch({
+        validate_machine_record_schema(retained, failure_context$gse_id)
+        NULL
+      }, error = identity)
+      if (inherits(validation_error, "error")) {
+        owner_d_observe(
+          session, "failed", "MATERIALIZED", max(1L, after_count),
+          location, prior_archive,
+          paste(class(validation_error), collapse = "/"),
+          gsub("[\t\r\n]+", " ", conditionMessage(validation_error)),
+          retained
+        )
+      } else {
+        owner_d_observe(
+          session, "completed", "VALIDATED", max(1L, after_count),
+          location, prior_archive, adapter_locator = retained
+        )
+      }
+    }
+  }
+  if (!identical(session$directive$action, "FINALIZE")) {
+    stop("Owner D failure protocol did not reach FINALIZE.")
+  }
+  fact <- owner_d_finalize(session)
+  run_context$owner_d_fact <- fact
+  fact
+}
+
+execute_pipeline <- function(gse_id, include_owner_d_fact = FALSE) {
   run_context <- new.env(parent = emptyenv())
   tryCatch(
     {
       project_dir <- main(gse_id, run_context = run_context)
-      list(run_status = "SUCCESS", project_dir = project_dir)
+      if (exists("owner_d_fact", envir = run_context, inherits = FALSE) &&
+          (!is.list(run_context$owner_d_fact) ||
+           !identical(run_context$owner_d_fact$terminal_status, "SUCCESS"))) {
+        stop("Successful execution did not produce a validated Owner D fact.")
+      }
+      result <- list(run_status = "SUCCESS", project_dir = project_dir)
+      if (isTRUE(include_owner_d_fact) &&
+          exists("owner_d_fact", envir = run_context, inherits = FALSE)) {
+        attr(result, "owner_d_fact") <- run_context$owner_d_fact
+      }
+      result
     },
     error = function(e) {
       error_text <- gsub("[\t\r\n]+", " ", conditionMessage(e))
       error_diagnostic <- condition_diagnostic_fields(e)
-      failed_dir <- run_context$failed_dir
-      failed_run_retained <- FALSE
-      finalization_error <- NULL
-      classification <- NULL
-      if (!is.null(failed_dir) && dir.exists(failed_dir)) {
-        retained_context <- run_context$failure_context
-        if (is.environment(retained_context)) {
-          retained_context$run_completed_at <- Sys.time()
-          retained_context$actual_error <- error_text
-          run_log_path <- file.path(
-            failed_dir, "08_logs", paste0(retained_context$gse_id, "_run.log")
-          )
-          if (file.exists(run_log_path)) {
-            cat(
-              sprintf(
-                paste0(
-                  "[%s] [ERROR] Actual error: %s\n",
-                  "[%s] [ERROR] Original condition: class=%s; ",
-                  "call=%s; message=%s\n"
-                ),
-                format(Sys.time(), "%Y-%m-%d %H:%M:%S"), error_text,
-                format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-                gsub("[\t\r\n]+", " ", error_diagnostic$condition_class),
-                gsub("[\t\r\n]+", " ", error_diagnostic$condition_call),
-                gsub("[\t\r\n]+", " ", error_diagnostic$condition_message)
-              ),
-              file = run_log_path,
-              append = TRUE
-            )
-          }
-          classification_result <- classify_failure_record_safely(
-            error_text, requested_status = NULL, error = e
-          )
-          classification <- classification_result$classification
-          if (inherits(classification_result$classifier_error, "condition")) {
-            classifier_text <- gsub(
-              "[\t\r\n]+", " ",
-              conditionMessage(classification_result$classifier_error)
-            )
-            if (file.exists(run_log_path)) {
-              cat(
-                sprintf(
-                  "[%s] [ERROR] Failure classifier diagnostic: %s\n",
-                  format(Sys.time(), "%Y-%m-%d %H:%M:%S"), classifier_text
-                ),
-                file = run_log_path, append = TRUE
-              )
-            }
-          }
-          finalization_error <- tryCatch(
-            {
-              write_failure_machine_records(
-                retained_context, failed_dir, classification, error_text,
-                original_condition = e
-              )
-              NULL
-            },
-            error = identity
-          )
-          if (inherits(finalization_error, "error")) {
-            secondary <- gsub(
-              "[\t\r\n]+", " ", conditionMessage(finalization_error)
-            )
-            cat(
-              paste0("record_finalization_error: ", secondary, "\\n"),
-              file = file.path(failed_dir, "FAILED"),
-              append = TRUE
-            )
-            message(
-              "[FATAL] Failure records could not be finalized completely: ",
-              secondary
-            )
-          }
-        }
-        if (is.null(finalization_error) && identical(
-          classification$run_status, "STOPPED_FOR_REVIEW"
-        )) {
-          return(list(
-            run_status = "STOPPED_FOR_REVIEW", project_dir = failed_dir
-          ))
-        }
-        message("[FATAL] Failed run retained at: ", failed_dir)
-        failed_run_retained <- TRUE
-      }
-      message("[FATAL] ", error_text)
-      if (failed_run_retained) {
-        message(
-          "Next step: run the same SOP-GEO-001 executable with --doctor."
-        )
+      retained_context <- run_context$failure_context
+      if (!is.environment(retained_context)) {
+        message("[FATAL] ", error_text)
         stop(
           paste0(
-            "SOP-GEO-001 failed. Review the FAILED record, canonical run ",
-            "manifest, QC summary and run log if present."
-          ),
-          call. = FALSE
+            "SOP-GEO-001 stopped before a failed run could be retained; ",
+            "review the fatal message above."
+          ), call. = FALSE
         )
       }
-      stop(
-        paste0(
-          "SOP-GEO-001 stopped before a failed run could be retained; ",
-          "review the fatal message above."
-        ),
-        call. = FALSE
+      retained_context$run_completed_at <- Sys.time()
+      retained_context$actual_error <- error_text
+      run_log_path <- file.path(
+        retained_context$project_dir, "08_logs",
+        paste0(retained_context$gse_id, "_run.log")
       )
+      if (file.exists(run_log_path)) {
+        cat(
+          sprintf(
+            paste0(
+              "[%s] [ERROR] Actual error: %s\n",
+              "[%s] [ERROR] Original condition: class=%s; ",
+              "call=%s; message=%s\n"
+            ),
+            format(Sys.time(), "%Y-%m-%d %H:%M:%S"), error_text,
+            format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
+            gsub("[\t\r\n]+", " ", error_diagnostic$condition_class),
+            gsub("[\t\r\n]+", " ", error_diagnostic$condition_call),
+            gsub("[\t\r\n]+", " ", error_diagnostic$condition_message)
+          ), file = run_log_path, append = TRUE
+        )
+      }
+      fact <- owner_d_complete_failure_protocol(run_context, e)
+      if (identical(fact$terminal_status, "STOPPED_FOR_REVIEW") &&
+          identical(fact$record_projection_authority, "VALIDATED")) {
+        retained_rows <- retained_context$owner_d_session$action_observations
+        retained_rows <- retained_rows[
+          retained_rows$action == "RETAIN_NONFINAL" &
+            retained_rows$outcome %in% c(
+              "completed", "fallback_retained_in_place"
+            ), , drop = FALSE
+        ]
+        retained <- tail(retained_rows$adapter_locator, 1L)
+        result <- list(
+          run_status = "STOPPED_FOR_REVIEW", project_dir = retained
+        )
+        if (isTRUE(include_owner_d_fact)) attr(result, "owner_d_fact") <- fact
+        return(result)
+      }
+      owner_d_apply_message_segments(fact, include_signal = TRUE)
     }
   )
 }
@@ -15867,7 +16268,10 @@ cli_entry <- function(args, runner = execute_pipeline) {
 
   # Deliberately do not catch runner errors. Workflow failures must retain the
   # original outer failure handling and propagate as Rscript exit status 1.
-  result <- runner(parsed$gse_id)
+  result <- if (identical(runner, execute_pipeline)) {
+    runner(parsed$gse_id, include_owner_d_fact = TRUE)
+  } else runner(parsed$gse_id)
+  owner_d_fact <- attr(result, "owner_d_fact", exact = TRUE)
   result_names <- names(result)
   if (!is.list(result) || length(result) != 2L ||
       is.null(result_names) || length(result_names) != 2L ||
@@ -15902,11 +16306,19 @@ cli_entry <- function(args, runner = execute_pipeline) {
     )
   }
   if (identical(run_status, "SUCCESS")) {
+    if (is.list(owner_d_fact)) {
+      owner_d_apply_message_segments(owner_d_fact)
+      return(invisible(owner_d_fact$exit_code))
+    }
     writeLines(c(
       "[SUCCESS] SOP-GEO-001 completed successfully.",
       paste0("Final project: ", project_dir)
     ), con = stdout())
     return(invisible(0L))
+  }
+  if (is.list(owner_d_fact)) {
+    owner_d_apply_message_segments(owner_d_fact)
+    return(invisible(owner_d_fact$exit_code))
   }
   writeLines(c(
     "[REVIEW REQUIRED] SOP-GEO-001 stopped safely for manual scientific review.",

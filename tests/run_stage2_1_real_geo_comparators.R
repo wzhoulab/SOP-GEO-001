@@ -42,6 +42,7 @@ entry_path <- "04_scripts/SOP_GEO_001_v0.8.1.R"
 runtime_additions <- c(
   "04_scripts/R/canonical_gsm_identity.R",
   "04_scripts/R/cli_contract.R",
+  "04_scripts/R/lifecycle_terminal_decision.R",
   "04_scripts/R/machine_contract.R",
   "04_scripts/R/machine_records.R",
   "04_scripts/R/machine_records_io.R",
@@ -246,6 +247,7 @@ verify_composite_identity <- function(project_root) {
                    c(
                      "R/canonical_gsm_identity.R",
                      "R/cli_contract.R",
+                     "R/lifecycle_terminal_decision.R",
                      "R/machine_contract.R",
                      "R/machine_records.R",
                      "R/machine_records_io.R",

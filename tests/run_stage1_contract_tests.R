@@ -252,7 +252,11 @@ run_test("S1-SYN-11", "multi-unit schema and stable keys", function() {
     scale = list(scale_id = "raw_counts", scale_label = "Raw counts",
                  source_declared_wording = "raw counts", transform_state = "none"),
     feature_identity_type = "ensembl_gene_id", reference_identity = "GRCh38",
-    annotation_level = "gene_level"
+    annotation_level = "gene_level",
+    terminal_projection = list(
+      terminal_status = "SUCCESS", exit_code = 0L,
+      reason_codes = character(), success_marker = TRUE
+    )
   )
   expect_identical(
     population_facts, population_snapshot,

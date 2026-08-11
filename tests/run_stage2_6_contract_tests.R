@@ -508,7 +508,9 @@ register_case("O-02", "serialization exact", 3L, function() {
   ), "Scale serialization no longer consumes final type.")
 })
 register_case("O-03", "terminal translation outside owner", 2L, function() {
-  expect_identical(sha256("R/terminal_contract.R"), "6b462f635426e8ceb650d3106f25319316eb8bd014d624a30a027c992ef81ce7", "Terminal owner changed.")
+  expect_true(grepl(
+    "derive_lifecycle_terminal_fact", engine_blob, fixed = TRUE
+  ), "Owner D terminal translation is not wired outside the scale owner.")
   expect_false(grepl("stage1_stop_review|terminal_contract|public_status|exit_code|action_code", owner_blob, ignore.case = TRUE), "Owner contains terminal translation.")
 })
 register_case("O-04", "visualization copy outside owner", 2L, function() {
@@ -545,7 +547,7 @@ register_case("Q-01", "all inherited direct denominators", 2L, function() {
 register_case("Q-02", "current-runtime log identities", 2L, function() {
   manifest <- stage2_6_read_fixture("software_tree_manifest.tsv")
   expect_identical(sum(manifest$role == "R_ENTRYPOINT"), 1L, "Entrypoint denominator changed.")
-  expect_identical(sum(manifest$role == "R_MODULE"), 13L, "Post-Stage 2.9 runtime module denominator changed.")
+  expect_identical(sum(manifest$role == "R_MODULE"), 14L, "Post-Stage 2.10 runtime module denominator changed.")
 })
 
 # R — real GEO: 4 cases / 8 assertions.

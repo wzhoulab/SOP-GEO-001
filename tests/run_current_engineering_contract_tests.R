@@ -18,9 +18,9 @@ source("tests/lib/stage2_5_contract_helpers.R", local = TRUE)
 CANDIDATE_NAME <- "SOP_GEO_001_v0.8.1.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.8.1"
-EXPECTED_LINE_COUNT <- 15931L
+EXPECTED_LINE_COUNT <- 16343L
 EXPECTED_SHA256 <-
-  "39c4a8942e92255727f1a1789326f16f5d017f8105988cb6ad314aadbfdf699e"
+  "259f34cfd60f5bc41eea02c81f6498cb3855a6b6929f0bb234ffa0c67e2cf2ff"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -3223,7 +3223,7 @@ run_test("accepted NCBI count and annotation source files remain nonempty in sou
 })
 
 run_test(
-  "failure retention is registered before current-script capture",
+  "failure unwind is registered before capture and retention is Owner-D-authorized",
   function() {
     candidate_lines <- trimws(readLines(CANDIDATE, warn = FALSE))
     context_line <- which(
@@ -3233,9 +3233,15 @@ run_test(
       candidate_lines ==
         "script_identity <- capture_current_script(project_dir)"
     )
-    handler_line <- grep(
-      "prepare_failed_run(failure_context, close_logging)",
+    handler_line <- which(
+      candidate_lines == "if (!isTRUE(failure_context$run_success)) {"
+    )
+    owner_d_line <- grep(
+      "fact <- owner_d_complete_failure_protocol(run_context, e)",
       candidate_lines, fixed = TRUE
+    )
+    prepared_line <- grep(
+      "retained <- prepare_failed_run(", candidate_lines, fixed = TRUE
     )
     expect_identical(
       length(context_line), 1L,
@@ -3247,15 +3253,27 @@ run_test(
     )
     expect_identical(
       length(handler_line), 1L,
-      "Expected one main failure-retention handler registration."
+      "Expected one main failure-unwind handler registration."
+    )
+    expect_identical(
+      length(owner_d_line), 1L,
+      "Expected one outer Owner D failure-protocol invocation."
+    )
+    expect_identical(
+      length(prepared_line), 1L,
+      "Expected one Owner-D-authorized failure disposition call site."
     )
     expect_true(
       context_line < handler_line && handler_line < capture_line,
       paste0(
-        "Failure retention is not registered before current-script capture: ",
+        "Failure unwind is not registered before current-script capture: ",
         "context=", context_line, ", handler=", handler_line,
         ", capture=", capture_line, "."
       )
+    )
+    expect_true(
+      capture_line < prepared_line && prepared_line < owner_d_line,
+      "Owner D failure orchestration is not ordered after main capture."
     )
   }
 )
@@ -5188,20 +5206,20 @@ run_test("dependency condition classification is total and preserves originals",
     inherits(retained_error, "error"),
     "Fail-safe outer handling swallowed the original pipeline failure."
   )
-  retained_log <- readLines(fixture$log_path, warn = FALSE)
+  retained_root <- fixture$context$project_dir
+  retained_log <- readLines(file.path(
+    retained_root, "08_logs", paste0(fixture$context$gse_id, "_run.log")
+  ), warn = FALSE)
   original_line <- grep(
     "Actual error: vec_is_vector() is defunct.", retained_log, fixed = TRUE
   )
-  classifier_line <- grep(
-    "Failure classifier diagnostic: Synthetic classifier implementation failure.",
-    retained_log, fixed = TRUE
-  )
   expect_true(
-    length(original_line) == 1L && length(classifier_line) == 1L &&
-      original_line < classifier_line,
-    "Retained log did not preserve the original condition before diagnostics."
+    length(original_line) == 1L,
+    "Retained log did not preserve the original condition exactly once."
   )
-  failed_record <- readLines(fixture$paths$failed, warn = FALSE)
+  failed_record <- readLines(
+    fixture$context$evidence_paths$failed, warn = FALSE
+  )
   expect_true(
     any(grepl(
       "error_message: vec_is_vector() is defunct.",
@@ -5222,7 +5240,7 @@ run_test("dependency condition classification is total and preserves originals",
     )
   )
   retained_manifest <- api$validate_machine_record_schema(
-    fixture$root, fixture$context$gse_id
+    retained_root, fixture$context$gse_id
   )$run_manifest
   expect_identical(
     retained_manifest$failure_reason_code, "PIPELINE_ERROR",
@@ -5233,6 +5251,12 @@ run_test("dependency condition classification is total and preserves originals",
       "Failed run retained", retained_messages, fixed = TRUE
     )),
     "Fail-safe retained failure omitted its user-facing location."
+  )
+  expect_true(
+    !any(grepl(
+      "Failure classifier diagnostic", retained_log, fixed = TRUE
+    )),
+    "A deprecated duplicate terminal classifier remained authoritative."
   )
   source_text <- paste(readLines(CANDIDATE, warn = FALSE), collapse = "\n")
   expect_true(
