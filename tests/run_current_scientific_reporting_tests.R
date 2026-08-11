@@ -2342,7 +2342,7 @@ run_test(
     )
     expect_true(
       multiple_result$status == "accepted" &&
-        multiple_result$selected_candidate == "complete_a" &&
+        is.na(multiple_result$selected_candidate) &&
         identical(
           multiple_result$duplicate_candidates,
           c("complete_a", "complete_b")
@@ -2359,18 +2359,18 @@ run_test(
     )
     expect_true(
       scored_result$status == "accepted" &&
-        scored_result$selected_candidate == "primary" &&
+        is.na(scored_result$selected_candidate) &&
         identical(
           sort(scored_result$all_valid_candidates),
           c("primary", "secondary")
         ),
-      "Filename score affected deterministic equivalent-duplicate selection."
+      "Owner B admissible duplicates were not preserved for Owner C."
     )
     expect_true(
       tied_result$status == "accepted" &&
-        tied_result$selected_candidate == "first" &&
+        is.na(tied_result$selected_candidate) &&
         identical(tied_result$duplicate_candidates, c("first", "second")),
-      "Equivalent equal-ranked duplicates were not selected and recorded stably."
+      "Equivalent equal-ranked duplicates were not preserved for Owner C."
     )
 
     processing_entries <- c(

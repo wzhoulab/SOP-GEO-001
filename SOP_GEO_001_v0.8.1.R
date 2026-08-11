@@ -3642,8 +3642,7 @@ write_blocked_rnaseq_failure <- function(status, detail, evidence_paths,
 }
 
 select_unique_validated_supplementary <- function(
-    candidate_results, candidate_scores = NULL,
-    choose_representative = TRUE) {
+    candidate_results, candidate_scores = NULL) {
   if (!is.list(candidate_results)) {
     stop("Supplementary candidate results must be a list.")
   }
@@ -3727,21 +3726,8 @@ select_unique_validated_supplementary <- function(
     aggregate_consistency_fact$reason_member_identities
   }
   if (identical(aggregate_consistency_fact$outcome, "accepted")) {
-    chosen <- if (isTRUE(choose_representative)) {
-      source_keys <- vapply(valid_candidates, function(candidate) {
-        result <- candidate_results[[candidate]]
-        paste(
-          result$source_url %||% "",
-          result$archive_member_path %||% candidate,
-          result$source_sha256 %||% "", sep = "\034"
-        )
-      }, character(1))
-      valid_candidates[order(source_keys)][[1L]]
-    } else {
-      NA_character_
-    }
     return(list(
-      status = "accepted", selected_candidate = chosen,
+      status = "accepted", selected_candidate = NA_character_,
       valid_candidates = valid_candidates,
       all_valid_candidates = valid_candidates,
       duplicate_candidates = if (length(valid_candidates) > 1L) {
@@ -8201,7 +8187,7 @@ supp_names <- if (nrow(supp_inventory)) {
 } else {
   character()
 }
-selected_candidate_provenance <- NA_character_
+selected_candidate_provenance_projection <- NA_character_
 write_supplementary_inventory_report <- function(
     selected_candidate = NA_character_) {
   write_tsv(
@@ -9786,7 +9772,7 @@ record_source_decision <- function(priority, source, available, attempted,
     supplementary_candidate_count =
       as.integer(series_soft$header$candidate_count),
     inventory_status = series_soft$header$inventory_status,
-    selected_candidate_provenance = selected_candidate_provenance,
+    selected_candidate_provenance = selected_candidate_provenance_projection,
     stringsAsFactors = FALSE
   )
 }
@@ -10628,8 +10614,7 @@ if (study_class$technology == "microarray") {
           unit_candidate_results[[unit_index]],
           candidate_scores = stats::setNames(
             ranked$score, ranked$file_name
-          ),
-          choose_representative = FALSE
+          )
         )
         if (!identical(selection$status, "accepted")) {
           detail <- if (identical(selection$status, "ambiguous")) {
@@ -10848,10 +10833,8 @@ if (study_class$technology == "microarray") {
         selected_units[[unit_index]]$gse_mapping_fact <- global_mapping_fact
       }
       write_supplementary_inventory_report(unique(selected_names))
-      selected_candidate_provenance <<- paste(
-        supp_inventory$provenance[
-          match(unique(selected_names), supp_inventory$file_name)
-        ],
+      selected_candidate_provenance_projection <<- paste(
+        selected_source_rows$inventory_provenance,
         collapse = " | "
       )
       record_source_decision(
@@ -11050,8 +11033,7 @@ if (study_class$technology == "microarray") {
 
     candidate_selection <- select_unique_validated_supplementary(
       candidate_results,
-      candidate_scores = stats::setNames(ranked$score, ranked$file_name),
-      choose_representative = FALSE
+      candidate_scores = stats::setNames(ranked$score, ranked$file_name)
     )
     valid_candidates <- candidate_selection$valid_candidates
 
@@ -11091,9 +11073,9 @@ if (study_class$technology == "microarray") {
       candidate <- owner_c_provisional$route_source_resolution_fact$
         selected_sources$member_identity[[1L]]
       parsed <- candidate_results[[candidate]]$parsed
-      selected_candidate_provenance <<- supp_inventory$provenance[
-        match(candidate, supp_inventory$file_name)
-      ][[1L]]
+      selected_candidate_provenance_projection <<-
+        owner_c_provisional$route_source_resolution_fact$
+          selected_sources$inventory_provenance[[1L]]
       write_supplementary_inventory_report(candidate)
       record_source_decision(
         2L, "Author supplementary expression table", TRUE, TRUE,
@@ -11111,7 +11093,7 @@ if (study_class$technology == "microarray") {
           "; inventory_status=",
           series_soft$header$inventory_status,
           "; selected_candidate_provenance=",
-          selected_candidate_provenance
+          selected_candidate_provenance_projection
         )
       )
       log_message("INFO", "Selected uniquely validated supplementary expression file: ", candidate)
