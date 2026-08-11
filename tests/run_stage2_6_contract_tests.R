@@ -545,7 +545,7 @@ register_case("Q-01", "all inherited direct denominators", 2L, function() {
 register_case("Q-02", "current-runtime log identities", 2L, function() {
   manifest <- stage2_6_read_fixture("software_tree_manifest.tsv")
   expect_identical(sum(manifest$role == "R_ENTRYPOINT"), 1L, "Entrypoint denominator changed.")
-  expect_identical(sum(manifest$role == "R_MODULE"), 12L, "Post-Stage 2.8 runtime module denominator changed.")
+  expect_identical(sum(manifest$role == "R_MODULE"), 13L, "Post-Stage 2.9 runtime module denominator changed.")
 })
 
 # R — real GEO: 4 cases / 8 assertions.

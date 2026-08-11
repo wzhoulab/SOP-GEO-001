@@ -173,6 +173,7 @@ run_test("A-05", "runtime manifest and verified load order are exact", function(
                 "R/machine_records_io.R", "R/scientific_aggregate_consistency.R",
                 "R/scientific_candidate_assessment.R",
                 "R/scientific_gsm_mapping.R", "R/scientific_matrix_integrity.R", "R/scientific_population_units.R",
+                "R/scientific_route_source_resolution.R",
                 "R/scientific_scale_authority.R",
                 "R/terminal_contract.R",
                 "SOP_GEO_001_v0.8.1.R")
@@ -184,7 +185,8 @@ run_test("A-05", "runtime manifest and verified load order are exact", function(
                   "R/scientific_matrix_integrity.R",
                   "R/scientific_scale_authority.R",
                   "R/scientific_candidate_assessment.R",
-                  "R/scientific_aggregate_consistency.R")
+                  "R/scientific_aggregate_consistency.R",
+                  "R/scientific_route_source_resolution.R")
   positions <- vapply(load_order, function(path) regexpr(path, engine_blob, fixed = TRUE)[[1L]], integer(1))
   stage2_2_expect_true(all(positions > 0L) && identical(order(positions), seq_along(positions)),
                        "Verified module load order changed.")
