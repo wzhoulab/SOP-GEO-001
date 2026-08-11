@@ -492,7 +492,11 @@ run_case("E-09", "multi-unit scale consistency", 2L, function() {
   a <- classify_scale(matrix_fixture(), "TPM", "supplementary_candidate")
   b <- classify_scale(matrix_fixture(c(2, 4, 6, 8, 10, 12)), "TPM", "supplementary_candidate")
   expect_identical(a$type, b$type, "Unit scale type diverged.")
-  expect_true(grepl("length(unique(unit_scale_ids)) != 1L", engine_blob, fixed = TRUE), "Multi-unit scale consistency gate changed.")
+  expect_true(
+    grepl("length(unique(unit_scale_ids)) == 1L", engine_blob, fixed = TRUE) &&
+      grepl("derive_aggregate_consistency_fact", engine_blob, fixed = TRUE),
+    "Multi-unit scale consistency gate changed."
+  )
 })
 run_case("E-10", "no raw-matrix reprofile", 2L, function() {
   expect_true(!grepl("profile_matrix", engine_blob, fixed = TRUE), "Entry retains raw profiler.")

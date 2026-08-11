@@ -18,9 +18,9 @@ source("tests/lib/stage2_5_contract_helpers.R", local = TRUE)
 CANDIDATE_NAME <- "SOP_GEO_001_v0.8.1.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.8.1"
-EXPECTED_LINE_COUNT <- 15141L
+EXPECTED_LINE_COUNT <- 15301L
 EXPECTED_SHA256 <-
-  "9908bd22354c881bf5bd278afdc8583fdb80c9baf7ce6f9014e84f14e4cee023"
+  "1c7d83fa840480a47171ed3cbe70902fee4467c6e1080ba0dda2f46378b0906c"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -3080,16 +3080,47 @@ run_test(
       "Candidate-specific scale evidence leaked between file roles."
     )
 
+    synthetic_selection_result <- function(identity, offset) {
+      expression <- matrix(
+        seq_len(20L) + offset, nrow = 10L,
+        dimnames = list(paste0("g", seq_len(10L)), c("GSM1", "GSM2"))
+      )
+      assessment <- api$derive_candidate_local_assessment(
+        identity, "PR-03:synthetic-selection", "PR-03",
+        route_evidence = list(
+          mode = "supplementary_minimum",
+          dimensions = c(n_features = 10L, n_samples = 2L),
+          finite_complete = TRUE, mapping_valid = TRUE,
+          mapping_reasons = character(), scale_type = "rnaseq_tpm",
+          scale_confidence = "high", coverage_required = FALSE,
+          coverage_valid = TRUE, coverage_reason = ""
+        )
+      )
+      list(
+        valid = TRUE, parsed = list(expr = expression),
+        report = data.frame(
+          expression_scale = "rnaseq_tpm",
+          metadata_mapping_status = "exact",
+          metadata_mapping_field = "geo_accession",
+          metadata_mapping_projection = "direct",
+          stringsAsFactors = FALSE
+        ),
+        candidate_assessment = assessment,
+        source_url = paste0("https://example.invalid/", identity)
+      )
+    }
+    platform_z <- synthetic_selection_result("platform_z", 0L)
+    platform_a <- synthetic_selection_result("platform_a", 100L)
     first <- api$select_unique_validated_supplementary(
-      list(platform_z = list(valid = TRUE), platform_a = list(valid = TRUE)),
+      list(platform_z = platform_z, platform_a = platform_a),
       candidate_scores = c(platform_z = 20, platform_a = 35)
     )
     reversed <- api$select_unique_validated_supplementary(
-      list(platform_a = list(valid = TRUE), platform_z = list(valid = TRUE)),
+      list(platform_a = platform_a, platform_z = platform_z),
       candidate_scores = c(platform_z = 20, platform_a = 35)
     )
     tied <- api$select_unique_validated_supplementary(
-      list(platform_z = list(valid = TRUE), platform_a = list(valid = TRUE)),
+      list(platform_z = platform_z, platform_a = platform_a),
       candidate_scores = c(platform_z = 35, platform_a = 35)
     )
     expect_true(

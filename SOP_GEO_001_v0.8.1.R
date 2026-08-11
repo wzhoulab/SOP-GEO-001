@@ -353,7 +353,8 @@ CURRENT_RUNTIME_ARTIFACTS <- c(
   "R/machine_records_io.R", "R/canonical_gsm_identity.R",
   "R/scientific_population_units.R", "R/scientific_gsm_mapping.R",
   "R/cli_contract.R", "R/scientific_matrix_integrity.R",
-  "R/scientific_scale_authority.R", "R/scientific_candidate_assessment.R"
+  "R/scientific_scale_authority.R", "R/scientific_candidate_assessment.R",
+  "R/scientific_aggregate_consistency.R"
 )
 
 software_sha256_file <- function(path) {
@@ -597,6 +598,25 @@ validate_candidate_local_assessment <- get(
   inherits = FALSE
 )
 rm(candidate_assessment_module_environment)
+
+aggregate_consistency_module_environment <- new.env(parent = environment())
+sys.source(
+  file.path(
+    SOFTWARE_RUNTIME_ROOT, "R/scientific_aggregate_consistency.R"
+  ),
+  envir = aggregate_consistency_module_environment
+)
+derive_aggregate_consistency_fact <- get(
+  "derive_aggregate_consistency_fact",
+  envir = aggregate_consistency_module_environment,
+  inherits = FALSE
+)
+validate_aggregate_consistency_fact <- get(
+  "validate_aggregate_consistency_fact",
+  envir = aggregate_consistency_module_environment,
+  inherits = FALSE
+)
+rm(aggregate_consistency_module_environment)
 
 doctor_find_latest_failed_run <- function(
     failed_root = file.path(
@@ -3189,6 +3209,7 @@ make_route_result <- function(outcome, status, detail = "", selected = FALSE,
                               scale_evidence_bundle = NULL,
                               scale_fact = NULL,
                               candidate_assessment = NULL,
+                              aggregate_consistency_fact = NULL,
                               identity_projection_mapping = data.frame(),
                               identity_projection_candidates = data.frame(),
                               identity_equivalent_alternatives = data.frame()) {
@@ -3210,6 +3231,7 @@ make_route_result <- function(outcome, status, detail = "", selected = FALSE,
     scale_evidence_bundle = scale_evidence_bundle,
     scale_fact = scale_fact,
     candidate_assessment = candidate_assessment,
+    aggregate_consistency_fact = aggregate_consistency_fact,
     identity_projection_mapping = identity_projection_mapping,
     identity_projection_candidates = identity_projection_candidates,
     identity_equivalent_alternatives = identity_equivalent_alternatives
@@ -3452,20 +3474,12 @@ select_unique_validated_supplementary <- function(candidate_results,
   if (!is.list(candidate_results)) {
     stop("Supplementary candidate results must be a list.")
   }
-  if (!length(candidate_results)) {
-    return(list(status = "not_available", selected_candidate = NA_character_,
-                valid_candidates = character(),
-                all_valid_candidates = character()))
-  }
   candidate_names <- names(candidate_results)
-  if (is.null(candidate_names) || any(!nzchar(candidate_names)) ||
-      anyDuplicated(candidate_names)) {
+  if (length(candidate_results) &&
+      (is.null(candidate_names) || any(!nzchar(candidate_names)) ||
+       anyDuplicated(candidate_names))) {
     stop("Supplementary candidate results require unique non-empty names.")
   }
-  valid_candidates <- candidate_names[vapply(
-    candidate_results, function(x) is.list(x) && isTRUE(x$valid), logical(1)
-  )]
-  all_valid_candidates <- valid_candidates
   if (!is.null(candidate_scores)) {
     if (!is.numeric(candidate_scores) || is.null(names(candidate_scores)) ||
         anyDuplicated(names(candidate_scores)) ||
@@ -3474,72 +3488,101 @@ select_unique_validated_supplementary <- function(candidate_results,
       stop("Supplementary candidate scores must be complete named numeric values.")
     }
   }
-  if (length(valid_candidates) > 1L) {
-    equivalent <- function(a, b) {
-      if (!is.list(a$parsed) || !is.list(b$parsed) ||
-          !is.matrix(a$parsed$expr) || !is.matrix(b$parsed$expr) ||
-          is.null(rownames(a$parsed$expr)) || is.null(rownames(b$parsed$expr)) ||
-          is.null(colnames(a$parsed$expr)) || is.null(colnames(b$parsed$expr)) ||
-          !setequal(rownames(a$parsed$expr), rownames(b$parsed$expr)) ||
-          !setequal(colnames(a$parsed$expr), colnames(b$parsed$expr))) {
-        return(FALSE)
-      }
-      report_fields <- c(
-        "expression_scale", "metadata_mapping_status",
-        "metadata_mapping_field", "metadata_mapping_projection"
-      )
-      report_equal <- all(vapply(report_fields, function(field) {
-        if (!is.data.frame(a$report) || !is.data.frame(b$report) ||
-            !field %in% colnames(a$report) || !field %in% colnames(b$report)) {
-          return(FALSE)
-        }
-        identical(as.character(a$report[[field]]),
-                  as.character(b$report[[field]]))
-      }, logical(1)))
-      if (!report_equal) return(FALSE)
-      features <- sort(rownames(a$parsed$expr))
-      samples <- sort(colnames(a$parsed$expr))
+  assessments <- candidate_results[vapply(candidate_results, function(result) {
+    is.list(result) && is.list(result$candidate_assessment) &&
       identical(
-        unname(a$parsed$expr[features, samples, drop = FALSE]),
-        unname(b$parsed$expr[features, samples, drop = FALSE])
+        result$candidate_assessment$schema_id,
+        "SOP_GEO_CANDIDATE_LOCAL_ASSESSMENT_V1"
       )
-    }
-    reference <- candidate_results[[valid_candidates[[1L]]]]
-    duplicates <- vapply(valid_candidates[-1L], function(candidate) {
-      equivalent(reference, candidate_results[[candidate]])
-    }, logical(1))
-    if (length(duplicates) && all(duplicates)) {
-      source_keys <- vapply(valid_candidates, function(candidate) {
-        result <- candidate_results[[candidate]]
-        paste(
-          result$source_url %||% "", result$archive_member_path %||% candidate,
-          result$source_sha256 %||% "", sep = "\034"
-        )
-      }, character(1))
-      selected <- valid_candidates[order(source_keys)][[1L]]
-      return(list(
-        status = "accepted", selected_candidate = selected,
-        valid_candidates = valid_candidates,
-        all_valid_candidates = all_valid_candidates,
-        duplicate_candidates = sort(valid_candidates)
-      ))
-    }
+  }, logical(1))]
+  assessments <- lapply(assessments, `[[`, "candidate_assessment")
+  report_fields <- c(
+    "expression_scale", "metadata_mapping_status",
+    "metadata_mapping_field", "metadata_mapping_projection"
+  )
+  matrices <- lapply(candidate_results, function(result) {
+    if (is.list(result$parsed) && is.matrix(result$parsed$expr)) {
+      result$parsed$expr
+    } else NULL
+  })
+  matrices <- matrices[!vapply(matrices, is.null, logical(1))]
+  report_signatures <- lapply(candidate_results, function(result) {
+    if (!is.data.frame(result$report) ||
+        !all(report_fields %in% colnames(result$report))) return(NULL)
+    unlist(lapply(report_fields, function(field) {
+      as.character(result$report[[field]])
+    }), use.names = FALSE)
+  })
+  report_signatures <- report_signatures[
+    !vapply(report_signatures, is.null, logical(1))
+  ]
+  aggregate_evidence <- list(
+    mode = "supplementary_candidate_set",
+    candidate_identities = candidate_names %||% character(),
+    matrices = matrices,
+    report_signatures = report_signatures
+  )
+  scope_kind <- if (any(vapply(candidate_results, function(result) {
+    is.data.frame(result$report) && "unit_id" %in% colnames(result$report)
+  }, logical(1)))) "expression_unit" else "candidate_set"
+  scope_identity <- if (identical(scope_kind, "expression_unit")) {
+    unit_ids <- unique(unlist(lapply(candidate_results, function(result) {
+      if (is.data.frame(result$report) && "unit_id" %in% colnames(result$report)) {
+        as.character(result$report$unit_id)
+      } else character()
+    }), use.names = FALSE))
+    paste0("PR-03:expression-unit:", paste(unit_ids, collapse = "|"))
+  } else {
+    "PR-03:supplementary-candidate-set"
+  }
+  aggregate_consistency_fact <- derive_aggregate_consistency_fact(
+    scope_identity, scope_kind, "PR-03", assessments,
+    aggregate_evidence
+  )
+  aggregate_validation <- validate_aggregate_consistency_fact(
+    aggregate_consistency_fact, scope_identity, scope_kind, "PR-03",
+    assessments, aggregate_evidence
+  )
+  if (!isTRUE(aggregate_validation$valid)) {
+    stop("Supplementary candidate set received an invalid aggregate fact.")
+  }
+  valid_candidates <- if (identical(
+    aggregate_consistency_fact$outcome, "accepted"
+  )) {
+    aggregate_consistency_fact$admissible_member_sets[[1L]]
+  } else {
+    aggregate_consistency_fact$reason_member_identities
+  }
+  if (identical(aggregate_consistency_fact$outcome, "accepted")) {
+    source_keys <- vapply(valid_candidates, function(candidate) {
+      result <- candidate_results[[candidate]]
+      paste(
+        result$source_url %||% "", result$archive_member_path %||% candidate,
+        result$source_sha256 %||% "", sep = "\034"
+      )
+    }, character(1))
+    chosen <- valid_candidates[order(source_keys)][[1L]]
     return(list(
-      status = "ambiguous", selected_candidate = NA_character_,
+      status = "accepted", selected_candidate = chosen,
       valid_candidates = valid_candidates,
-      all_valid_candidates = all_valid_candidates
+      all_valid_candidates = valid_candidates,
+      duplicate_candidates = if (length(valid_candidates) > 1L) {
+        sort(valid_candidates)
+      } else NULL,
+      aggregate_consistency_fact = aggregate_consistency_fact
     ))
   }
-  if (length(valid_candidates) == 1L) {
-    return(list(
-      status = "accepted", selected_candidate = valid_candidates[[1L]],
-      valid_candidates = valid_candidates,
-      all_valid_candidates = all_valid_candidates
-    ))
-  }
+  legacy_status <- switch(
+    aggregate_consistency_fact$outcome,
+    not_available = "not_available",
+    ambiguous = "ambiguous",
+    "validation_failed"
+  )
   list(
-    status = "validation_failed", selected_candidate = NA_character_,
-    valid_candidates = character(), all_valid_candidates = character()
+    status = legacy_status, selected_candidate = NA_character_,
+    valid_candidates = valid_candidates,
+    all_valid_candidates = valid_candidates,
+    aggregate_consistency_fact = aggregate_consistency_fact
   )
 }
 
@@ -8063,30 +8106,74 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
   if (!length(gse_objects)) return(NULL)
   valid <- which(vapply(gse_objects, is_geo_expression_object, logical(1)))
   if (!length(valid)) return(NULL)
-  if (length(valid) > 1L) {
-    screening <- lapply(valid, function(index) {
-      tryCatch(
-        classify_geo_object_assay_eligibility(gse_objects[[index]]),
-        error = function(e) {
-          list(
-            platform_id =
-              geo_platform_id(gse_objects[[index]]) %||% "unknown_GPL",
-            status = "unresolved",
+  screening <- lapply(valid, function(index) {
+    tryCatch(
+      classify_geo_object_assay_eligibility(gse_objects[[index]]),
+      error = function(e) {
+        platform_id <-
+          geo_platform_id(gse_objects[[index]]) %||% "unknown_GPL"
+        detail <- paste0(
+          "Platform-specific eligibility could not be evaluated: ",
+          conditionMessage(e)
+        )
+        assessment <- derive_candidate_local_assessment(
+          candidate_identity = platform_id,
+          context_identity = "PR-01:platform-assay", route = "PR-01",
+          parsed_candidate = NULL, mapping_fact = NULL,
+          integrity_fact = NULL, scale_fact = NULL,
+          scale_evidence_bundle = NULL,
+          route_evidence = list(
+            mode = "platform_assay", platform_id = platform_id,
+            sample_count = NA_integer_, feature_count = NA_integer_,
+            source_identity = list(platform_id = platform_id),
+            precondition_detail = detail,
             expression_evidence = character(),
-            unsupported_evidence = character(),
-            technology_hint = "unresolved", microarray_evidence = "",
+            unsupported_evidence = character(), microarray_evidence = "",
             rnaseq_evidence = "", technology_conflict = FALSE,
-            technology_detail = "Platform-specific expression technology remained unresolved.",
-            sample_count = NA_integer_,
-            feature_count = NA_integer_,
-            detail = paste0(
-              "Platform-specific eligibility could not be evaluated: ",
-              conditionMessage(e)
-            )
+            technology_detail =
+              "Platform-specific expression technology remained unresolved.",
+            complete_rna = FALSE, complete_expression = FALSE,
+            expression_conflict = FALSE, complete_genomic = FALSE,
+            complete_unsupported = FALSE, unsupported_conflict = FALSE,
+            qualified_microarray = FALSE, qualified_rnaseq = FALSE
           )
-        }
-      )
-    })
+        )
+        projection <- assessment$scientific_evidence$legacy_projection
+        attr(projection, "candidate_assessment") <- assessment
+        projection
+      }
+    )
+  })
+  member_ids <- paste0(
+    "platform[", seq_along(screening), "]:",
+    vapply(screening, `[[`, character(1), "platform_id")
+  )
+  member_assessments <- stats::setNames(lapply(screening, function(result) {
+    attr(result, "candidate_assessment", exact = TRUE)
+  }), member_ids)
+  platform_records <- data.frame(
+    member_identity = member_ids,
+    platform_id = vapply(screening, `[[`, character(1), "platform_id"),
+    status = vapply(screening, `[[`, character(1), "status"),
+    stringsAsFactors = FALSE
+  )
+  aggregate_evidence <- list(
+    mode = "platform_candidate_set",
+    platform_records = platform_records,
+    authoritative_metadata_platforms = authoritative_metadata_platforms
+  )
+  aggregate_consistency_fact <- derive_aggregate_consistency_fact(
+    "PR-01:platform-candidate-set", "candidate_set", "PR-01",
+    member_assessments, aggregate_evidence
+  )
+  aggregate_validation <- validate_aggregate_consistency_fact(
+    aggregate_consistency_fact, "PR-01:platform-candidate-set",
+    "candidate_set", "PR-01", member_assessments, aggregate_evidence
+  )
+  if (!isTRUE(aggregate_validation$valid)) {
+    stop("Series Matrix platform set received an invalid aggregate fact.")
+  }
+  if (length(valid) > 1L) {
     for (result in screening) {
       log_message(
         "INFO",
@@ -8106,53 +8193,33 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
       )
       return(NULL)
     }
-    statuses <- vapply(screening, `[[`, character(1), "status")
-    eligible <- which(statuses == "eligible_expression")
-    unresolved <- which(statuses == "unresolved")
-    unsupported <- which(
-      statuses == "explicitly_unsupported_nonexpression"
-    )
-    if (length(eligible) == 1L && !length(unresolved) &&
-        length(unsupported) == length(screening) - 1L) {
-      selected <- gse_objects[[valid[eligible[[1L]]]]]
-      attr(selected, "sop_geo_object_screening") <- screening
-      attr(selected, "sop_geo_object_eligibility") <-
-        screening[[eligible[[1L]]]]
-      log_message(
-        "INFO",
-        "Selected unique eligible expression platform ",
-        screening[[eligible[[1L]]]]$platform_id,
-        "; explicitly unsupported non-expression platforms were not ",
-        "treated as expression sources."
-      )
-      return(selected)
-    }
-    authoritative_metadata_platforms <- unique(toupper(trimws(
-      as.character(authoritative_metadata_platforms)
-    )))
-    authoritative_metadata_platforms <- authoritative_metadata_platforms[
-      !is.na(authoritative_metadata_platforms) &
-        nzchar(authoritative_metadata_platforms)
-    ]
-    screening_platforms <- toupper(vapply(
-      screening, `[[`, character(1), "platform_id"
-    ))
-    authoritative_matches <- which(
-      screening_platforms %in% authoritative_metadata_platforms
-    )
-    if (length(authoritative_metadata_platforms) == 1L &&
-        length(authoritative_matches) == 1L) {
-      selected <- gse_objects[[valid[authoritative_matches[[1L]]]]]
-      attr(selected, "sop_geo_object_screening") <- screening
-      attr(selected, "sop_geo_object_metadata_only") <- TRUE
-      log_message(
-        "INFO", "Selected platform ",
-        authoritative_metadata_platforms[[1L]],
-        " only as Series Matrix supporting metadata because the authoritative ",
-        "Series SOFT assay roster assigns every in-scope expression GSM to it; ",
-        "its expression payload remains ineligible for RNA-seq routing."
-      )
-      return(selected)
+    if (identical(aggregate_consistency_fact$outcome, "accepted")) {
+      member <- aggregate_consistency_fact$admissible_member_sets[[1L]][[1L]]
+      aggregate_index <- match(member, member_ids)
+      chosen_object <- gse_objects[[valid[aggregate_index]]]
+      attr(chosen_object, "sop_geo_object_screening") <- screening
+      basis <- aggregate_consistency_fact$scientific_evidence$admissibility_basis
+      if (identical(basis, "eligible_expression")) {
+        attr(chosen_object, "sop_geo_object_eligibility") <-
+          screening[[aggregate_index]]
+        log_message(
+          "INFO",
+          "Selected unique eligible expression platform ",
+          screening[[aggregate_index]]$platform_id,
+          "; explicitly unsupported non-expression platforms were not ",
+          "treated as expression sources."
+        )
+      } else {
+        attr(chosen_object, "sop_geo_object_metadata_only") <- TRUE
+        log_message(
+          "INFO", "Selected platform ",
+          screening[[aggregate_index]]$platform_id,
+          " only as Series Matrix supporting metadata because the authoritative ",
+          "Series SOFT assay roster assigns every in-scope expression GSM to it; ",
+          "its expression payload remains ineligible for RNA-seq routing."
+        )
+      }
+      return(chosen_object)
     }
     status_text <- vapply(screening, function(result) {
       paste0(result$platform_id, "=", result$status)
@@ -8164,10 +8231,15 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
       ". The pipeline will not select by object order, sample count, feature ",
       "count or platform identifier, and will not merge incompatible matrices."
     )
-    if (length(unsupported) == length(screening)) stop(ambiguity_message)
+    if (identical(
+      aggregate_consistency_fact$outcome,
+      "explicitly_unsupported_nonexpression"
+    )) {
+      stop(ambiguity_message)
+    }
     stop(new_scientific_review_condition(ambiguity_message))
   }
-  gse_objects[[valid[1]]]
+  gse_objects[[valid[[1L]]]]
 }
 
 build_series_matrix_screening_source_decisions <- function(
@@ -9902,14 +9974,31 @@ if (study_class$technology == "microarray") {
     if (!isTRUE(ncbi_assessment_validation$valid)) {
       stop("PR-02 received an invalid candidate-local assessment.")
     }
-    if (!identical(ncbi_candidate_assessment$outcome, "accepted")) {
+    ncbi_aggregate_evidence <- list(mode = "singleton_candidate_set")
+    ncbi_member_assessments <- list(
+      ncbi_geo_uniform_counts = ncbi_candidate_assessment
+    )
+    ncbi_aggregate_consistency_fact <- derive_aggregate_consistency_fact(
+      "PR-02:ncbi-candidate-set", "candidate_set", "PR-02",
+      ncbi_member_assessments, ncbi_aggregate_evidence
+    )
+    ncbi_aggregate_validation <- validate_aggregate_consistency_fact(
+      ncbi_aggregate_consistency_fact, "PR-02:ncbi-candidate-set",
+      "candidate_set", "PR-02", ncbi_member_assessments,
+      ncbi_aggregate_evidence
+    )
+    if (!isTRUE(ncbi_aggregate_validation$valid)) {
+      stop("PR-02 received an invalid aggregate-consistency fact.")
+    }
+    if (!identical(ncbi_aggregate_consistency_fact$outcome, "accepted")) {
       return(make_route_result(
         "blocked", "validation_failed",
         paste(ncbi_candidate_assessment$reasons, collapse = " | "),
         ncbi_object = gate_result$ncbi_object,
         ncbi_payload = ncbi_payload,
         coverage_audits = gate_result$coverage_audits,
-        candidate_assessment = ncbi_candidate_assessment
+        candidate_assessment = ncbi_candidate_assessment,
+        aggregate_consistency_fact = ncbi_aggregate_consistency_fact
       ))
     }
 
@@ -9974,7 +10063,8 @@ if (study_class$technology == "microarray") {
       integrity_fact = ncbi_integrity_fact,
       scale_evidence_bundle = ncbi_scale_evidence_bundle,
       scale_fact = ncbi_scale_fact,
-      candidate_assessment = ncbi_candidate_assessment
+      candidate_assessment = ncbi_candidate_assessment,
+      aggregate_consistency_fact = ncbi_aggregate_consistency_fact
     )
   }
 
@@ -10156,6 +10246,7 @@ if (study_class$technology == "microarray") {
       }
       selected_units <- vector("list", length(stage1_expression_units))
       selected_names <- character(length(stage1_expression_units))
+      unit_aggregate_facts <- vector("list", length(stage1_expression_units))
       for (unit_index in seq_along(stage1_expression_units)) {
         selection <- select_unique_validated_supplementary(
           unit_candidate_results[[unit_index]],
@@ -10187,6 +10278,8 @@ if (study_class$technology == "microarray") {
         ]]
         selected$duplicate_source_names <- selection$all_valid_candidates
         selected_units[[unit_index]] <- selected
+        unit_aggregate_facts[[unit_index]] <-
+          selection$aggregate_consistency_fact
       }
       unit_scale_facts <- lapply(
         selected_units, function(result) result$scale_fact
@@ -10209,37 +10302,109 @@ if (study_class$technology == "microarray") {
         ),
         character(1)
       )
-      if (anyNA(unit_scale_ids) || any(!nzchar(unit_scale_ids)) ||
-          length(unique(unit_scale_ids)) != 1L) {
+      names(unit_scale_ids) <- vapply(
+        stage1_expression_units, `[[`, character(1), "unit_id"
+      )
+      scale_ready <- !anyNA(unit_scale_ids) && all(nzchar(unit_scale_ids)) &&
+        length(unique(unit_scale_ids)) == 1L
+      global_headers <- if (scale_ready) unlist(lapply(
+        selected_units, function(result) colnames(result$parsed$expr)
+      ), use.names = FALSE) else character()
+      global_mapping_fact <- if (scale_ready) {
+        derive_validated_gsm_mapping_fact(
+          global_headers, supplementary_metadata,
+          variant = "PR-03-multi-GSE-wide",
+          authoritative_roster = expected_gsm$canonical,
+          validated_scale_id = unique(unit_scale_ids)[[1L]],
+          source_scale_ids = unit_scale_ids,
+          final_strict = TRUE
+        )
+      } else NULL
+      global_projection <- if (is.list(global_mapping_fact)) {
+        global_mapping_fact$identity_projection_mapping
+      } else {
+        data.frame(gsm = character(), identity_method = character(),
+                   stringsAsFactors = FALSE)
+      }
+      gse_member_assessments <- list()
+      unit_member_identities <- vector(
+        "list", length(stage1_expression_units)
+      )
+      names(unit_member_identities) <- names(unit_scale_ids)
+      for (unit_index in seq_along(stage1_expression_units)) {
+        unit_id <- stage1_expression_units[[unit_index]]$unit_id
+        admissible <- unit_aggregate_facts[[unit_index]][[
+          "admissible_member_sets"
+        ]][[1L]]
+        aggregate_ids <- paste(unit_id, admissible, sep = "::")
+        unit_member_identities[[unit_id]] <- aggregate_ids
+        for (member_index in seq_along(admissible)) {
+          gse_member_assessments[[aggregate_ids[[member_index]]]] <-
+            unit_candidate_results[[unit_index]][[
+              admissible[[member_index]]
+            ]]$candidate_assessment
+        }
+      }
+      unit_rosters <- stats::setNames(lapply(
+        stage1_expression_units, `[[`, "gsm_roster"
+      ), names(unit_scale_ids))
+      local_mapping_gsm <- stats::setNames(lapply(
+        selected_units, function(result) as.character(
+          result$mapping$geo_accession
+        )
+      ), names(unit_scale_ids))
+      gse_aggregate_evidence <- list(
+        mode = "multi_unit_gse",
+        unit_member_identities = unit_member_identities,
+        unit_scale_ids = unit_scale_ids,
+        authoritative_roster = expected_gsm$canonical,
+        unit_rosters = unit_rosters,
+        global_mapping = global_projection[, c(
+          "gsm", "identity_method"
+        ), drop = FALSE],
+        local_mapping_gsm = local_mapping_gsm
+      )
+      gse_aggregate_consistency_fact <- derive_aggregate_consistency_fact(
+        paste0("PR-03-multi:", gse_id), "gse", "PR-03",
+        gse_member_assessments, gse_aggregate_evidence
+      )
+      gse_aggregate_validation <- validate_aggregate_consistency_fact(
+        gse_aggregate_consistency_fact, paste0("PR-03-multi:", gse_id),
+        "gse", "PR-03", gse_member_assessments,
+        gse_aggregate_evidence
+      )
+      if (!isTRUE(gse_aggregate_validation$valid)) {
+        stop("Multi-unit route received an invalid aggregate-consistency fact.")
+      }
+      if (identical(
+        gse_aggregate_consistency_fact$outcome, "scale_unresolved"
+      )) {
         return(make_route_result(
           "blocked", "scale_unresolved",
-          "All sources participating in the GSE-wide identity projection must have one independently validated scale."
+          gse_aggregate_consistency_fact$reasons[[1L]],
+          aggregate_consistency_fact = gse_aggregate_consistency_fact
         ))
       }
-      global_headers <- unlist(lapply(
-        selected_units, function(result) colnames(result$parsed$expr)
-      ), use.names = FALSE)
-      global_mapping_fact <- derive_validated_gsm_mapping_fact(
-        global_headers, supplementary_metadata,
-        variant = "PR-03-multi-GSE-wide",
-        authoritative_roster = expected_gsm$canonical,
-        validated_scale_id = unique(unit_scale_ids)[[1L]],
-        source_scale_ids = unit_scale_ids,
-        final_strict = TRUE
-      )
-      global_projection <- global_mapping_fact$identity_projection_mapping
-      if (nrow(global_projection) != length(global_headers) ||
-          anyNA(global_projection$gsm) || anyDuplicated(global_projection$gsm) ||
-          !setequal(global_projection$gsm, expected_gsm$canonical) ||
-          !all(global_projection$identity_method ==
-            "GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION")) {
+      if (identical(
+        gse_aggregate_consistency_fact$outcome,
+        "CANONICAL_GSM_BIJECTION_UNRESOLVED"
+      )) {
         stage1_stop_review(
           "CANONICAL_GSM_BIJECTION_UNRESOLVED",
-          paste0(
-            "Selected per-unit sources do not establish one GSE-wide exact ",
-            "boundary-affix bijection over the full in-scope roster."
-          )
+          gse_aggregate_consistency_fact$reasons[[1L]]
         )
+      }
+      if (identical(
+        gse_aggregate_consistency_fact$outcome,
+        "CONFLICTING_CANONICAL_GSM_BIJECTIONS"
+      )) {
+        stage1_stop_review(
+          "CONFLICTING_CANONICAL_GSM_BIJECTIONS",
+          gse_aggregate_consistency_fact$reasons[[1L]]
+        )
+      }
+      if (!identical(gse_aggregate_consistency_fact$outcome, "accepted")) {
+        stop("Multi-unit aggregate-consistency outcome is invalid.")
       }
       global_candidates <- attr(
         global_projection, "identity_projection_candidates"
@@ -10253,20 +10418,6 @@ if (study_class$technology == "microarray") {
           stage1_expression_units[[unit_index]]$gsm_roster
         )
         unit_projection <- unit_mapping_view$identity_projection_mapping
-        local_gsm <- selected_units[[unit_index]]$mapping$geo_accession
-        if (!identical(unit_projection$gsm, local_gsm) ||
-            !setequal(
-              unit_projection$gsm,
-              stage1_expression_units[[unit_index]]$gsm_roster
-            )) {
-          stage1_stop_review(
-            "CONFLICTING_CANONICAL_GSM_BIJECTIONS",
-            paste0(
-              "A per-unit identity result conflicts with the selected ",
-              "GSE-wide boundary-affix bijection."
-            )
-          )
-        }
         selected_units[[unit_index]]$identity_projection_mapping <-
           unit_projection
         selected_units[[unit_index]]$identity_projection_candidates <-
@@ -10320,6 +10471,8 @@ if (study_class$technology == "microarray") {
         scale_fact = selected_units[[1L]]$scale_fact,
         candidate_assessment =
           selected_units[[1L]]$candidate_assessment,
+        aggregate_consistency_fact =
+          gse_aggregate_consistency_fact,
         multi_unit_payload = Map(
           function(unit, metadata, result, source_name) {
             c(unit, list(
@@ -10480,7 +10633,9 @@ if (study_class$technology == "microarray") {
           "Multiple supplementary expression matrices passed validation: ",
           paste(valid_candidates, collapse = ", "),
           ". This pipeline will not guess which biological scale should be primary."
-        )
+        ),
+        aggregate_consistency_fact =
+          candidate_selection$aggregate_consistency_fact
       ))
     } else if (identical(candidate_selection$status, "accepted")) {
       candidate <- candidate_selection$selected_candidate
@@ -10539,6 +10694,8 @@ if (study_class$technology == "microarray") {
         scale_fact = candidate_results[[candidate]]$scale_fact,
         candidate_assessment =
           candidate_results[[candidate]]$candidate_assessment,
+        aggregate_consistency_fact =
+          candidate_selection$aggregate_consistency_fact,
         identity_projection_mapping =
           candidate_results[[candidate]]$identity_projection_mapping,
         identity_projection_candidates =
@@ -10557,7 +10714,9 @@ if (study_class$technology == "microarray") {
     }
     make_route_result(
       "unavailable", "not_available",
-      "No unique supplementary expression table passed validation."
+      "No unique supplementary expression table passed validation.",
+      aggregate_consistency_fact =
+        candidate_selection$aggregate_consistency_fact
     )
   }
 
@@ -10672,6 +10831,7 @@ selected_validated_scale_id <-
 selected_parsed_candidate <- route_result$parsed_candidate
 matrix_integrity_fact <- route_result$integrity_fact
 route_candidate_assessment <- route_result$candidate_assessment
+route_aggregate_consistency <- route_result$aggregate_consistency_fact
 selected_identity_projection_mapping <-
   route_result$identity_projection_mapping %||% data.frame()
 selected_identity_projection_candidates <-

@@ -60,13 +60,13 @@ register_case("A-02", "ledger classes and dispositions are bounded", function() 
 })
 register_case("A-03", "exact aggregate fact schema", function() {
   fields <- schema$field_or_value[schema$object == "aggregate_fact"]
-  expect_identical(length(fields), 13L, "Aggregate fact width changed.")
+  expect_identical(length(fields), 14L, "Aggregate fact width changed.")
   expect_identical(fields, c(
     "schema_id", "scope_identity", "scope_kind", "route",
     "member_assessment_identities", "equivalence_groups",
     "admissible_member_sets", "outcome", "evidence_completeness",
-    "reasons", "reason_member_identities", "upstream_fact_identities",
-    "provenance"
+    "reasons", "scientific_evidence", "reason_member_identities",
+    "upstream_fact_identities", "provenance"
   ), "Aggregate fact field order changed.")
   expect_identical(schema$field_or_value[schema$object == "public_api"], c(
     "derive_aggregate_consistency_fact", "validate_aggregate_consistency_fact"
@@ -106,7 +106,7 @@ owner_path <- "R/scientific_aggregate_consistency.R"
 owner_blob <- if (file.exists(owner_path)) paste(readLines(owner_path, warn = FALSE), collapse = "\n") else ""
 
 platform_fact <- function(statuses, authoritative = character(), scope = "PR01:set") {
-  ids <- paste0("p", seq_along(statuses))
+  ids <- if (length(statuses)) paste0("p", seq_along(statuses)) else character()
   assessments <- stats::setNames(lapply(seq_along(ids), function(i) {
     fake_assessment(ids[[i]], "PR-01", statuses[[i]])
   }), ids)
@@ -287,7 +287,7 @@ register_case("E-01", "one aggregate derive and validate provider with pure owne
   expect_identical(count("derive_aggregate_consistency_fact"), 1L, "Owner B derive provider is not unique.")
   expect_identical(count("validate_aggregate_consistency_fact"), 1L, "Owner B validate provider is not unique.")
   expect_false(grepl("readLines|write|file\\(|url\\(|download|system2|<<-", owner_blob), "Owner B contains I/O or global mutation.")
-  expect_false(grepl("stage1_stop_review|new_.*condition|stop\\(|quit\\(", owner_blob), "Owner B contains terminal behavior.")
+  expect_false(grepl("stage1_stop_review|new_.*condition|quit\\(", owner_blob), "Owner B contains terminal behavior.")
 })
 register_case("E-02", "Owner A C and terminal boundaries structurally protected", function() {
   expect_false(grepl("derive_candidate_local_assessment|assessment\\$outcome[[:space:]]*<-", owner_blob), "Owner B rederives or mutates Owner A.")

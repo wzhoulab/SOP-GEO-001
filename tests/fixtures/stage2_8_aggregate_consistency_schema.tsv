@@ -9,6 +9,7 @@ aggregate_fact	admissible_member_sets
 aggregate_fact	outcome
 aggregate_fact	evidence_completeness
 aggregate_fact	reasons
+aggregate_fact	scientific_evidence
 aggregate_fact	reason_member_identities
 aggregate_fact	upstream_fact_identities
 aggregate_fact	provenance

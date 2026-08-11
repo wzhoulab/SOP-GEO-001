@@ -409,7 +409,11 @@ register_case("M-02", "equal scales consistent", 3L, function() {
   b <- fixture(authoritative_text = "TPM", scope_id = "unit:B")$scale_fact
   expect_identical(a$scale_id, b$scale_id, "Equal unit scales diverged.")
   expect_identical(c(a$scope_id, b$scope_id), c("unit:A", "unit:B"), "Unit scopes collapsed.")
-  expect_true(grepl("length\\(unique\\(unit_scale_ids\\)\\) != 1L", engine_blob), "Multi-unit consistency gate changed.")
+  expect_true(
+    grepl("length\\(unique\\(unit_scale_ids\\)\\) == 1L", engine_blob) &&
+      grepl("derive_aggregate_consistency_fact", engine_blob, fixed = TRUE),
+    "Multi-unit consistency gate changed."
+  )
 })
 register_case("M-03", "unequal scales unchanged", 3L, function() {
   a <- fixture(authoritative_text = "TPM", scope_id = "unit:A")$scale_fact
@@ -541,7 +545,7 @@ register_case("Q-01", "all inherited direct denominators", 2L, function() {
 register_case("Q-02", "current-runtime log identities", 2L, function() {
   manifest <- stage2_6_read_fixture("software_tree_manifest.tsv")
   expect_identical(sum(manifest$role == "R_ENTRYPOINT"), 1L, "Entrypoint denominator changed.")
-  expect_identical(sum(manifest$role == "R_MODULE"), 11L, "Post-Stage 2.7 runtime module denominator changed.")
+  expect_identical(sum(manifest$role == "R_MODULE"), 12L, "Post-Stage 2.8 runtime module denominator changed.")
 })
 
 # R — real GEO: 4 cases / 8 assertions.
