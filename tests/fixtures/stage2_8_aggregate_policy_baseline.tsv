@@ -1,0 +1,19 @@
+case_id	route	scope_kind	mode	expected_outcome	expected_completeness	expected_admissible_count	expected_reason
+PR01_EMPTY	PR-01	candidate_set	platform_candidate_set	not_available	incomplete	0	No assessable GEO expression platform candidate is available.
+PR01_SINGLE	PR-01	candidate_set	platform_candidate_set	accepted	complete	1	
+PR01_ELIGIBLE_PLUS_UNSUPPORTED	PR-01	candidate_set	platform_candidate_set	accepted	complete	1	
+PR01_METADATA_ONLY	PR-01	candidate_set	platform_candidate_set	accepted	complete	1	
+PR01_UNRESOLVED	PR-01	candidate_set	platform_candidate_set	unresolved	incomplete	0	Multiple GEO platform matrices remained unresolved after platform-specific assay screening.
+PR01_ALL_UNSUPPORTED	PR-01	candidate_set	platform_candidate_set	explicitly_unsupported_nonexpression	incomplete	0	All assessable GEO platform matrices are explicitly unsupported non-expression assays.
+PR02_ACCEPT	PR-02	candidate_set	singleton_candidate_set	accepted	complete	1	
+PR02_REJECT	PR-02	candidate_set	singleton_candidate_set	validation_failed	incomplete	0	The candidate-local assessment is not accepted.
+PR03_EMPTY	PR-03	candidate_set	supplementary_candidate_set	not_available	incomplete	0	No supplementary candidate is available.
+PR03_SINGLE	PR-03	candidate_set	supplementary_candidate_set	accepted	complete	1	
+PR03_EQUIVALENT	PR-03	candidate_set	supplementary_candidate_set	accepted	complete	1	
+PR03_CONFLICT	PR-03	candidate_set	supplementary_candidate_set	ambiguous	incomplete	0	Multiple validated candidates are scientifically non-equivalent.
+PR03_NONE_VALID	PR-03	candidate_set	supplementary_candidate_set	validation_failed	incomplete	0	No candidate-local assessment is accepted.
+UNIT_EQUIVALENT	PR-03	expression_unit	supplementary_candidate_set	accepted	complete	1	
+GSE_ACCEPT	PR-03	gse	multi_unit_gse	accepted	complete	1	
+GSE_SCALE_CONFLICT	PR-03	gse	multi_unit_gse	scale_unresolved	incomplete	0	All sources participating in the GSE-wide identity projection must have one independently validated scale.
+GSE_MAPPING_UNRESOLVED	PR-03	gse	multi_unit_gse	CANONICAL_GSM_BIJECTION_UNRESOLVED	incomplete	0	Selected per-unit sources do not establish one GSE-wide exact boundary-affix bijection over the full in-scope roster.
+GSE_LOCAL_CONFLICT	PR-03	gse	multi_unit_gse	CONFLICTING_CANONICAL_GSM_BIJECTIONS	incomplete	0	A per-unit identity result conflicts with the selected GSE-wide boundary-affix bijection.
