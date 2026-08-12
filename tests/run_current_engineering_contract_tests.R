@@ -15,12 +15,12 @@ Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root)
 Sys.setenv(TZ = "UTC")
 source("tests/lib/stage2_5_contract_helpers.R", local = TRUE)
 
-CANDIDATE_NAME <- "SOP_GEO_001_v0.8.1.R"
+CANDIDATE_NAME <- "SOP_GEO_001_v0.9.0.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
-EXPECTED_VERSION <- "0.8.1"
-EXPECTED_LINE_COUNT <- 16495L
+EXPECTED_VERSION <- "0.9.0"
+EXPECTED_LINE_COUNT <- 16500L
 EXPECTED_SHA256 <-
-  "b68d496bd64a5fc40e2f124b6d990d962f0d0798da1224264d017303a69b7fe2"
+  "5369090bd1279af1ef4f577208d5deb0ad8d2d0b84dccf1968c818ecb676243d"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -824,7 +824,7 @@ run_test("stage output is readable before a redirected delayed process exits", f
 
   launcher_home <- file.path(probe_root, "launcher-home")
   installed_engine <- file.path(
-    launcher_home, ".local", "share", "SOP-GEO-001", "releases", "0.8.1",
+    launcher_home, ".local", "share", "SOP-GEO-001", "releases", "0.9.0",
     CANDIDATE_NAME
   )
   dir.create(dirname(installed_engine), recursive = TRUE)

@@ -1,8 +1,8 @@
 ###############################################################################
 # SOP-GEO-001: GEO Expression Acquisition and Harmonization Workflow
 #
-# Version: 0.8.1
-# Status: Current source; formal release identity is established externally
+# Version: 0.9.0
+# Status: Development line; not a formal release or release candidate
 # Intended use: Internal laboratory research
 #
 # =============================================================================
@@ -178,7 +178,7 @@
 # 7. ROUTINE USE AND OUTPUTS
 # =============================================================================
 #
-#   1. Run: Rscript SOP_GEO_001_v0.8.1.R GSE31056
+#   1. Run: Rscript SOP_GEO_001_v0.9.0.R GSE31056
 #   2. Do not edit workflow logic or maintainer settings.
 #   3. Open: ~/Lab_Project/Public_GEO/<GSE_ID>/
 #   4. Confirm SUCCESS and read README.md.
@@ -218,7 +218,7 @@
 ###############################################################################
 
 # ============================================================================
-# COMMAND-LINE ENTRY -- v0.8.1
+# COMMAND-LINE ENTRY -- v0.9.0
 # ============================================================================
 # Supply exactly one GSE accession to Rscript. Help, version, doctor and invalid
 # invocations stop before main(), package handling, network access or directory
@@ -229,7 +229,7 @@
 # LABORATORY SETTINGS -- SOP MAINTAINERS ONLY
 # ============================================================================
 PIPELINE_NAME <- "SOP-GEO-001"
-PIPELINE_VERSION <- "0.8.1"
+PIPELINE_VERSION <- "0.9.0"
 LAB_PROJECT_ROOT <- file.path(path.expand("~"), "Lab_Project")
 DATA_CATEGORY <- "Public_GEO"
 KEEP_SOURCE_FILES <- TRUE
@@ -348,7 +348,7 @@ SOFTWARE_TREE_ROLE_VALUES <- c(
   "R_ENTRYPOINT", "R_MODULE", "R_RUNTIME_RESOURCE"
 )
 CURRENT_RUNTIME_ARTIFACTS <- c(
-  "SOP_GEO_001_v0.8.1.R", "R/machine_contract.R",
+  "SOP_GEO_001_v0.9.0.R", "R/machine_contract.R",
   "R/terminal_contract.R", "R/machine_records.R",
   "R/machine_records_io.R", "R/canonical_gsm_identity.R",
   "R/scientific_population_units.R", "R/scientific_gsm_mapping.R",
@@ -415,7 +415,7 @@ validate_software_tree_manifest <- function(manifest) {
   }
   if (sum(roles == "R_ENTRYPOINT") != 1L ||
       !identical(
-        paths[roles == "R_ENTRYPOINT"], "SOP_GEO_001_v0.8.1.R"
+        paths[roles == "R_ENTRYPOINT"], "SOP_GEO_001_v0.9.0.R"
       )) {
     stop("Software-tree manifest entrypoint identity is invalid.")
   }
@@ -479,7 +479,7 @@ resolve_software_runtime_root <- function() {
   )
   all_arguments <- commandArgs(trailingOnly = FALSE)
   argument_files <- all_arguments[
-    basename(all_arguments) == "SOP_GEO_001_v0.8.1.R" &
+    basename(all_arguments) == "SOP_GEO_001_v0.9.0.R" &
       file.exists(all_arguments)
   ]
   invoking_files <- if (length(script_args)) {
@@ -489,11 +489,11 @@ resolve_software_runtime_root <- function() {
   }
   candidates <- c(
     if (nzchar(environment_root)) environment_root else character(),
-    dirname(frame_paths[basename(frame_paths) == "SOP_GEO_001_v0.8.1.R"]),
+    dirname(frame_paths[basename(frame_paths) == "SOP_GEO_001_v0.9.0.R"]),
     dirname(argument_files),
     if (length(script_args) && identical(
       basename(sub("^--file=", "", script_args[[1L]])),
-      "SOP_GEO_001_v0.8.1.R"
+      "SOP_GEO_001_v0.9.0.R"
     )) dirname(sub("^--file=", "", script_args[[1L]])) else character(),
     dirname(invoking_files),
     dirname(dirname(invoking_files)),
@@ -501,7 +501,7 @@ resolve_software_runtime_root <- function() {
   )
   candidates <- unique(candidates[nzchar(candidates)])
   for (candidate in candidates) {
-    entry <- file.path(candidate, "SOP_GEO_001_v0.8.1.R")
+    entry <- file.path(candidate, "SOP_GEO_001_v0.9.0.R")
     manifest <- file.path(candidate, SOFTWARE_TREE_MANIFEST_FILENAME)
     if (file.exists(entry) && file.exists(manifest)) {
       return(normalizePath(candidate, winslash = "/", mustWork = TRUE))
@@ -520,7 +520,7 @@ initialize_software_runtime <- function() {
   )
   list(
     runtime_root = runtime_root,
-    entry_path = file.path(runtime_root, "SOP_GEO_001_v0.8.1.R"),
+    entry_path = file.path(runtime_root, "SOP_GEO_001_v0.9.0.R"),
     manifest_path = manifest_path,
     manifest = manifest,
     identity = identity
@@ -543,6 +543,11 @@ for (module_relative_path in c(
   )
 }
 rm(module_relative_path)
+
+# The accepted machine-contract module remains byte-identical to the Stage 3
+# checkpoint. Current development filename identity is mechanically derived
+# from the manifest-verified entrypoint after that module is loaded.
+CURRENT_SCRIPT_FILENAME <- basename(SOFTWARE_ENTRY_PATH)
 
 matrix_integrity_module_environment <- new.env(parent = environment())
 sys.source(
@@ -15568,7 +15573,7 @@ writeLines(readme, file.path(project_dir, "README.md"))
 
 # Stage 1 schema records wrap the established single-matrix outputs without
 # changing their compatibility paths. The unit copies use canonical GSM
-# headers; the legacy top-level view retains the v0.8.1 readable labels.
+# headers; the legacy top-level view retains the v0.9.0 readable labels.
 stage1_mapping_gsm <- toupper(as.character(sample_mapping$geo_accession))
 stage1_mapping_gsm_parsed <- stage1_parse_canonical_gsm(stage1_mapping_gsm)
 if (anyNA(stage1_mapping_gsm) || anyDuplicated(stage1_mapping_gsm) ||

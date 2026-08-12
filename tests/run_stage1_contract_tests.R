@@ -10,7 +10,7 @@ on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root)
 
 api <- new.env(parent = baseenv())
-sys.source("SOP_GEO_001_v0.8.1.R", envir = api)
+sys.source("SOP_GEO_001_v0.9.0.R", envir = api)
 sys.source("tests/lib/stage1_contract_helpers.R", envir = api)
 tests_run <- 0L
 tests_passed <- 0L

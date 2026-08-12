@@ -17,7 +17,7 @@ Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root)
 Sys.setenv(TZ = "UTC")
 source("tests/lib/stage2_5_contract_helpers.R", local = TRUE)
 
-CANDIDATE <- normalizePath("SOP_GEO_001_v0.8.1.R", mustWork = TRUE)
+CANDIDATE <- normalizePath("SOP_GEO_001_v0.9.0.R", mustWork = TRUE)
 FIXTURE_ROOT <- file.path("tests", "fixtures", "annotation_reference")
 HUMAN_FIXTURE <- file.path(
   FIXTURE_ROOT, "ensembl110_human_gene_crosswalk_fixture.tsv"
