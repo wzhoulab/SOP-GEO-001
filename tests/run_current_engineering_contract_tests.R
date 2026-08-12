@@ -18,9 +18,9 @@ source("tests/lib/stage2_5_contract_helpers.R", local = TRUE)
 CANDIDATE_NAME <- "SOP_GEO_001_v0.8.1.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.8.1"
-EXPECTED_LINE_COUNT <- 16343L
+EXPECTED_LINE_COUNT <- 16495L
 EXPECTED_SHA256 <-
-  "259f34cfd60f5bc41eea02c81f6498cb3855a6b6929f0bb234ffa0c67e2cf2ff"
+  "b68d496bd64a5fc40e2f124b6d990d962f0d0798da1224264d017303a69b7fe2"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -2763,7 +2763,13 @@ run_test("multi-platform screening is order-independent and preserves the source
     screening,
     selected_platform_id = "SYNTH_EXPR_ALPHA",
     selected_object_type = "ExpressionSet",
-    selected_assay_name = "exprs"
+    selected_assay_name = "exprs",
+    aggregate_consistency_fact = attr(
+      forward, "sop_geo_object_owner_b_fact", exact = TRUE
+    ),
+    route_source_resolution_fact = attr(
+      forward, "sop_geo_object_owner_c_fact", exact = TRUE
+    )
   )
   expect_identical(
     colnames(decisions),

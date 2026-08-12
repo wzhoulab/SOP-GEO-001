@@ -357,6 +357,78 @@ stage2_9_validate_owner_contexts <- function(owner_a_contexts,
   unique(reasons)
 }
 
+stage2_9_validate_pr01_candidate_set <- function(inputs) {
+  if (!identical(inputs$technology, "microarray")) return(character())
+  contexts <- inputs$owner_b_contexts[vapply(
+    inputs$owner_b_contexts,
+    function(context) identical(context$route, "PR-01") &&
+      identical(context$scope_kind, "candidate_set"),
+    logical(1)
+  )]
+  if (!length(contexts)) return(character())
+  if (length(contexts) != 1L) {
+    return("PR-01 candidate selection requires exactly one Owner B candidate-set fact.")
+  }
+  context <- contexts[[1L]]
+  member_ids <- context$aggregate_consistency_fact$member_assessment_identities
+  bindings <- context$member_assessment_binding_ids
+  owner_a_ids <- names(inputs$owner_a_contexts)[vapply(
+    inputs$owner_a_contexts,
+    function(owner_a) identical(owner_a$route, "PR-01"),
+    logical(1)
+  )]
+  records <- inputs$source_identity_records[
+    inputs$source_identity_records$selection_scope_id == context$scope_identity,
+    , drop = FALSE
+  ]
+  reasons <- character()
+  if (is.null(names(bindings)) ||
+      !identical(names(bindings), member_ids) ||
+      !setequal(unname(bindings), owner_a_ids) ||
+      length(bindings) != length(owner_a_ids)) {
+    reasons <- c(
+      reasons,
+      "PR-01 Owner A bindings do not exactly cover the complete candidate set."
+    )
+  }
+  if (nrow(records) != length(member_ids) ||
+      !setequal(records$member_identity, member_ids)) {
+    reasons <- c(
+      reasons,
+      "PR-01 source identities do not exactly cover the complete Owner B candidate set."
+    )
+  }
+  if (identical(inputs$scope_identity, "PR-01:series-matrix-selection") &&
+      nrow(records) == length(member_ids) &&
+      setequal(records$member_identity, member_ids) &&
+      !is.null(names(bindings)) && identical(names(bindings), member_ids) &&
+      all(unname(bindings) %in% names(inputs$owner_a_contexts))) {
+    record_indices <- match(member_ids, records$member_identity)
+    expected_candidate_ids <- vapply(member_ids, function(member_id) {
+      binding_id <- bindings[[member_id]]
+      inputs$owner_a_contexts[[binding_id]]$candidate_identity
+    }, character(1))
+    observed_candidate_ids <- records$candidate_identity[record_indices]
+    if (!identical(unname(observed_candidate_ids),
+                   unname(expected_candidate_ids))) {
+      reasons <- c(
+        reasons,
+        paste(
+          "PR-01 source candidate identities do not match their bound",
+          "Owner A candidate identities."
+        )
+      )
+    }
+  }
+  if (nrow(records) &&
+      (anyNA(records$candidate_identity) ||
+       any(!nzchar(records$candidate_identity)) ||
+       anyDuplicated(records$candidate_identity))) {
+    reasons <- c(reasons, "PR-01 candidate identities are not unique.")
+  }
+  unique(reasons)
+}
+
 stage2_9_input_bundle <- function(
     scope_identity, technology, phase, owner_a_contexts, owner_b_contexts,
     route_observations, source_identity_records, evaluation_history,
@@ -389,6 +461,7 @@ stage2_9_validate_inputs <- function(inputs) {
     stage2_9_validate_owner_contexts(
       inputs$owner_a_contexts, inputs$owner_b_contexts
     ),
+    stage2_9_validate_pr01_candidate_set(inputs),
     stage2_9_validate_observations(inputs$route_observations),
     stage2_9_validate_source_records(inputs$source_identity_records),
     stage2_9_validate_history(inputs$evaluation_history),
@@ -427,12 +500,43 @@ stage2_9_has_action <- function(inputs, action) {
     any(inputs$evaluation_history$action == action)
 }
 
+stage2_9_pr01_context <- function(inputs) {
+  contexts <- stage2_9_source_contexts(inputs, "PR-01")
+  if (length(contexts) == 1L) contexts[[1L]] else NULL
+}
+
+stage2_9_pr01_standardized_count_priority <- function(inputs) {
+  context <- stage2_9_pr01_context(inputs)
+  if (is.null(context) ||
+      length(context$aggregate_consistency_fact$member_assessment_identities) <=
+        1L) {
+    return(FALSE)
+  }
+  observation <- stage2_9_latest_observation(inputs, "PR-02")
+  !is.null(observation) &&
+    identical(observation$evidence_outcome[[1L]], "available")
+}
+
+stage2_9_pr01_selection_available <- function(inputs) {
+  context <- stage2_9_pr01_context(inputs)
+  !is.null(context) &&
+    identical(context$aggregate_consistency_fact$outcome, "accepted") &&
+    !stage2_9_pr01_standardized_count_priority(inputs)
+}
+
 stage2_9_decide_directive <- function(inputs) {
   if (identical(inputs$technology, "microarray")) {
+    if (stage2_9_pr01_standardized_count_priority(inputs)) {
+      return(list(
+        action = "EVALUATE_PR02", authorized_route = "PR-02",
+        outcome = "pending", reasons = character()
+      ))
+    }
+    selected <- stage2_9_pr01_selection_available(inputs)
     return(list(
       action = "FINALIZE", authorized_route = NA_character_,
-      outcome = if (length(inputs$owner_b_contexts)) "selected" else "blocked",
-      reasons = if (length(inputs$owner_b_contexts)) character() else
+      outcome = if (selected) "selected" else "blocked",
+      reasons = if (selected) character() else
         "NO_VALIDATED_EXPRESSION_SOURCE"
     ))
   }
@@ -712,7 +816,9 @@ stage2_9_resolution <- function(inputs) {
   reason_codes <- character()
   selected_sources <- stage2_9_empty_selected_sources()
   if (identical(inputs$technology, "microarray")) {
-    selected_sources <- stage2_9_select_sources(inputs, "PR-01")
+    if (stage2_9_pr01_selection_available(inputs)) {
+      selected_sources <- stage2_9_select_sources(inputs, "PR-01")
+    }
     if (nrow(selected_sources)) selected_route <- "PR-01"
   } else {
     pr02 <- stage2_9_latest_observation(inputs, "PR-02")

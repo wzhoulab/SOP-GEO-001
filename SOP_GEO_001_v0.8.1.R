@@ -8637,10 +8637,12 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
       }
     )
   })
-  member_ids <- paste0(
-    "platform[", seq_along(screening), "]:",
-    vapply(screening, `[[`, character(1), "platform_id")
-  )
+  candidate_ids <- vapply(screening, `[[`, character(1), "platform_id")
+  if (anyNA(candidate_ids) || any(!nzchar(candidate_ids)) ||
+      anyDuplicated(candidate_ids)) {
+    stop("Series Matrix candidate identities are missing or not unique.")
+  }
+  member_ids <- paste0("PR-01:series-matrix:", candidate_ids)
   member_assessments <- stats::setNames(lapply(screening, function(result) {
     attr(result, "candidate_assessment", exact = TRUE)
   }), member_ids)
@@ -8666,6 +8668,87 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
   if (!isTRUE(aggregate_validation$valid)) {
     stop("Series Matrix platform set received an invalid aggregate fact.")
   }
+  canonical_member_ids <-
+    aggregate_consistency_fact$member_assessment_identities
+  canonical_indices <- match(canonical_member_ids, member_ids)
+  owner_a_binding_ids <- paste0("A::", canonical_member_ids)
+  owner_a_contexts <- stats::setNames(lapply(seq_along(canonical_member_ids), function(i) {
+    candidate_index <- canonical_indices[[i]]
+    bind_owner_a_resolution_context(
+      owner_a_binding_ids[[i]], member_assessments[[canonical_member_ids[[i]]]],
+      parsed_candidate = NULL, mapping_fact = NULL, integrity_fact = NULL,
+      scale_fact = NULL, scale_evidence_bundle = NULL,
+      route_evidence = list(
+        mode = "platform_assay",
+        candidate_identity = candidate_ids[[candidate_index]]
+      )
+    )
+  }), owner_a_binding_ids)
+  member_bindings <- stats::setNames(owner_a_binding_ids, canonical_member_ids)
+  owner_b_binding_id <- "B::PR-01:platform-candidate-set"
+  owner_b_contexts <- list()
+  owner_b_contexts[[owner_b_binding_id]] <- bind_owner_b_resolution_context(
+    owner_b_binding_id, aggregate_consistency_fact, member_bindings,
+    aggregate_evidence
+  )
+  source_identity_records <- data.frame(
+    selection_scope_id = rep(
+      aggregate_consistency_fact$scope_identity, length(member_ids)
+    ),
+    unit_ordinal = rep(1L, length(member_ids)),
+    unit_id = rep(NA_character_, length(member_ids)),
+    member_identity = member_ids,
+    candidate_identity = candidate_ids,
+    source_url = rep(NA_character_, length(member_ids)),
+    archive_member_path = rep(NA_character_, length(member_ids)),
+    source_sha256 = rep(NA_character_, length(member_ids)),
+    inventory_provenance = rep(
+      "geoquery_series_matrix_object", length(member_ids)
+    ),
+    stringsAsFactors = FALSE
+  )
+  pr01_observation_outcome <- if (
+    identical(aggregate_consistency_fact$outcome, "accepted")
+  ) {
+    "accepted"
+  } else if (identical(aggregate_consistency_fact$outcome, "unresolved")) {
+    "ambiguous"
+  } else {
+    "blocked"
+  }
+  route_observations <- rbind(
+    new_route_observation(
+      "PR01_SERIES_MATRIX_CANDIDATE_SET", "PR-01", "VALIDATION",
+      pr01_observation_outcome, aggregate_consistency_fact$outcome,
+      paste(aggregate_consistency_fact$reasons, collapse = " | ")
+    ),
+    new_route_observation(
+      "PR02_STANDARDIZED_COUNT_AVAILABILITY", "PR-02", "PROBE",
+      if (isTRUE(standardized_counts_available)) "available" else "unavailable",
+      if (isTRUE(standardized_counts_available)) {
+        "unique_pair_available"
+      } else {
+        "not_available"
+      },
+      "Validated NCBI standardized-count availability observation."
+    )
+  )
+  evaluation_history <- empty_route_evaluation_history()
+  directive <- derive_route_source_evaluation_directive(
+    "PR-01:series-matrix-selection", "microarray", "INITIAL",
+    owner_a_contexts, owner_b_contexts, route_observations,
+    source_identity_records, evaluation_history,
+    route_source_ordering_context()
+  )
+  directive_validation <- validate_route_source_evaluation_directive(
+    directive, "PR-01:series-matrix-selection", "microarray", "INITIAL",
+    owner_a_contexts, owner_b_contexts, route_observations,
+    source_identity_records, evaluation_history,
+    route_source_ordering_context()
+  )
+  if (!isTRUE(directive_validation$valid)) {
+    stop("Series Matrix Owner C directive is invalid.")
+  }
   if (length(valid) > 1L) {
     for (result in screening) {
       log_message(
@@ -8678,19 +8761,49 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
         "; detail=", result$detail
       )
     }
-    if (isTRUE(standardized_counts_available)) {
-      log_message(
-        "INFO",
-        "Multiple Series Matrix platform objects were detected, but they will not be selected ",
-        "because the unified NCBI RNA-seq count matrix has higher source priority."
-      )
-      return(NULL)
-    }
-    if (identical(aggregate_consistency_fact$outcome, "accepted")) {
-      member <- aggregate_consistency_fact$admissible_member_sets[[1L]][[1L]]
-      aggregate_index <- match(member, member_ids)
+  }
+  if (identical(directive$action, "EVALUATE_PR02")) {
+    log_message(
+      "INFO",
+      "Multiple Series Matrix platform objects were detected, but they will not be selected ",
+      "because the unified NCBI RNA-seq count matrix has higher source priority."
+    )
+    return(NULL)
+  }
+  if (!identical(directive$action, "FINALIZE")) {
+    stop("Series Matrix Owner C directive did not authorize finalization.")
+  }
+  evaluation_history <- append_route_evaluation_history(
+    evaluation_history, directive
+  )
+  execute_route_source_evaluation_directive(directive, list())
+  resolution_fact <- derive_route_source_resolution_fact(
+    "PR-01:series-matrix-selection", "microarray", "INITIAL",
+    owner_a_contexts, owner_b_contexts, route_observations,
+    source_identity_records, evaluation_history,
+    route_source_ordering_context()
+  )
+  resolution_validation <- validate_route_source_resolution_fact(
+    resolution_fact, "PR-01:series-matrix-selection", "microarray", "INITIAL",
+    owner_a_contexts, owner_b_contexts, route_observations,
+    source_identity_records, evaluation_history,
+    route_source_ordering_context()
+  )
+  if (!isTRUE(resolution_validation$valid)) {
+    stop("Series Matrix Owner C fact is invalid.")
+  }
+  if (length(valid) > 1L) {
+    if (nrow(resolution_fact$selected_sources) == 1L) {
+      member <- resolution_fact$selected_sources$member_identity[[1L]]
+      aggregate_index <- which(member_ids == member)
+      if (length(aggregate_index) != 1L) {
+        stop("Owner C selected identity does not map to exactly one Series Matrix object.")
+      }
       chosen_object <- gse_objects[[valid[aggregate_index]]]
       attr(chosen_object, "sop_geo_object_screening") <- screening
+      attr(chosen_object, "sop_geo_object_owner_b_fact") <-
+        aggregate_consistency_fact
+      attr(chosen_object, "sop_geo_object_owner_c_fact") <- resolution_fact
       basis <- aggregate_consistency_fact$scientific_evidence$admissibility_basis
       if (identical(basis, "eligible_expression")) {
         attr(chosen_object, "sop_geo_object_eligibility") <-
@@ -8732,12 +8845,21 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
     }
     stop(new_scientific_review_condition(ambiguity_message))
   }
-  gse_objects[[valid[[1L]]]]
+  if (nrow(resolution_fact$selected_sources) != 1L) {
+    stop("Owner C did not select the single valid Series Matrix identity.")
+  }
+  selected_member <- resolution_fact$selected_sources$member_identity[[1L]]
+  selected_index <- which(member_ids == selected_member)
+  if (length(selected_index) != 1L) {
+    stop("Owner C selected identity does not map to exactly one Series Matrix object.")
+  }
+  gse_objects[[valid[selected_index]]]
 }
 
 build_series_matrix_screening_source_decisions <- function(
     screening, selected_platform_id, selected_object_type,
-    selected_assay_name) {
+    selected_assay_name, aggregate_consistency_fact,
+    route_source_resolution_fact) {
   if (is.null(screening) || !length(screening)) {
     return(data.frame(
       priority = integer(), source = character(), available = logical(),
@@ -8745,9 +8867,32 @@ build_series_matrix_screening_source_decisions <- function(
       detail = character(), stringsAsFactors = FALSE
     ))
   }
+  if (!is.list(aggregate_consistency_fact) ||
+      !is.list(route_source_resolution_fact) ||
+      nrow(route_source_resolution_fact$selected_sources) != 1L) {
+    stop("Series Matrix report projection requires exact Owner B and Owner C facts.")
+  }
+  selected_source <- route_source_resolution_fact$selected_sources[1L, , drop = FALSE]
+  if (!identical(selected_source$source_name[[1L]], selected_platform_id)) {
+    stop("Series Matrix report projection received a stale selected identity.")
+  }
+  admissible <- unique(unlist(
+    aggregate_consistency_fact$admissible_member_sets, use.names = FALSE
+  ))
+  if (!selected_source$member_identity[[1L]] %in% admissible) {
+    stop("Series Matrix report projection received an inadmissible Owner C identity.")
+  }
+  pr01_decision <- route_source_resolution_fact$route_decisions[
+    route_source_resolution_fact$route_decisions$route == "PR-01",
+    , drop = FALSE
+  ]
+  if (nrow(pr01_decision) != 1L || !isTRUE(pr01_decision$selected[[1L]])) {
+    stop("Series Matrix report projection requires one selected PR-01 decision.")
+  }
   rows <- lapply(screening, function(result) {
-    selected <- identical(result$platform_id, selected_platform_id) &&
-      identical(result$status, "eligible_expression")
+    selected <- identical(
+      result$platform_id, selected_source$source_name[[1L]]
+    )
     status <- if (selected) {
       "accepted"
     } else if (identical(
@@ -8777,10 +8922,11 @@ build_series_matrix_screening_source_decisions <- function(
       )
     }
     data.frame(
-      priority = 1L,
+      priority = pr01_decision$priority[[1L]],
       source = "GEO Series Matrix",
-      available = TRUE,
-      attempted = TRUE,
+      available = pr01_decision$availability[[1L]] %in%
+        c("available", "accepted", "rejected", "blocked", "ambiguous"),
+      attempted = pr01_decision$evaluated[[1L]],
       status = status,
       selected = selected,
       detail = detail,
@@ -10032,7 +10178,13 @@ if (study_class$technology == "microarray") {
     ),
     selected_platform_id = payload$platform_id,
     selected_object_type = payload$object_type,
-    selected_assay_name = payload$assay_name
+    selected_assay_name = payload$assay_name,
+    aggregate_consistency_fact = attr(
+      primary_geo_object, "sop_geo_object_owner_b_fact", exact = TRUE
+    ),
+    route_source_resolution_fact = attr(
+      primary_geo_object, "sop_geo_object_owner_c_fact", exact = TRUE
+    )
   )
   if (nrow(screening_decisions)) {
     for (i in seq_len(nrow(screening_decisions))) {

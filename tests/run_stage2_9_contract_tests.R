@@ -226,6 +226,42 @@ pr02_selected_fixture <- function() {
        fact = final_fact("POST_PR02", "rnaseq", bundle, obs, h2))
 }
 
+pr01_selected_fixture <- function(members = "PR-01:series-matrix:GPL1",
+                                  standardized_counts_available = FALSE) {
+  bundle <- make_context_bundle(
+    "PR-01", "PR-01:platform-candidate-set", "candidate_set", members,
+    archive_paths = rep(NA_character_, length(members))
+  )
+  observations <- rbind(
+    observation(
+      "O-PR01-VALID", "PR-01", "VALIDATION", "accepted", "accepted"
+    ),
+    observation(
+      "O-PR02-PROBE", "PR-02", "PROBE",
+      if (standardized_counts_available) "available" else "unavailable",
+      if (standardized_counts_available) {
+        "unique_pair_available"
+      } else {
+        "not_available"
+      }
+    )
+  )
+  initial <- directive(
+    "INITIAL", "microarray", bundle$owner_a, bundle$owner_b,
+    observations, bundle$sources, empty_history()
+  )
+  history <- append_history(empty_history(), initial)
+  list(
+    bundle = bundle, observations = observations, history = history,
+    directive = initial,
+    fact = if (identical(initial$action, "FINALIZE")) {
+      final_fact("INITIAL", "microarray", bundle, observations, history)
+    } else {
+      NULL
+    }
+  )
+}
+
 pr03_selected_fixture <- function(narrow = FALSE, multi = FALSE) {
   bundle <- if (!multi) {
     make_context_bundle(
@@ -514,38 +550,45 @@ run_case("B-24", "directive history is the only attempted-state authority", func
 })
 
 # C — PR-01 policy: 5 cases.
-run_case("C-01", "single-object standardized FALSE remains selectable", function() {
-  c(grepl("gse_objects\\[\\[valid\\[\\[1L\\]\\]\\]\\]", entry_blob),
-    grepl("if \\(length\\(valid\\) > 1L\\)", entry_blob),
-    grepl("standardized_counts_available = FALSE", entry_blob, fixed = TRUE),
-    grepl("choose_geo_object <- function", entry_blob, fixed = TRUE))
+run_case("C-01", "single-object selection is an Owner C fact", function() {
+  x <- pr01_selected_fixture()
+  c(identical(x$directive$action, "FINALIZE"),
+    identical(x$directive$provisional_outcome, "selected"),
+    identical(x$fact$selected_route, "PR-01"),
+    identical(x$fact$selected_sources$member_identity,
+              "PR-01:series-matrix:GPL1"))
 })
 
-run_case("C-02", "single-object standardized TRUE remains same object", function() {
-  start <- regexpr("choose_geo_object <- function", entry_blob, fixed = TRUE)[[1L]]
-  body <- substr(entry_blob, start, start + 6500L)
-  single <- regexpr("if (length(valid) > 1L)", body, fixed = TRUE)[[1L]]
-  standard <- regexpr("isTRUE(standardized_counts_available)", body,
-                      fixed = TRUE)[[1L]]
-  c(single > 0L, standard > single,
-    grepl("gse_objects[[valid[[1L]]]]", body, fixed = TRUE),
-    grepl("if (isTRUE(standardized_counts_available))", body, fixed = TRUE))
+run_case("C-02", "single-object availability does not override Owner C", function() {
+  x <- pr01_selected_fixture(standardized_counts_available = TRUE)
+  c(identical(x$directive$provisional_outcome, "selected"),
+    identical(x$fact$resolution_outcome, "selected"),
+    identical(x$fact$selected_route, "PR-01"),
+    nrow(x$fact$selected_sources) == 1L)
 })
 
-run_case("C-03", "multi-object standardized FALSE consumes Owner B", function() {
-  c(grepl("derive_aggregate_consistency_fact", entry_blob, fixed = TRUE),
-    grepl("platform_candidate_set", entry_blob, fixed = TRUE),
-    grepl("admissible_member_sets", entry_blob, fixed = TRUE),
-    grepl("aggregate_consistency_fact$outcome", entry_blob, fixed = TRUE))
+run_case("C-03", "multi-object Owner C consumes the complete Owner B set", function() {
+  members <- c("PR-01:series-matrix:GPL2", "PR-01:series-matrix:GPL1")
+  x <- pr01_selected_fixture(members)
+  fact <- x$bundle$owner_b[[1L]]$aggregate_consistency_fact
+  c(length(x$bundle$owner_a) == 2L,
+    length(x$bundle$owner_b) == 1L,
+    setequal(fact$member_assessment_identities, members),
+    identical(x$fact$selected_route, "PR-01"))
 })
 
-run_case("C-04", "multi-object standardized TRUE suppresses PR-01", function() {
-  start <- regexpr("choose_geo_object <- function", entry_blob, fixed = TRUE)[[1L]]
-  body <- substr(entry_blob, start, start + 6500L)
-  c(grepl("if (isTRUE(standardized_counts_available))", body, fixed = TRUE),
-    grepl("return(NULL)", body, fixed = TRUE),
-    grepl("if (length(valid) > 1L)", body, fixed = TRUE),
-    !grepl("Sys.setlocale", body, fixed = TRUE))
+run_case("C-04", "multi-object standardized priority belongs to Owner C", function() {
+  members <- c("PR-01:series-matrix:GPL2", "PR-01:series-matrix:GPL1")
+  x <- pr01_selected_fixture(members, standardized_counts_available = TRUE)
+  choose_start <- regexpr(
+    "choose_geo_object <- function", entry_blob, fixed = TRUE
+  )[[1L]]
+  choose_body <- substr(entry_blob, choose_start, choose_start + 15000L)
+  c(identical(x$directive$action, "EVALUATE_PR02"),
+    identical(x$directive$authorized_route, "PR-02"),
+    identical(x$directive$provisional_outcome, "pending"),
+    !grepl("admissible_member_sets[[1L]][[1L]]", choose_body,
+           fixed = TRUE))
 })
 
 run_case("C-05", "PR-01 technology boundary remains explicit", function() {
