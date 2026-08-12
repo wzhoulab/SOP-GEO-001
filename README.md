@@ -6,12 +6,13 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 ## Current status
 
 <!-- REGISTER:ROOT_CURRENT_STATUS:BEGIN -->
-Canonical current facts: Register revision `S3R-REV-20260811-03`, proposed snapshot `S3R-20260811-5327770508af` (`PENDING_PI_REVIEW`).
+Canonical current facts: Register revision `S3R-REV-20260812-05`, proposed snapshot `S3R-20260812-b0b06a256fe4` (`PENDING_PI_REVIEW`).
 
 - Formal product `ART-FORMAL-V081`: v0.8.1, `RELEASE_PUBLISHED_AND_VERIFIED`.
-- Accepted development artifact `ART-STAGE2-10`: v0.8.1, `STAGE2_COMPLETE_PASS_ACCEPTED`, commit `20b2a6e640b9900f95e054e9a8cbdedfc03bcfe3`.
-- The two artifact IDs are intentionally distinct even though both version strings are `0.8.1`.
-- Stage 3B correction is submitted for PI review; it is not accepted and does not authorize Stage 4, a commit, or a release.
+- Current accepted development artifact `ART-STAGE3-SEAM-ACCEPTED`: v0.8.1, `STAGE3_IMPLEMENTATION_COMPLETE_PASS_ACCEPTED`, commit `557de72976b27443a1ca1247cf471b5c9db63118`, tree `fe3c89e0990d46f2eb5fd78895f92f13d2d23991`.
+- `ART-STAGE2-10` remains the historical accepted Stage 2 anchor; it is not the current candidate.
+- Formal product and development candidate remain distinct even though both version strings are `0.8.1`.
+- Stage 3 implementation is accepted; this Register reconciliation and overall closeout remain pending PI review and do not authorize Stage 4 or release.
 - `SOP_GEO_001_v0.8.1.R` remains the only production entrypoint; Register tooling is outside the runtime closure.
 <!-- REGISTER:ROOT_CURRENT_STATUS:END -->
 
@@ -73,9 +74,9 @@ lifecycle and safety rules are in the
 [installation contract](docs/installation_contract_v1.md).
 
 <!-- REGISTER:ROOT_PLATFORM:BEGIN -->
-Platform claims are exact-artifact and runtime-role scoped (`CLM-FORMAL-WSL`, `CLM-FORMAL-MAC`, `CLM-S2-LINUX`, `CLM-S2-MAC`, `CLM-S2-BUILDER`). Formal v0.8.1 WSL x86_64 user use is `QUALIFIED`; formal v0.8.1 native macOS arm64 user use is `QUALIFIED` through artifact-only verified equivalence with exact OS, architecture, and runtime role.
+Formal v0.8.1 WSL x86_64 user use is `QUALIFIED`; formal native macOS arm64 user use is `QUALIFIED` under its exact artifact-only lineage.
 
-The Stage 2.10 candidate is `QUALIFIED` only for WSL x86_64 current-source scientific execution. Its ordinary native Linux user qualification is `NOT_RUN`, its native macOS arm64 affected-path qualification is `NOT_RUN`, and its Linux/GNU builder role is `BLOCKED_BY_ARTIFACT_IDENTITY`. Native Windows remains `OUT_OF_SCOPE`. No status is extrapolated across artifact, OS, architecture, or runtime role.
+Current candidate `ART-STAGE3-SEAM-ACCEPTED` is `QUALIFIED_WITH_SCOPE` only for WSL x86_64 current-source scientific execution. Ordinary native Linux is `NOT_RUN`, candidate macOS is `NOT_RUN`, and candidate builder is `NOT_RUN`. Native Windows remains `OUT_OF_SCOPE`. No status is extrapolated across artifact, OS, architecture, or runtime role.
 <!-- REGISTER:ROOT_PLATFORM:END -->
 
 ## Scientific boundary
@@ -83,7 +84,7 @@ The Stage 2.10 candidate is `QUALIFIED` only for WSL x86_64 current-source scien
 <!-- REGISTER:ROOT_SCIENCE:BEGIN -->
 The canonical denominator is 29/29 unique capability cells plus 7/7 excluded axes (`AUTH-STAGE1-SCIENCE`). Current dispositions are SUPPORTED=14, SUPPORTED_CONDITIONAL=12, SUPPORTED_FOR_FORMAL_ARTIFACT_ONLY=1, UNSUPPORTED=2.
 
-The Register records applicability and support only; Stage 1 owns scientific definitions and the Stage 2 Owner A→B→C→D DAG owns runtime decisions. `GAP-001` records the temporary microarray seam as `MIXED_RESPONSIBILITY` / `OWNER_AUTHORITY_CONTRADICTION`; remediation is not authorized in Stage 3B.
+The Register records applicability and support only; Stage 1 owns scientific definitions and the Owner A→B→C→D DAG owns runtime decisions. `GAP-001` retains `MIXED_RESPONSIBILITY` / `OWNER_AUTHORITY_CONTRADICTION` history and is now `RESOLVED` with `RESOLVED_FOR_STAGE3_OVERALL`. Stage 3 implementation completion does not imply v1 readiness; remaining v1 blockers are GAP-002, GAP-003, GAP-004, GAP-009, GAP-012.
 <!-- REGISTER:ROOT_SCIENCE:END -->
 
 Normative scientific definitions remain in [scientific contracts](docs/scientific_contracts.md);
@@ -152,9 +153,9 @@ an external-access failure, not resource absence.
 ## Validation scope
 
 <!-- REGISTER:ROOT_EVIDENCE:BEGIN -->
-Accepted WSL evidence is bound to exact artifact `ART-STAGE2-10`: `EVD-S2-CURRENT-SOURCE`, `EVD-S2-ARCHITECTURE`, and exact real-data comparators `EVD-S2-REAL-01` through `EVD-S2-REAL-04` (numeric tolerance NONE).
+Accepted WSL evidence is bound to exact artifact `ART-STAGE3-SEAM-ACCEPTED`: `EVD-S3-SEAM-TARGETED` (25/25 cases, 75/75 assertions and five accepted-HEAD comparisons), `EVD-S3-OWNER-CLOSURE` (Owner A through D plus current suites), and `EVD-S3-REAL-EXACT` (4/4 frozen comparators, numeric tolerance NONE).
 
-`EVD-S2-SYNTHETIC-NEGATIVE` remains synthetic/negative evidence and cannot become real-data evidence. `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`; `NOT_RUN`, `OUT_OF_SCOPE`, `EVIDENCE_GAP`, `SYNTHETIC_ONLY`, and `UNSUPPORTED` are not interchangeable. No Stage 3B correction run is new scientific or platform qualification evidence.
+Stage 2 evidence remains historical foundation. `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`; `NOT_RUN`, `OUT_OF_SCOPE`, `EVIDENCE_GAP`, `SYNTHETIC_ONLY`, and `UNSUPPORTED` are not interchangeable. Current evidence does not qualify native Linux, native macOS, builder, formal release, or any wider real-GEO scope.
 <!-- REGISTER:ROOT_EVIDENCE:END -->
 
 Current-tree validation evidence is intentionally selective:

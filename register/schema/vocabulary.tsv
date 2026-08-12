@@ -62,6 +62,7 @@ GAP_CLASSIFICATION	VIEW_DRIFT	Current view differs from accepted facts
 GAP_DISPOSITION	ACCEPTED_LIMITATION	Retained as an explicit accepted limitation
 GAP_DISPOSITION	DEFERRED_FOR_SEPARATE_AUTHORIZATION_AFTER_STAGE_3B	Remediation requires separate post-Stage-3B authorization
 GAP_DISPOSITION	RECORD_ONLY	Record without remediation in this stage
+GAP_DISPOSITION	RESOLVED_BY_ACCEPTED_STAGE3_SEAM_REMEDIATION	Resolved by the PI-accepted behavior-preserving Owner C authority repair
 GAP_DISPOSITION	RESOLVED_IN_STAGE_3B	Resolved by the bounded Stage 3B implementation
 GAP_IMPACT	ARTIFACT_IDENTITY	Exact artifact identity impact
 GAP_IMPACT	AUTHORITY	Canonical owner authority impact
@@ -88,12 +89,16 @@ PLATFORM_QUALIFICATION	QUALIFIED_WITH_SCOPE	Qualified for the exact bounded scop
 PLATFORM_QUALIFICATION	UNSUPPORTED_BY_AUTHORITY	Authority explicitly does not support this role
 PRODUCT_STATE	RELEASE_PUBLISHED_AND_VERIFIED	Formal published product state
 PRODUCT_STATE	STAGE2_COMPLETE_PASS_ACCEPTED	Accepted Stage 2 development anchor state
+PRODUCT_STATE	STAGE3_IMPLEMENTATION_COMPLETE_PASS_ACCEPTED	Accepted Stage 3 implementation checkpoint; not a formal release or v1 readiness
 RELATION_TYPE	AFFECTED_BY_GAP	Capability is affected by a gap
+RELATION_TYPE	ARTIFACT_ACCEPTED_BY_AUTHORITY	Artifact acceptance is bound to an accepted authority
 RELATION_TYPE	CLAIM_BLOCKED_BY_GAP	Positive claim is blocked by an open required gap
 RELATION_TYPE	CLAIM_REPORTS_GAP	Readiness or boundary statement reports a gap
 RELATION_TYPE	CLAIM_REQUIRES_CAPABILITY	Claim requires a capability disposition
 RELATION_TYPE	CLAIM_REQUIRES_EVIDENCE	Claim requires exact accepted evidence
 RELATION_TYPE	CLAIM_REQUIRES_PLATFORM	Claim requires exact platform qualification
+RELATION_TYPE	CURRENT_CANDIDATE_CLAIM	Claim is a current statement about the control-selected candidate
+RELATION_TYPE	EVIDENCE_ACCEPTED_BY_AUTHORITY	Evidence acceptance is bound to an accepted authority
 RELATION_TYPE	GAP_EVIDENCED_BY	Gap is substantiated by the referenced evidence record
 RELATION_TYPE	OWNER_DEPENDS_ON	Canonical owner consumes an upstream owner fact
 RELATION_TYPE	QUALIFIED_ON_PLATFORM	Capability has an exact platform relation
@@ -113,6 +118,7 @@ SNAPSHOT_STATE	PROPOSED_FOR_PI_REVIEW	Proposed snapshot not yet PI accepted
 STAGE3_IMPACT	BLOCKS_STAGE3_OVERALL	Blocks Stage 3 overall closeout but not Stage 3B truth implementation
 STAGE3_IMPACT	NONBLOCKING_RECORDED	May remain as an explicit classified gap
 STAGE3_IMPACT	RESOLVED_FOR_STAGE3B	Resolved by this Stage 3B implementation
+STAGE3_IMPACT	RESOLVED_FOR_STAGE3_OVERALL	Resolved and no longer blocks Stage 3 overall closeout
 SUPPORT_DISPOSITION	NOT_APPLICABLE	Not applicable to the product contract
 SUPPORT_DISPOSITION	PARTIAL	Only a defined subset is supported
 SUPPORT_DISPOSITION	SUPPORTED	Supported within the accepted contract

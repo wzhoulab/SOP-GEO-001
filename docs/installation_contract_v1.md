@@ -1,7 +1,7 @@
 # SOP-GEO-001 installation contract v1
 
 <!-- REGISTER:INSTALL_CURRENT_STATUS:BEGIN -->
-This contract is interpreted through Register revision `S3R-REV-20260811-03` and proposed snapshot `S3R-20260811-5327770508af` (`PENDING_PI_REVIEW`). Formal `ART-FORMAL-V081` is `RELEASE_PUBLISHED_AND_VERIFIED`; `ART-STAGE2-10` is a separate accepted development artifact.
+This contract is interpreted through Register revision `S3R-REV-20260812-05` and proposed snapshot `S3R-20260812-b0b06a256fe4` (`PENDING_PI_REVIEW`). Formal `ART-FORMAL-V081` is `RELEASE_PUBLISHED_AND_VERIFIED`; `ART-STAGE3-SEAM-ACCEPTED` is the separate current accepted development artifact.
 
 Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence.
 <!-- REGISTER:INSTALL_CURRENT_STATUS:END -->
@@ -90,7 +90,7 @@ The fixed v0.8.1 launcher target remains exactly:
 <!-- REGISTER:INSTALL_PLATFORM:BEGIN -->
 For formal `ART-FORMAL-V081`, WSL x86_64 and native macOS arm64 user installation/use are qualified only under their exact evidence records. The macOS lineage uses artifact-only verified equivalence and preserves exact OS, architecture, and runtime role. The formal Linux/GNU builder record is maintainer-only and formal-artifact-only.
 
-For accepted candidate `ART-STAGE2-10`, ordinary native Linux is `NOT_RUN`, native macOS arm64 affected paths are `NOT_RUN`, and the builder is `BLOCKED_BY_ARTIFACT_IDENTITY`. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
+For current accepted candidate `ART-STAGE3-SEAM-ACCEPTED`, ordinary native Linux, native macOS arm64, and builder qualification are `NOT_RUN`; WSL evidence is current-source science only. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
 <!-- REGISTER:INSTALL_PLATFORM:END -->
 
 The installed launcher handles only exact single-argument `--help` and

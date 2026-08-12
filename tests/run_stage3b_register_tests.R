@@ -19,7 +19,7 @@ copy_test_root <- function(source_root) {
   fixed <- c(
     "README.md", "docs/README.md", "docs/software_tree_identity_v1.md",
     "docs/local_cli_guide.md", "docs/installation_contract_v1.md", "tests/README.md",
-    "software_tree_manifest.tsv", "scripts/register_lib.R", "scripts/validate_register.R",
+    "VERSION", "software_tree_manifest.tsv", "scripts/register_lib.R", "scripts/validate_register.R",
     "scripts/create_register_snapshot.R"
   )
   register_files <- list.files(file.path(source_root, "register"), recursive = TRUE,
@@ -125,6 +125,78 @@ negative_cases <- list(
       x$claim_state[x$claim_id == "CLM-V1-READINESS"] <- "ALLOWED"
       x
     })
+  }),
+  case("NEG_CURRENT_CANDIDATE_COMMIT", "CURRENT_CANDIDATE_BINDING", function(r) {
+    mutate_tsv(r, "register/records/artifact_refs.tsv", function(x) {
+      x$git_commit[x$artifact_id == "ART-STAGE3-SEAM-ACCEPTED"] <- strrep("0", 40L); x
+    })
+  }),
+  case("NEG_CURRENT_RUNTIME_IDENTITY", "CURRENT_CANDIDATE_BINDING", function(r) {
+    mutate_tsv(r, "register/records/artifact_refs.tsv", function(x) {
+      x$runtime_manifest_sha256[x$artifact_id == "ART-STAGE3-SEAM-ACCEPTED"] <- strrep("1", 64L); x
+    })
+  }),
+  case("NEG_CURRENT_CANDIDATE_FALLBACK_STAGE2", "CURRENT_CANDIDATE_BINDING", function(r) {
+    mutate_tsv(r, "register/control/register_control.tsv", function(x) {
+      x$candidate_artifact_id <- "ART-STAGE2-10"; x
+    })
+  }),
+  case("NEG_SEAM_ACCEPTANCE_AUTHORITY_POINTS_TO_REPORT", "SEAM_ACCEPTANCE_AUTHORITY_BINDING", function(r) {
+    mutate_tsv(r, "register/records/authority_refs.tsv", function(x) {
+      x$artifact_id[x$authority_id == "AUTH-STAGE3-SEAM-ACCEPTANCE"] <- "ART-DOC-STAGE3-SEAM"; x
+    })
+  }),
+  case("NEG_CANDIDATE_ACCEPTED_BY_UNRELATED_ACCEPTED_AUTHORITY", "CURRENT_CANDIDATE_BINDING", function(r) {
+    mutate_tsv(r, "register/records/relations.tsv", function(x) {
+      x$to_id[x$relation_id == "REL-ART-AUTH-001"] <- "AUTH-PI-STAGE3B"; x
+    })
+  }),
+  case("NEG_EVIDENCE_ACCEPTED_BY_UNRELATED_ACCEPTED_AUTHORITY", "SEAM_EVIDENCE_ACCEPTANCE_BINDING", function(r) {
+    mutate_tsv(r, "register/records/relations.tsv", function(x) {
+      x$to_id[x$relation_id == "REL-EVD-AUTH-S3-001"] <- "AUTH-PI-STAGE3B"; x
+    })
+  }),
+  case("NEG_REAL_EVIDENCE_USES_PI_DECISION_AS_ORACLE", "SEAM_EVIDENCE_ORACLE_BINDING", function(r) {
+    mutate_tsv(r, "register/records/evidence.tsv", function(x) {
+      x$oracle_authority_id[x$evidence_id == "EVD-S3-REAL-EXACT"] <- "AUTH-STAGE3-SEAM-ACCEPTANCE"; x
+    })
+  }),
+  case("NEG_SEAM_EVIDENCE_USES_PI_DECISION_AS_ORACLE", "SEAM_EVIDENCE_ORACLE_BINDING", function(r) {
+    mutate_tsv(r, "register/records/evidence.tsv", function(x) {
+      x$oracle_authority_id[x$evidence_id == "EVD-S3-SEAM-TARGETED"] <- "AUTH-STAGE3-SEAM-ACCEPTANCE"; x
+    })
+  }),
+  case("NEG_GAP001_DEFERRED", "GAP_001_RECONCILIATION", function(r) {
+    mutate_tsv(r, "register/records/gaps.tsv", function(x) {
+      i <- x$gap_id == "GAP-001"
+      x$gap_state[i] <- "DEFERRED"
+      x$disposition[i] <- "DEFERRED_FOR_SEPARATE_AUTHORIZATION_AFTER_STAGE_3B"
+      x
+    })
+  }),
+  case("NEG_GAP001_BLOCKS_STAGE3", "GAP_001_RECONCILIATION", function(r) {
+    mutate_tsv(r, "register/records/gaps.tsv", function(x) {
+      x$stage3_impact[x$gap_id == "GAP-001"] <- "BLOCKS_STAGE3_OVERALL"; x
+    })
+  }),
+  case("NEG_GAP001_DELETED", "GAP_001_RECONCILIATION", function(r) {
+    mutate_tsv(r, "register/records/gaps.tsv", function(x) x[x$gap_id != "GAP-001", , drop = FALSE])
+  }),
+  case("NEG_SEAM_EVIDENCE_OLD_ARTIFACT", "GAP_001_RECONCILIATION", function(r) {
+    mutate_tsv(r, "register/records/evidence.tsv", function(x) {
+      x$artifact_id[x$evidence_id == "EVD-S3-SEAM-TARGETED"] <- "ART-STAGE2-10"; x
+    })
+  }),
+  case("NEG_CURRENT_CLAIM_OLD_ARTIFACT", "CURRENT_CLAIM_ARTIFACT_BINDING", function(r) {
+    mutate_tsv(r, "register/records/claims.tsv", function(x) {
+      x$artifact_id[x$claim_id == "CLM-S3-WSL-SCIENCE"] <- "ART-STAGE2-10"; x
+    })
+  }),
+  case("NEG_FROZEN_PRIOR_SNAPSHOT_MUTATION", "PRIOR_SNAPSHOT_IMMUTABILITY", function(r) {
+    control <- register_read_tsv(file.path(r, "register/control/register_control.tsv"))
+    id <- strsplit(control$frozen_prior_snapshot_ids[[1L]], ";", fixed = TRUE)[[1L]][1L]
+    rel <- file.path("register/snapshots", id, "snapshot_manifest.tsv")
+    mutate_tsv(r, rel, function(x) { x$pi_acceptance_state[1L] <- "ACCEPTED"; x })
   }),
   case("NEG_PLATFORM_CROSS_ARTIFACT", "PLATFORM_ARTIFACT_BINDING", function(r) {
     mutate_tsv(r, "register/records/platform_qualification.tsv", function(x) {
@@ -243,10 +315,10 @@ negative_cases <- list(
 manifest_replacements <- function(manifest) {
   accepted <- strsplit(manifest$accepted_evidence_ids[[1L]], ";", fixed = TRUE)[[1L]]
   list(
-    snapshot_id = "S3R-20260811-000000000000",
-    snapshot_date = "20260812",
+    snapshot_id = paste0("S3R-", manifest$snapshot_date[[1L]], "-000000000000"),
+    snapshot_date = "20260813",
     snapshot_status = "PENDING_PI_REVIEW",
-    register_revision_id = "S3R-REV-20260811-99",
+    register_revision_id = "S3R-REV-20260812-99",
     schema_version = "9.9.9",
     formal_product_artifact_id = "ART-FORMAL-V080",
     candidate_artifact_id = "ART-FORMAL-V081",
@@ -315,6 +387,40 @@ positive_assertions <- c(positive_cli$status == 0L, length(positive_cli$failed) 
 add_result("positive_test_cases", "POSITIVE_FULL_VALIDATION", "NONE",
            positive_cli$status, positive_cli$failed, sum(positive_assertions), length(positive_assertions),
            if (all(positive_assertions)) "PASS" else "FAIL", "real validator CLI accepts the final Register")
+
+canonical <- register_load(root)
+control <- canonical$register_control[1L, ]
+candidate <- canonical$artifact_refs[
+  canonical$artifact_refs$artifact_id == control$candidate_artifact_id, , drop = FALSE]
+gap1 <- canonical$gaps[canonical$gaps$gap_id == "GAP-001", , drop = FALSE]
+acceptance <- canonical$authority_refs[
+  canonical$authority_refs$authority_id == "AUTH-STAGE3-SEAM-ACCEPTANCE", , drop = FALSE]
+report_oracle <- canonical$authority_refs[
+  canonical$authority_refs$authority_id == "AUTH-STAGE3-SEAM-REPORT-EVIDENCE", , drop = FALSE]
+current_evidence <- canonical$evidence[
+  canonical$evidence$artifact_id == control$candidate_artifact_id, , drop = FALSE]
+binding_assertions <- c(
+  control$candidate_artifact_id == "ART-STAGE3-SEAM-ACCEPTED",
+  candidate$git_commit == "557de72976b27443a1ca1247cf471b5c9db63118",
+  candidate$git_tree == "fe3c89e0990d46f2eb5fd78895f92f13d2d23991",
+  candidate$runtime_manifest_sha256 == "49d3bcc2e60a1933cb477e9bb3b6c8904e162a34674cbcfb54a63e7544ae3f2b",
+  gap1$gap_state == "RESOLVED",
+  gap1$stage3_impact == "RESOLVED_FOR_STAGE3_OVERALL",
+  acceptance$artifact_id == "ART-PI-DECISION-20260812-STAGE3",
+  acceptance$authority_kind == "PI_DECISION",
+  report_oracle$artifact_id == "ART-DOC-STAGE3-SEAM",
+  report_oracle$authority_kind == "ACCEPTED_REPORT",
+  current_evidence$oracle_authority_id[current_evidence$evidence_id == "EVD-S3-REAL-EXACT"] ==
+    "AUTH-STAGE1-SCIENCE",
+  all(current_evidence$oracle_authority_id[current_evidence$evidence_id != "EVD-S3-REAL-EXACT"] ==
+        "AUTH-STAGE3-SEAM-REPORT-EVIDENCE"),
+  length(register_relation_targets(canonical, "CURRENT_CANDIDATE_CLAIM",
+                                   control$candidate_artifact_id)) == 6L
+)
+add_result("positive_test_cases", "POSITIVE_STAGE3_RECONCILIATION_BINDINGS", "NONE", 0L,
+           character(), sum(binding_assertions), length(binding_assertions),
+           if (all(binding_assertions)) "PASS" else "FAIL",
+           "current candidate commit tree runtime GAP-001 and current-claim bindings are exact")
 
 expected_report_a <- register_expected_final_report_bytes(root)
 expected_report_b <- register_expected_final_report_bytes(root)

@@ -6,9 +6,9 @@ outputs. Real-GEO acceptance is outside offline-test authority and requires
 separate PI execution and approval.
 
 <!-- REGISTER:TESTS_CURRENT_STATUS:BEGIN -->
-The current accepted development artifact is `ART-STAGE2-10` (`STAGE2_COMPLETE_PASS_ACCEPTED`), bound to Register revision `S3R-REV-20260811-03` and proposed snapshot `S3R-20260811-5327770508af` (`PENDING_PI_REVIEW`).
+The current accepted development artifact is `ART-STAGE3-SEAM-ACCEPTED` (`STAGE3_IMPLEMENTATION_COMPLETE_PASS_ACCEPTED`), bound to Register revision `S3R-REV-20260812-05` and proposed snapshot `S3R-20260812-b0b06a256fe4` (`PENDING_PI_REVIEW`).
 
-Existing accepted test results remain evidence references; running offline regressions during Stage 3B correction is a safety check and does not create new scientific or platform qualification evidence.
+Accepted Stage 3 seam evidence records the exact reviewed targeted, Owner A through D, current-source, and 4/4 frozen comparator results. It does not qualify native Linux, native macOS, builder, formal release, or widen scientific/platform claims.
 <!-- REGISTER:TESTS_CURRENT_STATUS:END -->
 
 ## Validation authorities

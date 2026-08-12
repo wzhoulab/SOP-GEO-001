@@ -76,6 +76,8 @@ register_control	10	pi_decision_id	YES	NA	authority_refs
 register_control	11	snapshot_state	YES	SNAPSHOT_STATE	NA
 register_control	12	formal_product_state	YES	PRODUCT_STATE	NA
 register_control	13	candidate_state	YES	PRODUCT_STATE	NA
+register_control	14	frozen_prior_snapshot_ids	YES	NA	NA
+register_control	15	prior_snapshot_inventory_sha256	YES	NA	NA
 relations	1	relation_id	YES	NA	NA
 relations	2	relation_type	YES	RELATION_TYPE	NA
 relations	3	from_id	YES	NA	ANY_ID

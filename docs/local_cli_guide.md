@@ -1,9 +1,9 @@
 # Local CLI guide
 
 <!-- REGISTER:CLI_CURRENT_STATUS:BEGIN -->
-This guide distinguishes formal product `ART-FORMAL-V081` from accepted development artifact `ART-STAGE2-10`; both carry version string `0.8.1` but have different exact bytes.
+This guide distinguishes formal product `ART-FORMAL-V081` from current accepted development artifact `ART-STAGE3-SEAM-ACCEPTED`; both carry version string `0.8.1` but have different exact bytes.
 
-The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The accepted candidate is `STAGE2_COMPLETE_PASS_ACCEPTED` and is not a release asset. Current claims are bound to proposed Register snapshot `S3R-20260811-5327770508af` (`PENDING_PI_REVIEW`).
+The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The current candidate is `STAGE3_IMPLEMENTATION_COMPLETE_PASS_ACCEPTED` and is not a release asset or READY_FOR_V1_0 statement. Current claims are bound to proposed Register snapshot `S3R-20260812-b0b06a256fe4` (`PENDING_PI_REVIEW`).
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
 ## Current source bundle
@@ -62,9 +62,9 @@ post-release readback gate.
 ## Source verification versus release installation
 
 <!-- REGISTER:CLI_PLATFORM:BEGIN -->
-Formal v0.8.1 WSL x86_64 and native macOS arm64 user-use qualifications are artifact-specific (`PLAT-FORMAL-WSL`, `PLAT-FORMAL-MAC`). The Stage 2.10 candidate has WSL x86_64 current-source qualification only (`PLAT-S2-WSL`).
+Formal v0.8.1 qualifications remain artifact-specific. Current candidate `ART-STAGE3-SEAM-ACCEPTED` has WSL x86_64 current-source scientific scope only (`PLAT-S3-WSL`).
 
-Ordinary native Linux for the candidate is `NOT_RUN`; candidate macOS affected paths are `NOT_RUN`; the current builder is `BLOCKED_BY_ARTIFACT_IDENTITY`; native Windows is `OUT_OF_SCOPE`. Structured evidence fields bind artifact, OS, architecture, and runtime role; no Stage 3B correction expands qualification.
+Ordinary native Linux, candidate macOS, and candidate builder are `NOT_RUN`; native Windows is `OUT_OF_SCOPE`. Structured evidence fields bind artifact, OS, architecture, and runtime role; accepted seam behavior evidence does not expand platform qualification.
 <!-- REGISTER:CLI_PLATFORM:END -->
 
 The release bundle contains only the six files above. It does not contain Git

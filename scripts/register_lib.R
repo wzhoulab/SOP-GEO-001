@@ -96,6 +96,21 @@ register_digest_lines <- function(root) {
 
 register_content_hash <- function(root) register_sha256_lines(register_digest_lines(root))
 
+register_prior_snapshot_inventory_lines <- function(root, snapshot_ids) {
+  ids <- sort(unique(snapshot_ids[nzchar(snapshot_ids)]), method = "radix")
+  paths <- unlist(lapply(ids, function(id) file.path(
+    "register/snapshots", id, c("canonical_member_digests.tsv", "snapshot_manifest.tsv")
+  )), use.names = FALSE)
+  paths <- sort(paths, method = "radix")
+  full <- file.path(root, paths)
+  if (!length(paths) || !all(file.exists(full)) || any(file.info(full)$isdir)) {
+    stop("frozen prior snapshot member missing")
+  }
+  c("relative_path\tsha256\tsize_bytes",
+    paste(paths, vapply(full, register_sha256_file, character(1L)),
+          as.character(file.info(full)$size), sep = "\t"))
+}
+
 register_load <- function(root) {
   out <- list()
   for (path in register_canonical_paths()) {
@@ -140,7 +155,10 @@ register_functional_check_catalog <- function() {
     "CAPABILITY_EVIDENCE_CARDINALITY", "EXCLUSION_CONTRACT", "PLATFORM_EVIDENCE_CARDINALITY",
     "GAP_CONTRACT", "CLAIM_PARTICIPATION", "EVIDENCE_PARTICIPATION", "REQUIRED_RELATIONS",
     "OWNER_DAG", "OWNER_EDGE_A_B_REQUIRED", "OWNER_EDGE_B_C_REQUIRED", "OWNER_EDGE_C_D_REQUIRED",
-    "CLAIM_INTERSECTION", "V1_READY_PROHIBITED", "CANONICAL_CONTENT_HASH",
+    "CLAIM_INTERSECTION", "CURRENT_CANDIDATE_BINDING", "CURRENT_CLAIM_ARTIFACT_BINDING",
+    "SEAM_ACCEPTANCE_AUTHORITY_BINDING", "SEAM_EVIDENCE_ACCEPTANCE_BINDING",
+    "SEAM_EVIDENCE_ORACLE_BINDING", "GAP_001_RECONCILIATION", "PRIOR_SNAPSHOT_IMMUTABILITY",
+    "V1_READY_PROHIBITED", "CANONICAL_CONTENT_HASH",
     "GENERATED_CURRENT_DRIFT", "SNAPSHOT_REPRODUCIBLE"
   )
 }
@@ -329,6 +347,129 @@ register_claim_intersection <- function(data) {
   ok
 }
 
+register_reconciliation_contract <- function(data, root) {
+  control <- data$register_control[1L, , drop = FALSE]
+  candidate <- data$artifact_refs[
+    data$artifact_refs$artifact_id == control$candidate_artifact_id, , drop = FALSE]
+  pi_authority <- data$authority_refs[
+    data$authority_refs$authority_id == control$pi_decision_id, , drop = FALSE]
+  decision <- if (nrow(pi_authority) == 1L) data$artifact_refs[
+    data$artifact_refs$artifact_id == pi_authority$artifact_id, , drop = FALSE] else
+    data$artifact_refs[FALSE, , drop = FALSE]
+  identity_fields <- c("version", "git_commit", "git_tree", "runtime_manifest_sha256",
+                       "file_sha256", "size_bytes")
+  candidate_ok <- nrow(candidate) == 1L && nrow(decision) == 1L &&
+    candidate$artifact_kind == "DEVELOPMENT_CANDIDATE" && candidate$role == "CANDIDATE" &&
+    control$candidate_state == "STAGE3_IMPLEMENTATION_COMPLETE_PASS_ACCEPTED" &&
+    identical(unname(unlist(candidate[1L, identity_fields], use.names = FALSE)),
+              unname(unlist(decision[1L, identity_fields], use.names = FALSE))) &&
+    grepl("^\\.\\./SOP-GEO-001_stage3_seam_remediation_accepted\\.bundle$", candidate$reference) &&
+    grepl("^[0-9a-f]{40}$", candidate$git_commit) && grepl("^[0-9a-f]{40}$", candidate$git_tree) &&
+    grepl("^[0-9a-f]{64}$", candidate$runtime_manifest_sha256) &&
+    grepl("^[0-9a-f]{64}$", candidate$file_sha256) && grepl("^[0-9]+$", candidate$size_bytes) &&
+    candidate$version == trimws(readLines(file.path(root, "VERSION"), warn = FALSE)[1L]) &&
+    candidate$runtime_manifest_sha256 == register_sha256_file(file.path(root, "software_tree_manifest.tsv"))
+  accepted_by <- data$relations[
+    data$relations$relation_type == "ARTIFACT_ACCEPTED_BY_AUTHORITY" &
+      data$relations$from_id == control$candidate_artifact_id & data$relations$required == "YES", , drop = FALSE]
+  candidate_ok <- candidate_ok && nrow(accepted_by) == 1L &&
+    identical(accepted_by$to_id[[1L]], "AUTH-STAGE3-SEAM-ACCEPTANCE")
+
+  seam_acceptance <- data$authority_refs[
+    data$authority_refs$authority_id == "AUTH-STAGE3-SEAM-ACCEPTANCE", , drop = FALSE]
+  seam_decision <- if (nrow(seam_acceptance) == 1L) data$artifact_refs[
+    data$artifact_refs$artifact_id == seam_acceptance$artifact_id, , drop = FALSE] else
+    data$artifact_refs[FALSE, , drop = FALSE]
+  acceptance_authority_ok <- nrow(seam_acceptance) == 1L && nrow(seam_decision) == 1L &&
+    seam_acceptance$authority_kind == "PI_DECISION" &&
+    seam_acceptance$authority_status == "ACCEPTED" &&
+    seam_acceptance$canonical_fact_key == "TEMPORARY_MICROARRAY_SEAM_ACCEPTANCE" &&
+    seam_decision$artifact_kind == "PI_DECISION" && seam_decision$role == "DECISION" &&
+    seam_acceptance$artifact_id == "ART-PI-DECISION-20260812-STAGE3"
+
+  current_rel <- data$relations[
+    data$relations$relation_type == "CURRENT_CANDIDATE_CLAIM" &
+      data$relations$required == "YES", , drop = FALSE]
+  current_claims <- data$claims[match(current_rel$to_id, data$claims$claim_id), , drop = FALSE]
+  claim_ok <- nrow(current_rel) == 6L && !anyNA(current_claims$claim_id) &&
+    all(current_rel$from_id == control$candidate_artifact_id) &&
+    all(current_claims$artifact_id == control$candidate_artifact_id) &&
+    sum(current_claims$claim_kind == "READINESS") == 1L &&
+    sum(current_claims$claim_kind == "NEGATIVE_BOUNDARY") == 1L &&
+    sum(current_claims$claim_kind == "POSITIVE_SUPPORT" &
+          current_claims$claim_state == "ALLOWED_WITH_QUALIFIER") == 1L &&
+    sum(current_claims$claim_kind == "POSITIVE_SUPPORT" &
+          current_claims$claim_state == "WITHHELD") == 3L
+
+  gap <- data$gaps[data$gaps$gap_id == "GAP-001", , drop = FALSE]
+  gap_evidence_ids <- register_relation_targets(data, "GAP_EVIDENCED_BY", "GAP-001")
+  gap_evidence <- data$evidence[match(gap_evidence_ids, data$evidence$evidence_id), , drop = FALSE]
+  gap_ok <- nrow(gap) == 1L && gap$gap_code == "TEMPORARY_MICROARRAY_DISCOVERY_SEAM" &&
+    gap$classification == "MIXED_RESPONSIBILITY" &&
+    gap$contradiction_code == "OWNER_AUTHORITY_CONTRADICTION" &&
+    gap$gap_state == "RESOLVED" && gap$stage3_impact == "RESOLVED_FOR_STAGE3_OVERALL" &&
+    gap$disposition == "RESOLVED_BY_ACCEPTED_STAGE3_SEAM_REMEDIATION" &&
+    gap$authority_id == control$pi_decision_id && length(gap_evidence_ids) == 1L &&
+    nrow(gap_evidence) == 1L && gap_evidence$artifact_id == control$candidate_artifact_id &&
+    gap_evidence$validity_state == "ACCEPTED" && gap_evidence$result_state == "PASS"
+
+  current_evidence <- data$evidence[data$evidence$artifact_id == control$candidate_artifact_id, , drop = FALSE]
+  required_scopes <- c(
+    "STAGE3_SEAM_ACCEPTED_LINUX_GNU_BUILDER",
+    "STAGE3_SEAM_ACCEPTED_MACOS_ARM64_CURRENT_SOURCE",
+    "STAGE3_SEAM_ACCEPTED_NATIVE_LINUX_USER_USE",
+    "NATIVE_WINDOWS_RUNTIME_BOUNDARY_STAGE3_ACCEPTED",
+    "OWNER_A_16_48_B_18_72_C_50_200_D_89_523_CURRENT_48_SCIENTIFIC_25",
+    "FROZEN_REAL_GEO_COMPARATOR_4_OF_4_EXACT_NUMERIC_TOLERANCE_NONE",
+    "TARGETED_SEAM_25_OF_25_CASES_75_OF_75_ASSERTIONS_EXACT_MEMBER_BINDING"
+  )
+  evidence_auth <- data$relations[
+    data$relations$relation_type == "EVIDENCE_ACCEPTED_BY_AUTHORITY" &
+      data$relations$required == "YES", , drop = FALSE]
+  direct_current <- current_evidence[current_evidence$result_state == "PASS", , drop = FALSE]
+  evidence_acceptance_ok <- nrow(current_evidence) == 7L &&
+    setequal(current_evidence$scope_key, required_scopes) && nrow(direct_current) == 3L &&
+    all(direct_current$os_class == "WSL" & direct_current$architecture == "x86_64" &
+        direct_current$runtime_role == "CURRENT_SOURCE_SCIENCE" &
+        direct_current$validity_state == "ACCEPTED") &&
+    all(vapply(current_evidence$evidence_id, function(id) {
+    rows <- evidence_auth[evidence_auth$from_id == id, , drop = FALSE]
+    nrow(rows) == 1L && identical(rows$to_id[[1L]], "AUTH-STAGE3-SEAM-ACCEPTANCE")
+  }, logical(1L)))
+
+  report_authority <- data$authority_refs[
+    data$authority_refs$authority_id == "AUTH-STAGE3-SEAM-REPORT-EVIDENCE", , drop = FALSE]
+  report_artifact <- if (nrow(report_authority) == 1L) data$artifact_refs[
+    data$artifact_refs$artifact_id == report_authority$artifact_id, , drop = FALSE] else
+    data$artifact_refs[FALSE, , drop = FALSE]
+  non_real_ids <- c("EVD-S3-BUILDER-NOT-RUN", "EVD-S3-LINUX-NOT-RUN",
+    "EVD-S3-MAC-NOT-RUN", "EVD-S3-OWNER-CLOSURE", "EVD-S3-SEAM-TARGETED",
+    "EVD-S3-WINDOWS-OOS")
+  non_real <- current_evidence[match(non_real_ids, current_evidence$evidence_id), , drop = FALSE]
+  real <- current_evidence[current_evidence$evidence_id == "EVD-S3-REAL-EXACT", , drop = FALSE]
+  oracle_ok <- nrow(report_authority) == 1L && nrow(report_artifact) == 1L &&
+    report_authority$authority_kind == "ACCEPTED_REPORT" &&
+    report_authority$authority_status == "ACCEPTED" &&
+    report_authority$canonical_fact_key == "TEMPORARY_MICROARRAY_SEAM_VALIDATION_EVIDENCE" &&
+    report_authority$artifact_id == "ART-DOC-STAGE3-SEAM" &&
+    report_artifact$artifact_kind == "AUTHORITY_DOCUMENT" && report_artifact$role == "AUTHORITY" &&
+    nrow(non_real) == 6L && !anyNA(non_real$evidence_id) &&
+    all(non_real$oracle_authority_id == "AUTH-STAGE3-SEAM-REPORT-EVIDENCE") &&
+    nrow(real) == 1L && real$oracle_authority_id == "AUTH-STAGE1-SCIENCE"
+
+  prior_ids <- strsplit(control$frozen_prior_snapshot_ids, ";", fixed = TRUE)[[1L]]
+  prior_ok <- length(prior_ids) == 4L && !anyDuplicated(prior_ids) &&
+    identical(prior_ids, sort(prior_ids, method = "radix"))
+  prior_hash <- tryCatch(register_sha256_lines(
+    register_prior_snapshot_inventory_lines(root, prior_ids)), error = function(e) NA_character_)
+  prior_ok <- prior_ok && !is.na(prior_hash) &&
+    identical(prior_hash, control$prior_snapshot_inventory_sha256)
+  list(candidate = candidate_ok, claims = claim_ok,
+       acceptance_authority = acceptance_authority_ok,
+       evidence_acceptance = evidence_acceptance_ok,
+       evidence_oracle = oracle_ok, gap = gap_ok, prior = prior_ok)
+}
+
 register_snapshot_candidate_reproducible <- function(root) {
   isTRUE(register_prove_snapshot_reproducible(root)$ok)
 }
@@ -432,6 +573,7 @@ register_validate <- function(root = ".", check_snapshot = TRUE, check_drift = T
     if (any(!values %in% allowed)) reference_ok <- FALSE
   }
   endpoint_types <- list(
+    ARTIFACT_ACCEPTED_BY_AUTHORITY = c("artifact_refs", "authority_refs"),
     SUPPORTED_BY_EVIDENCE = c("capabilities", "evidence"),
     QUALIFIED_ON_PLATFORM = c("capabilities", "platform_qualification"),
     AFFECTED_BY_GAP = c("capabilities", "gaps"),
@@ -440,6 +582,8 @@ register_validate <- function(root = ".", check_snapshot = TRUE, check_drift = T
     CLAIM_REQUIRES_PLATFORM = c("claims", "platform_qualification"),
     CLAIM_BLOCKED_BY_GAP = c("claims", "gaps"),
     CLAIM_REPORTS_GAP = c("claims", "gaps"),
+    CURRENT_CANDIDATE_CLAIM = c("artifact_refs", "claims"),
+    EVIDENCE_ACCEPTED_BY_AUTHORITY = c("evidence", "authority_refs"),
     VERIFIED_EQUIVALENCE = c("artifact_refs", "artifact_refs"),
     VERIFIED_EQUIVALENCE_ARTIFACT_ONLY = c("artifact_refs", "artifact_refs"),
     GAP_EVIDENCED_BY = c("gaps", "evidence"),
@@ -536,6 +680,24 @@ register_validate <- function(root = ".", check_snapshot = TRUE, check_drift = T
 
   checks <- register_add_check(checks, "CLAIM_INTERSECTION", register_claim_intersection(data),
                                "claims equal capability evidence platform and blocking-gap intersection")
+  reconciliation <- register_reconciliation_contract(data, root)
+  checks <- register_add_check(checks, "CURRENT_CANDIDATE_BINDING", reconciliation$candidate,
+                               "current candidate exact identity equals the accepted PI decision and runtime bytes")
+  checks <- register_add_check(checks, "CURRENT_CLAIM_ARTIFACT_BINDING", reconciliation$claims,
+                               "current claim relation set binds only the control-selected candidate")
+  checks <- register_add_check(checks, "SEAM_ACCEPTANCE_AUTHORITY_BINDING",
+                               reconciliation$acceptance_authority,
+                               "seam acceptance authority is the exact accepted PI decision artifact")
+  checks <- register_add_check(checks, "SEAM_EVIDENCE_ACCEPTANCE_BINDING",
+                               reconciliation$evidence_acceptance,
+                               "all seven current evidence records are accepted only by the seam PI authority")
+  checks <- register_add_check(checks, "SEAM_EVIDENCE_ORACLE_BINDING",
+                               reconciliation$evidence_oracle,
+                               "real evidence uses Stage 1 oracle and six report facts use the exact report authority")
+  checks <- register_add_check(checks, "GAP_001_RECONCILIATION", reconciliation$gap,
+                               "GAP-001 retains history and binds accepted remediation evidence and authority")
+  checks <- register_add_check(checks, "PRIOR_SNAPSHOT_IMMUTABILITY", reconciliation$prior,
+                               "four frozen prior snapshot directories match the canonical inventory hash")
   open_v1 <- data$gaps$v1_blocking == "YES" & data$gaps$gap_state != "RESOLVED"
   bad_ready <- any(grepl("(?<!NOT_)READY_FOR_V1_0", data$claims$statement, perl = TRUE) &
                      data$claims$claim_state %in% c("ALLOWED", "ALLOWED_WITH_QUALIFIER"))
@@ -643,10 +805,11 @@ register_generated_lines <- function(root) {
   allowed <- data$claims[data$claims$claim_state %in% c("ALLOWED", "ALLOWED_WITH_QUALIFIER"), , drop = FALSE]
   allowed_claims <- c(
     "# Register-derived allowed claims", "",
-    paste0("Register revision: `", control$register_revision_id, "`  "),
-    paste0("Proposed snapshot: `", snapshot_id, "`  "),
+    paste0("Register revision: `", control$register_revision_id, "`"),
+    paste0("Proposed snapshot: `", snapshot_id, "`"),
+    paste0("Current accepted candidate: `", control$candidate_artifact_id, "`"),
     "Acceptance state: `PENDING_PI_REVIEW`", "",
-    "These are deterministic projections. Canonical claim records and relations remain authoritative.", "",
+    "These are deterministic projections. `CURRENT_CANDIDATE_CLAIM` relations identify current candidate statements; older Stage 2 claim IDs remain historical facts.", "",
     vapply(seq_len(nrow(allowed)), function(i) paste0("- `", allowed$claim_id[i], "` (`",
       allowed$claim_state[i], "`, `", allowed$artifact_id[i], "`): ", allowed$statement[i]), character(1L))
   )
@@ -659,9 +822,9 @@ register_generated_lines <- function(root) {
   s2 <- data$artifact_refs[grepl("^ART-DOC-S2-", data$artifact_refs$artifact_id), , drop = FALSE]
   s2 <- s2[order(s2$artifact_id, method = "radix"), , drop = FALSE]
   accepted_index <- c(
-    "# Accepted Stage 2 evidence index", "",
+    "# Historical accepted Stage 2 evidence foundation", "",
     paste0("Register revision: `", control$register_revision_id, "`; proposed snapshot: `", snapshot_id, "`."), "",
-    "The PI decision establishes Stage 2.1-2.10 as COMPLETE / PASS / ACCEPTED. Report-local earlier pending wording is time-scoped.", "",
+    "The PI decision establishes Stage 2.1-2.10 as COMPLETE / PASS / ACCEPTED historical foundations. They do not define the current candidate artifact identity. Report-local earlier pending wording is time-scoped.", "",
     vapply(seq_len(nrow(s2)), function(i) {
       label <- sub("ART-DOC-S2-", "Stage 2.", s2$artifact_id[i], fixed = TRUE)
       paste0("- `", label, "` — [`", s2$artifact_id[i], "`](../../", s2$reference[i], ")")
@@ -682,6 +845,9 @@ register_expected_blocks <- function(root) {
   data <- register_load(root)
   control <- data$register_control[1L, ]
   snapshot_id <- register_snapshot_id(root)
+  candidate <- data$artifact_refs[data$artifact_refs$artifact_id == control$candidate_artifact_id, , drop = FALSE]
+  gap1 <- data$gaps[data$gaps$gap_id == "GAP-001", , drop = FALSE]
+  remaining_v1 <- data$gaps$gap_id[data$gaps$v1_blocking == "YES" & data$gaps$gap_state != "RESOLVED"]
   counts <- table(data$capabilities$support_disposition)
   state <- function(id) data$platform_qualification$qualification_state[
     match(id, data$platform_qualification$platform_id)]
@@ -690,55 +856,57 @@ register_expected_blocks <- function(root) {
       paste0("Canonical current facts: Register revision `", control$register_revision_id,
              "`, proposed snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`)."), "",
       paste0("- Formal product `ART-FORMAL-V081`: v0.8.1, `", control$formal_product_state, "`."),
-      paste0("- Accepted development artifact `ART-STAGE2-10`: v0.8.1, `", control$candidate_state,
-             "`, commit `20b2a6e640b9900f95e054e9a8cbdedfc03bcfe3`."),
-      "- The two artifact IDs are intentionally distinct even though both version strings are `0.8.1`.",
-      "- Stage 3B correction is submitted for PI review; it is not accepted and does not authorize Stage 4, a commit, or a release.",
+      paste0("- Current accepted development artifact `", control$candidate_artifact_id, "`: v",
+             candidate$version, ", `", control$candidate_state, "`, commit `", candidate$git_commit,
+             "`, tree `", candidate$git_tree, "`."),
+      "- `ART-STAGE2-10` remains the historical accepted Stage 2 anchor; it is not the current candidate.",
+      "- Formal product and development candidate remain distinct even though both version strings are `0.8.1`.",
+      "- Stage 3 implementation is accepted; this Register reconciliation and overall closeout remain pending PI review and do not authorize Stage 4 or release.",
       "- `SOP_GEO_001_v0.8.1.R` remains the only production entrypoint; Register tooling is outside the runtime closure."
     )),
     ROOT_PLATFORM = register_block("ROOT_PLATFORM", c(
-      paste0("Platform claims are exact-artifact and runtime-role scoped (`CLM-FORMAL-WSL`, `CLM-FORMAL-MAC`, `CLM-S2-LINUX`, `CLM-S2-MAC`, `CLM-S2-BUILDER`). Formal v0.8.1 WSL x86_64 user use is `", state("PLAT-FORMAL-WSL"), "`; formal v0.8.1 native macOS arm64 user use is `", state("PLAT-FORMAL-MAC"), "` through artifact-only verified equivalence with exact OS, architecture, and runtime role."), "",
-      paste0("The Stage 2.10 candidate is `", state("PLAT-S2-WSL"), "` only for WSL x86_64 current-source scientific execution. Its ordinary native Linux user qualification is `", state("PLAT-S2-LINUX"), "`, its native macOS arm64 affected-path qualification is `", state("PLAT-S2-MAC"), "`, and its Linux/GNU builder role is `", state("PLAT-S2-BUILDER"), "`. Native Windows remains `OUT_OF_SCOPE`. No status is extrapolated across artifact, OS, architecture, or runtime role.")
+      paste0("Formal v0.8.1 WSL x86_64 user use is `", state("PLAT-FORMAL-WSL"), "`; formal native macOS arm64 user use is `", state("PLAT-FORMAL-MAC"), "` under its exact artifact-only lineage."), "",
+      paste0("Current candidate `", control$candidate_artifact_id, "` is `", state("PLAT-S3-WSL"), "` only for WSL x86_64 current-source scientific execution. Ordinary native Linux is `", state("PLAT-S3-LINUX"), "`, candidate macOS is `", state("PLAT-S3-MAC"), "`, and candidate builder is `", state("PLAT-S3-BUILDER"), "`. Native Windows remains `OUT_OF_SCOPE`. No status is extrapolated across artifact, OS, architecture, or runtime role.")
     )),
     ROOT_SCIENCE = register_block("ROOT_SCIENCE", c(
       paste0("The canonical denominator is 29/29 unique capability cells plus 7/7 excluded axes (`AUTH-STAGE1-SCIENCE`). Current dispositions are ", paste(paste0(names(counts), "=", as.integer(counts)), collapse = ", "), "."), "",
-      "The Register records applicability and support only; Stage 1 owns scientific definitions and the Stage 2 Owner A→B→C→D DAG owns runtime decisions. `GAP-001` records the temporary microarray seam as `MIXED_RESPONSIBILITY` / `OWNER_AUTHORITY_CONTRADICTION`; remediation is not authorized in Stage 3B."
+      paste0("The Register records applicability and support only; Stage 1 owns scientific definitions and the Owner A→B→C→D DAG owns runtime decisions. `GAP-001` retains `MIXED_RESPONSIBILITY` / `OWNER_AUTHORITY_CONTRADICTION` history and is now `", gap1$gap_state, "` with `", gap1$stage3_impact, "`. Stage 3 implementation completion does not imply v1 readiness; remaining v1 blockers are ", paste(remaining_v1, collapse = ", "), ".")
     )),
     ROOT_EVIDENCE = register_block("ROOT_EVIDENCE", c(
-      "Accepted WSL evidence is bound to exact artifact `ART-STAGE2-10`: `EVD-S2-CURRENT-SOURCE`, `EVD-S2-ARCHITECTURE`, and exact real-data comparators `EVD-S2-REAL-01` through `EVD-S2-REAL-04` (numeric tolerance NONE).", "",
-      "`EVD-S2-SYNTHETIC-NEGATIVE` remains synthetic/negative evidence and cannot become real-data evidence. `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`; `NOT_RUN`, `OUT_OF_SCOPE`, `EVIDENCE_GAP`, `SYNTHETIC_ONLY`, and `UNSUPPORTED` are not interchangeable. No Stage 3B correction run is new scientific or platform qualification evidence."
+      paste0("Accepted WSL evidence is bound to exact artifact `", control$candidate_artifact_id, "`: `EVD-S3-SEAM-TARGETED` (25/25 cases, 75/75 assertions and five accepted-HEAD comparisons), `EVD-S3-OWNER-CLOSURE` (Owner A through D plus current suites), and `EVD-S3-REAL-EXACT` (4/4 frozen comparators, numeric tolerance NONE)."), "",
+      "Stage 2 evidence remains historical foundation. `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`; `NOT_RUN`, `OUT_OF_SCOPE`, `EVIDENCE_GAP`, `SYNTHETIC_ONLY`, and `UNSUPPORTED` are not interchangeable. Current evidence does not qualify native Linux, native macOS, builder, formal release, or any wider real-GEO scope."
     )),
     DOCS_EVIDENCE_INDEX = register_block("DOCS_EVIDENCE_INDEX", c(
-      paste0("The exact current evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `", snapshot_id, "`."), "",
-      "It covers accepted Stage 2.1 through Stage 2.10, including population/units, GSM mapping, matrix integrity, scale authority, Owner A, Owner B, Owner C, and Owner D. Historical report-local pending wording remains time-scoped."
+      paste0("The deterministic historical Stage 2 evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `", snapshot_id, "`."), "",
+      paste0("It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Current exact evidence and claims bind `", control$candidate_artifact_id, "`; historical report-local pending wording remains time-scoped.")
     )),
     SOFTWARE_IDENTITY = register_block("SOFTWARE_IDENTITY", c(
       "The sole canonical runtime member list is the repository-root [`software_tree_manifest.tsv`](../software_tree_manifest.tsv). This document does not duplicate its rows.", "",
-      paste0("For exact candidate `ART-STAGE2-10`, the manifest has 15 runtime components and SHA-256 `", register_sha256_file(file.path(root, "software_tree_manifest.tsv")), "`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `", snapshot_id, "`."), "",
+      paste0("For exact candidate `", control$candidate_artifact_id, "`, the manifest has 15 runtime components and SHA-256 `", register_sha256_file(file.path(root, "software_tree_manifest.tsv")), "`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `", snapshot_id, "`."), "",
       "Register tools, generated views, validation output, snapshots, docs, and tests are outside `SOP_GEO_SOFTWARE_TREE_SHA256_V1`."
     )),
     CLI_CURRENT_STATUS = register_block("CLI_CURRENT_STATUS", c(
-      "This guide distinguishes formal product `ART-FORMAL-V081` from accepted development artifact `ART-STAGE2-10`; both carry version string `0.8.1` but have different exact bytes.", "",
-      paste0("The formal product is `", control$formal_product_state, "`. The accepted candidate is `", control$candidate_state, "` and is not a release asset. Current claims are bound to proposed Register snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`).")
+      paste0("This guide distinguishes formal product `ART-FORMAL-V081` from current accepted development artifact `", control$candidate_artifact_id, "`; both carry version string `0.8.1` but have different exact bytes."), "",
+      paste0("The formal product is `", control$formal_product_state, "`. The current candidate is `", control$candidate_state, "` and is not a release asset or READY_FOR_V1_0 statement. Current claims are bound to proposed Register snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`).")
     )),
     CLI_PLATFORM = register_block("CLI_PLATFORM", c(
-      "Formal v0.8.1 WSL x86_64 and native macOS arm64 user-use qualifications are artifact-specific (`PLAT-FORMAL-WSL`, `PLAT-FORMAL-MAC`). The Stage 2.10 candidate has WSL x86_64 current-source qualification only (`PLAT-S2-WSL`).", "",
-      "Ordinary native Linux for the candidate is `NOT_RUN`; candidate macOS affected paths are `NOT_RUN`; the current builder is `BLOCKED_BY_ARTIFACT_IDENTITY`; native Windows is `OUT_OF_SCOPE`. Structured evidence fields bind artifact, OS, architecture, and runtime role; no Stage 3B correction expands qualification."
+      paste0("Formal v0.8.1 qualifications remain artifact-specific. Current candidate `", control$candidate_artifact_id, "` has WSL x86_64 current-source scientific scope only (`PLAT-S3-WSL`)."), "",
+      "Ordinary native Linux, candidate macOS, and candidate builder are `NOT_RUN`; native Windows is `OUT_OF_SCOPE`. Structured evidence fields bind artifact, OS, architecture, and runtime role; accepted seam behavior evidence does not expand platform qualification."
     )),
     INSTALL_CURRENT_STATUS = register_block("INSTALL_CURRENT_STATUS", c(
       paste0("This contract is interpreted through Register revision `", control$register_revision_id,
              "` and proposed snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`). Formal `ART-FORMAL-V081` is `",
-             control$formal_product_state, "`; `ART-STAGE2-10` is a separate accepted development artifact."), "",
+             control$formal_product_state, "`; `", control$candidate_artifact_id, "` is the separate current accepted development artifact."), "",
       "Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence."
     )),
     INSTALL_PLATFORM = register_block("INSTALL_PLATFORM", c(
       "For formal `ART-FORMAL-V081`, WSL x86_64 and native macOS arm64 user installation/use are qualified only under their exact evidence records. The macOS lineage uses artifact-only verified equivalence and preserves exact OS, architecture, and runtime role. The formal Linux/GNU builder record is maintainer-only and formal-artifact-only.", "",
-      "For accepted candidate `ART-STAGE2-10`, ordinary native Linux is `NOT_RUN`, native macOS arm64 affected paths are `NOT_RUN`, and the builder is `BLOCKED_BY_ARTIFACT_IDENTITY`. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract."
+      paste0("For current accepted candidate `", control$candidate_artifact_id, "`, ordinary native Linux, native macOS arm64, and builder qualification are `NOT_RUN`; WSL evidence is current-source science only. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.")
     )),
     TESTS_CURRENT_STATUS = register_block("TESTS_CURRENT_STATUS", c(
-      paste0("The current accepted development artifact is `ART-STAGE2-10` (`", control$candidate_state,
+      paste0("The current accepted development artifact is `", control$candidate_artifact_id, "` (`", control$candidate_state,
              "`), bound to Register revision `", control$register_revision_id, "` and proposed snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`)."), "",
-      "Existing accepted test results remain evidence references; running offline regressions during Stage 3B correction is a safety check and does not create new scientific or platform qualification evidence."
+      "Accepted Stage 3 seam evidence records the exact reviewed targeted, Owner A through D, current-source, and 4/4 frozen comparator results. It does not qualify native Linux, native macOS, builder, formal release, or widen scientific/platform claims."
     )),
     TESTS_STAGE2_INDEX = register_block("TESTS_STAGE2_INDEX", c(
       "Accepted Stage 2 checkpoints are 2.1 (30/30), 2.2 (27/27), 2.3 (40/40 plus 52/52 controlled), 2.4 (71/71; 172 assertions), 2.5 (100/100; 229 assertions), 2.6 (78/78; 228 assertions), 2.7 Owner A (16/16; 48 assertions), 2.8 Owner B (18/18; 72 assertions), 2.9 Owner C (50/50; 200 assertions), and 2.10 Owner D (89/89; 523 assertions).", "",

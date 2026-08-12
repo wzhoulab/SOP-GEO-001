@@ -1,8 +1,8 @@
-# Accepted Stage 2 evidence index
+# Historical accepted Stage 2 evidence foundation
 
-Register revision: `S3R-REV-20260811-03`; proposed snapshot: `S3R-20260811-5327770508af`.
+Register revision: `S3R-REV-20260812-05`; proposed snapshot: `S3R-20260812-b0b06a256fe4`.
 
-The PI decision establishes Stage 2.1-2.10 as COMPLETE / PASS / ACCEPTED. Report-local earlier pending wording is time-scoped.
+The PI decision establishes Stage 2.1-2.10 as COMPLETE / PASS / ACCEPTED historical foundations. They do not define the current candidate artifact identity. Report-local earlier pending wording is time-scoped.
 
 - `Stage 2.01` — [`ART-DOC-S2-01`](../../validation/stage2_1_architecture_foundation_report.md)
 - `Stage 2.02` — [`ART-DOC-S2-02`](../../validation/stage2_2_contract_substrate_report.md)

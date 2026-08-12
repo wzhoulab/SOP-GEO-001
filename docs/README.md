@@ -34,9 +34,9 @@ accepted engine.
 ## Architecture conformance evidence
 
 <!-- REGISTER:DOCS_EVIDENCE_INDEX:BEGIN -->
-The exact current evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `S3R-20260811-5327770508af`.
+The deterministic historical Stage 2 evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `S3R-20260812-b0b06a256fe4`.
 
-It covers accepted Stage 2.1 through Stage 2.10, including population/units, GSM mapping, matrix integrity, scale authority, Owner A, Owner B, Owner C, and Owner D. Historical report-local pending wording remains time-scoped.
+It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Current exact evidence and claims bind `ART-STAGE3-SEAM-ACCEPTED`; historical report-local pending wording remains time-scoped.
 <!-- REGISTER:DOCS_EVIDENCE_INDEX:END -->
 
 ## Installation and deployment
