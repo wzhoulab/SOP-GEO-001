@@ -1,12 +1,13 @@
 # Register-derived allowed claims
 
-Register revision: `S3R-REV-20260812-05`
-Proposed snapshot: `S3R-20260812-b0b06a256fe4`
-Current accepted candidate: `ART-STAGE3-SEAM-ACCEPTED`
+Register revision: `S3R-REV-20260812-06`
+Proposed snapshot: `S3R-20260812-a814927edc4c`
+Current development candidate: `ART-DEV-V090-BOOTSTRAP`
 Acceptance state: `PENDING_PI_REVIEW`
 
 These are deterministic projections. `CURRENT_CANDIDATE_CLAIM` relations identify current candidate statements; older Stage 2 claim IDs remain historical facts.
 
+- `CLM-DEV-V090-READINESS` (`ALLOWED_WITH_QUALIFIER`, `ART-DEV-V090-BOOTSTRAP`): SOP-GEO-001 v0.9.0 is a development bootstrap and remains NOT_READY_FOR_V1_0 while recorded v1-blocking gaps remain unresolved.
 - `CLM-FORMAL-MAC` (`ALLOWED_WITH_QUALIFIER`, `ART-FORMAL-V081`): Formal SOP-GEO-001 v0.8.1 is qualified for user installation and use on native macOS arm64 only under the exact formal-artifact evidence lineage.
 - `CLM-FORMAL-WSL` (`ALLOWED`, `ART-FORMAL-V081`): Formal SOP-GEO-001 v0.8.1 is qualified for user installation and use on WSL x86_64.
 - `CLM-NATIVE-WINDOWS` (`ALLOWED`, `ART-STAGE3-SEAM-ACCEPTED`): Native Windows shell and runtime support is outside the current SOP-GEO-001 product contract.

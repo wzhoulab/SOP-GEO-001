@@ -8,11 +8,11 @@ ARCHITECTURE	UNSPECIFIED	No positive architecture claim is made
 ARCHITECTURE	arm64	ARM 64-bit architecture
 ARCHITECTURE	x86_64	x86 64-bit architecture
 ARTIFACT_KIND	AUTHORITY_DOCUMENT	Immutable authority or evidence document
-ARTIFACT_KIND	DEVELOPMENT_CANDIDATE	Accepted local development artifact
+ARTIFACT_KIND	DEVELOPMENT_CANDIDATE	Exact local development artifact; acceptance is expressed separately
 ARTIFACT_KIND	FORMAL_RELEASE	Published formal product artifact
 ARTIFACT_KIND	PI_DECISION	PI decision record
 ARTIFACT_ROLE	AUTHORITY	Carries an accepted authority reference
-ARTIFACT_ROLE	CANDIDATE	Accepted development candidate
+ARTIFACT_ROLE	CANDIDATE	Development candidate artifact
 ARTIFACT_ROLE	DECISION	Carries a PI decision
 ARTIFACT_ROLE	FORMAL_PRODUCT	Published formal product
 AUTHORITY_KIND	ACCEPTED_REPORT	Accepted evidence report
@@ -21,6 +21,7 @@ AUTHORITY_KIND	PRODUCT_CONTRACT	Accepted product contract
 AUTHORITY_KIND	RUNTIME_OWNER	Canonical runtime fact owner
 AUTHORITY_KIND	SCIENTIFIC_AUTHORITY	Stage 1 scientific authority
 AUTHORITY_STATUS	ACCEPTED	Accepted authority
+AUTHORITY_STATUS	AUTHORIZED	Authorized scope that does not imply artifact acceptance
 CAPABILITY_DOMAIN	DELIVERY	Population and delivery capability
 CAPABILITY_DOMAIN	IDENTITY	Sample identity capability
 CAPABILITY_DOMAIN	OPERATIONS	CLI installation acquisition and builder capability
@@ -83,6 +84,7 @@ OS_CLASS	WSL	Windows Subsystem for Linux
 PLATFORM_QUALIFICATION	BLOCKED_BY_ARTIFACT_IDENTITY	Exact artifact cannot enter the qualification path
 PLATFORM_QUALIFICATION	NOT_RUN	Applicable qualification was not run
 PLATFORM_QUALIFICATION	OUT_OF_SCOPE	Platform is outside current authority
+PLATFORM_QUALIFICATION	PENDING_REVIEW	Direct development evidence exists but has not been accepted as platform qualification
 PLATFORM_QUALIFICATION	QUALIFIED	Qualified for the exact artifact and role
 PLATFORM_QUALIFICATION	QUALIFIED_FOR_FORMAL_ARTIFACT_ONLY	Qualified only for the named formal artifact
 PLATFORM_QUALIFICATION	QUALIFIED_WITH_SCOPE	Qualified for the exact bounded scope
@@ -90,14 +92,17 @@ PLATFORM_QUALIFICATION	UNSUPPORTED_BY_AUTHORITY	Authority explicitly does not su
 PRODUCT_STATE	RELEASE_PUBLISHED_AND_VERIFIED	Formal published product state
 PRODUCT_STATE	STAGE2_COMPLETE_PASS_ACCEPTED	Accepted Stage 2 development anchor state
 PRODUCT_STATE	STAGE3_IMPLEMENTATION_COMPLETE_PASS_ACCEPTED	Accepted Stage 3 implementation checkpoint; not a formal release or v1 readiness
+PRODUCT_STATE	V090_DEVELOPMENT_BOOTSTRAP_PROPOSED	Bounded v0.9.0 development line; not accepted evidence, formal release, RC, or platform qualification
 RELATION_TYPE	AFFECTED_BY_GAP	Capability is affected by a gap
 RELATION_TYPE	ARTIFACT_ACCEPTED_BY_AUTHORITY	Artifact acceptance is bound to an accepted authority
+RELATION_TYPE	ARTIFACT_AUTHORIZED_BY_AUTHORITY	Artifact creation is in an authorized scope without implying acceptance
 RELATION_TYPE	CLAIM_BLOCKED_BY_GAP	Positive claim is blocked by an open required gap
 RELATION_TYPE	CLAIM_REPORTS_GAP	Readiness or boundary statement reports a gap
 RELATION_TYPE	CLAIM_REQUIRES_CAPABILITY	Claim requires a capability disposition
 RELATION_TYPE	CLAIM_REQUIRES_EVIDENCE	Claim requires exact accepted evidence
 RELATION_TYPE	CLAIM_REQUIRES_PLATFORM	Claim requires exact platform qualification
 RELATION_TYPE	CURRENT_CANDIDATE_CLAIM	Claim is a current statement about the control-selected candidate
+RELATION_TYPE	DEVELOPMENT_DESCENDS_FROM	Development candidate descends from the exact accepted checkpoint
 RELATION_TYPE	EVIDENCE_ACCEPTED_BY_AUTHORITY	Evidence acceptance is bound to an accepted authority
 RELATION_TYPE	GAP_EVIDENCED_BY	Gap is substantiated by the referenced evidence record
 RELATION_TYPE	OWNER_DEPENDS_ON	Canonical owner consumes an upstream owner fact

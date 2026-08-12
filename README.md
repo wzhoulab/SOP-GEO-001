@@ -6,14 +6,14 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 ## Current status
 
 <!-- REGISTER:ROOT_CURRENT_STATUS:BEGIN -->
-Canonical current facts: Register revision `S3R-REV-20260812-05`, proposed snapshot `S3R-20260812-b0b06a256fe4` (`PENDING_PI_REVIEW`).
+Canonical current facts: Register revision `S3R-REV-20260812-06`, proposed snapshot `S3R-20260812-a814927edc4c` (`PENDING_PI_REVIEW`).
 
 - Formal product `ART-FORMAL-V081`: v0.8.1, `RELEASE_PUBLISHED_AND_VERIFIED`.
-- Current accepted development artifact `ART-STAGE3-SEAM-ACCEPTED`: v0.8.1, `STAGE3_IMPLEMENTATION_COMPLETE_PASS_ACCEPTED`, commit `557de72976b27443a1ca1247cf471b5c9db63118`, tree `fe3c89e0990d46f2eb5fd78895f92f13d2d23991`.
-- `ART-STAGE2-10` remains the historical accepted Stage 2 anchor; it is not the current candidate.
-- Formal product and development candidate remain distinct even though both version strings are `0.8.1`.
-- Stage 3 implementation is accepted; this Register reconciliation and overall closeout remain pending PI review and do not authorize Stage 4 or release.
-- `SOP_GEO_001_v0.8.1.R` remains the only production entrypoint; Register tooling is outside the runtime closure.
+- Current proposed development artifact `ART-DEV-V090-BOOTSTRAP`: v0.9.0, `V090_DEVELOPMENT_BOOTSTRAP_PROPOSED`, commit `c215a8b2eecffec39a907e3984478a2ac73f9309`, tree `1569142f4306c4a8f328c6b2e57cbd409e9f0e8a`.
+- Accepted Stage 3 checkpoint `ART-STAGE3-SEAM-ACCEPTED` remains immutable and is the exact ancestor of this development line.
+- Formal product `v0.8.1`, accepted Stage 3 checkpoint, and proposed `v0.9.0` development candidate are distinct artifacts.
+- Stage 3 overall closeout is accepted; v0.9.0 bootstrap authorization does not imply candidate acceptance, formal release, RC, platform qualification, v1 readiness, or Stage 4 authority.
+- `SOP_GEO_001_v0.9.0.R` is the only current production entrypoint; Register tooling is outside the runtime closure.
 <!-- REGISTER:ROOT_CURRENT_STATUS:END -->
 
 The frozen v0.7.0 executable header still contains the pre-publication status
@@ -76,7 +76,7 @@ lifecycle and safety rules are in the
 <!-- REGISTER:ROOT_PLATFORM:BEGIN -->
 Formal v0.8.1 WSL x86_64 user use is `QUALIFIED`; formal native macOS arm64 user use is `QUALIFIED` under its exact artifact-only lineage.
 
-Current candidate `ART-STAGE3-SEAM-ACCEPTED` is `QUALIFIED_WITH_SCOPE` only for WSL x86_64 current-source scientific execution. Ordinary native Linux is `NOT_RUN`, candidate macOS is `NOT_RUN`, and candidate builder is `NOT_RUN`. Native Windows remains `OUT_OF_SCOPE`. No status is extrapolated across artifact, OS, architecture, or runtime role.
+Current v0.9.0 development candidate `ART-DEV-V090-BOOTSTRAP` has WSL x86_64 current-source evidence in `PENDING_REVIEW` state. It has no accepted native Linux, macOS, builder, formal-release, or wider platform qualification. Accepted Stage 3 evidence remains bound only to `ART-STAGE3-SEAM-ACCEPTED`; no status is inherited across artifacts.
 <!-- REGISTER:ROOT_PLATFORM:END -->
 
 ## Scientific boundary
@@ -153,9 +153,9 @@ an external-access failure, not resource absence.
 ## Validation scope
 
 <!-- REGISTER:ROOT_EVIDENCE:BEGIN -->
-Accepted WSL evidence is bound to exact artifact `ART-STAGE3-SEAM-ACCEPTED`: `EVD-S3-SEAM-TARGETED` (25/25 cases, 75/75 assertions and five accepted-HEAD comparisons), `EVD-S3-OWNER-CLOSURE` (Owner A through D plus current suites), and `EVD-S3-REAL-EXACT` (4/4 frozen comparators, numeric tolerance NONE).
+Accepted WSL evidence remains bound to exact Stage 3 artifact `ART-STAGE3-SEAM-ACCEPTED`: `EVD-S3-SEAM-TARGETED`, `EVD-S3-OWNER-CLOSURE`, and `EVD-S3-REAL-EXACT`. It is not silently rebound to v0.9.0.
 
-Stage 2 evidence remains historical foundation. `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`; `NOT_RUN`, `OUT_OF_SCOPE`, `EVIDENCE_GAP`, `SYNTHETIC_ONLY`, and `UNSUPPORTED` are not interchangeable. Current evidence does not qualify native Linux, native macOS, builder, formal release, or any wider real-GEO scope.
+`EVD-DEV-V090-CURRENT-SOURCE` records direct bootstrap checks for `ART-DEV-V090-BOOTSTRAP` as `PENDING_REVIEW`; it is not accepted evidence or platform qualification. Stage 2 evidence remains historical foundation, and `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`.
 <!-- REGISTER:ROOT_EVIDENCE:END -->
 
 Current-tree validation evidence is intentionally selective:

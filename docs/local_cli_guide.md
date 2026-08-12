@@ -1,9 +1,9 @@
 # Local CLI guide
 
 <!-- REGISTER:CLI_CURRENT_STATUS:BEGIN -->
-This guide distinguishes formal product `ART-FORMAL-V081` from current accepted development artifact `ART-STAGE3-SEAM-ACCEPTED`; both carry version string `0.8.1` but have different exact bytes.
+This guide distinguishes formal product `ART-FORMAL-V081` (v0.8.1) from current proposed development artifact `ART-DEV-V090-BOOTSTRAP` (v0.9.0).
 
-The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The current candidate is `STAGE3_IMPLEMENTATION_COMPLETE_PASS_ACCEPTED` and is not a release asset or READY_FOR_V1_0 statement. Current claims are bound to proposed Register snapshot `S3R-20260812-b0b06a256fe4` (`PENDING_PI_REVIEW`).
+The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The current candidate is `V090_DEVELOPMENT_BOOTSTRAP_PROPOSED` and is not accepted, a release asset, RC, platform qualification, or READY_FOR_V1_0 statement. Current facts are bound to proposed Register snapshot `S3R-20260812-a814927edc4c` (`PENDING_PI_REVIEW`).
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
 ## Current source bundle
@@ -62,9 +62,9 @@ post-release readback gate.
 ## Source verification versus release installation
 
 <!-- REGISTER:CLI_PLATFORM:BEGIN -->
-Formal v0.8.1 qualifications remain artifact-specific. Current candidate `ART-STAGE3-SEAM-ACCEPTED` has WSL x86_64 current-source scientific scope only (`PLAT-S3-WSL`).
+Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Current candidate `ART-DEV-V090-BOOTSTRAP` has only pending WSL x86_64 current-source evidence (`PLAT-DEV-V090-WSL`).
 
-Ordinary native Linux, candidate macOS, and candidate builder are `NOT_RUN`; native Windows is `OUT_OF_SCOPE`. Structured evidence fields bind artifact, OS, architecture, and runtime role; accepted seam behavior evidence does not expand platform qualification.
+No v0.9.0 native Linux, macOS, builder, formal-release, RC, or wider platform qualification is claimed.
 <!-- REGISTER:CLI_PLATFORM:END -->
 
 The release bundle contains only the six files above. It does not contain Git

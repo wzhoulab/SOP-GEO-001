@@ -1,4 +1,5 @@
 claim_id	claim_kind	audience	statement	claim_state	artifact_id
+CLM-DEV-V090-READINESS	READINESS	PI_REVIEW	SOP-GEO-001 v0.9.0 is a development bootstrap and remains NOT_READY_FOR_V1_0 while recorded v1-blocking gaps remain unresolved.	ALLOWED_WITH_QUALIFIER	ART-DEV-V090-BOOTSTRAP
 CLM-FORMAL-MAC	POSITIVE_SUPPORT	USER	Formal SOP-GEO-001 v0.8.1 is qualified for user installation and use on native macOS arm64 only under the exact formal-artifact evidence lineage.	ALLOWED_WITH_QUALIFIER	ART-FORMAL-V081
 CLM-FORMAL-WSL	POSITIVE_SUPPORT	USER	Formal SOP-GEO-001 v0.8.1 is qualified for user installation and use on WSL x86_64.	ALLOWED	ART-FORMAL-V081
 CLM-NATIVE-WINDOWS	NEGATIVE_BOUNDARY	USER	Native Windows shell and runtime support is outside the current SOP-GEO-001 product contract.	ALLOWED	ART-STAGE3-SEAM-ACCEPTED
