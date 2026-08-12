@@ -1,11 +1,10 @@
 # Local CLI guide
 
-This guide describes the SOP-GEO-001 v0.8.1 current-source command-line
-distribution for WSL2, ordinary Linux, and macOS Bash. A source-built archive
-has only local validation identity. Formal release identity is established
-separately by the corresponding formal merge, annotated tag, GitHub Release,
-and asset readback. Native Windows CMD/PowerShell remains outside the current
-platform contract.
+<!-- REGISTER:CLI_CURRENT_STATUS:BEGIN -->
+This guide distinguishes formal product `ART-FORMAL-V081` from accepted development artifact `ART-STAGE2-10`; both carry version string `0.8.1` but have different exact bytes.
+
+The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The accepted candidate is `STAGE2_COMPLETE_PASS_ACCEPTED` and is not a release asset. Current claims are bound to proposed Register snapshot `S3R-20260811-5327770508af` (`PENDING_PI_REVIEW`).
+<!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
 ## Current source bundle
 
@@ -23,11 +22,6 @@ SOP-GEO-001-v0.8.1/
 ├── SHA256SUMS
 └── RELEASE_MANIFEST.json
 ```
-
-The latest established formal distribution is the immutable
-[v0.8.0 GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.8.0).
-It remains the source for its own published assets and must not be relabeled or
-rebuilt as v0.8.1.
 
 Place the archive and its external `.sha256` file in the same directory, then
 verify before extraction:
@@ -67,30 +61,15 @@ post-release readback gate.
 
 ## Source verification versus release installation
 
-An exported repository source snapshot may contain implementation, docs and
-tests and can run the `144` current-source acceptance cases. A frozen archive
-with an explicit canonical SHA-256 is required for the `103` platform bundle
-lifecycle cases. Linux/WSL release maintainers additionally run the `3`
-builder-authority cases, so the Linux/WSL full local inventory is
-`144 + 103 + 3 = 250`. Product support does not imply that the deterministic
-release builder is supported on every product platform.
+<!-- REGISTER:CLI_PLATFORM:BEGIN -->
+Formal v0.8.1 WSL x86_64 and native macOS arm64 user-use qualifications are artifact-specific (`PLAT-FORMAL-WSL`, `PLAT-FORMAL-MAC`). The Stage 2.10 candidate has WSL x86_64 current-source qualification only (`PLAT-S2-WSL`).
 
-The planned native macOS arm64 acceptance denominator is
-`144 + 103 = 247`; it remains `NOT_RUN` until the frozen candidate is verified
-on that host. Authority exclusions are printed and are not counted as passes.
-The independent `13/13` historical identity gate requires the authoritative
-repository containing the fixed annotated tags and their Git objects and is
-not part of either platform denominator. Formal merge, annotated tag, GitHub
-Release, asset, sidecar, and download readback remain a separate post-release
-remote identity authority.
+Ordinary native Linux for the candidate is `NOT_RUN`; candidate macOS affected paths are `NOT_RUN`; the current builder is `BLOCKED_BY_ARTIFACT_IDENTITY`; native Windows is `OUT_OF_SCOPE`. Structured evidence fields bind artifact, OS, architecture, and runtime role; no Stage 3B correction expands qualification.
+<!-- REGISTER:CLI_PLATFORM:END -->
 
 The release bundle contains only the six files above. It does not contain Git
 history or repository tests; verify it with the external archive checksum and
 the internal `SHA256SUMS`.
-
-`RELEASE_MANIFEST.json` `supported_platform` describes where the frozen
-product bundle can be installed and used. It does not claim that the
-Linux/GNU deterministic archive builder runs on those platforms.
 
 ## Prerequisites
 

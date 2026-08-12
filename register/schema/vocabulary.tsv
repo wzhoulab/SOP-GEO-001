@@ -1,0 +1,123 @@
+vocabulary_id	value	description
+APPLICABILITY	CONDITIONAL_IN_SCOPE	Applicable only when upstream accepted conditions hold
+APPLICABILITY	FORBIDDEN_BY_CONTRACT	Explicit negative product boundary
+APPLICABILITY	IN_SCOPE	Required product capability
+APPLICABILITY	MAINTAINER_ONLY	Maintainer operation outside user runtime role
+APPLICABILITY	OUT_OF_SCOPE	Excluded from the product contract
+ARCHITECTURE	UNSPECIFIED	No positive architecture claim is made
+ARCHITECTURE	arm64	ARM 64-bit architecture
+ARCHITECTURE	x86_64	x86 64-bit architecture
+ARTIFACT_KIND	AUTHORITY_DOCUMENT	Immutable authority or evidence document
+ARTIFACT_KIND	DEVELOPMENT_CANDIDATE	Accepted local development artifact
+ARTIFACT_KIND	FORMAL_RELEASE	Published formal product artifact
+ARTIFACT_KIND	PI_DECISION	PI decision record
+ARTIFACT_ROLE	AUTHORITY	Carries an accepted authority reference
+ARTIFACT_ROLE	CANDIDATE	Accepted development candidate
+ARTIFACT_ROLE	DECISION	Carries a PI decision
+ARTIFACT_ROLE	FORMAL_PRODUCT	Published formal product
+AUTHORITY_KIND	ACCEPTED_REPORT	Accepted evidence report
+AUTHORITY_KIND	PI_DECISION	Current PI decision
+AUTHORITY_KIND	PRODUCT_CONTRACT	Accepted product contract
+AUTHORITY_KIND	RUNTIME_OWNER	Canonical runtime fact owner
+AUTHORITY_KIND	SCIENTIFIC_AUTHORITY	Stage 1 scientific authority
+AUTHORITY_STATUS	ACCEPTED	Accepted authority
+CAPABILITY_DOMAIN	DELIVERY	Population and delivery capability
+CAPABILITY_DOMAIN	IDENTITY	Sample identity capability
+CAPABILITY_DOMAIN	OPERATIONS	CLI installation acquisition and builder capability
+CAPABILITY_DOMAIN	OUTPUT	Species and output capability
+CAPABILITY_DOMAIN	SOURCE	Expression source route capability
+CAPABILITY_DOMAIN	TERMINAL	Terminal behavior capability
+CLAIM_AUDIENCE	MAINTAINER	Maintainer-facing statement
+CLAIM_AUDIENCE	PI_REVIEW	PI readiness statement
+CLAIM_AUDIENCE	USER	User-facing statement
+CLAIM_KIND	NEGATIVE_BOUNDARY	Statement that a capability or platform is not claimed
+CLAIM_KIND	POSITIVE_SUPPORT	Positive product support statement
+CLAIM_KIND	READINESS	V1 readiness statement
+CLAIM_STATE	ALLOWED	Unqualified allowed statement
+CLAIM_STATE	ALLOWED_WITH_QUALIFIER	Allowed only with the exact stated qualifier
+CLAIM_STATE	PROHIBITED	Statement is prohibited by authority
+CLAIM_STATE	WITHHELD	Positive statement is withheld for missing intersection support
+CONTRADICTION_CODE	NONE	No authority contradiction
+CONTRADICTION_CODE	OWNER_AUTHORITY_CONTRADICTION	Support-affecting decision precedes its canonical owner
+EVIDENCE_STATE	DIRECT_CURRENT_VERSION_RUN	Direct run against the exact current artifact
+EVIDENCE_STATE	EVIDENCE_GAP	Required evidence is absent
+EVIDENCE_STATE	INHERITED_BY_VERIFIED_EQUIVALENCE	Inherited only through an exact verified equivalence relation
+EVIDENCE_STATE	NOT_RUN	Applicable evidence was not run
+EVIDENCE_STATE	OUT_OF_SCOPE	Evidence is outside the accepted scope
+EVIDENCE_STATE	SYNTHETIC_ONLY	Only synthetic or static evidence exists
+EVIDENCE_TYPE	ARCHITECTURE	Architecture and owner closure evidence
+EVIDENCE_TYPE	PLATFORM	Platform qualification evidence
+EVIDENCE_TYPE	REAL_DATA	Real-data comparator evidence
+EVIDENCE_TYPE	SYNTHETIC	Synthetic static or negative evidence
+EVIDENCE_VALIDITY	ACCEPTED	Accepted by current authority
+EVIDENCE_VALIDITY	INVALID	Invalid evidence
+EVIDENCE_VALIDITY	PENDING_REVIEW	Not yet accepted
+EVIDENCE_VALIDITY	SUPERSEDED	Superseded evidence
+GAP_CLASSIFICATION	ARTIFACT_GAP	Artifact identity or build gap
+GAP_CLASSIFICATION	EVIDENCE_GAP	Evidence coverage gap
+GAP_CLASSIFICATION	IMPLEMENTATION_GAP	Missing bounded implementation
+GAP_CLASSIFICATION	MIXED_RESPONSIBILITY	Mechanics and authority are mixed
+GAP_CLASSIFICATION	REFERENCE_LIMITATION	Known external reference limitation
+GAP_CLASSIFICATION	VIEW_DRIFT	Current view differs from accepted facts
+GAP_DISPOSITION	ACCEPTED_LIMITATION	Retained as an explicit accepted limitation
+GAP_DISPOSITION	DEFERRED_FOR_SEPARATE_AUTHORIZATION_AFTER_STAGE_3B	Remediation requires separate post-Stage-3B authorization
+GAP_DISPOSITION	RECORD_ONLY	Record without remediation in this stage
+GAP_DISPOSITION	RESOLVED_IN_STAGE_3B	Resolved by the bounded Stage 3B implementation
+GAP_IMPACT	ARTIFACT_IDENTITY	Exact artifact identity impact
+GAP_IMPACT	AUTHORITY	Canonical owner authority impact
+GAP_IMPACT	CLAIM	External claim impact
+GAP_IMPACT	EVIDENCE	Evidence coverage impact
+GAP_IMPACT	MAINTENANCE	Maintenance governance impact
+GAP_IMPACT	PLATFORM	Platform qualification impact
+GAP_IMPACT	V1_READINESS	V1 readiness impact
+GAP_STATE	ACCEPTED_LIMITATION	Explicit limitation retained
+GAP_STATE	DEFERRED	Open work deferred to a later authorization
+GAP_STATE	OPEN	Open gap
+GAP_STATE	RESOLVED	Resolved gap
+OS_CLASS	LINUX_GNU	Native GNU Linux builder host
+OS_CLASS	LINUX_NATIVE	Ordinary native Linux user host
+OS_CLASS	MACOS_NATIVE	Native macOS host
+OS_CLASS	WINDOWS_NATIVE	Native Windows shell or runtime
+OS_CLASS	WSL	Windows Subsystem for Linux
+PLATFORM_QUALIFICATION	BLOCKED_BY_ARTIFACT_IDENTITY	Exact artifact cannot enter the qualification path
+PLATFORM_QUALIFICATION	NOT_RUN	Applicable qualification was not run
+PLATFORM_QUALIFICATION	OUT_OF_SCOPE	Platform is outside current authority
+PLATFORM_QUALIFICATION	QUALIFIED	Qualified for the exact artifact and role
+PLATFORM_QUALIFICATION	QUALIFIED_FOR_FORMAL_ARTIFACT_ONLY	Qualified only for the named formal artifact
+PLATFORM_QUALIFICATION	QUALIFIED_WITH_SCOPE	Qualified for the exact bounded scope
+PLATFORM_QUALIFICATION	UNSUPPORTED_BY_AUTHORITY	Authority explicitly does not support this role
+PRODUCT_STATE	RELEASE_PUBLISHED_AND_VERIFIED	Formal published product state
+PRODUCT_STATE	STAGE2_COMPLETE_PASS_ACCEPTED	Accepted Stage 2 development anchor state
+RELATION_TYPE	AFFECTED_BY_GAP	Capability is affected by a gap
+RELATION_TYPE	CLAIM_BLOCKED_BY_GAP	Positive claim is blocked by an open required gap
+RELATION_TYPE	CLAIM_REPORTS_GAP	Readiness or boundary statement reports a gap
+RELATION_TYPE	CLAIM_REQUIRES_CAPABILITY	Claim requires a capability disposition
+RELATION_TYPE	CLAIM_REQUIRES_EVIDENCE	Claim requires exact accepted evidence
+RELATION_TYPE	CLAIM_REQUIRES_PLATFORM	Claim requires exact platform qualification
+RELATION_TYPE	GAP_EVIDENCED_BY	Gap is substantiated by the referenced evidence record
+RELATION_TYPE	OWNER_DEPENDS_ON	Canonical owner consumes an upstream owner fact
+RELATION_TYPE	QUALIFIED_ON_PLATFORM	Capability has an exact platform relation
+RELATION_TYPE	REFERENCES_AUTHORITY	Record references an accepted authority
+RELATION_TYPE	SUPPORTED_BY_EVIDENCE	Capability is linked to evidence
+RELATION_TYPE	VERIFIED_EQUIVALENCE	Exact source and target artifacts are verified equivalent for the stated evidence scope
+RELATION_TYPE	VERIFIED_EQUIVALENCE_ARTIFACT_ONLY	Only exact artifact identity may be inherited; OS architecture and runtime role must remain exact
+RESULT_STATE	FAIL	Evidence failed
+RESULT_STATE	NOT_APPLICABLE	No result is applicable
+RESULT_STATE	NOT_RUN	Evidence was not run
+RESULT_STATE	PASS	Evidence passed
+RESULT_STATE	STOPPED_FOR_REVIEW	Evidence stopped safely for review
+RUNTIME_ROLE	BUILDER_MAINTAINER	Deterministic release builder role
+RUNTIME_ROLE	CURRENT_SOURCE_SCIENCE	Current-source scientific execution role
+RUNTIME_ROLE	USER_INSTALL_USE	User installation and use role
+SNAPSHOT_STATE	PROPOSED_FOR_PI_REVIEW	Proposed snapshot not yet PI accepted
+STAGE3_IMPACT	BLOCKS_STAGE3_OVERALL	Blocks Stage 3 overall closeout but not Stage 3B truth implementation
+STAGE3_IMPACT	NONBLOCKING_RECORDED	May remain as an explicit classified gap
+STAGE3_IMPACT	RESOLVED_FOR_STAGE3B	Resolved by this Stage 3B implementation
+SUPPORT_DISPOSITION	NOT_APPLICABLE	Not applicable to the product contract
+SUPPORT_DISPOSITION	PARTIAL	Only a defined subset is supported
+SUPPORT_DISPOSITION	SUPPORTED	Supported within the accepted contract
+SUPPORT_DISPOSITION	SUPPORTED_CONDITIONAL	Supported only when accepted conditions hold
+SUPPORT_DISPOSITION	SUPPORTED_FOR_FORMAL_ARTIFACT_ONLY	Supported only for the exact formal artifact
+SUPPORT_DISPOSITION	UNSUPPORTED	Not supported by the accepted contract
+YES_NO	NO	False
+YES_NO	YES	True

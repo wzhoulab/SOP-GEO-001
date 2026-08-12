@@ -1,0 +1,1077 @@
+register_canonical_paths <- function() {
+  sort(c(
+    "register/control/register_control.tsv",
+    "register/schema/record_fields.tsv",
+    "register/schema/vocabulary.tsv",
+    "register/records/artifact_refs.tsv",
+    "register/records/authority_refs.tsv",
+    "register/records/capabilities.tsv",
+    "register/records/claims.tsv",
+    "register/records/evidence.tsv",
+    "register/records/exclusions.tsv",
+    "register/records/gaps.tsv",
+    "register/records/platform_qualification.tsv",
+    "register/records/relations.tsv"
+  ), method = "radix")
+}
+
+register_read_raw <- function(path) {
+  size <- file.info(path)$size
+  if (is.na(size)) stop("cannot stat file: ", path)
+  readBin(path, what = "raw", n = size)
+}
+
+register_raw_contract <- function(path) {
+  bytes <- register_read_raw(path)
+  ints <- as.integer(bytes)
+  bom <- length(ints) >= 3L && identical(ints[1:3], c(239L, 187L, 191L))
+  nul <- any(ints == 0L)
+  cr <- any(ints == 13L)
+  c0 <- any(ints %in% c(1:8, 11:12, 14:31))
+  del <- any(ints == 127L)
+  final_lf <- length(ints) > 0L && ints[length(ints)] == 10L
+  text <- tryCatch(rawToChar(bytes), error = function(e) NA_character_)
+  utf8 <- !is.na(text) && !is.na(iconv(text, from = "UTF-8", to = "UTF-8", sub = NA_character_))
+  list(utf8 = utf8, bom = bom, nul = nul, cr = cr, c0 = c0, del = del, final_lf = final_lf)
+}
+
+register_read_tsv <- function(path) {
+  read.delim(path, sep = "\t", header = TRUE, quote = "", comment.char = "",
+             stringsAsFactors = FALSE, check.names = FALSE, na.strings = NULL,
+             fileEncoding = "UTF-8")
+}
+
+register_write_lines <- function(lines, path) {
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  con <- file(path, open = "wb")
+  on.exit(close(con), add = TRUE)
+  writeChar(paste0(paste(lines, collapse = "\n"), "\n"), con, eos = NULL,
+            useBytes = TRUE)
+}
+
+register_write_tsv <- function(x, path) {
+  lines <- c(paste(names(x), collapse = "\t"),
+             if (nrow(x)) apply(x, 1L, function(row) paste(row, collapse = "\t")) else character())
+  register_write_lines(lines, path)
+}
+
+register_sha256_file <- function(path) {
+  if (nzchar(Sys.which("sha256sum"))) {
+    out <- system2("sha256sum", path, stdout = TRUE, stderr = TRUE)
+  } else if (nzchar(Sys.which("shasum"))) {
+    out <- system2("shasum", c("-a", "256", path), stdout = TRUE, stderr = TRUE)
+  } else {
+    stop("no SHA-256 backend available (sha256sum or shasum required)")
+  }
+  status <- attr(out, "status")
+  if (is.null(status)) status <- 0L
+  if (status != 0L) stop(paste(out, collapse = "\n"))
+  strsplit(out[[1L]], "[[:space:]]+")[[1L]][1L]
+}
+
+register_sha256_lines <- function(lines) {
+  path <- tempfile("register-sha256-")
+  on.exit(unlink(path), add = TRUE)
+  register_write_lines(lines, path)
+  register_sha256_file(path)
+}
+
+register_member_digest <- function(root) {
+  paths <- register_canonical_paths()
+  full <- file.path(root, paths)
+  if (!all(file.exists(full))) stop("canonical member missing")
+  data.frame(
+    relative_path = paths,
+    sha256 = vapply(full, register_sha256_file, character(1L)),
+    size_bytes = as.character(file.info(full)$size),
+    stringsAsFactors = FALSE
+  )
+}
+
+register_digest_lines <- function(root) {
+  x <- register_member_digest(root)
+  c("relative_path\tsha256\tsize_bytes",
+    paste(x$relative_path, x$sha256, x$size_bytes, sep = "\t"))
+}
+
+register_content_hash <- function(root) register_sha256_lines(register_digest_lines(root))
+
+register_load <- function(root) {
+  out <- list()
+  for (path in register_canonical_paths()) {
+    key <- sub("\\.tsv$", "", basename(path))
+    out[[key]] <- register_read_tsv(file.path(root, path))
+  }
+  out
+}
+
+register_review_date <- function(root) {
+  control <- register_read_tsv(file.path(root, "register/control/register_control.tsv"))
+  cutoff <- control$review_cutoff[[1L]]
+  if (!grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", cutoff)) stop("invalid canonical review_cutoff")
+  gsub("-", "", cutoff, fixed = TRUE)
+}
+
+register_snapshot_id <- function(root) {
+  paste0("S3R-", register_review_date(root), "-", substr(register_content_hash(root), 1L, 12L))
+}
+
+register_add_check <- function(checks, id, ok, detail) {
+  detail <- gsub("[\t\r\n]+", " ", as.character(detail))
+  rbind(checks, data.frame(check_id = id, status = if (isTRUE(ok)) "PASS" else "FAIL",
+                           detail = detail, stringsAsFactors = FALSE))
+}
+
+register_empty_checks <- function() {
+  data.frame(check_id = character(), status = character(), detail = character(),
+             stringsAsFactors = FALSE)
+}
+
+register_functional_check_catalog <- function() {
+  c(
+    "CANONICAL_MEMBERS_PRESENT", "RAW_UTF8", "RAW_BOM", "RAW_CR", "RAW_NUL",
+    "RAW_C0_CONTROL", "RAW_DEL", "FINAL_LF", "TSV_PARSE", "HEADERS", "SORT_ORDER",
+    "REQUIRED_FIELDS", "VOCABULARY", "DUPLICATE_ID", "ID_FORMAT", "DUPLICATE_OWNER",
+    "DUPLICATE_CELL", "DUPLICATE_EXCLUSION_AXIS", "DENOMINATOR_29", "EXCLUSIONS_7",
+    "REFERENCES", "ILLEGAL_STATUS_COMBINATION", "CAPABILITY_MINIMALITY", "EVIDENCE_BINDING",
+    "INHERITED_EQUIVALENCE_ARTIFACT_ONLY", "PLATFORM_ARTIFACT_BINDING",
+    "PLATFORM_OS_BINDING", "PLATFORM_ARCHITECTURE_BINDING", "PLATFORM_RUNTIME_ROLE_BINDING",
+    "PLATFORM_STATE_BINDING", "CAPABILITY_AUTHORITY_CARDINALITY",
+    "CAPABILITY_EVIDENCE_CARDINALITY", "EXCLUSION_CONTRACT", "PLATFORM_EVIDENCE_CARDINALITY",
+    "GAP_CONTRACT", "CLAIM_PARTICIPATION", "EVIDENCE_PARTICIPATION", "REQUIRED_RELATIONS",
+    "OWNER_DAG", "OWNER_EDGE_A_B_REQUIRED", "OWNER_EDGE_B_C_REQUIRED", "OWNER_EDGE_C_D_REQUIRED",
+    "CLAIM_INTERSECTION", "V1_READY_PROHIBITED", "CANONICAL_CONTENT_HASH",
+    "GENERATED_CURRENT_DRIFT", "SNAPSHOT_REPRODUCIBLE"
+  )
+}
+
+register_stop <- function(code, detail) {
+  stop(sprintf("REGISTER_ERROR[%s] %s", code, detail), call. = FALSE)
+}
+
+register_render_tsv_bytes <- function(x) {
+  path <- tempfile("register-render-")
+  on.exit(unlink(path), add = TRUE)
+  register_write_tsv(x, path)
+  register_read_raw(path)
+}
+
+register_sha256_raw <- function(bytes) {
+  path <- tempfile("register-raw-sha256-")
+  on.exit(unlink(path), add = TRUE)
+  con <- file(path, open = "wb")
+  writeBin(bytes, con)
+  close(con)
+  register_sha256_file(path)
+}
+
+register_read_tsv_bytes <- function(bytes) {
+  text <- rawToChar(bytes)
+  read.delim(text = text, sep = "\t", header = TRUE, quote = "", comment.char = "",
+             stringsAsFactors = FALSE, check.names = FALSE, na.strings = NULL,
+             fileEncoding = "UTF-8")
+}
+
+register_relation_targets <- function(data, relation_type, from_id) {
+  rel <- data$relations
+  rel$to_id[rel$relation_type == relation_type & rel$from_id == from_id & rel$required == "YES"]
+}
+
+register_has_owner_cycle <- function(rel) {
+  edges <- rel[rel$relation_type == "OWNER_DEPENDS_ON", c("from_id", "to_id"), drop = FALSE]
+  nodes <- unique(c(edges$from_id, edges$to_id))
+  if (!length(nodes)) return(FALSE)
+  state <- setNames(rep(0L, length(nodes)), nodes)
+  visit <- function(node) {
+    if (state[[node]] == 1L) return(TRUE)
+    if (state[[node]] == 2L) return(FALSE)
+    state[[node]] <<- 1L
+    for (next_node in edges$to_id[edges$from_id == node]) if (visit(next_node)) return(TRUE)
+    state[[node]] <<- 2L
+    FALSE
+  }
+  any(vapply(nodes, visit, logical(1L)))
+}
+
+register_expected_headers <- function(data) {
+  fields <- data$record_fields
+  split_fields <- split(fields, fields$record_type)
+  lapply(split_fields, function(x) x$field_name[order(as.integer(x$field_order))])
+}
+
+register_owner_edge_present <- function(rel, consumer, provider) {
+  sum(rel$relation_type == "OWNER_DEPENDS_ON" & rel$from_id == consumer &
+      rel$to_id == provider & rel$required == "YES") == 1L
+}
+
+register_platform_axis_checks <- function(data) {
+  result <- list(artifact = TRUE, os = TRUE, architecture = TRUE, runtime_role = TRUE,
+                 state = TRUE, inherited = TRUE)
+  for (i in seq_len(nrow(data$platform_qualification))) {
+    platform <- data$platform_qualification[i, ]
+    ev <- data$evidence[data$evidence$evidence_id == platform$evidence_id, , drop = FALSE]
+    if (nrow(ev) != 1L) {
+      result$artifact <- result$os <- result$architecture <- result$runtime_role <- result$state <- FALSE
+      next
+    }
+    if (ev$artifact_id != platform$artifact_id) result$artifact <- FALSE
+    if (ev$os_class != platform$os_class) result$os <- FALSE
+    if (ev$architecture != platform$architecture) result$architecture <- FALSE
+    if (ev$runtime_role != platform$runtime_role) result$runtime_role <- FALSE
+    if (ev$environment_ref != platform$platform_id || ev$validity_state != "ACCEPTED") result$state <- FALSE
+    positive <- platform$qualification_state %in% c("QUALIFIED", "QUALIFIED_WITH_SCOPE",
+                                                     "QUALIFIED_FOR_FORMAL_ARTIFACT_ONLY")
+    if (positive && (platform$architecture == "UNSPECIFIED" || ev$result_state != "PASS")) result$state <- FALSE
+    if (platform$qualification_state == "NOT_RUN" && ev$evidence_state != "NOT_RUN") result$state <- FALSE
+    if (platform$qualification_state == "OUT_OF_SCOPE" && ev$evidence_state != "OUT_OF_SCOPE") result$state <- FALSE
+    if (platform$qualification_state == "BLOCKED_BY_ARTIFACT_IDENTITY" && ev$evidence_state != "EVIDENCE_GAP") result$state <- FALSE
+  }
+
+  inherited_rows <- data$evidence$evidence_state == "INHERITED_BY_VERIFIED_EQUIVALENCE"
+  equivalence <- data$relations[data$relations$relation_type ==
+    "VERIFIED_EQUIVALENCE_ARTIFACT_ONLY" & data$relations$required == "YES", , drop = FALSE]
+  for (i in which(inherited_rows)) {
+    target <- data$evidence[i, ]
+    source <- data$evidence[
+      data$evidence$artifact_id == target$inherited_from_artifact_id &
+      data$evidence$os_class == target$os_class &
+      data$evidence$architecture == target$architecture &
+      data$evidence$runtime_role == target$runtime_role &
+      data$evidence$validity_state == "ACCEPTED" &
+      data$evidence$result_state == "PASS" &
+      data$evidence$evidence_state == "DIRECT_CURRENT_VERSION_RUN", , drop = FALSE]
+    relation_ok <- sum(equivalence$from_id == target$inherited_from_artifact_id &
+                       equivalence$to_id == target$artifact_id) == 1L
+    if (target$inherited_from_artifact_id == "NA" || nrow(source) < 1L || !relation_ok) result$inherited <- FALSE
+  }
+  result
+}
+
+register_participation_checks <- function(data) {
+  rel <- data$relations[data$relations$required == "YES", , drop = FALSE]
+  cap_authority <- all(data$capabilities$science_authority_id %in% data$authority_refs$authority_id &
+                       data$capabilities$product_owner_id %in% data$authority_refs$authority_id)
+  cap_evidence <- all(vapply(data$capabilities$capability_id, function(id) {
+    sum(rel$relation_type == "SUPPORTED_BY_EVIDENCE" & rel$from_id == id) == 1L
+  }, logical(1L)))
+  exclusion <- all(nzchar(data$exclusions$reason_code) & data$exclusions$reason_code != "NA" &
+                   data$exclusions$authority_id %in% data$authority_refs$authority_id)
+  platform <- all(vapply(data$platform_qualification$platform_id, function(id) {
+    row <- data$platform_qualification[data$platform_qualification$platform_id == id, , drop = FALSE]
+    nrow(row) == 1L && sum(data$evidence$evidence_id == row$evidence_id) == 1L
+  }, logical(1L)))
+  gap <- all(data$gaps$authority_id %in% data$authority_refs$authority_id &
+             nzchar(data$gaps$stage3_impact) & data$gaps$stage3_impact != "NA" &
+             data$gaps$v1_blocking %in% c("YES", "NO"))
+
+  claim <- TRUE
+  for (i in seq_len(nrow(data$claims))) {
+    id <- data$claims$claim_id[i]
+    counts <- c(
+      capability = sum(rel$relation_type == "CLAIM_REQUIRES_CAPABILITY" & rel$from_id == id),
+      evidence = sum(rel$relation_type == "CLAIM_REQUIRES_EVIDENCE" & rel$from_id == id),
+      platform = sum(rel$relation_type == "CLAIM_REQUIRES_PLATFORM" & rel$from_id == id),
+      blocked_gap = sum(rel$relation_type == "CLAIM_BLOCKED_BY_GAP" & rel$from_id == id),
+      reports_gap = sum(rel$relation_type == "CLAIM_REPORTS_GAP" & rel$from_id == id)
+    )
+    kind <- data$claims$claim_kind[i]
+    if (kind == "POSITIVE_SUPPORT" && !(counts["capability"] >= 1L && counts["evidence"] >= 1L &&
+                                          counts["platform"] >= 1L)) claim <- FALSE
+    if (kind == "NEGATIVE_BOUNDARY" && !(counts["evidence"] >= 1L && counts["platform"] >= 1L)) claim <- FALSE
+    if (kind == "READINESS") {
+      required_gaps <- sort(data$gaps$gap_id[data$gaps$v1_blocking == "YES" & data$gaps$gap_state != "RESOLVED"])
+      actual_gaps <- sort(register_relation_targets(data, "CLAIM_REPORTS_GAP", id))
+      if (!identical(actual_gaps, required_gaps)) claim <- FALSE
+    }
+  }
+  participating_evidence <- unique(c(
+    data$platform_qualification$evidence_id,
+    rel$to_id[rel$relation_type %in% c("SUPPORTED_BY_EVIDENCE", "CLAIM_REQUIRES_EVIDENCE",
+                                       "GAP_EVIDENCED_BY")]
+  ))
+  evidence <- all(data$evidence$evidence_id %in% participating_evidence)
+  required_relations <- all(data$relations$required == "YES") && !anyDuplicated(
+    paste(data$relations$relation_type, data$relations$from_id, data$relations$to_id, sep = "\t")) &&
+    cap_evidence && claim &&
+    register_owner_edge_present(rel, "AUTH-OWNER-B", "AUTH-OWNER-A") &&
+    register_owner_edge_present(rel, "AUTH-OWNER-C", "AUTH-OWNER-B") &&
+    register_owner_edge_present(rel, "AUTH-OWNER-D", "AUTH-OWNER-C")
+  list(cap_authority = cap_authority, cap_evidence = cap_evidence, exclusion = exclusion,
+       platform = platform, gap = gap, claim = claim, evidence = evidence,
+       required_relations = required_relations)
+}
+
+register_claim_intersection <- function(data) {
+  ok <- TRUE
+  for (i in seq_len(nrow(data$claims))) {
+    claim <- data$claims[i, ]
+    cap_ids <- register_relation_targets(data, "CLAIM_REQUIRES_CAPABILITY", claim$claim_id)
+    ev_ids <- register_relation_targets(data, "CLAIM_REQUIRES_EVIDENCE", claim$claim_id)
+    platform_ids <- register_relation_targets(data, "CLAIM_REQUIRES_PLATFORM", claim$claim_id)
+    blocker_ids <- register_relation_targets(data, "CLAIM_BLOCKED_BY_GAP", claim$claim_id)
+    caps <- data$capabilities[match(cap_ids, data$capabilities$capability_id), , drop = FALSE]
+    evs <- data$evidence[match(ev_ids, data$evidence$evidence_id), , drop = FALSE]
+    platforms <- data$platform_qualification[match(platform_ids, data$platform_qualification$platform_id), , drop = FALSE]
+    gaps <- data$gaps[match(blocker_ids, data$gaps$gap_id), , drop = FALSE]
+    cap_pass <- length(cap_ids) > 0L && isTRUE(all(caps$support_disposition %in%
+      c("SUPPORTED", "SUPPORTED_CONDITIONAL", "SUPPORTED_FOR_FORMAL_ARTIFACT_ONLY")))
+    ev_pass <- length(ev_ids) > 0L && isTRUE(all(evs$validity_state == "ACCEPTED" &
+      evs$result_state == "PASS" & evs$artifact_id == claim$artifact_id))
+    platform_pass <- length(platform_ids) > 0L && isTRUE(all(platforms$qualification_state %in%
+      c("QUALIFIED", "QUALIFIED_WITH_SCOPE", "QUALIFIED_FOR_FORMAL_ARTIFACT_ONLY") &
+      platforms$artifact_id == claim$artifact_id & platforms$architecture != "UNSPECIFIED"))
+    no_blocker <- length(blocker_ids) == 0L || isTRUE(all(gaps$gap_state == "RESOLVED"))
+    intersection <- cap_pass && ev_pass && platform_pass && no_blocker
+    if (claim$claim_kind == "POSITIVE_SUPPORT" &&
+        claim$claim_state %in% c("ALLOWED", "ALLOWED_WITH_QUALIFIER") && !intersection) ok <- FALSE
+    if (claim$claim_kind == "POSITIVE_SUPPORT" && claim$claim_state == "WITHHELD" && intersection) ok <- FALSE
+  }
+  ok
+}
+
+register_snapshot_candidate_reproducible <- function(root) {
+  isTRUE(register_prove_snapshot_reproducible(root)$ok)
+}
+
+register_validate <- function(root = ".", check_snapshot = TRUE, check_drift = TRUE,
+                              snapshot_dir = NULL, include_reproducibility = TRUE) {
+  checks <- register_empty_checks()
+  paths <- register_canonical_paths()
+  full <- file.path(root, paths)
+  exists <- file.exists(full)
+  checks <- register_add_check(checks, "CANONICAL_MEMBERS_PRESENT", all(exists),
+                               sprintf("%d/%d canonical members present", sum(exists), length(paths)))
+  if (!all(exists)) return(checks)
+
+  raw <- lapply(full, register_raw_contract)
+  raw_value <- function(field, wanted) all(vapply(raw, function(x) identical(x[[field]], wanted), logical(1L)))
+  checks <- register_add_check(checks, "RAW_UTF8", raw_value("utf8", TRUE), "canonical bytes are valid UTF-8")
+  checks <- register_add_check(checks, "RAW_BOM", raw_value("bom", FALSE), "UTF-8 BOM absent")
+  checks <- register_add_check(checks, "RAW_CR", raw_value("cr", FALSE), "CR absent")
+  checks <- register_add_check(checks, "RAW_NUL", raw_value("nul", FALSE), "NUL absent")
+  checks <- register_add_check(checks, "RAW_C0_CONTROL", raw_value("c0", FALSE),
+                               "C0 controls other than TAB and LF absent")
+  checks <- register_add_check(checks, "RAW_DEL", raw_value("del", FALSE), "DEL absent")
+  checks <- register_add_check(checks, "FINAL_LF", raw_value("final_lf", TRUE), "all canonical files end in LF")
+  if (!all(checks$status == "PASS")) {
+    return(register_add_check(checks, "TSV_PARSE", FALSE, "raw-byte contract failed before TSV parsing"))
+  }
+
+  data <- tryCatch(register_load(root), error = function(e) e)
+  if (inherits(data, "error")) return(register_add_check(checks, "TSV_PARSE", FALSE, conditionMessage(data)))
+  checks <- register_add_check(checks, "TSV_PARSE", TRUE, "all canonical TSV files parsed")
+  expected <- register_expected_headers(data)
+  header_ok <- all(vapply(names(expected), function(type) {
+    !is.null(data[[type]]) && identical(names(data[[type]]), expected[[type]])
+  }, logical(1L)))
+  checks <- register_add_check(checks, "HEADERS", header_ok, "headers match schema field order")
+
+  record_types <- c("artifact_refs", "authority_refs", "capabilities", "claims", "evidence",
+                    "exclusions", "gaps", "platform_qualification", "relations")
+  sort_ok <- all(vapply(record_types, function(type) {
+    key <- data[[type]][[1L]]
+    identical(key, sort(key, method = "radix"))
+  }, logical(1L)))
+  sort_ok <- sort_ok && identical(order(data$record_fields$record_type,
+    as.integer(data$record_fields$field_order), method = "radix"), seq_len(nrow(data$record_fields)))
+  sort_ok <- sort_ok && identical(order(data$vocabulary$vocabulary_id,
+    data$vocabulary$value, method = "radix"), seq_len(nrow(data$vocabulary)))
+  checks <- register_add_check(checks, "SORT_ORDER", sort_ok, "canonical records use deterministic order")
+
+  required_ok <- TRUE
+  vocabulary_ok <- TRUE
+  for (i in seq_len(nrow(data$record_fields))) {
+    spec <- data$record_fields[i, ]
+    if (is.null(data[[spec$record_type]])) next
+    values <- data[[spec$record_type]][[spec$field_name]]
+    if (spec$required == "YES" && any(!nzchar(values) | values == "NA")) required_ok <- FALSE
+    if (spec$vocabulary_id != "NA") {
+      allowed <- data$vocabulary$value[data$vocabulary$vocabulary_id == spec$vocabulary_id]
+      if (any(!values %in% allowed)) vocabulary_ok <- FALSE
+    }
+  }
+  checks <- register_add_check(checks, "REQUIRED_FIELDS", required_ok, "required values are present")
+  checks <- register_add_check(checks, "VOCABULARY", vocabulary_ok, "controlled values are known")
+
+  known_by_type <- lapply(record_types, function(type) data[[type]][[1L]])
+  names(known_by_type) <- record_types
+  ids <- unlist(known_by_type, use.names = FALSE)
+  checks <- register_add_check(checks, "DUPLICATE_ID", !anyDuplicated(ids),
+                               sprintf("%d globally unique IDs", length(unique(ids))))
+  checks <- register_add_check(checks, "ID_FORMAT", all(grepl("^[A-Z][A-Z0-9.-]+$", ids)),
+                               "stable uppercase ID syntax")
+  checks <- register_add_check(checks, "DUPLICATE_OWNER",
+                               !anyDuplicated(data$authority_refs$canonical_fact_key),
+                               "canonical fact keys are unique")
+  checks <- register_add_check(checks, "DUPLICATE_CELL", !anyDuplicated(data$capabilities$cell_key),
+                               "capability cell keys are unique")
+  checks <- register_add_check(checks, "DUPLICATE_EXCLUSION_AXIS", !anyDuplicated(data$exclusions$axis_key),
+                               "exclusion axis keys are unique")
+
+  expected_caps <- c(sprintf("CAP-DEL-%03d", 1:6), sprintf("CAP-ID-%03d", 1:4),
+                     sprintf("CAP-OPS-%03d", 1:9), sprintf("CAP-OUT-%03d", 1:3),
+                     sprintf("CAP-SRC-%03d", 1:6), "CAP-TERM-001")
+  denominator_ok <- nrow(data$capabilities) == 29L &&
+    setequal(data$capabilities$capability_id, expected_caps)
+  checks <- register_add_check(checks, "DENOMINATOR_29", denominator_ok,
+                               sprintf("%d rows and %d unique frozen IDs", nrow(data$capabilities),
+                                       length(unique(data$capabilities$capability_id))))
+  expected_exclusions <- sprintf("EXC-%03d", 1:7)
+  exclusions_ok <- nrow(data$exclusions) == 7L &&
+    setequal(data$exclusions$exclusion_id, expected_exclusions)
+  checks <- register_add_check(checks, "EXCLUSIONS_7", exclusions_ok, "7 frozen exclusion IDs")
+
+  all_known <- unique(ids)
+  reference_ok <- TRUE
+  for (i in seq_len(nrow(data$record_fields))) {
+    spec <- data$record_fields[i, ]
+    if (spec$reference_type == "NA" || is.null(data[[spec$record_type]])) next
+    values <- data[[spec$record_type]][[spec$field_name]]
+    values <- values[values != "NA"]
+    allowed <- if (spec$reference_type == "ANY_ID") all_known else known_by_type[[spec$reference_type]]
+    if (any(!values %in% allowed)) reference_ok <- FALSE
+  }
+  endpoint_types <- list(
+    SUPPORTED_BY_EVIDENCE = c("capabilities", "evidence"),
+    QUALIFIED_ON_PLATFORM = c("capabilities", "platform_qualification"),
+    AFFECTED_BY_GAP = c("capabilities", "gaps"),
+    CLAIM_REQUIRES_CAPABILITY = c("claims", "capabilities"),
+    CLAIM_REQUIRES_EVIDENCE = c("claims", "evidence"),
+    CLAIM_REQUIRES_PLATFORM = c("claims", "platform_qualification"),
+    CLAIM_BLOCKED_BY_GAP = c("claims", "gaps"),
+    CLAIM_REPORTS_GAP = c("claims", "gaps"),
+    VERIFIED_EQUIVALENCE = c("artifact_refs", "artifact_refs"),
+    VERIFIED_EQUIVALENCE_ARTIFACT_ONLY = c("artifact_refs", "artifact_refs"),
+    GAP_EVIDENCED_BY = c("gaps", "evidence"),
+    OWNER_DEPENDS_ON = c("authority_refs", "authority_refs"),
+    REFERENCES_AUTHORITY = c("capabilities", "authority_refs")
+  )
+  id_types <- setNames(rep(record_types, vapply(known_by_type, length, integer(1L))), ids)
+  type_for <- function(id) {
+    value <- unique(unname(id_types[names(id_types) == id]))
+    if (length(value) == 1L) value else NA_character_
+  }
+  for (i in seq_len(nrow(data$relations))) {
+    relation <- data$relations[i, ]
+    expected_types <- endpoint_types[[relation$relation_type]]
+    from_type <- type_for(relation$from_id)
+    to_type <- type_for(relation$to_id)
+    if (is.null(expected_types) || is.na(from_type) || is.na(to_type) ||
+        from_type != expected_types[1L] || to_type != expected_types[2L]) reference_ok <- FALSE
+  }
+  checks <- register_add_check(checks, "REFERENCES", reference_ok,
+                               "references resolve to exact legal endpoint types")
+
+  capability_combo <- with(data$capabilities,
+    (applicability_state == "FORBIDDEN_BY_CONTRACT" & support_disposition %in% c("UNSUPPORTED", "NOT_APPLICABLE")) |
+    (applicability_state == "MAINTAINER_ONLY" & support_disposition == "SUPPORTED_FOR_FORMAL_ARTIFACT_ONLY") |
+    (applicability_state == "CONDITIONAL_IN_SCOPE" & support_disposition %in% c("SUPPORTED_CONDITIONAL", "PARTIAL", "UNSUPPORTED")) |
+    (applicability_state == "IN_SCOPE" & support_disposition %in% c("SUPPORTED", "SUPPORTED_CONDITIONAL", "PARTIAL")) |
+    (applicability_state == "OUT_OF_SCOPE" & support_disposition == "NOT_APPLICABLE"))
+  evidence_combo <- with(data$evidence,
+    (evidence_state %in% c("DIRECT_CURRENT_VERSION_RUN", "INHERITED_BY_VERIFIED_EQUIVALENCE", "SYNTHETIC_ONLY") & result_state == "PASS") |
+    (evidence_state %in% c("EVIDENCE_GAP", "NOT_RUN") & result_state == "NOT_RUN") |
+    (evidence_state == "OUT_OF_SCOPE" & result_state == "NOT_APPLICABLE"))
+  checks <- register_add_check(checks, "ILLEGAL_STATUS_COMBINATION",
+                               all(capability_combo) && all(evidence_combo),
+                               "capability and evidence dimensions remain separate")
+  capability_minimal <- identical(names(data$capabilities), expected$capabilities) &&
+    all(grepl("^[A-Z0-9_]+$", data$capabilities$cell_key)) &&
+    !any(grepl("GSE[0-9]|PASS|FAIL|WSL|LINUX|MACOS|GAP-",
+               apply(data$capabilities, 1L, paste, collapse = " ")))
+  checks <- register_add_check(checks, "CAPABILITY_MINIMALITY", capability_minimal,
+                               "capability rows do not copy evidence platform gap or claim prose")
+
+  accepted <- data$evidence$validity_state == "ACCEPTED"
+  evidence_binding <- all(nzchar(data$evidence$artifact_id[accepted])) &&
+    all(nzchar(data$evidence$oracle_authority_id[accepted])) &&
+    all(nzchar(data$evidence$scope_key[accepted])) &&
+    all(nzchar(data$evidence$os_class[accepted])) &&
+    all(nzchar(data$evidence$architecture[accepted])) &&
+    all(nzchar(data$evidence$runtime_role[accepted]))
+  checks <- register_add_check(checks, "EVIDENCE_BINDING", evidence_binding,
+                               "accepted evidence binds artifact oracle scope and four platform axes")
+  platform_axes <- register_platform_axis_checks(data)
+  checks <- register_add_check(checks, "INHERITED_EQUIVALENCE_ARTIFACT_ONLY", platform_axes$inherited,
+                               "inherited evidence changes artifact only through typed equivalence")
+  checks <- register_add_check(checks, "PLATFORM_ARTIFACT_BINDING", platform_axes$artifact,
+                               "platform artifact equals evidence artifact")
+  checks <- register_add_check(checks, "PLATFORM_OS_BINDING", platform_axes$os,
+                               "platform OS class equals evidence OS class")
+  checks <- register_add_check(checks, "PLATFORM_ARCHITECTURE_BINDING", platform_axes$architecture,
+                               "platform architecture equals evidence architecture")
+  checks <- register_add_check(checks, "PLATFORM_RUNTIME_ROLE_BINDING", platform_axes$runtime_role,
+                               "platform runtime role equals evidence runtime role")
+  checks <- register_add_check(checks, "PLATFORM_STATE_BINDING", platform_axes$state,
+                               "qualification state binds accepted evidence semantics")
+
+  participation <- register_participation_checks(data)
+  checks <- register_add_check(checks, "CAPABILITY_AUTHORITY_CARDINALITY", participation$cap_authority,
+                               "each capability has exactly one valid science authority and product owner field")
+  checks <- register_add_check(checks, "CAPABILITY_EVIDENCE_CARDINALITY", participation$cap_evidence,
+                               "each capability has exactly one required evidence relation")
+  checks <- register_add_check(checks, "EXCLUSION_CONTRACT", participation$exclusion,
+                               "each exclusion has reason and authority")
+  checks <- register_add_check(checks, "PLATFORM_EVIDENCE_CARDINALITY", participation$platform,
+                               "each platform qualification binds exactly one evidence record")
+  checks <- register_add_check(checks, "GAP_CONTRACT", participation$gap,
+                               "each gap binds authority Stage 3 impact and v1 impact")
+  checks <- register_add_check(checks, "CLAIM_PARTICIPATION", participation$claim,
+                               "each claim satisfies its kind-specific relation contract")
+  checks <- register_add_check(checks, "EVIDENCE_PARTICIPATION", participation$evidence,
+                               "every evidence record participates in a required consumer relation")
+  checks <- register_add_check(checks, "REQUIRED_RELATIONS", participation$required_relations,
+                               "all required relation and participation contracts are present")
+  checks <- register_add_check(checks, "OWNER_DAG", !register_has_owner_cycle(data$relations),
+                               "Owner dependency graph is acyclic")
+  checks <- register_add_check(checks, "OWNER_EDGE_A_B_REQUIRED",
+                               register_owner_edge_present(data$relations, "AUTH-OWNER-B", "AUTH-OWNER-A"),
+                               "Owner B requires Owner A")
+  checks <- register_add_check(checks, "OWNER_EDGE_B_C_REQUIRED",
+                               register_owner_edge_present(data$relations, "AUTH-OWNER-C", "AUTH-OWNER-B"),
+                               "Owner C requires Owner B")
+  checks <- register_add_check(checks, "OWNER_EDGE_C_D_REQUIRED",
+                               register_owner_edge_present(data$relations, "AUTH-OWNER-D", "AUTH-OWNER-C"),
+                               "Owner D requires Owner C")
+
+  checks <- register_add_check(checks, "CLAIM_INTERSECTION", register_claim_intersection(data),
+                               "claims equal capability evidence platform and blocking-gap intersection")
+  open_v1 <- data$gaps$v1_blocking == "YES" & data$gaps$gap_state != "RESOLVED"
+  bad_ready <- any(grepl("(?<!NOT_)READY_FOR_V1_0", data$claims$statement, perl = TRUE) &
+                     data$claims$claim_state %in% c("ALLOWED", "ALLOWED_WITH_QUALIFIER"))
+  checks <- register_add_check(checks, "V1_READY_PROHIBITED", !any(open_v1) || !bad_ready,
+                               sprintf("%d unresolved v1-blocking gaps and no READY claim", sum(open_v1)))
+  content_hash <- tryCatch(register_content_hash(root), error = function(e) NA_character_)
+  snapshot_id <- if (is.na(content_hash)) NA_character_ else register_snapshot_id(root)
+  checks <- register_add_check(checks, "CANONICAL_CONTENT_HASH",
+                               !is.na(content_hash) && grepl("^[0-9a-f]{64}$", content_hash),
+                               paste("content_hash", content_hash, "snapshot_id", snapshot_id))
+
+  if (check_drift) {
+    drift <- tryCatch(register_check_generated_and_drift(root), error = function(e) conditionMessage(e))
+    drift_ok <- is.list(drift) && isTRUE(drift$ok)
+    checks <- register_add_check(checks, "GENERATED_CURRENT_DRIFT", drift_ok,
+      if (drift_ok) sprintf("%d generated/current targets byte-exact", drift$count) else as.character(drift))
+  }
+  reproducible <- NULL
+  if (include_reproducibility) {
+    reproducible <- tryCatch(register_prove_snapshot_reproducible(root), error = function(e) {
+      list(ok = FALSE, detail = conditionMessage(e))
+    })
+    checks <- register_add_check(checks, "SNAPSHOT_REPRODUCIBLE", isTRUE(reproducible$ok),
+      if (isTRUE(reproducible$ok)) reproducible$detail else paste("reproducibility proof failed", reproducible$detail))
+  }
+
+  if (check_snapshot) {
+    if (is.null(snapshot_dir)) snapshot_dir <- file.path(root, "register/snapshots", register_snapshot_id(root))
+    checks <- rbind(checks, register_verify_snapshot(root, snapshot_dir, reproducible))
+  }
+  checks
+}
+
+register_validation_pass <- function(checks) nrow(checks) > 0L && all(checks$status == "PASS")
+
+register_checks_with_overall <- function(checks) {
+  summary <- data.frame(check_id = "OVERALL", status = if (register_validation_pass(checks)) "PASS" else "FAIL",
+                        detail = sprintf("functional_checks_passed=%d functional_checks_total=%d",
+                                         sum(checks$status == "PASS"), nrow(checks)),
+                        stringsAsFactors = FALSE)
+  rbind(checks, summary)
+}
+
+register_validation_report <- function(functional_checks) {
+  catalog <- register_functional_check_catalog()
+  if (!identical(functional_checks$check_id, catalog) || anyDuplicated(functional_checks$check_id)) {
+    register_stop("VALIDATION_REPORT_FUNCTIONAL_SET", "functional checks do not match the unique catalog")
+  }
+  register_checks_with_overall(functional_checks)
+}
+
+register_base_functional_checks <- function(root = ".") {
+  checks <- register_validate(root, check_snapshot = FALSE, check_drift = TRUE,
+                              include_reproducibility = FALSE)
+  expected <- head(register_functional_check_catalog(), -1L)
+  if (!identical(checks$check_id, expected)) {
+    register_stop("VALIDATION_REPORT_FUNCTIONAL_SET", "base functional checks are incomplete or out of order")
+  }
+  checks
+}
+
+register_candidate_final_report <- function(root = ".", reproducible = TRUE) {
+  base <- register_base_functional_checks(root)
+  detail <- if (isTRUE(reproducible))
+    "two independent temporary final snapshot builds are byte-identical and pass read-only semantic verification" else
+    "temporary final snapshot reproducibility or semantic verification failed"
+  checks <- register_add_check(base, "SNAPSHOT_REPRODUCIBLE", isTRUE(reproducible), detail)
+  register_validation_report(checks)
+}
+
+register_expected_final_report <- function(root = ".") {
+  proof <- register_prove_snapshot_reproducible(root)
+  register_candidate_final_report(root, isTRUE(proof$ok))
+}
+
+register_expected_final_report_bytes <- function(root = ".") {
+  register_render_tsv_bytes(register_expected_final_report(root))
+}
+
+register_publish_final_validation_report <- function(root = ".",
+  relative_path = "register/validation/register_validation.tsv") {
+  report <- register_expected_final_report(root)
+  if (!all(report$status == "PASS")) {
+    register_stop("VALIDATION_REPORT_REQUIRED_PASS", "deterministic final report contains a failure")
+  }
+  target <- file.path(root, relative_path)
+  dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
+  stage <- tempfile(".register-validation-", tmpdir = dirname(target))
+  on.exit(if (file.exists(stage)) unlink(stage), add = TRUE)
+  register_write_tsv(report, stage)
+  if (!file.rename(stage, target)) register_stop("VALIDATION_REPORT_PUBLICATION", "atomic report publication failed")
+  invisible(report)
+}
+
+register_generated_lines <- function(root) {
+  data <- register_load(root)
+  control <- data$register_control[1L, ]
+  snapshot_id <- register_snapshot_id(root)
+  caps <- data$capabilities
+  capability_support <- c(
+    "snapshot_id\tregister_revision_id\tcapability_id\tdomain\tapplicability_state\tsupport_disposition",
+    paste(snapshot_id, control$register_revision_id, caps$capability_id, caps$domain,
+          caps$applicability_state, caps$support_disposition, sep = "\t")
+  )
+  allowed <- data$claims[data$claims$claim_state %in% c("ALLOWED", "ALLOWED_WITH_QUALIFIER"), , drop = FALSE]
+  allowed_claims <- c(
+    "# Register-derived allowed claims", "",
+    paste0("Register revision: `", control$register_revision_id, "`  "),
+    paste0("Proposed snapshot: `", snapshot_id, "`  "),
+    "Acceptance state: `PENDING_PI_REVIEW`", "",
+    "These are deterministic projections. Canonical claim records and relations remain authoritative.", "",
+    vapply(seq_len(nrow(allowed)), function(i) paste0("- `", allowed$claim_id[i], "` (`",
+      allowed$claim_state[i], "`, `", allowed$artifact_id[i], "`): ", allowed$statement[i]), character(1L))
+  )
+  runtime <- register_read_tsv(file.path(root, "software_tree_manifest.tsv"))
+  runtime_identity <- c(
+    "artifact_id\truntime_manifest_sha256\trelative_posix_path\trole\tsha256",
+    paste(control$candidate_artifact_id, register_sha256_file(file.path(root, "software_tree_manifest.tsv")),
+          runtime$relative_posix_path, runtime$role, runtime$sha256, sep = "\t")
+  )
+  s2 <- data$artifact_refs[grepl("^ART-DOC-S2-", data$artifact_refs$artifact_id), , drop = FALSE]
+  s2 <- s2[order(s2$artifact_id, method = "radix"), , drop = FALSE]
+  accepted_index <- c(
+    "# Accepted Stage 2 evidence index", "",
+    paste0("Register revision: `", control$register_revision_id, "`; proposed snapshot: `", snapshot_id, "`."), "",
+    "The PI decision establishes Stage 2.1-2.10 as COMPLETE / PASS / ACCEPTED. Report-local earlier pending wording is time-scoped.", "",
+    vapply(seq_len(nrow(s2)), function(i) {
+      label <- sub("ART-DOC-S2-", "Stage 2.", s2$artifact_id[i], fixed = TRUE)
+      paste0("- `", label, "` — [`", s2$artifact_id[i], "`](../../", s2$reference[i], ")")
+    }, character(1L))
+  )
+  list(
+    "register/generated/capability_support.tsv" = capability_support,
+    "register/generated/allowed_claims.md" = allowed_claims,
+    "register/generated/runtime_identity.tsv" = runtime_identity,
+    "register/generated/accepted_stage2_evidence.md" = accepted_index
+  )
+}
+
+register_block <- function(id, body) c(paste0("<!-- REGISTER:", id, ":BEGIN -->"), body,
+                                        paste0("<!-- REGISTER:", id, ":END -->"))
+
+register_expected_blocks <- function(root) {
+  data <- register_load(root)
+  control <- data$register_control[1L, ]
+  snapshot_id <- register_snapshot_id(root)
+  counts <- table(data$capabilities$support_disposition)
+  state <- function(id) data$platform_qualification$qualification_state[
+    match(id, data$platform_qualification$platform_id)]
+  list(
+    ROOT_CURRENT_STATUS = register_block("ROOT_CURRENT_STATUS", c(
+      paste0("Canonical current facts: Register revision `", control$register_revision_id,
+             "`, proposed snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`)."), "",
+      paste0("- Formal product `ART-FORMAL-V081`: v0.8.1, `", control$formal_product_state, "`."),
+      paste0("- Accepted development artifact `ART-STAGE2-10`: v0.8.1, `", control$candidate_state,
+             "`, commit `20b2a6e640b9900f95e054e9a8cbdedfc03bcfe3`."),
+      "- The two artifact IDs are intentionally distinct even though both version strings are `0.8.1`.",
+      "- Stage 3B correction is submitted for PI review; it is not accepted and does not authorize Stage 4, a commit, or a release.",
+      "- `SOP_GEO_001_v0.8.1.R` remains the only production entrypoint; Register tooling is outside the runtime closure."
+    )),
+    ROOT_PLATFORM = register_block("ROOT_PLATFORM", c(
+      paste0("Platform claims are exact-artifact and runtime-role scoped (`CLM-FORMAL-WSL`, `CLM-FORMAL-MAC`, `CLM-S2-LINUX`, `CLM-S2-MAC`, `CLM-S2-BUILDER`). Formal v0.8.1 WSL x86_64 user use is `", state("PLAT-FORMAL-WSL"), "`; formal v0.8.1 native macOS arm64 user use is `", state("PLAT-FORMAL-MAC"), "` through artifact-only verified equivalence with exact OS, architecture, and runtime role."), "",
+      paste0("The Stage 2.10 candidate is `", state("PLAT-S2-WSL"), "` only for WSL x86_64 current-source scientific execution. Its ordinary native Linux user qualification is `", state("PLAT-S2-LINUX"), "`, its native macOS arm64 affected-path qualification is `", state("PLAT-S2-MAC"), "`, and its Linux/GNU builder role is `", state("PLAT-S2-BUILDER"), "`. Native Windows remains `OUT_OF_SCOPE`. No status is extrapolated across artifact, OS, architecture, or runtime role.")
+    )),
+    ROOT_SCIENCE = register_block("ROOT_SCIENCE", c(
+      paste0("The canonical denominator is 29/29 unique capability cells plus 7/7 excluded axes (`AUTH-STAGE1-SCIENCE`). Current dispositions are ", paste(paste0(names(counts), "=", as.integer(counts)), collapse = ", "), "."), "",
+      "The Register records applicability and support only; Stage 1 owns scientific definitions and the Stage 2 Owner A→B→C→D DAG owns runtime decisions. `GAP-001` records the temporary microarray seam as `MIXED_RESPONSIBILITY` / `OWNER_AUTHORITY_CONTRADICTION`; remediation is not authorized in Stage 3B."
+    )),
+    ROOT_EVIDENCE = register_block("ROOT_EVIDENCE", c(
+      "Accepted WSL evidence is bound to exact artifact `ART-STAGE2-10`: `EVD-S2-CURRENT-SOURCE`, `EVD-S2-ARCHITECTURE`, and exact real-data comparators `EVD-S2-REAL-01` through `EVD-S2-REAL-04` (numeric tolerance NONE).", "",
+      "`EVD-S2-SYNTHETIC-NEGATIVE` remains synthetic/negative evidence and cannot become real-data evidence. `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`; `NOT_RUN`, `OUT_OF_SCOPE`, `EVIDENCE_GAP`, `SYNTHETIC_ONLY`, and `UNSUPPORTED` are not interchangeable. No Stage 3B correction run is new scientific or platform qualification evidence."
+    )),
+    DOCS_EVIDENCE_INDEX = register_block("DOCS_EVIDENCE_INDEX", c(
+      paste0("The exact current evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `", snapshot_id, "`."), "",
+      "It covers accepted Stage 2.1 through Stage 2.10, including population/units, GSM mapping, matrix integrity, scale authority, Owner A, Owner B, Owner C, and Owner D. Historical report-local pending wording remains time-scoped."
+    )),
+    SOFTWARE_IDENTITY = register_block("SOFTWARE_IDENTITY", c(
+      "The sole canonical runtime member list is the repository-root [`software_tree_manifest.tsv`](../software_tree_manifest.tsv). This document does not duplicate its rows.", "",
+      paste0("For exact candidate `ART-STAGE2-10`, the manifest has 15 runtime components and SHA-256 `", register_sha256_file(file.path(root, "software_tree_manifest.tsv")), "`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `", snapshot_id, "`."), "",
+      "Register tools, generated views, validation output, snapshots, docs, and tests are outside `SOP_GEO_SOFTWARE_TREE_SHA256_V1`."
+    )),
+    CLI_CURRENT_STATUS = register_block("CLI_CURRENT_STATUS", c(
+      "This guide distinguishes formal product `ART-FORMAL-V081` from accepted development artifact `ART-STAGE2-10`; both carry version string `0.8.1` but have different exact bytes.", "",
+      paste0("The formal product is `", control$formal_product_state, "`. The accepted candidate is `", control$candidate_state, "` and is not a release asset. Current claims are bound to proposed Register snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`).")
+    )),
+    CLI_PLATFORM = register_block("CLI_PLATFORM", c(
+      "Formal v0.8.1 WSL x86_64 and native macOS arm64 user-use qualifications are artifact-specific (`PLAT-FORMAL-WSL`, `PLAT-FORMAL-MAC`). The Stage 2.10 candidate has WSL x86_64 current-source qualification only (`PLAT-S2-WSL`).", "",
+      "Ordinary native Linux for the candidate is `NOT_RUN`; candidate macOS affected paths are `NOT_RUN`; the current builder is `BLOCKED_BY_ARTIFACT_IDENTITY`; native Windows is `OUT_OF_SCOPE`. Structured evidence fields bind artifact, OS, architecture, and runtime role; no Stage 3B correction expands qualification."
+    )),
+    INSTALL_CURRENT_STATUS = register_block("INSTALL_CURRENT_STATUS", c(
+      paste0("This contract is interpreted through Register revision `", control$register_revision_id,
+             "` and proposed snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`). Formal `ART-FORMAL-V081` is `",
+             control$formal_product_state, "`; `ART-STAGE2-10` is a separate accepted development artifact."), "",
+      "Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence."
+    )),
+    INSTALL_PLATFORM = register_block("INSTALL_PLATFORM", c(
+      "For formal `ART-FORMAL-V081`, WSL x86_64 and native macOS arm64 user installation/use are qualified only under their exact evidence records. The macOS lineage uses artifact-only verified equivalence and preserves exact OS, architecture, and runtime role. The formal Linux/GNU builder record is maintainer-only and formal-artifact-only.", "",
+      "For accepted candidate `ART-STAGE2-10`, ordinary native Linux is `NOT_RUN`, native macOS arm64 affected paths are `NOT_RUN`, and the builder is `BLOCKED_BY_ARTIFACT_IDENTITY`. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract."
+    )),
+    TESTS_CURRENT_STATUS = register_block("TESTS_CURRENT_STATUS", c(
+      paste0("The current accepted development artifact is `ART-STAGE2-10` (`", control$candidate_state,
+             "`), bound to Register revision `", control$register_revision_id, "` and proposed snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`)."), "",
+      "Existing accepted test results remain evidence references; running offline regressions during Stage 3B correction is a safety check and does not create new scientific or platform qualification evidence."
+    )),
+    TESTS_STAGE2_INDEX = register_block("TESTS_STAGE2_INDEX", c(
+      "Accepted Stage 2 checkpoints are 2.1 (30/30), 2.2 (27/27), 2.3 (40/40 plus 52/52 controlled), 2.4 (71/71; 172 assertions), 2.5 (100/100; 229 assertions), 2.6 (78/78; 228 assertions), 2.7 Owner A (16/16; 48 assertions), 2.8 Owner B (18/18; 72 assertions), 2.9 Owner C (50/50; 200 assertions), and 2.10 Owner D (89/89; 523 assertions).", "",
+      "The deterministic accepted-report link projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md). Stage 1 scientific acceptance remains 177/177 with 4/4 exact real-GEO comparators and numeric tolerance NONE."
+    ))
+  )
+}
+
+register_block_locations <- function() {
+  list(
+    "README.md" = c("ROOT_CURRENT_STATUS", "ROOT_PLATFORM", "ROOT_SCIENCE", "ROOT_EVIDENCE"),
+    "docs/README.md" = "DOCS_EVIDENCE_INDEX",
+    "docs/software_tree_identity_v1.md" = "SOFTWARE_IDENTITY",
+    "docs/local_cli_guide.md" = c("CLI_CURRENT_STATUS", "CLI_PLATFORM"),
+    "docs/installation_contract_v1.md" = c("INSTALL_CURRENT_STATUS", "INSTALL_PLATFORM"),
+    "tests/README.md" = c("TESTS_CURRENT_STATUS", "TESTS_STAGE2_INDEX")
+  )
+}
+
+register_replace_block <- function(lines, id, replacement) {
+  begin <- paste0("<!-- REGISTER:", id, ":BEGIN -->")
+  end <- paste0("<!-- REGISTER:", id, ":END -->")
+  first <- which(lines == begin)
+  last <- which(lines == end)
+  if (length(first) != 1L || length(last) != 1L || first >= last) stop("invalid generated block: ", id)
+  c(if (first > 1L) lines[seq_len(first - 1L)] else character(), replacement,
+    if (last < length(lines)) lines[(last + 1L):length(lines)] else character())
+}
+
+register_generate <- function(root = ".") {
+  generated <- register_generated_lines(root)
+  for (path in names(generated)) register_write_lines(generated[[path]], file.path(root, path))
+  blocks <- register_expected_blocks(root)
+  for (path in names(register_block_locations())) {
+    full <- file.path(root, path)
+    lines <- readLines(full, warn = FALSE, encoding = "UTF-8")
+    for (id in register_block_locations()[[path]]) lines <- register_replace_block(lines, id, blocks[[id]])
+    register_write_lines(lines, full)
+  }
+  invisible(c(names(generated), names(register_block_locations())))
+}
+
+register_check_generated_and_drift <- function(root = ".") {
+  generated <- register_generated_lines(root)
+  bad <- character()
+  for (path in names(generated)) {
+    expected <- paste0(paste(generated[[path]], collapse = "\n"), "\n")
+    full <- file.path(root, path)
+    actual <- if (file.exists(full)) rawToChar(register_read_raw(full)) else ""
+    if (!identical(actual, expected)) bad <- c(bad, path)
+  }
+  blocks <- register_expected_blocks(root)
+  for (path in names(register_block_locations())) {
+    lines <- readLines(file.path(root, path), warn = FALSE, encoding = "UTF-8")
+    for (id in register_block_locations()[[path]]) {
+      begin <- which(lines == paste0("<!-- REGISTER:", id, ":BEGIN -->"))
+      end <- which(lines == paste0("<!-- REGISTER:", id, ":END -->"))
+      valid <- length(begin) == 1L && length(end) == 1L && begin < end &&
+        identical(lines[begin:end], blocks[[id]])
+      if (!valid) bad <- c(bad, paste0(path, "#", id))
+    }
+  }
+  if (length(bad)) stop("drift: ", paste(bad, collapse = ", "))
+  list(ok = TRUE, count = length(generated) + sum(vapply(register_block_locations(), length, integer(1L))))
+}
+
+register_accepted_evidence_ids <- function(root) {
+  evidence <- register_read_tsv(file.path(root, "register/records/evidence.tsv"))
+  paste(sort(unique(evidence$evidence_id[evidence$validity_state == "ACCEPTED"]), method = "radix"),
+        collapse = ";")
+}
+
+register_report_contract_checks <- function(root, report_bytes, expected_bytes = NULL) {
+  checks <- register_empty_checks()
+  report <- tryCatch(register_read_tsv_bytes(report_bytes), error = function(e) e)
+  parsed <- !inherits(report, "error")
+  checks <- register_add_check(checks, "VALIDATION_REPORT_PARSE", parsed,
+    if (parsed) "validation report parsed" else conditionMessage(report))
+  if (!parsed) return(checks)
+
+  header_ok <- identical(names(report), c("check_id", "status", "detail"))
+  checks <- register_add_check(checks, "VALIDATION_REPORT_HEADER", header_ok,
+                               "validation report has the exact three-column header")
+  if (!header_ok) return(checks)
+
+  catalog <- register_functional_check_catalog()
+  functional <- report[report$check_id != "OVERALL", , drop = FALSE]
+  overall <- report[report$check_id == "OVERALL", , drop = FALSE]
+  functional_set <- identical(functional$check_id, catalog)
+  checks <- register_add_check(checks, "VALIDATION_REPORT_FUNCTIONAL_SET", functional_set,
+                               "functional row IDs exactly match the unique catalog in stable order")
+  allowed_ids <- c(catalog, "OVERALL")
+  unexpected <- any(!report$check_id %in% allowed_ids) || anyDuplicated(functional$check_id)
+  checks <- register_add_check(checks, "VALIDATION_REPORT_UNEXPECTED_ROWS", !unexpected,
+                               "no unexpected or duplicate functional rows")
+  checks <- register_add_check(checks, "VALIDATION_REPORT_OVERALL_CARDINALITY", nrow(overall) == 1L,
+                               "OVERALL occurs exactly once")
+  checks <- register_add_check(checks, "VALIDATION_REPORT_REPRODUCIBLE_CARDINALITY",
+    sum(report$check_id == "SNAPSHOT_REPRODUCIBLE") == 1L,
+    "SNAPSHOT_REPRODUCIBLE occurs exactly once")
+  required_pass <- functional_set && all(functional$status == "PASS")
+  checks <- register_add_check(checks, "VALIDATION_REPORT_ALL_REQUIRED_PASS", required_pass,
+                               "all required functional rows are PASS")
+
+  overall_ok <- FALSE
+  if (nrow(overall) == 1L && functional_set) {
+    expected_status <- if (all(functional$status == "PASS")) "PASS" else "FAIL"
+    expected_detail <- sprintf("functional_checks_passed=%d functional_checks_total=%d",
+                               sum(functional$status == "PASS"), nrow(functional))
+    overall_ok <- identical(overall$status[[1L]], expected_status) &&
+      identical(overall$detail[[1L]], expected_detail)
+  }
+  checks <- register_add_check(checks, "VALIDATION_REPORT_OVERALL_DERIVATION", overall_ok,
+                               "OVERALL status and denominator are derived from functional rows")
+
+  if (is.null(expected_bytes)) {
+    expected_bytes <- register_render_tsv_bytes(register_candidate_final_report(root, reproducible = TRUE))
+  }
+  expected <- tryCatch(register_read_tsv_bytes(expected_bytes), error = function(e) e)
+  identity_ok <- FALSE
+  if (!inherits(expected, "error")) {
+    actual_identity <- report[report$check_id == "CANONICAL_CONTENT_HASH", , drop = FALSE]
+    expected_identity <- expected[expected$check_id == "CANONICAL_CONTENT_HASH", , drop = FALSE]
+    identity_ok <- nrow(actual_identity) == 1L && nrow(expected_identity) == 1L &&
+      identical(actual_identity, expected_identity)
+  }
+  checks <- register_add_check(checks, "VALIDATION_REPORT_IDENTITY_BINDING", identity_ok,
+                               "report canonical hash and snapshot ID derive from current canonical bytes")
+  checks <- register_add_check(checks, "VALIDATION_REPORT_EXPECTED_BYTES",
+                               identical(report_bytes, expected_bytes),
+                               "report bytes exactly equal the deterministic render from raw current inputs")
+  checks
+}
+
+register_report_contract_pass <- function(checks) {
+  required <- c(
+    "VALIDATION_REPORT_PARSE", "VALIDATION_REPORT_HEADER", "VALIDATION_REPORT_FUNCTIONAL_SET",
+    "VALIDATION_REPORT_UNEXPECTED_ROWS", "VALIDATION_REPORT_OVERALL_CARDINALITY",
+    "VALIDATION_REPORT_REPRODUCIBLE_CARDINALITY", "VALIDATION_REPORT_ALL_REQUIRED_PASS",
+    "VALIDATION_REPORT_OVERALL_DERIVATION", "VALIDATION_REPORT_IDENTITY_BINDING",
+    "VALIDATION_REPORT_EXPECTED_BYTES"
+  )
+  identical(checks$check_id, required) && all(checks$status == "PASS")
+}
+
+register_assert_report_contract <- function(checks) {
+  if (register_report_contract_pass(checks)) return(invisible(TRUE))
+  priority <- c(
+    "VALIDATION_REPORT_PARSE", "VALIDATION_REPORT_HEADER", "VALIDATION_REPORT_FUNCTIONAL_SET",
+    "VALIDATION_REPORT_UNEXPECTED_ROWS", "VALIDATION_REPORT_OVERALL_CARDINALITY",
+    "VALIDATION_REPORT_REPRODUCIBLE_CARDINALITY", "VALIDATION_REPORT_ALL_REQUIRED_PASS",
+    "VALIDATION_REPORT_OVERALL_DERIVATION", "VALIDATION_REPORT_IDENTITY_BINDING",
+    "VALIDATION_REPORT_EXPECTED_BYTES"
+  )
+  failed <- checks$check_id[checks$status == "FAIL"]
+  code <- priority[priority %in% failed][1L]
+  register_stop(code, checks$detail[match(code, checks$check_id)])
+}
+
+register_snapshot_manifest <- function(root,
+  validation_report = "register/validation/register_validation.tsv",
+  validation_report_bytes) {
+  data <- register_load(root)
+  control <- data$register_control[1L, ]
+  snapshot_id <- register_snapshot_id(root)
+  digest_lines <- register_digest_lines(root)
+  digest_size <- nchar(paste0(paste(digest_lines, collapse = "\n"), "\n"), type = "bytes")
+  report_checks <- register_report_contract_checks(root, validation_report_bytes)
+  validation_result <- if (register_report_contract_pass(report_checks)) "PASS" else "FAIL"
+  data.frame(
+    snapshot_id = snapshot_id,
+    snapshot_date = register_review_date(root),
+    snapshot_status = "PROPOSED_FOR_PI_REVIEW",
+    register_revision_id = control$register_revision_id,
+    schema_version = control$schema_version,
+    formal_product_artifact_id = control$formal_product_artifact_id,
+    candidate_artifact_id = control$candidate_artifact_id,
+    review_cutoff = control$review_cutoff,
+    accepted_evidence_ids = register_accepted_evidence_ids(root),
+    canonical_member_count = as.character(length(register_canonical_paths())),
+    canonical_content_hash = register_content_hash(root),
+    member_digest_path = paste0("register/snapshots/", snapshot_id, "/canonical_member_digests.tsv"),
+    member_digest_sha256 = register_sha256_lines(digest_lines),
+    member_digest_size_bytes = as.character(digest_size),
+    generator_id = control$generator_id,
+    generator_version = control$generator_version,
+    validator_id = control$validator_id,
+    validator_version = control$validator_version,
+    validation_result = validation_result,
+    validation_report_path = validation_report,
+    validation_report_sha256 = register_sha256_raw(validation_report_bytes),
+    validation_report_size_bytes = as.character(length(validation_report_bytes)),
+    pi_decision_id = control$pi_decision_id,
+    pi_acceptance_state = "PENDING_PI_REVIEW",
+    stringsAsFactors = FALSE
+  )
+}
+
+register_build_candidate_snapshot <- function(root, target,
+  validation_report = "register/validation/register_validation.tsv",
+  validation_report_bytes = register_render_tsv_bytes(register_candidate_final_report(root, TRUE))) {
+  if (file.exists(target)) register_stop("SNAPSHOT_TARGET_EXISTS", "candidate target exists")
+  dir.create(target, recursive = TRUE, showWarnings = FALSE)
+  register_write_lines(register_digest_lines(root), file.path(target, "canonical_member_digests.tsv"))
+  register_write_tsv(register_snapshot_manifest(root, validation_report, validation_report_bytes),
+                     file.path(target, "snapshot_manifest.tsv"))
+  invisible(target)
+}
+
+register_snapshot_field_codes <- function(fields) {
+  setNames(paste0("SNAPSHOT_FIELD_", toupper(gsub("[^A-Za-z0-9]+", "_", fields))), fields)
+}
+
+register_verify_snapshot_core <- function(root, snapshot_dir, report_bytes, expected_report_bytes = NULL) {
+  checks <- register_empty_checks()
+  digest_path <- file.path(snapshot_dir, "canonical_member_digests.tsv")
+  manifest_path <- file.path(snapshot_dir, "snapshot_manifest.tsv")
+  present <- file.exists(digest_path) && file.exists(manifest_path)
+  checks <- register_add_check(checks, "SNAPSHOT_FILES_PRESENT", present,
+                               "snapshot contains digest table and manifest")
+  if (!present) return(checks)
+  expected_digest <- paste0(paste(register_digest_lines(root), collapse = "\n"), "\n")
+  actual_digest <- rawToChar(register_read_raw(digest_path))
+  checks <- register_add_check(checks, "SNAPSHOT_MEMBER_DIGEST_BYTES",
+                               identical(actual_digest, expected_digest),
+                               "member digest table exactly reproduces canonical bytes")
+  manifest <- tryCatch(register_read_tsv(manifest_path), error = function(e) e)
+  if (inherits(manifest, "error")) {
+    return(register_add_check(checks, "SNAPSHOT_MANIFEST_PARSE", FALSE, conditionMessage(manifest)))
+  }
+  checks <- register_add_check(checks, "SNAPSHOT_MANIFEST_PARSE", TRUE, "snapshot manifest parsed")
+  report_checks <- register_report_contract_checks(root, report_bytes, expected_report_bytes)
+  checks <- rbind(checks, report_checks)
+  expected <- register_snapshot_manifest(root, "register/validation/register_validation.tsv",
+    if (is.null(expected_report_bytes)) report_bytes else expected_report_bytes)
+  header_ok <- identical(names(manifest), names(expected))
+  row_ok <- nrow(manifest) == 1L
+  report_path_expected <- "register/validation/register_validation.tsv"
+  report_path_ok <- header_ok && row_ok &&
+    identical(as.character(manifest$validation_report_path[[1L]]), report_path_expected)
+  checks <- register_add_check(checks, "VALIDATION_REPORT_MANIFEST_PATH_BINDING", report_path_ok,
+                               "manifest uses the exact canonical validation report path")
+  report_digest_ok <- header_ok && row_ok &&
+    identical(as.character(manifest$validation_report_sha256[[1L]]), register_sha256_raw(report_bytes)) &&
+    identical(as.character(manifest$validation_report_size_bytes[[1L]]), as.character(length(report_bytes)))
+  checks <- register_add_check(checks, "VALIDATION_REPORT_MANIFEST_DIGEST_BINDING", report_digest_ok,
+                               "manifest digest and size bind the actual validation report bytes")
+  checks <- register_add_check(checks, "SNAPSHOT_MANIFEST_HEADER", header_ok,
+                               sprintf("%d expected manifest fields", ncol(expected)))
+  checks <- register_add_check(checks, "SNAPSHOT_MANIFEST_ROW_COUNT", row_ok, "exactly one manifest row")
+  codes <- register_snapshot_field_codes(names(expected))
+  for (field in names(expected)) {
+    value_ok <- header_ok && row_ok && identical(as.character(manifest[[field]][1L]),
+                                                 as.character(expected[[field]][1L]))
+    checks <- register_add_check(checks, codes[[field]], value_ok,
+                                 paste(field, "exactly reproduces deterministic source"))
+  }
+  checks
+}
+
+register_prove_snapshot_reproducible <- function(root = ".") {
+  base <- register_base_functional_checks(root)
+  if (!register_validation_pass(base)) {
+    return(list(ok = FALSE, detail = "base functional checks are not all PASS"))
+  }
+  report_bytes <- register_render_tsv_bytes(register_candidate_final_report(root, reproducible = TRUE))
+  first <- tempfile("register-snapshot-build-a-")
+  second <- tempfile("register-snapshot-build-b-")
+  on.exit(unlink(c(first, second), recursive = TRUE, force = TRUE), add = TRUE)
+  register_build_candidate_snapshot(root, first, validation_report_bytes = report_bytes)
+  register_build_candidate_snapshot(root, second, validation_report_bytes = report_bytes)
+  files <- c("canonical_member_digests.tsv", "snapshot_manifest.tsv")
+  byte_identical <- all(vapply(files, function(name) {
+    identical(register_read_raw(file.path(first, name)), register_read_raw(file.path(second, name)))
+  }, logical(1L)))
+  first_checks <- register_verify_snapshot_core(root, first, report_bytes, report_bytes)
+  second_checks <- register_verify_snapshot_core(root, second, report_bytes, report_bytes)
+  verified <- register_validation_pass(first_checks) && register_validation_pass(second_checks)
+  list(ok = byte_identical && verified,
+       detail = if (byte_identical && verified)
+         "two independent temporary final snapshot builds are byte-identical and pass read-only semantic verification" else
+         "temporary final snapshot byte identity or semantic verification failed")
+}
+
+register_verify_snapshot <- function(root, snapshot_dir, reproducibility_proof = NULL) {
+  checks <- register_empty_checks()
+  report_path <- file.path(root, "register/validation/register_validation.tsv")
+  report_present <- file.exists(report_path) && isTRUE(file.info(report_path)$isdir == FALSE)
+  checks <- register_add_check(checks, "VALIDATION_REPORT_PRESENT", report_present,
+                               "canonical final validation report exists as a regular file")
+  if (!report_present) return(checks)
+  actual_report_bytes <- register_read_raw(report_path)
+  proof <- reproducibility_proof
+  if (is.null(proof)) {
+    proof <- tryCatch(register_prove_snapshot_reproducible(root), error = function(e) {
+      list(ok = FALSE, detail = conditionMessage(e))
+    })
+  }
+  checks <- register_add_check(checks, "VALIDATION_REPORT_REPROOF", isTRUE(proof$ok),
+    if (isTRUE(proof$ok)) proof$detail else paste("independent report reproving failed", proof$detail))
+  expected_report_bytes <- tryCatch(
+    register_render_tsv_bytes(register_candidate_final_report(root, isTRUE(proof$ok))),
+    error = function(e) raw())
+  core <- register_verify_snapshot_core(root, snapshot_dir, actual_report_bytes, expected_report_bytes)
+  rbind(checks, core)
+}
+
+register_create_snapshot <- function(root = ".",
+                                     validation_report = "register/validation/register_validation.tsv") {
+  snapshot_id <- register_snapshot_id(root)
+  target <- file.path(root, "register/snapshots", snapshot_id)
+  if (file.exists(target)) register_stop("SNAPSHOT_TARGET_EXISTS", paste("frozen snapshot already exists", snapshot_id))
+  report_path <- file.path(root, validation_report)
+  if (!file.exists(report_path)) register_stop("VALIDATION_REPORT_PRESENT", "validation report missing")
+  if (!identical(validation_report, "register/validation/register_validation.tsv")) {
+    register_stop("VALIDATION_REPORT_MANIFEST_PATH_BINDING", "validation report path is not canonical")
+  }
+  report_bytes <- register_read_raw(report_path)
+  expected_report_bytes <- register_expected_final_report_bytes(root)
+  report_checks <- register_report_contract_checks(root, report_bytes, expected_report_bytes)
+  register_assert_report_contract(report_checks)
+  stage_parent <- file.path(root, "register/snapshots")
+  stage <- tempfile(paste0(".snapshot-finalize-", snapshot_id, "-"), tmpdir = stage_parent)
+  on.exit(if (file.exists(stage)) unlink(stage, recursive = TRUE, force = TRUE), add = TRUE)
+  dir.create(stage, recursive = TRUE, showWarnings = FALSE)
+  register_write_lines(register_digest_lines(root), file.path(stage, "canonical_member_digests.tsv"))
+  register_write_tsv(register_snapshot_manifest(root, validation_report, report_bytes),
+                     file.path(stage, "snapshot_manifest.tsv"))
+  staged_checks <- register_verify_snapshot_core(root, stage, report_bytes, expected_report_bytes)
+  if (!register_validation_pass(staged_checks)) {
+    failed <- staged_checks$check_id[staged_checks$status == "FAIL"]
+    register_stop(failed[[1L]], "staged final snapshot semantic verification failed")
+  }
+  if (!file.rename(stage, target)) register_stop("SNAPSHOT_PUBLICATION", "atomic snapshot publication failed")
+  snapshot_id
+}

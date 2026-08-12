@@ -33,8 +33,11 @@ accepted engine.
 
 ## Architecture conformance evidence
 
-- [Stage 2.1 architecture foundation](../validation/stage2_1_architecture_foundation_report.md)
-- [Stage 2.2 contract substrate](../validation/stage2_2_contract_substrate_report.md)
+<!-- REGISTER:DOCS_EVIDENCE_INDEX:BEGIN -->
+The exact current evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `S3R-20260811-5327770508af`.
+
+It covers accepted Stage 2.1 through Stage 2.10, including population/units, GSM mapping, matrix integrity, scale authority, Owner A, Owner B, Owner C, and Owner D. Historical report-local pending wording remains time-scoped.
+<!-- REGISTER:DOCS_EVIDENCE_INDEX:END -->
 
 ## Installation and deployment
 

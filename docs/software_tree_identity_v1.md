@@ -7,10 +7,13 @@ runtime closure used by a run. It is independent of Git identity, third-party
 R packages, annotation snapshots, output data and the launcher/installer/
 release archive delivery identity.
 
-The current runtime closure contains one formal R entry script and five
-non-scientific contract modules. The entry remains the only production
-entrypoint and loads the modules in a deterministic provider order only after
-manifest validation succeeds.
+<!-- REGISTER:SOFTWARE_IDENTITY:BEGIN -->
+The sole canonical runtime member list is the repository-root [`software_tree_manifest.tsv`](../software_tree_manifest.tsv). This document does not duplicate its rows.
+
+For exact candidate `ART-STAGE2-10`, the manifest has 15 runtime components and SHA-256 `a1c0f8052d501b8c5f42ccef4d294552553a0494ff079dd9c482ba5d12773838`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `S3R-20260811-5327770508af`.
+
+Register tools, generated views, validation output, snapshots, docs, and tests are outside `SOP_GEO_SOFTWARE_TREE_SHA256_V1`.
+<!-- REGISTER:SOFTWARE_IDENTITY:END -->
 
 ## Canonical manifest and digest
 
@@ -31,21 +34,6 @@ The identity is:
 ```text
 SOP_GEO_SOFTWARE_TREE_SHA256_V1:<SHA-256 of exact manifest bytes>
 ```
-
-The current canonical manifest is:
-
-```text
-relative_posix_path	role	sha256
-R/cli_contract.R	R_MODULE	d5c64a3e02547ae270374108b650e2767290ac6fafdf59734650a087fa8cd075
-R/machine_contract.R	R_MODULE	a6f84b3f25c22d8fe627dffbdd6d3033b0f793cd585358bbe23a0bae5d69b8a0
-R/machine_records.R	R_MODULE	9b233d775cb5b15cff1b8e6830708eaeb22a38c4758941b6289ed39cc94f2465
-R/machine_records_io.R	R_MODULE	ece1f059b2e5c9a5aa4b2d0b11e43f01ce530ee06eb8c1f21b212444347164d0
-R/terminal_contract.R	R_MODULE	6b462f635426e8ceb650d3106f25319316eb8bd014d624a30a027c992ef81ce7
-SOP_GEO_001_v0.8.1.R	R_ENTRYPOINT	dc85d9e4171acfff2b5ab90f6f0e81d9ca92010b1a6aff38c30a3729cf3d06bd
-```
-
-Its manifest SHA-256 is
-`8738bcb58d54e20c7bca186b74b76cd488795c2485803be23a905d795f0d0171`.
 
 ## Runtime and capture contract
 

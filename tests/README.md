@@ -5,6 +5,12 @@ no real GEO expression data, credentials, personal data, or copied production
 outputs. Real-GEO acceptance is outside offline-test authority and requires
 separate PI execution and approval.
 
+<!-- REGISTER:TESTS_CURRENT_STATUS:BEGIN -->
+The current accepted development artifact is `ART-STAGE2-10` (`STAGE2_COMPLETE_PASS_ACCEPTED`), bound to Register revision `S3R-REV-20260811-03` and proposed snapshot `S3R-20260811-5327770508af` (`PENDING_PI_REVIEW`).
+
+Existing accepted test results remain evidence references; running offline regressions during Stage 3B correction is a safety check and does not create new scientific or platform qualification evidence.
+<!-- REGISTER:TESTS_CURRENT_STATUS:END -->
+
 ## Validation authorities
 
 Authority selection is not a test case and is never reported as a case PASS.
@@ -15,8 +21,7 @@ implementation snapshot:
 bash tests/run_current_source_acceptance_tests.sh
 ```
 
-The runner targets the unreleased Stage 1 modification of
-`SOP_GEO_001_v0.8.1.R` and contains:
+The runner targets the accepted current-source artifact and contains:
 
 | Suite | Command | Contracts |
 | --- | --- | ---: |
@@ -236,6 +241,12 @@ Stage 2.2. Its authorized runtime closure now adds
 `R/machine_records_io.R` alongside the existing CLI module and software-tree
 manifest. No scientific, numeric, schema, status, reason, action, exit,
 README, Methods or claim delta is permitted; numeric tolerance remains NONE.
+
+<!-- REGISTER:TESTS_STAGE2_INDEX:BEGIN -->
+Accepted Stage 2 checkpoints are 2.1 (30/30), 2.2 (27/27), 2.3 (40/40 plus 52/52 controlled), 2.4 (71/71; 172 assertions), 2.5 (100/100; 229 assertions), 2.6 (78/78; 228 assertions), 2.7 Owner A (16/16; 48 assertions), 2.8 Owner B (18/18; 72 assertions), 2.9 Owner C (50/50; 200 assertions), and 2.10 Owner D (89/89; 523 assertions).
+
+The deterministic accepted-report link projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md). Stage 1 scientific acceptance remains 177/177 with 4/4 exact real-GEO comparators and numeric tolerance NONE.
+<!-- REGISTER:TESTS_STAGE2_INDEX:END -->
 
 ## v0.8.1 metadata-only engine comparison
 

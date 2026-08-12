@@ -1,13 +1,10 @@
 # SOP-GEO-001 installation contract v1
 
-This contract records the fixed v0.8.1 current-source user-level installation
-layout and its program-file lifecycle for WSL/Linux and macOS Bash. Source,
-packaging, and documentation consistency does not establish remote release
-identity; a formal version is established separately by its formal merge,
-annotated tag, GitHub Release, and asset readback. Formal v0.8.0 and earlier
-release records and assets remain immutable. Neither identity alters or
-interprets scientific input, results, terminal states, reports, or the machine
-schema.
+<!-- REGISTER:INSTALL_CURRENT_STATUS:BEGIN -->
+This contract is interpreted through Register revision `S3R-REV-20260811-03` and proposed snapshot `S3R-20260811-5327770508af` (`PENDING_PI_REVIEW`). Formal `ART-FORMAL-V081` is `RELEASE_PUBLISHED_AND_VERIFIED`; `ART-STAGE2-10` is a separate accepted development artifact.
+
+Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence.
+<!-- REGISTER:INSTALL_CURRENT_STATUS:END -->
 
 ## Release inventory and fixed identities
 
@@ -84,37 +81,17 @@ directory. It never removes the shared `~/.local/bin`, `~/.local/share`,
 
 ## Version and platform boundary
 
-The current product version is `0.8.1`, and the fixed current launcher
-targets exactly:
+The fixed v0.8.1 launcher target remains exactly:
 
 ```text
 ~/.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R
 ```
 
-The manifest identifies WSL/Linux and macOS Bash. Formal v0.8.0 retains its
-Apple Silicon host and x86_64 R cold-start evidence. Native arm64 R validation
-remains a later v0.8 exit requirement and is not part of this metadata
-correction. Native Windows shells, bundled R runtimes, automatic update,
-upgrade, rollback, and private-GitHub authentication remain outside this
-contract.
+<!-- REGISTER:INSTALL_PLATFORM:BEGIN -->
+For formal `ART-FORMAL-V081`, WSL x86_64 and native macOS arm64 user installation/use are qualified only under their exact evidence records. The macOS lineage uses artifact-only verified equivalence and preserves exact OS, architecture, and runtime role. The formal Linux/GNU builder record is maintainer-only and formal-artifact-only.
 
-Platform acceptance is partitioned by authority. Current-source acceptance is
-`144` cases: metadata source-local `11`, scientific/reporting `25`,
-engineering `48`, machine record `19`, launcher `37`, and installation
-source-only `4`. Frozen-archive installation and bundle lifecycle acceptance
-is `103` cases and requires an explicit archive path plus canonical expected
-SHA-256; the archive is verified before extraction. Linux/WSL release-builder
-authority is `3` cases: metadata bundle-build `1` and deterministic
-build/rebuild `2`. Thus the Linux/WSL full local inventory is
-`144 + 103 + 3 = 250`.
-
-The planned native macOS arm64 denominator is `144 + 103 = 247` and remains
-`NOT_RUN` until executed with a frozen, SHA-bound candidate archive. Builder
-cases are explicitly `UNSUPPORTED_BY_AUTHORITY` there, not skipped and not
-counted as passes. Historical annotated-tag identity and normalized engine
-comparison are repository-only gates outside these denominators. Formal
-merge, annotated tag, GitHub Release, asset, sidecar, and download readback
-are post-release remote identity gates and remain `NOT_RUN` before release.
+For accepted candidate `ART-STAGE2-10`, ordinary native Linux is `NOT_RUN`, native macOS arm64 affected paths are `NOT_RUN`, and the builder is `BLOCKED_BY_ARTIFACT_IDENTITY`. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
+<!-- REGISTER:INSTALL_PLATFORM:END -->
 
 The installed launcher handles only exact single-argument `--help` and
 `--version` before HOME, engine, and Rscript checks. Those static commands do

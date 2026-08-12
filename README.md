@@ -5,34 +5,15 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 
 ## Current status
 
-The formal product version remains SOP-GEO-001 v0.8.1 with status
-`RELEASE_PUBLISHED_AND_VERIFIED`. This branch is an unreleased Stage 1
-capability modification of that exact source; it is not a new version, RC or
-Release. `SOP_GEO_001_v0.8.1.R` remains the only production engine.
+<!-- REGISTER:ROOT_CURRENT_STATUS:BEGIN -->
+Canonical current facts: Register revision `S3R-REV-20260811-03`, proposed snapshot `S3R-20260811-5327770508af` (`PENDING_PI_REVIEW`).
 
-- `VERSION` records `0.8.1`.
-- The Stage 1 engine identity is recorded by the Stage Report and bound into
-  each run by its exact script SHA-256.
-- WSL Stage 1 current-source acceptance contains 177 logical cases: 11 source-local
-  metadata, 25 scientific/reporting, 48 engineering, 19 machine-record, 37
-  launcher, 4 installation source-boundary contracts, and 33 Stage 1
-  synthetic/negative contracts.
-- Frozen-candidate platform acceptance contains 103 installation and bundle
-  lifecycle cases and requires an explicit archive path plus its canonical
-  expected SHA-256. The runner never builds its own candidate.
-- The historical 103 frozen-RC and 3 builder cases remain formal v0.8.1
-  evidence. They are not Stage 1 candidate acceptance and do not expand the
-  177-case WSL denominator.
-- The independent historical identity gate covers all 13 formal releases
-  before the current source, through annotated v0.8.0.
-- Machine-record schema v1 remains available; Stage 1 adds logical schema
-  `sop-geo-001/expression-units/1` for GSE/unit delivery linkage.
-
-The latest established formal release is SOP-GEO-001 v0.8.1. Its exact release
-tree is `abc0d9adeb5822b4168900594d09c41ced4fa3cc`; the 129,199-byte
-`SOP-GEO-001-v0.8.1.tar.gz` archive has SHA-256
-`e8f5da8c5ea6479d3c10e0887af7a022731d23008381e1ce86e9e7ec8fc28ff3`.
-Stage 1 does not modify that tree, tag, archive or release record.
+- Formal product `ART-FORMAL-V081`: v0.8.1, `RELEASE_PUBLISHED_AND_VERIFIED`.
+- Accepted development artifact `ART-STAGE2-10`: v0.8.1, `STAGE2_COMPLETE_PASS_ACCEPTED`, commit `20b2a6e640b9900f95e054e9a8cbdedfc03bcfe3`.
+- The two artifact IDs are intentionally distinct even though both version strings are `0.8.1`.
+- Stage 3B correction is submitted for PI review; it is not accepted and does not authorize Stage 4, a commit, or a release.
+- `SOP_GEO_001_v0.8.1.R` remains the only production entrypoint; Register tooling is outside the runtime closure.
+<!-- REGISTER:ROOT_CURRENT_STATUS:END -->
 
 The frozen v0.7.0 executable header still contains the pre-publication status
 string `Local formal release candidate; not yet published`. This is a preserved
@@ -91,26 +72,23 @@ platform limits are in the [local CLI guide](docs/local_cli_guide.md). Fixed
 lifecycle and safety rules are in the
 [installation contract](docs/installation_contract_v1.md).
 
-An exported Stage 1 source snapshot can run the 177-case WSL current-source
-acceptance but is not a frozen release asset. The formal v0.8.1 macOS evidence
-is historical; affected Stage 1 paths require later RC revalidation. Ordinary
-native Linux remains `NOT_RUN`, and WSL or the GNU builder must not be reported
-as ordinary Linux. Historical identity verification additionally requires the
-authoritative repository and its Git tag objects.
+<!-- REGISTER:ROOT_PLATFORM:BEGIN -->
+Platform claims are exact-artifact and runtime-role scoped (`CLM-FORMAL-WSL`, `CLM-FORMAL-MAC`, `CLM-S2-LINUX`, `CLM-S2-MAC`, `CLM-S2-BUILDER`). Formal v0.8.1 WSL x86_64 user use is `QUALIFIED`; formal v0.8.1 native macOS arm64 user use is `QUALIFIED` through artifact-only verified equivalence with exact OS, architecture, and runtime role.
 
-The `supported_platform` field in `RELEASE_MANIFEST.json` describes where the
-bundle may be installed and used. It does not claim that the deterministic
-GNU-tar release builder is supported on every product platform.
+The Stage 2.10 candidate is `QUALIFIED` only for WSL x86_64 current-source scientific execution. Its ordinary native Linux user qualification is `NOT_RUN`, its native macOS arm64 affected-path qualification is `NOT_RUN`, and its Linux/GNU builder role is `BLOCKED_BY_ARTIFACT_IDENTITY`. Native Windows remains `OUT_OF_SCOPE`. No status is extrapolated across artifact, OS, architecture, or runtime role.
+<!-- REGISTER:ROOT_PLATFORM:END -->
 
 ## Scientific boundary
 
-The unreleased Stage 1 source retains PR-01, PR-02 and PR-03 while changing the
-delivery model from one selected GSE matrix to one or more complete,
-scientifically compatible expression units.
-Normative capability and stopping rules are in
-[scientific contracts](docs/scientific_contracts.md); exact annotation schemas,
-stable keys, provenance, conflicts, and collapse behavior are in
-[annotation contract v1](docs/annotation_contract_v1.md).
+<!-- REGISTER:ROOT_SCIENCE:BEGIN -->
+The canonical denominator is 29/29 unique capability cells plus 7/7 excluded axes (`AUTH-STAGE1-SCIENCE`). Current dispositions are SUPPORTED=14, SUPPORTED_CONDITIONAL=12, SUPPORTED_FOR_FORMAL_ARTIFACT_ONLY=1, UNSUPPORTED=2.
+
+The Register records applicability and support only; Stage 1 owns scientific definitions and the Stage 2 Owner A→B→C→D DAG owns runtime decisions. `GAP-001` records the temporary microarray seam as `MIXED_RESPONSIBILITY` / `OWNER_AUTHORITY_CONTRADICTION`; remediation is not authorized in Stage 3B.
+<!-- REGISTER:ROOT_SCIENCE:END -->
+
+Normative scientific definitions remain in [scientific contracts](docs/scientific_contracts.md);
+exact annotation schemas, stable keys, provenance, conflicts, and collapse
+behavior remain in [annotation contract v1](docs/annotation_contract_v1.md).
 
 Series SOFT defines the authoritative GSM roster. Every in-scope GSM is
 delivered exactly once across disjoint units; explicitly out-of-scope GSMs
@@ -173,26 +151,11 @@ an external-access failure, not resource absence.
 
 ## Validation scope
 
-Approved representative evidence includes:
+<!-- REGISTER:ROOT_EVIDENCE:BEGIN -->
+Accepted WSL evidence is bound to exact artifact `ART-STAGE2-10`: `EVD-S2-CURRENT-SOURCE`, `EVD-S2-ARCHITECTURE`, and exact real-data comparators `EVD-S2-REAL-01` through `EVD-S2-REAL-04` (numeric tolerance NONE).
 
-- GSE164073: NCBI uniformly computed RNA-seq raw counts;
-- GSE186775: validated author-supplementary fallback;
-- GSE325374: Microarray Series Matrix;
-- GSE15709: unique supported expression platform in a mixed-assay Series;
-- GSE111900: eligible five-sample RNA-seq roster within a thirteen-sample
-  mixed-assay Series; and
-- GSE25099: controlled fixed-reference installation and use.
-
-Five final regressions reproduced approved scientific and canonical outputs.
-GSE25099 was a separate reference-install acceptance. Nine failure-enriched
-studies produced five supported successes and four correct scientific safe
-stops, with no false success. Separate challenge evidence covers strict
-title-prefix supplementary mapping with fractional estimated counts and a
-second standardized-count case.
-
-These results do not establish universal GEO support, automatic acceptance of
-all RSEM/Salmon outputs, or support for every RNA-seq Series Matrix. Complete
-run outputs remain outside the repository.
+`EVD-S2-SYNTHETIC-NEGATIVE` remains synthetic/negative evidence and cannot become real-data evidence. `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`; `NOT_RUN`, `OUT_OF_SCOPE`, `EVIDENCE_GAP`, `SYNTHETIC_ONLY`, and `UNSUPPORTED` are not interchangeable. No Stage 3B correction run is new scientific or platform qualification evidence.
+<!-- REGISTER:ROOT_EVIDENCE:END -->
 
 Current-tree validation evidence is intentionally selective:
 

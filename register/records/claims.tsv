@@ -1,0 +1,9 @@
+claim_id	claim_kind	audience	statement	claim_state	artifact_id
+CLM-FORMAL-MAC	POSITIVE_SUPPORT	USER	Formal SOP-GEO-001 v0.8.1 is qualified for user installation and use on native macOS arm64 only under the exact formal-artifact evidence lineage.	ALLOWED_WITH_QUALIFIER	ART-FORMAL-V081
+CLM-FORMAL-WSL	POSITIVE_SUPPORT	USER	Formal SOP-GEO-001 v0.8.1 is qualified for user installation and use on WSL x86_64.	ALLOWED	ART-FORMAL-V081
+CLM-NATIVE-WINDOWS	NEGATIVE_BOUNDARY	USER	Native Windows shell and runtime support is outside the current SOP-GEO-001 product contract.	ALLOWED	ART-STAGE2-10
+CLM-S2-BUILDER	POSITIVE_SUPPORT	MAINTAINER	The accepted Stage 2.10 candidate is buildable by the current deterministic release builder.	WITHHELD	ART-STAGE2-10
+CLM-S2-LINUX	POSITIVE_SUPPORT	USER	The accepted Stage 2.10 candidate is qualified for ordinary native Linux user installation and analysis.	WITHHELD	ART-STAGE2-10
+CLM-S2-MAC	POSITIVE_SUPPORT	USER	The accepted Stage 2.10 candidate affected paths are qualified on native macOS arm64.	WITHHELD	ART-STAGE2-10
+CLM-S2-WSL-SCIENCE	POSITIVE_SUPPORT	USER	The accepted Stage 2.10 candidate has accepted current-source scientific and owner-closure evidence on WSL x86_64 for the registered PR-01 PR-02 and conditional PR-03 capability boundary.	ALLOWED_WITH_QUALIFIER	ART-STAGE2-10
+CLM-V1-READINESS	READINESS	PI_REVIEW	SOP-GEO-001 is NOT_READY_FOR_V1_0 while any recorded v1-blocking gap remains open deferred or an accepted blocking limitation.	ALLOWED_WITH_QUALIFIER	ART-STAGE2-10
