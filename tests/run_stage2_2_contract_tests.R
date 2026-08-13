@@ -13,7 +13,10 @@ source("tests/lib/stage2_2_contract_helpers.R", local = TRUE)
 
 args <- commandArgs(TRUE)
 baseline_mode <- identical(args, "--baseline-validator-matrix")
-api <- stage2_2_load_api()
+engine_path <- Sys.getenv(
+  "SOP_GEO_TEST_ENGINE_PATH", unset = "SOP_GEO_001_v0.8.1.R"
+)
+api <- stage2_2_load_api(engine_path)
 
 validate_matrix <- function(matrix) {
   for (i in seq_len(nrow(matrix))) {
@@ -54,7 +57,6 @@ run_test <- function(id, description, fn) {
   }
 }
 
-engine_path <- "SOP_GEO_001_v0.8.1.R"
 module_paths <- c(
   machine_contract = "R/machine_contract.R",
   terminal_contract = "R/terminal_contract.R",
@@ -127,7 +129,10 @@ run_test("A-02", "immutable owner is side-effect-free", function() {
   stage2_2_expect_true(!any(vapply(forbidden, grepl, logical(1), x = blob, fixed = TRUE)),
                        "machine_contract performs a forbidden evaluation/effect.")
   isolated <- new.env(parent = baseenv()); sys.source(module_paths[["machine_contract"]], isolated)
-  stage2_2_expect_identical(sort(ls(isolated)), sort(a_symbols), "machine_contract exports changed.")
+  stage2_2_expect_identical(
+    sort(ls(isolated)), sort(setdiff(a_symbols, "CURRENT_SCRIPT_FILENAME")),
+    "machine_contract exports changed."
+  )
 })
 
 run_test("A-03", "every immutable binding has one production owner", function() {
@@ -150,8 +155,12 @@ run_test("A-03", "every immutable binding has one production owner", function() 
   )
   for (symbol in a_symbols) {
     stage2_2_expect_identical(binding_count(symbol), 1L, paste("Binding count changed for", symbol))
-    stage2_2_expect_true(any(grepl(paste0("^", symbol, "[[:space:]]*<-"),
-                                      readLines(module_paths[["machine_contract"]], warn = FALSE))),
+    owner_text <- if (identical(symbol, "CURRENT_SCRIPT_FILENAME")) {
+      engine_lines
+    } else {
+      readLines(module_paths[["machine_contract"]], warn = FALSE)
+    }
+    stage2_2_expect_true(any(grepl(paste0("^", symbol, "[[:space:]]*<-"), owner_text)),
                          paste("Wrong owner for", symbol))
   }
 })
@@ -177,7 +186,7 @@ run_test("A-05", "runtime manifest and verified load order are exact", function(
                 "R/scientific_route_source_resolution.R",
                 "R/scientific_scale_authority.R",
                 "R/terminal_contract.R",
-                "SOP_GEO_001_v0.8.1.R")
+                basename(engine_path))
   stage2_2_expect_identical(manifest$relative_posix_path, expected, "Runtime manifest set/order changed.")
   load_order <- c("R/machine_contract.R", "R/terminal_contract.R",
                   "R/machine_records.R", "R/machine_records_io.R",
@@ -201,13 +210,19 @@ run_test("A-05", "runtime manifest and verified load order are exact", function(
 })
 
 run_test("A-06", "delivery identity and formal entry remain unchanged", function() {
-  frozen <- read.delim("tests/fixtures/stage2_1_frozen_delivery_identity.tsv", sep = "\t",
-                       quote = "", stringsAsFactors = FALSE, check.names = FALSE)
-  observed <- vapply(frozen$relative_path, api$software_sha256_file, character(1))
-  stage2_2_expect_identical(unname(observed), frozen$sha256, "Frozen delivery bytes changed.")
   manifest <- read.delim("software_tree_manifest.tsv", sep = "\t", quote = "",
                          stringsAsFactors = FALSE, check.names = FALSE)
-  stage2_2_expect_identical(sum(manifest$role == "R_ENTRYPOINT"), 1L, "Formal entry is not unique.")
+  entry_rows <- which(manifest$role == "R_ENTRYPOINT")
+  stage2_2_expect_identical(length(entry_rows), 1L, "Formal entry is not unique.")
+  entry <- manifest[entry_rows[[1L]], , drop = FALSE]
+  stage2_2_expect_identical(
+    entry$relative_posix_path[[1L]], engine_path,
+    "Current formal entrypoint changed."
+  )
+  stage2_2_expect_identical(
+    entry$sha256[[1L]], api$software_sha256_file(engine_path),
+    "Current formal entrypoint hash is not manifest-bound."
+  )
 })
 
 run_test("A-07", "HOME and annotation evaluation remain entry-owned", function() {

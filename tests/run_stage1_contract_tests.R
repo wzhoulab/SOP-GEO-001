@@ -225,6 +225,23 @@ run_test("S1-SYN-11", "multi-unit schema and stable keys", function() {
       sample_identity_map = identity_map, feature_annotation = common_annotation,
       provenance = common_provenance, gene_level_matrix = NA_character_
     )
+    units[[i]]$organism <- "Homo sapiens"
+    units[[i]]$taxid <- 9606L
+    units[[i]]$route_id <- "PR-02"
+    units[[i]]$source_id <- "ncbi_geo_uniform_counts"
+    units[[i]]$source_display_name <-
+      "NCBI GEO uniformly computed RNA-seq counts"
+    units[[i]]$scale <- list(
+      scale_id = "raw_counts", scale_label = "Raw counts",
+      source_declared_wording = "raw counts", transform_state = "none"
+    )
+    units[[i]]$feature_identity_type <- "ensembl_gene_id"
+    units[[i]]$reference_identity <- "GRCh38"
+    units[[i]]$annotation_level <- "gene_level"
+    units[[i]]$annotation_reference_status <- "AVAILABLE"
+    units[[i]]$annotation_reference_id <-
+      "ensembl-r110-gene-crosswalk-v1"
+    units[[i]]$annotation_reference_release <- "110"
   }
   mapping <- data.frame(
     expression_column = c("GSM1", "GSM2"),

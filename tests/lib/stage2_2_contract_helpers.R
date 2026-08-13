@@ -239,7 +239,11 @@ stage2_2_validator_matrix <- function(api) {
   })
   add("entry_hash_mismatch", "reject", function(root, paths) {
     stage2_2_mutate_record(api, paths$inventory, function(x) {
-      i <- which(basename(x$relative_path) == "SOP_GEO_001_v0.8.1.R")[[1L]]
+      entry_name <- basename(engine_path)
+      i <- which(basename(x$relative_path) == entry_name)[[1L]]
+      if (is.na(i) || !length(i)) {
+        stage2_2_fail("expected owner record entry_hash_mismatch is missing")
+      }
       x$sha256[[i]] <- strrep("a", 64L); x
     })
   })

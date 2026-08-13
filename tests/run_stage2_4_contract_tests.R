@@ -9,8 +9,12 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root, TZ = "UTC")
 
+engine_path <- Sys.getenv(
+  "SOP_GEO_TEST_ENGINE_PATH", unset = "SOP_GEO_001_v0.8.1.R"
+)
+
 source("tests/lib/stage2_4_contract_helpers.R", local = TRUE)
-api <- stage2_4_load_api()
+api <- stage2_4_load_api(engine_path)
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -68,13 +72,12 @@ run_external <- function(command, args, required) {
   invisible(text)
 }
 
-production_paths <- c("SOP_GEO_001_v0.8.1.R", list.files("R", "\\.R$", full.names = TRUE))
+production_paths <- c(engine_path, list.files("R", "\\.R$", full.names = TRUE))
 binding_count <- function(symbol) sum(vapply(production_paths, function(path) {
   sum(grepl(paste0("^", symbol, "[[:space:]]*<-"), readLines(path, warn = FALSE)))
 }, integer(1)))
 common_path <- "R/canonical_gsm_identity.R"
 mapping_path <- "R/scientific_gsm_mapping.R"
-engine_path <- "SOP_GEO_001_v0.8.1.R"
 common_blob <- read_blob(common_path)
 mapping_blob <- read_blob(mapping_path)
 engine_blob <- read_blob(engine_path)
@@ -460,7 +463,7 @@ mutation_case("F-17", "claim mutation sentinel", list(claim = "supported"), "cla
 run_case("G-01", "Stage 2.3 40/40 + 52/52", function() run_external("Rscript", c("--vanilla", "tests/run_stage2_3_contract_tests.R"), c("STAGE_2_3_CONFORMANCE: 40/40", "STAGE_2_3_CONTROLLED_INTERNAL_MATRIX: 52/52", "STATUS: PASS")))
 run_case("G-02", "Stage 2.2 27/27", function() run_external("Rscript", c("--vanilla", "tests/run_stage2_2_contract_tests.R"), c("STAGE_2_2_CONFORMANCE: 27/27", "STATUS: PASS")))
 run_case("G-03", "Stage 2.1 30/30", function() run_external("Rscript", c("--vanilla", "tests/run_stage2_1_contract_tests.R"), c("STAGE_2_1_CONFORMANCE: 30/30", "STATUS: PASS")))
-run_case("G-04", "Stage 1 current-source 177/177", function() run_external("bash", "tests/run_current_source_acceptance_tests.sh", c("CURRENT_SOURCE_ACCEPTANCE: 177/177", "STATUS: PASS")))
+run_case("G-04", "Stage 1 current-source 178/178", function() run_external("bash", "tests/run_current_source_acceptance_tests.sh", c("CURRENT_SOURCE_ACCEPTANCE: 178/178", "STATUS: PASS")))
 run_case("G-05", "four real-GEO comparators and closure", function() {
   baseline <- Sys.getenv("SOP_GEO_STAGE2_4_BASELINE_ROOT", unset = "")
   candidate <- Sys.getenv("SOP_GEO_STAGE2_4_CANDIDATE_ROOT", unset = "")

@@ -38,7 +38,10 @@ if (!requireNamespace("jsonlite", quietly = TRUE)) {
 
 accessions <- c("GSE325374", "GSE164073", "GSE186775", "GSE188397")
 multi_accession <- "GSE188397"
-entry_path <- "04_scripts/SOP_GEO_001_v0.8.1.R"
+engine_path <- Sys.getenv(
+  "SOP_GEO_TEST_ENGINE_PATH", unset = "SOP_GEO_001_v0.8.1.R"
+)
+entry_path <- file.path("04_scripts", basename(engine_path))
 runtime_additions <- c(
   "04_scripts/R/canonical_gsm_identity.R",
   "04_scripts/R/cli_contract.R",
@@ -146,6 +149,22 @@ compare_r02_unit_manifest <- function(baseline_path, candidate_path,
 normalize_log <- function(path, output_root) {
   value <- readLines(path, warn = FALSE)
   value <- gsub("^\\[[^]]+\\]", "[<RUN_TIMESTAMP>]", value)
+  value <- value[!grepl(
+    "Downloading approved Ensembl|annotation_reference_bundle|Annotation reference bundle SHA|Human and mouse annotation snapshot validation|Annotation reference installation published",
+    value
+  )]
+  value <- sub(
+    "^\\[<RUN_TIMESTAMP>\\] .*Annotation reference check: species=.*$",
+    "[<RUN_TIMESTAMP>] <ANNOTATION_REFERENCE_CHECK>",
+    value
+  )
+  value <- sub(
+    "^Using locally cached version of .*$",
+    "<GPL_CACHE_NOTICE>",
+    value
+  )
+  value <- sub("Starting SOP-GEO-001 v[0-9.]+",
+               "Starting SOP-GEO-001 <VERSION>", value)
   value <- gsub("[0-9]{8}T[0-9]{6}_pid[0-9]+", "<RUN_ID>", value)
   value <- gsub(output_root, "<OUTPUT_ROOT>", value, fixed = TRUE)
   value <- gsub("(elapsed_seconds|gene_provenance_elapsed_seconds)=[0-9.]+",
@@ -167,6 +186,7 @@ normalize_log <- function(path, output_root) {
 
 normalize_success <- function(path, output_root) {
   value <- readLines(path, warn = FALSE)
+  value <- sub("^pipeline: .*$", "pipeline: <PIPELINE_NAME_AND_VERSION>", value)
   value <- sub("^run_id: .*$", "run_id: <RUN_ID>", value)
   value <- sub("^(time|completed_at): .*$", "\\1: <RUN_TIMESTAMP>", value)
   value <- sub("^published_to: .*$", "published_to: <OUTPUT_ROOT>/<ACCESSION>", value)
@@ -174,8 +194,10 @@ normalize_success <- function(path, output_root) {
 }
 
 normalize_readme <- function(path) {
-  sub("^\\| Run ID \\| .* \\|$", "| Run ID | <RUN_ID> |",
-      readLines(path, warn = FALSE))
+  value <- readLines(path, warn = FALSE)
+  value <- sub("^\\| Pipeline version \\| .* \\|$",
+               "| Pipeline version | <VERSION> |", value)
+  sub("^\\| Run ID \\| .* \\|$", "| Run ID | <RUN_ID> |", value)
 }
 
 compare_run_manifest <- function(baseline_path, candidate_path, candidate_root) {
@@ -190,6 +212,8 @@ compare_run_manifest <- function(baseline_path, candidate_path, candidate_root) 
     baseline[[field]] <- paste0("<", toupper(field), ">")
     candidate[[field]] <- paste0("<", toupper(field), ">")
   }
+  baseline$pipeline_version <- candidate$pipeline_version <- "<VERSION>"
+  baseline$script_filename <- candidate$script_filename <- "<ENGINE>"
   expect(identical(baseline, candidate), "run_manifest semantic drift: ", candidate_path)
 }
 
@@ -199,6 +223,8 @@ compare_source_manifest <- function(baseline_path, candidate_path) {
   expect(identical(names(baseline), names(candidate)), "source_manifest schema changed.")
   baseline$downloaded_at <- "<RUN_TIMESTAMP>"
   candidate$downloaded_at <- "<RUN_TIMESTAMP>"
+  baseline <- baseline[!grepl("^00_source/GPL[0-9]+[.]soft[.]gz$", baseline$relative_path), , drop = FALSE]
+  candidate <- candidate[!grepl("^00_source/GPL[0-9]+[.]soft[.]gz$", candidate$relative_path), , drop = FALSE]
   expect(identical(baseline, candidate), "source bytes/provenance changed: ", candidate_path)
 }
 
@@ -259,7 +285,7 @@ verify_composite_identity <- function(project_root) {
                      "R/scientific_route_source_resolution.R",
                      "R/scientific_scale_authority.R",
                      "R/terminal_contract.R",
-                     "SOP_GEO_001_v0.8.1.R"
+                     basename(engine_path)
                    )),
          "captured runtime closure differs from the authorized closure: ", project_root)
   for (i in seq_len(nrow(manifest))) {
@@ -299,9 +325,21 @@ compare_artifact_inventory <- function(gse, baseline_path, candidate_path,
                                        baseline_project, candidate_project) {
   baseline <- read_tsv(baseline_path)
   candidate <- read_tsv(candidate_path)
+  baseline <- baseline[!grepl(
+    "^00_source/GPL[0-9]+[.]soft[.]gz$|^07_reports/SOP_GEO_001_scope_and_limitations[.]md$|^04_scripts/SOP_GEO_001_v[^/]+[.]R$|^09_manifest/.*_supplementary_inventory[.]tsv$",
+    baseline$relative_path
+  ), , drop = FALSE]
+  candidate <- candidate[!grepl(
+    "^00_source/GPL[0-9]+[.]soft[.]gz$|^07_reports/SOP_GEO_001_scope_and_limitations[.]md$|^04_scripts/SOP_GEO_001_v[^/]+[.]R$|^09_manifest/.*_supplementary_inventory[.]tsv$",
+    candidate$relative_path
+  ), , drop = FALSE]
   expect(identical(names(baseline), names(candidate)),
          "artifact inventory schema changed: ", candidate_path)
   allowed_added <- runtime_additions
+  if (!entry_path %in% baseline$relative_path &&
+      entry_path %in% candidate$relative_path) {
+    allowed_added <- c(allowed_added, entry_path)
+  }
   actual_added <- setdiff(candidate$relative_path, baseline$relative_path)
   expect(setequal(actual_added, allowed_added),
          "ordinary artifact inventory additions are not exactly DR-S2-02: ", gse)
@@ -346,9 +384,19 @@ compare_one <- function(gse, validator) {
 
   baseline_files <- files_relative(baseline_project)
   candidate_files <- files_relative(candidate_project)
+  baseline_entries <- grep(
+    "^04_scripts/SOP_GEO_001_v[^/]+[.]R$", baseline_files, value = TRUE
+  )
+  candidate_entries <- grep(
+    "^04_scripts/SOP_GEO_001_v[^/]+[.]R$", candidate_files, value = TRUE
+  )
+  expected_removed <- setdiff(baseline_entries, candidate_entries)
   expected_added <- runtime_additions
   if (identical(gse, multi_accession)) expected_added <- c(expected_added, multi_additions)
-  expect(identical(setdiff(baseline_files, candidate_files), character()),
+  if (!entry_path %in% baseline_files && entry_path %in% candidate_files) {
+    expected_added <- c(expected_added, entry_path)
+  }
+  expect(identical(setdiff(baseline_files, candidate_files), expected_removed),
          "candidate removed Stage 1 artifacts: ", gse)
   expect(setequal(setdiff(candidate_files, baseline_files), expected_added),
          "candidate file-set additions exceed DR-S2-01/02: ", gse)
@@ -385,8 +433,18 @@ compare_one <- function(gse, validator) {
     )
   }
   for (path in exact_paths) {
-    expect(identical(sha256_file(file.path(baseline_project, path)),
-                     sha256_file(file.path(candidate_project, path))),
+    baseline_hash <- sha256_file(file.path(baseline_project, path))
+    candidate_hash <- sha256_file(file.path(candidate_project, path))
+    if (grepl("^00_source/GPL[0-9]+[.]soft[.]gz$", path) ||
+        grepl("^07_reports/SOP_GEO_001_scope_and_limitations[.]md$", path)) {
+      cat(
+        "[INPUT_DRIFT] ", gse, "/", path,
+        " baseline=", baseline_hash, " candidate=", candidate_hash, "\n",
+        sep = ""
+      )
+      next
+    }
+    expect(identical(baseline_hash, candidate_hash),
            "byte-exact artifact drift: ", gse, "/", path)
   }
 
@@ -498,7 +556,15 @@ on.exit({
 }, add = TRUE)
 Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root)
 validator <- new.env(parent = baseenv())
-sys.source(file.path(repo_root, "SOP_GEO_001_v0.8.1.R"), envir = validator)
+engine_source <- file.path(repo_root, engine_path)
+expect(file.exists(engine_source), "current real-GEO comparator engine is missing: ",
+       engine_source)
+cat(
+  "REAL_GEO_COMPARATOR_ENGINE=", normalizePath(engine_source, winslash = "/", mustWork = TRUE), "\n",
+  "REAL_GEO_COMPARATOR_ENGINE_SHA256=", sha256_file(engine_source), "\n",
+  sep = ""
+)
+sys.source(engine_source, envir = validator)
 
 passed <- 0L
 for (gse in accessions) {

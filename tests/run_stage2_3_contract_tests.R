@@ -9,8 +9,12 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root, TZ = "UTC")
 
+engine_path <- Sys.getenv(
+  "SOP_GEO_TEST_ENGINE_PATH", unset = "SOP_GEO_001_v0.8.1.R"
+)
+
 source("tests/lib/stage2_3_contract_helpers.R", local = TRUE)
-api <- stage2_3_load_api()
+api <- stage2_3_load_api(engine_path)
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -40,7 +44,6 @@ run_control <- function(id, description, fn) {
   cat("  [MATRIX PASS] ", id, " ", description, "\n", sep = "")
 }
 
-engine_path <- "SOP_GEO_001_v0.8.1.R"
 owner_path <- "R/scientific_population_units.R"
 canonical_owner_path <- "R/canonical_gsm_identity.R"
 engine_blob <- paste(readLines(engine_path, warn = FALSE), collapse = "\n")

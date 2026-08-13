@@ -4361,6 +4361,20 @@ stage1_publish_multi_unit_contract <- function(
   unit_summaries <- vector("list", length(units))
   manifest_units <- vector("list", length(units))
   all_unit_ids <- character(length(units))
+  require_unit_fact <- function(unit, field) {
+    value <- unit[[field]]
+    if (is.null(value) || !length(value) || anyNA(value) ||
+        any(!nzchar(trimws(as.character(value))))) {
+      stage1_stop_review(
+        "EXPRESSION_UNIT_FACT_INCOMPLETE",
+        paste0(
+          "Multi-unit publication requires unit-local field '", field,
+          "' for unit ", unit$unit_id, "."
+        )
+      )
+    }
+    value
+  }
   for (i in seq_along(units)) {
     unit <- units[[i]]
     unit_fact <- scientific_units[[i]]
@@ -4388,16 +4402,23 @@ stage1_publish_multi_unit_contract <- function(
     source_instance <- stage1_source_instance_identity(
       selected_sources$sha256
     )
-    unit_route_id <- unit$route_id %||% route_id
-    unit_source_id <- unit$source_id %||% source_id
-    unit_source_display_name <-
-      unit$source_display_name %||% source_display_name
-    unit_scale <- unit$scale %||% scale
-    unit_feature_identity_type <-
-      unit$feature_identity_type %||% feature_identity_type
-    unit_reference_identity <-
-      unit$reference_identity %||% reference_identity
-    unit_annotation_level <- unit$annotation_level %||% annotation_level
+    unit_route_id <- require_unit_fact(unit, "route_id")
+    unit_source_id <- require_unit_fact(unit, "source_id")
+    unit_source_display_name <- require_unit_fact(
+      unit, "source_display_name"
+    )
+    unit_scale <- require_unit_fact(unit, "scale")
+    unit_feature_identity_type <- require_unit_fact(
+      unit, "feature_identity_type"
+    )
+    unit_reference_identity <- require_unit_fact(
+      unit, "reference_identity"
+    )
+    unit_annotation_level <- require_unit_fact(
+      unit, "annotation_level"
+    )
+    unit_organism <- require_unit_fact(unit, "organism")
+    unit_taxid <- as.integer(unit$taxid)
     unit_dir <- file.path(project_root, "units", identity$unit_id)
     dir.create(unit_dir, recursive = TRUE, showWarnings = FALSE)
     role_destinations <- c(
@@ -4432,7 +4453,7 @@ stage1_publish_multi_unit_contract <- function(
       schema_id = STAGE1_SCHEMA_ID, unit_id = identity$unit_id,
       unit_digest_sha256 = identity$unit_digest_sha256,
       unit_ordinal = as.integer(i), gse_id = gse_id,
-      organism = organism, taxid = as.integer(taxid), assay_class = assay_class,
+      organism = unit_organism, taxid = unit_taxid, assay_class = assay_class,
       platform_accession = unit_fact$platform_accession,
       processing_semantics = unit_fact$processing_semantics,
       experiment_membership_authority =
@@ -14878,6 +14899,128 @@ if (length(stage1_multi_unit_payload) > 1L) {
   resolved_units <- vector("list", length(stage1_multi_unit_payload))
   combined_mappings <- vector("list", length(stage1_multi_unit_payload))
   selected_unit_sources <- character()
+  resolve_unit_species <- function(organism_boundary) {
+    raw <- paste(as.character(organism_boundary), collapse = " ")
+    tokens <- trimws(unlist(strsplit(raw, "|", fixed = TRUE)))
+    tokens <- tolower(trimws(tokens))
+    tokens <- unique(tokens[nzchar(tokens)])
+    normalized_organism <- paste(tokens, collapse = " | ")
+    if (!length(tokens)) {
+      return(list(
+        organism = trimws(raw),
+        normalized_organism = normalized_organism,
+        species = NA_character_,
+        taxid = NA_integer_,
+        species_status = "unknown_conflict",
+        safe = FALSE,
+        unsafe_reason = "EXPRESSION_UNIT_SPECIES_UNRESOLVED"
+      ))
+    }
+    human_tokens <- tokens %in% c("homo sapiens", "human", "9606")
+    mouse_tokens <- tokens %in% c("mus musculus", "mouse", "10090")
+    unknown_tokens <- tokens %in% c(
+      "na", "unknown", "unknown-conflicting-organism",
+      "not available", "unresolved", "conflict", "mixed",
+      "multiple species"
+    ) | grepl("unknown|unresolved|not available|conflict|mixed|multiple species",
+              tokens, perl = TRUE)
+    numeric_tokens <- grepl("^[0-9]+$", tokens)
+    other_tokens <- tokens[!human_tokens & !mouse_tokens & !unknown_tokens &
+                             !numeric_tokens]
+    other_taxids <- tokens[numeric_tokens & !human_tokens & !mouse_tokens]
+    human_evidence <- any(human_tokens)
+    mouse_evidence <- any(mouse_tokens)
+    other_evidence <- length(other_tokens) > 0L || length(other_taxids) > 0L
+    unknown_evidence <- any(unknown_tokens)
+    conflict <- (human_evidence && mouse_evidence) ||
+      (unknown_evidence && (human_evidence || mouse_evidence || other_evidence)) ||
+      (human_evidence && other_evidence) ||
+      (mouse_evidence && other_evidence)
+    if (!human_evidence && !mouse_evidence && !other_evidence) {
+      return(list(
+        organism = trimws(raw),
+        normalized_organism = normalized_organism,
+        species = NA_character_,
+        taxid = NA_integer_,
+        species_status = "unknown_conflict",
+        safe = FALSE,
+        unsafe_reason = "EXPRESSION_UNIT_SPECIES_UNRESOLVED"
+      ))
+    }
+    if (conflict) {
+      return(list(
+        organism = trimws(raw),
+        normalized_organism = normalized_organism,
+        species = NA_character_,
+        taxid = NA_integer_,
+        species_status = "unknown_conflict",
+        safe = FALSE,
+        unsafe_reason = "EXPRESSION_UNIT_SPECIES_UNRESOLVED"
+      ))
+    }
+    if (human_evidence) {
+      return(list(
+        organism = "Homo sapiens",
+        normalized_organism = normalized_organism,
+        species = "human",
+        taxid = 9606L,
+        species_status = "human",
+        safe = TRUE,
+        unsafe_reason = NA_character_
+      ))
+    }
+    if (mouse_evidence) {
+      return(list(
+        organism = "Mus musculus",
+        normalized_organism = normalized_organism,
+        species = "mouse",
+        taxid = 10090L,
+        species_status = "mouse",
+        safe = TRUE,
+        unsafe_reason = NA_character_
+      ))
+    }
+    known_taxid <- if (length(other_taxids) == 1L) {
+      as.integer(other_taxids[[1L]])
+    } else {
+      NA_integer_
+    }
+    list(
+      organism = if (length(other_tokens)) {
+        paste(other_tokens, collapse = " ")
+      } else {
+        trimws(raw)
+      },
+      normalized_organism = normalized_organism,
+      species = NA_character_,
+      taxid = known_taxid,
+      species_status = "known_other",
+      safe = TRUE,
+      unsafe_reason = NA_character_
+    )
+  }
+  unit_reference_snapshot <- function(species) {
+    if (!species %in% c("human", "mouse")) {
+      return(list(
+        status = "missing", data = NULL, manifest = NULL,
+        spec = NULL, detail = "No fixed reference applies to this species."
+      ))
+    }
+    spec <- annotation_reference_spec(species, ANNOTATION_REFERENCE_ROOT)
+    inspection <- inspect_annotation_reference_installation(
+      ANNOTATION_REFERENCE_ROOT, spec
+    )
+    if (identical(inspection$status, "local_valid")) {
+      inspection$loaded_snapshot
+    } else {
+      list(
+        status = "missing", data = NULL, manifest = NULL, spec = spec,
+        detail = paste0(
+          "Fixed annotation reference unavailable: ", inspection$status
+        )
+      )
+    }
+  }
   for (unit_index in seq_along(stage1_multi_unit_payload)) {
     payload <- stage1_multi_unit_payload[[unit_index]]
     result <- payload$result
@@ -14902,28 +15045,23 @@ if (length(stage1_multi_unit_payload) > 1L) {
         "A selected source projection does not equal its expression-unit roster."
       )
     }
-    if (unit_index == 1L) {
-      unit_annotation <- annotation_std
-      unit_provenance <- annotation_field_provenance
-      unit_collapsed <- collapsed
-      unit_feature_type <- feature_type
-    } else {
-      unit_standardized <- standardize_annotation(
-        result$parsed$annotation, rownames(unit_expr), "rnaseq",
-        "validated_supplementary_table", geo_gpl_annotation_mode
-      )
-      unit_resolution <- resolve_annotation_fixed_reference(
-        unit_standardized$annotation, unit_standardized$provenance,
-        annotation_snapshot, "rnaseq", annotation_species
-      )
-      unit_annotation <- unit_resolution$annotation
-      unit_provenance <- unit_resolution$provenance
-      unit_feature_type <- infer_feature_type(unit_annotation, "rnaseq")
-      unit_collapsed <- collapse_expression(
-        unit_expr, unit_annotation, "rnaseq", result$scale_fact$type,
-        unit_feature_type, field_provenance = unit_provenance
-      )
-    }
+    unit_species <- resolve_unit_species(payload$organism_boundary)
+    unit_standardized <- standardize_annotation(
+      result$parsed$annotation, rownames(unit_expr), "rnaseq",
+      "validated_supplementary_table", geo_gpl_annotation_mode
+    )
+    unit_snapshot <- unit_reference_snapshot(unit_species$species)
+    unit_resolution <- resolve_annotation_fixed_reference(
+      unit_standardized$annotation, unit_standardized$provenance,
+      unit_snapshot, "rnaseq", unit_species$species
+    )
+    unit_annotation <- unit_resolution$annotation
+    unit_provenance <- unit_resolution$provenance
+    unit_feature_type <- infer_feature_type(unit_annotation, "rnaseq")
+    unit_collapsed <- collapse_expression(
+      unit_expr, unit_annotation, "rnaseq", result$scale_fact$type,
+      unit_feature_type, field_provenance = unit_provenance
+    )
     unit_root <- file.path(stage1_unit_temp_root, payload$unit_id)
     dir.create(unit_root, recursive = TRUE, showWarnings = FALSE)
     unit_feature_path <- file.path(unit_root, "feature_level_matrix.tsv")
@@ -15003,8 +15141,23 @@ if (length(stage1_multi_unit_payload) > 1L) {
     payload$selected_source_paths <- result$source_path
     payload$scale <- unit_scale
     payload$feature_identity_type <- unit_feature_type
+    payload$organism <- unit_species$organism
+    payload$taxid <- unit_species$taxid
+    payload$species <- unit_species$species
+    payload$species_status <- unit_species$species_status
+    payload$safe <- unit_species$safe
+    payload$unsafe_reason <- unit_species$unsafe_reason
+    payload$reference_snapshot_status <- unit_snapshot$status
+    payload$reference_snapshot_identity <- if (
+      identical(unit_snapshot$status, "available") &&
+      is.list(unit_snapshot$manifest)
+    ) {
+      unit_snapshot$manifest$file_sha256
+    } else {
+      NA_character_
+    }
     payload$reference_identity <- if (
-      identical(annotation_snapshot_status, "available")
+      identical(unit_snapshot$status, "available")
     ) {
       paste(ANNOTATION_REFERENCE_ID, ANNOTATION_REFERENCE_RELEASE, sep = "/")
     } else {
@@ -15017,12 +15170,32 @@ if (length(stage1_multi_unit_payload) > 1L) {
     payload$expression_scale <- unit_scale_fact$type
     payload$selected_source_type <- "validated_supplementary_table"
     payload$selected_source_name <- payload$source_name
-    payload$annotation_reference_status <- annotation_machine_status
-    payload$annotation_reference_id <- annotation_manifest_id
-    payload$annotation_reference_release <- annotation_manifest_release
+    payload$annotation_reference_status <- if (
+      identical(unit_snapshot$status, "available")
+    ) {
+      "AVAILABLE"
+    } else if (unit_species$species %in% c("human", "mouse")) {
+      "MISSING_REQUIRED"
+    } else {
+      "NOT_APPLICABLE"
+    }
+    payload$annotation_reference_id <- if (
+      payload$annotation_reference_status %in% c("AVAILABLE", "MISSING_REQUIRED")
+    ) {
+      ANNOTATION_REFERENCE_ID
+    } else {
+      NA_character_
+    }
+    payload$annotation_reference_release <- if (
+      payload$annotation_reference_status %in% c("AVAILABLE", "MISSING_REQUIRED")
+    ) {
+      ANNOTATION_REFERENCE_RELEASE
+    } else {
+      NA_character_
+    }
     payload$gene_level_status <- if (unit_gene_generated) {
       "GENERATED"
-    } else if (identical(annotation_machine_status, "MISSING_REQUIRED")) {
+    } else if (payload$annotation_reference_status == "MISSING_REQUIRED") {
       "NOT_GENERATED_MISSING_REFERENCE"
     } else {
       "NOT_APPLICABLE"
@@ -15052,6 +15225,65 @@ if (length(stage1_multi_unit_payload) > 1L) {
   })
   combined_mapping <- do.call(rbind, combined_mappings)
   rownames(combined_mapping) <- NULL
+  unsafe_units <- Filter(function(unit) !isTRUE(unit$safe), resolved_units)
+  if (length(unsafe_units)) {
+    stage1_stop_review(
+      "EXPRESSION_UNIT_SPECIES_UNRESOLVED",
+      paste(
+        "One or more required expression units could not be safely resolved:",
+        paste(
+          vapply(unsafe_units, function(unit) {
+            paste0(unit$unit_id, ":", unit$unsafe_reason)
+          }, character(1)),
+          collapse = "; "
+        )
+      )
+    )
+  }
+  incomplete_unit_ids <- vapply(resolved_units, function(unit) {
+    missing <- character()
+    if (is.null(unit$organism) || length(unit$organism) != 1L ||
+        is.na(unit$organism) || !nzchar(trimws(as.character(unit$organism)))) {
+      missing <- c(missing, "organism")
+    }
+    if (is.null(unit$reference_identity) || length(unit$reference_identity) != 1L ||
+        is.na(unit$reference_identity) ||
+        !nzchar(trimws(as.character(unit$reference_identity)))) {
+      missing <- c(missing, "reference_identity")
+    }
+    if (is.null(unit$feature_identity_type) ||
+        length(unit$feature_identity_type) != 1L ||
+        is.na(unit$feature_identity_type) ||
+        !nzchar(trimws(as.character(unit$feature_identity_type)))) {
+      missing <- c(missing, "feature_identity_type")
+    }
+    if (is.null(unit$annotation_level) || length(unit$annotation_level) != 1L ||
+        is.na(unit$annotation_level) ||
+        !nzchar(trimws(as.character(unit$annotation_level)))) {
+      missing <- c(missing, "annotation_level")
+    }
+    if (is.null(unit$annotation_reference_status) ||
+        length(unit$annotation_reference_status) != 1L ||
+        is.na(unit$annotation_reference_status) ||
+        !nzchar(trimws(as.character(unit$annotation_reference_status)))) {
+      missing <- c(missing, "annotation_reference_status")
+    }
+    if (length(missing)) {
+      paste0(unit$unit_id, ":", paste(missing, collapse = ","))
+    } else {
+      NA_character_
+    }
+  }, character(1))
+  incomplete_unit_ids <- incomplete_unit_ids[!is.na(incomplete_unit_ids)]
+  if (length(incomplete_unit_ids)) {
+    stage1_stop_review(
+      "EXPRESSION_UNIT_FACT_INCOMPLETE",
+      paste(
+        "Multi-unit publication requires complete unit-local scientific facts:",
+        paste(incomplete_unit_ids, collapse = "; ")
+      )
+    )
+  }
   multi_unit_facts <- project_multi_unit_machine_facts(
     resolved_units, stage1_population_facts$in_scope_roster
   )
@@ -15097,20 +15329,8 @@ if (length(stage1_multi_unit_payload) > 1L) {
     unit_bundle = stage1_unit_bundle,
     units = resolved_units, sample_mapping = combined_mapping,
     mapping_fact = stage1_multi_unit_payload[[1L]]$result$gse_mapping_fact,
-    organism = if (identical(annotation_species, "human")) {
-      "Homo sapiens"
-    } else if (identical(annotation_species, "mouse")) {
-      "Mus musculus"
-    } else {
-      "other"
-    },
-    taxid = if (identical(annotation_species, "human")) {
-      9606L
-    } else if (identical(annotation_species, "mouse")) {
-      10090L
-    } else {
-      0L
-    },
+    organism = "unit_specific",
+    taxid = NA_integer_,
     assay_class = "rnaseq", route_id = "PR-03",
     source_id = "validated_author_source",
     source_display_name = "Validated author expression source",
@@ -15120,9 +15340,15 @@ if (length(stage1_multi_unit_payload) > 1L) {
     reference_identity = "unit_specific",
     annotation_level = "unit_specific",
     terminal_projection = owner_d_stage1_projection,
-    reference_snapshot_identity = if (
-      identical(annotation_snapshot_status, "available")
-    ) annotation_reference_sha256 else NA_character_
+    reference_snapshot_identity = {
+      snapshot_ids <- unique(vapply(
+        resolved_units,
+        function(unit) as.character(unit$reference_snapshot_identity %||% NA_character_),
+        character(1)
+      ))
+      snapshot_ids <- snapshot_ids[!is.na(snapshot_ids) & nzchar(snapshot_ids)]
+      if (length(snapshot_ids) == 1L) snapshot_ids[[1L]] else NA_character_
+    }
   )
   writeLines(c(
     paste0("# ", gse_id), "", "## Run Summary", "",

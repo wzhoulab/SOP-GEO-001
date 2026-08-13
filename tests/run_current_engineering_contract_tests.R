@@ -18,9 +18,6 @@ source("tests/lib/stage2_5_contract_helpers.R", local = TRUE)
 CANDIDATE_NAME <- "SOP_GEO_001_v0.9.0.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
 EXPECTED_VERSION <- "0.9.0"
-EXPECTED_LINE_COUNT <- 16500L
-EXPECTED_SHA256 <-
-  "5369090bd1279af1ef4f577208d5deb0ad8d2d0b84dccf1968c818ecb676243d"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -471,13 +468,33 @@ run_test("current candidate parses and sources without side effects", function()
     api$CURRENT_SCRIPT_FILENAME, CANDIDATE_NAME,
     "Current script filename changed."
   )
+  manifest <- read.delim(
+    "software_tree_manifest.tsv", sep = "\t", header = TRUE,
+    quote = "", comment.char = "", stringsAsFactors = FALSE,
+    check.names = FALSE, colClasses = "character"
+  )
+  engine_rows <- which(manifest$relative_posix_path == CANDIDATE_NAME)
   expect_identical(
-    length(readLines(CANDIDATE, warn = FALSE)), EXPECTED_LINE_COUNT,
-    "Current candidate line count changed."
+    length(engine_rows), 1L,
+    "Software-tree manifest must contain exactly one current engine row."
   )
   expect_identical(
-    sha256_path(CANDIDATE), EXPECTED_SHA256,
-    "Current candidate SHA-256 changed."
+    manifest$role[[engine_rows[[1L]]]], "R_ENTRYPOINT",
+    "Current engine manifest role changed."
+  )
+  manifest_hash <- manifest$sha256[[engine_rows[[1L]]]]
+  expect_true(
+    grepl("^[0-9a-f]{64}$", manifest_hash),
+    "Current engine manifest SHA-256 is malformed."
+  )
+  expect_identical(
+    sha256_path(CANDIDATE), manifest_hash,
+    "Current engine bytes do not match the software-tree manifest."
+  )
+  current_line_count <- length(readLines(CANDIDATE, warn = FALSE))
+  cat(
+    "CURRENT_ENGINE_LINE_COUNT=", current_line_count, "\n",
+    sep = ""
   )
   repository_version <- readLines("VERSION", warn = FALSE)
   expect_identical(

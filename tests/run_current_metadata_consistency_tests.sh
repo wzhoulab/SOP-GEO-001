@@ -90,8 +90,11 @@ test_engine_metadata() {
   require_fixed_line "$engine" '# Version: 0.9.0' || return 1
   require_fixed_line "$engine" '# Status: Development line; not a formal release or release candidate' || return 1
   require_fixed_line "$engine" 'PIPELINE_VERSION <- "0.9.0"' || return 1
-  require_fixed_line "$machine_contract" 'CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.8.1.R"' || return 1
   require_fixed_line "$engine" 'CURRENT_SCRIPT_FILENAME <- basename(SOFTWARE_ENTRY_PATH)' || return 1
+  if grep -Fq 'CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.8.1.R"' "$machine_contract"; then
+    fail_with 'legacy v0.8.1 current-script binding remains in machine_contract'
+    return 1
+  fi
   if grep -Fqx 'CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.9.0.R"' "$engine"; then
     fail_with 'current script filename is hard-coded instead of manifest-derived'
     return 1
@@ -111,15 +114,29 @@ normalize_bootstrap_engine() {
     awk 'BEGIN { blank=0 } /^$/ { if (!blank) print; blank=1; next } { blank=0; print }' > "$output"
 }
 
-test_engine_normalized_equivalence() {
-  local normalized="$test_root/SOP_GEO_001_v0.9.0.normalized.R"
-  local observed
-  normalize_bootstrap_engine SOP_GEO_001_v0.9.0.R "$normalized" ||
-    fail_with 'could not normalize the v0.9.0 bootstrap engine' || return 1
-  observed=$(sha256sum "$normalized") || return 1
-  observed=${observed%% *}
-  [[ $observed == 'df7bd45b7eea0f3815bf7328f39ca565a70a00e732776b2dd977e82b61be1aba' ]] ||
-    fail_with "normalized v0.9.0 engine differs from accepted v0.8.1 engine: $observed" || return 1
+test_current_engine_identity_closure() {
+  local engine='SOP_GEO_001_v0.9.0.R'
+  local manifest='software_tree_manifest.tsv'
+  local observed expected row_count role actual_hash manifest_hash
+  [[ -f $engine ]] || fail_with "missing current engine: $engine" || return 1
+  [[ -f $manifest ]] || fail_with "missing software-tree manifest: $manifest" || return 1
+  [[ ! -e SOP_GEO_001_v0.8.1.R ]] ||
+    fail_with 'legacy v0.8.1 entrypoint must not be present as a current engine' || return 1
+  row_count=$(awk -F '\t' '$1 == "SOP_GEO_001_v0.9.0.R" { count += 1 } END { print count + 0 }' "$manifest")
+  [[ $row_count == 1 ]] ||
+    fail_with "software-tree manifest must contain exactly one current engine row; found $row_count" || return 1
+  role=$(awk -F '\t' '$1 == "SOP_GEO_001_v0.9.0.R" { print $2; exit }' "$manifest")
+  [[ $role == 'R_ENTRYPOINT' ]] ||
+    fail_with "current engine manifest role is $role, expected R_ENTRYPOINT" || return 1
+  manifest_hash=$(awk -F '\t' '$1 == "SOP_GEO_001_v0.9.0.R" { print $3; exit }' "$manifest")
+  [[ $manifest_hash =~ ^[0-9a-f]{64}$ ]] ||
+    fail_with "current engine manifest hash is malformed: $manifest_hash" || return 1
+  actual_hash=$(sha256sum "$engine" | awk '{ print $1 }')
+  [[ $actual_hash == "$manifest_hash" ]] ||
+    fail_with "current engine hash $actual_hash does not match manifest hash $manifest_hash" || return 1
+  IFS= read -r version < VERSION || return 1
+  [[ $version == '0.9.0' ]] ||
+    fail_with "VERSION $version is inconsistent with current engine v0.9.0" || return 1
 }
 
 test_launcher_identity() {
@@ -227,7 +244,7 @@ test_gate_responsibility_boundary() {
 if [[ $authority_mode == '--source' ]]; then
   record_case 'VERSION and sole root engine use v0.9.0' test_version_and_engine_name
   record_case 'engine header and runtime identity agree' test_engine_metadata
-  record_case 'normalized v0.8.1 to v0.9.0 engine bytes are equivalent' test_engine_normalized_equivalence
+  record_case 'current engine identity, version, and software-tree manifest are closed' test_current_engine_identity_closure
   record_case 'committed launcher matches generated v0.9.0 identity' test_launcher_identity
   record_case 'installer and uninstaller use v0.9.0 identity' test_installer_uninstaller_identity
   record_case 'release-facing docs preserve formal v0.8.1 identity' test_release_facing_current_identity

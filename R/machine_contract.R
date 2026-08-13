@@ -2,7 +2,6 @@
 # Loaded only by the verified formal R entrypoint; this file has no dispatch.
 
 MACHINE_RECORD_SCHEMA_VERSION <- "1"
-CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.8.1.R"
 RUN_MANIFEST_COLUMNS <- c(
   "record_type", "schema_version", "accession", "run_id", "run_status",
   "overall_qc_status", "action_required_code", "pipeline_name",

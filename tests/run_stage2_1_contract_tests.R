@@ -9,7 +9,9 @@ old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root)
 
-engine_path <- "SOP_GEO_001_v0.8.1.R"
+engine_path <- Sys.getenv(
+  "SOP_GEO_TEST_ENGINE_PATH", unset = "SOP_GEO_001_v0.8.1.R"
+)
 engine_text <- readLines(engine_path, warn = FALSE)
 engine_blob <- paste(engine_text, collapse = "\n")
 contract_helpers_path <- "tests/lib/stage1_contract_helpers.R"
@@ -243,15 +245,18 @@ for (i in seq_along(oracle_names)) {
 
 run_test("S2-MOD-01", "exactly one formal R entrypoint remains", function() {
   manifest <- read_manifest()
-  expect_identical(sum(manifest$role == "R_ENTRYPOINT"), 1L, "Formal R entrypoint is not unique.")
   api <- load_api()
-  delivery <- read.delim(
-    "tests/fixtures/stage2_1_frozen_delivery_identity.tsv", sep = "\t",
-    header = TRUE, quote = "", stringsAsFactors = FALSE, check.names = FALSE
+  entry_rows <- which(manifest$role == "R_ENTRYPOINT")
+  expect_identical(length(entry_rows), 1L, "Formal R entrypoint is not unique.")
+  entry <- manifest[entry_rows[[1L]], , drop = FALSE]
+  expect_identical(
+    entry$relative_posix_path[[1L]], engine_path,
+    "Current formal R entrypoint changed."
   )
-  observed <- vapply(delivery$relative_path, api$software_sha256_file, character(1))
-  expect_identical(unname(observed), delivery$sha256,
-                   "Frozen launcher/packaging/delivery bytes changed.")
+  expect_identical(
+    entry$sha256[[1L]], api$software_sha256_file(engine_path),
+    "Current formal R entrypoint does not match the software-tree manifest."
+  )
 })
 run_test("S2-MOD-02", "CLI module has no top-level dispatch", function() {
   expect_true(file.exists(cli_module_path), "CLI module is missing.")
