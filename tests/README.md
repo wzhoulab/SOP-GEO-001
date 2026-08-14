@@ -26,15 +26,16 @@ The runner targets the accepted current-source artifact and contains:
 | Suite | Command | Contracts |
 | --- | --- | ---: |
 | Source-local metadata consistency | `bash tests/run_current_metadata_consistency_tests.sh --source` | 11 |
-| Scientific and reporting | `bash tests/run_current_scientific_reporting_tests.sh` | 25 |
+| Scientific and reporting | `bash tests/run_current_scientific_reporting_tests.sh` | 26 |
 | Engineering | `bash tests/run_current_engineering_contract_tests.sh` | 48 |
 | Machine record | `bash tests/run_current_machine_record_tests.sh` | 19 |
 | Launcher | `bash tests/run_current_launcher_contract_tests.sh` | 37 |
 | Installation source boundary | `bash tests/run_current_installation_contract_tests.sh --source` | 4 |
 | Stage 1 synthetic and negative contract | `bash tests/run_stage1_contract_tests.sh` | 33 |
+| Stage 4 information/view and migration | `bash tests/run_stage4_information_view_contract_tests.sh` | 36 |
 
-The Stage 1 current-source denominator is 177: all 144 formal-baseline logical
-cases plus 13 synthetic and 20 negative Stage 1 cases. Frozen-candidate platform acceptance
+The current-source denominator is 214: the accepted 178-case scope plus 36
+Stage 4 JSON, log, migration and information-view cases. Frozen-candidate platform acceptance
 requires one separately built archive and its canonical SHA-256:
 
 ```sh
@@ -87,10 +88,30 @@ asset. Those identities require a separate post-release readback gate.
 bash tests/run_current_scientific_reporting_tests.sh
 ```
 
-This 25-case suite covers fixed annotation snapshots and stable gene keys;
+This 26-case suite covers fixed annotation snapshots and stable gene keys;
 annotation resolution and expression collapse; technology and expression-scale
 classification; sample identity; authoritative GEO roster/source behavior;
-and current human reporting contracts.
+current human reporting contracts; and the Stage 4 native-grain source-decision
+projection.
+
+## Stage 4 information-view contracts
+
+```sh
+bash tests/run_stage4_information_view_contract_tests.sh
+```
+
+This synthetic suite independently covers one-, two- and three-unit shared
+views; heterogeneous unit facts; Owner C fact-scoped route projection; native
+unit/source bindings; manifest and inventory exact-set failures; fixed source
+retention; terminal/log presentation; and legacy-observation non-authority. It
+also covers the complete JSON control range, exact decoded-byte round trips,
+GSE188397-shaped multi-unit closure, literal-control rejection, lossy mutation
+rejection and unchanged ordinary schema-v1 formatting. Registered-root log
+normalization covers structured and captured third-party output, overlapping
+roots, path metacharacters, unknown paths and retained non-success diagnostics.
+The fail-closed Stage 4 legacy-JSON migration fixture binds every authorized
+expected-side correction to one baseline file, JSON pointer, decoded-value
+identity and source-lineage identity without modifying historical projects.
 
 ## Engineering contracts
 
@@ -189,7 +210,7 @@ historical identity verification must run in the authoritative repository.
 ## Stage 2.1 architecture-foundation authority
 
 Stage 2.1 adds a separate 30-case current-source conformance denominator; it
-does not alter or absorb the 177 Stage 1 cases:
+does not alter or absorb the 214 current-source cases:
 
 ```sh
 bash tests/run_stage2_1_contract_tests.sh
@@ -220,7 +241,7 @@ numeric tolerance.
 ## Stage 2.2 contract-substrate authority
 
 Stage 2.2 adds a separate 27-case current-source conformance denominator; it
-does not alter or absorb either the 30 Stage 2.1 cases or the 177 Stage 1
+does not alter or absorb either the 30 Stage 2.1 cases or the 214 current-source
 cases:
 
 ```sh

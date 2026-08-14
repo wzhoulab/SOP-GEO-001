@@ -1049,10 +1049,10 @@ run_test("current CLI help/version and invalid argument statuses are stable", fu
     "      ~/Lab_Project/Public_GEO/<GSE_ACCESSION>/",
     "      1. Confirm that the project root contains SUCCESS.",
     "      2. Open README.md.",
-    "      3. Read Run Summary.",
-    "      4. Read Review Notes.",
-    "      5. Locate the files listed under Primary Outputs.",
-    "      6. Read Applicable Limitations.",
+    "      3. Read Overview and Per-unit facts.",
+    "      4. Read Methods and Limitations.",
+    "      5. Confirm Terminal status.",
+    "      6. Follow Next action.",
     "  STOPPED_FOR_REVIEW",
     "    No final project was published.",
     "    Next step: SOP-GEO-001 --doctor",
@@ -1653,12 +1653,17 @@ run_test("doctor displays canonical failure handoff and is strictly read-only", 
   )
   report_start <- which(result$output == "FAILURE REPORT")
   handoff_start <- which(result$output == "TECHNICAL HANDOFF")
-  displayed_readme <- result$output[
-    (report_start + 2L):(handoff_start - 2L)
-  ]
+  displayed_readme <- result$output[(report_start + 2L):(handoff_start - 2L)]
   expect_identical(
-    displayed_readme, fixture$readme,
-    "Doctor did not print the retained failure README verbatim."
+    displayed_readme,
+    c(
+      "README.md is retained at the project root.",
+      paste0(
+        "Canonical status, reason and action below come from the run manifest, ",
+        "not README prose."
+      )
+    ),
+    "Doctor did not preserve the README/non-authority boundary."
   )
   required <- c(
     "Run status: FAILED",

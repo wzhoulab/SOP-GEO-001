@@ -40,10 +40,10 @@ Run outcomes:
     In the final project:
       1. Confirm that the project root contains SUCCESS.
       2. Open README.md.
-      3. Read Run Summary.
-      4. Read Review Notes.
-      5. Locate the files listed under Primary Outputs.
-      6. Read Applicable Limitations.
+      3. Read Overview and Per-unit facts.
+      4. Read Methods and Limitations.
+      5. Confirm Terminal status.
+      6. Follow Next action.
 
   STOPPED_FOR_REVIEW
     The run stopped safely because scientific review is required.

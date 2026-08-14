@@ -501,7 +501,7 @@ register_case("O-01", "reports compare/consume only", 3L, function() {
 })
 register_case("O-02", "serialization exact", 3L, function() {
   expect_identical(sha256("R/machine_records.R"), "9b233d775cb5b15cff1b8e6830708eaeb22a38c4758941b6289ed39cc94f2465", "Machine record owner changed.")
-  expect_identical(sha256("R/machine_records_io.R"), "ece1f059b2e5c9a5aa4b2d0b11e43f01ce530ee06eb8c1f21b212444347164d0", "Machine I/O owner changed.")
+  expect_identical(sha256("R/machine_records_io.R"), "f5f2a7158dbfceb5cc7781d5c3159cceae49340b405149ddde03131336351178", "Machine I/O owner changed.")
   expect_true(grepl(
     "expression_scale = [[:alnum:]_]*scale_fact\\$type",
     engine_blob
@@ -530,12 +530,12 @@ register_case("P-02", "annotation/collapse unchanged", 3L, function() {
   expect_identical(sha256("R/scientific_gsm_mapping.R"), "a712c5eaa984c194feae55abb6c71534120a1ec2f439a6bfdea97a76e3a12e3a", "Mapping owner changed.")
 })
 register_case("P-03", "schemas status claims unchanged", 2L, function() {
-  expect_identical(sha256("R/machine_contract.R"), "a6f84b3f25c22d8fe627dffbdd6d3033b0f793cd585358bbe23a0bae5d69b8a0", "Machine schema owner changed.")
+  expect_identical(sha256("R/machine_contract.R"), "3edd1196bdf273c53a7c3b1cf2abeea4c775ec02d475e7fd026a54c9fe996c31", "Machine schema owner changed.")
   expect_identical(sha256("R/cli_contract.R"), "d5c64a3e02547ae270374108b650e2767290ac6fafdf59734650a087fa8cd075", "CLI contract changed.")
 })
 register_case("P-04", "VERSION/release boundary unchanged", 2L, function() {
-  expect_identical(readLines("VERSION", warn = FALSE), "0.8.1", "VERSION changed.")
-  expect_identical(sha256("VERSION"), "aaf6721dc37c40b4233accfc081f25776ff3bd1d2a4b9d5cea760d1c2cf86665", "VERSION bytes changed.")
+  expect_identical(readLines("VERSION", warn = FALSE), "0.9.0", "VERSION changed.")
+  expect_identical(sha256("VERSION"), "9d8c94f1ad3ea96b1e2ac4914fda4cb93c76b4a3e0d8cc6dd8976d6c0b227d15", "VERSION bytes changed.")
 })
 
 # Q — inherited commands: 2 cases / 4 assertions.
@@ -598,7 +598,7 @@ sha256 <- function(path) {
   sub("[[:space:]].*$", "", output[[1L]])
 }
 owner_path <- "R/scientific_scale_authority.R"
-engine_path <- "SOP_GEO_001_v0.8.1.R"
+engine_path <- "SOP_GEO_001_v0.9.0.R"
 engine_blob <- read_blob(engine_path)
 owner_blob <- if (file.exists(owner_path)) read_blob(owner_path) else ""
 mapping_blob <- read_blob("R/scientific_gsm_mapping.R")
@@ -611,7 +611,7 @@ dag <- stage2_6_read_fixture("tests/fixtures/stage2_6_dependency_dag.tsv")
 baseline_scale <- stage2_6_read_fixture("tests/fixtures/stage2_6_scale_baseline.tsv")
 migration <- stage2_6_read_fixture("tests/fixtures/stage2_6_provider_call_region_ledger.tsv")
 route_ledger <- stage2_6_read_fixture("tests/fixtures/stage2_6_route_state_real_geo_ledger.tsv")
-api <- stage2_4_load_api()
+api <- stage2_4_load_api(engine_path)
 
 tests_run <- 0L
 tests_passed <- 0L

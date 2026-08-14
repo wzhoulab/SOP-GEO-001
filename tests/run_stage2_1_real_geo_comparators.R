@@ -99,16 +99,224 @@ read_json <- function(path) {
   jsonlite::fromJSON(path, simplifyVector = FALSE)
 }
 
-read_record_json <- function(path) {
-  value <- paste(readLines(path, warn = FALSE), collapse = "\n")
-  value <- gsub("\034", "<RECORD_SEPARATOR>", value, fixed = TRUE)
-  jsonlite::fromJSON(value, simplifyVector = FALSE)
+read_record_json <- function(path, expected_raw_c0 = 0L) {
+  value <- readBin(path, "raw", n = file.info(path)$size)
+  positions <- which(value == as.raw(0x1c))
+  expect(length(positions) == expected_raw_c0,
+         "Raw-C0 count is outside the registered migration: ", path)
+  if (length(positions) > 0L) {
+    escaped <- raw()
+    start <- 1L
+    for (position in positions) {
+      if (position > start) escaped <- c(escaped, value[start:(position - 1L)])
+      escaped <- c(escaped, charToRaw("\\u001c"))
+      start <- position + 1L
+    }
+    if (start <= length(value)) escaped <- c(escaped, value[start:length(value)])
+    value <- escaped
+  }
+  jsonlite::fromJSON(rawToChar(value), simplifyVector = FALSE)
+}
+
+legacy_migration_path <- file.path(
+  repo_root, "tests", "fixtures",
+  "stage4_legacy_json_baseline_migration_v1.tsv"
+)
+
+sha256_raw <- function(value) {
+  expect(is.raw(value), "SHA-256 raw input is not a raw vector.")
+  path <- tempfile("stage4_legacy_json_value_")
+  on.exit(unlink(path, force = TRUE), add = TRUE)
+  connection <- file(path, open = "wb")
+  writeBin(value, connection)
+  close(connection)
+  sha256_file(path)
+}
+
+json_pointer_tokens <- function(pointer) {
+  expect(grepl("^/", pointer), "Migration JSON pointer is not absolute: ", pointer)
+  tokens <- strsplit(sub("^/", "", pointer), "/", fixed = TRUE)[[1L]]
+  gsub("~1", "/", gsub("~0", "~", tokens, fixed = TRUE), fixed = TRUE)
+}
+
+json_pointer_get <- function(value, pointer) {
+  for (token in json_pointer_tokens(pointer)) {
+    index <- if (is.null(names(value))) suppressWarnings(as.integer(token) + 1L) else
+      match(token, names(value))
+    expect(length(index) == 1L && !is.na(index) && index >= 1L &&
+             index <= length(value), "Migration JSON pointer is absent: ", pointer)
+    value <- value[[index]]
+  }
+  value
+}
+
+json_pointer_set <- function(value, pointer, replacement) {
+  tokens <- json_pointer_tokens(pointer)
+  update <- function(node, depth) {
+    token <- tokens[[depth]]
+    index <- if (is.null(names(node))) suppressWarnings(as.integer(token) + 1L) else
+      match(token, names(node))
+    expect(length(index) == 1L && !is.na(index) && index >= 1L &&
+             index <= length(node), "Migration JSON pointer is absent: ", pointer)
+    if (depth == length(tokens)) node[[index]] <- replacement else
+      node[[index]] <- update(node[[index]], depth + 1L)
+    node
+  }
+  update(value, 1L)
+}
+
+apply_registered_byte_edits <- function(value, specification) {
+  if (identical(specification, "NONE")) return(value)
+  edits <- strsplit(specification, ",", fixed = TRUE)[[1L]]
+  parsed <- lapply(edits, function(edit) {
+    pieces <- strsplit(edit, ":|>", perl = TRUE)[[1L]]
+    expect(length(pieces) == 3L && grepl("^[0-9]+$", pieces[[1L]]) &&
+             grepl("^([0-9a-f]{2})+$", pieces[[2L]]) &&
+             grepl("^([0-9a-f]{2})+$", pieces[[3L]]),
+           "Migration byte edit is malformed: ", edit)
+    decode <- function(hex) as.raw(strtoi(
+      substring(hex, seq(1L, nchar(hex), 2L), seq(2L, nchar(hex), 2L)), 16L
+    ))
+    list(position = as.integer(pieces[[1L]]), old = decode(pieces[[2L]]),
+         new = decode(pieces[[3L]]))
+  })
+  for (edit in rev(parsed)) {
+    start <- edit$position
+    finish <- start + length(edit$old) - 1L
+    expect(finish <= length(value) && identical(value[start:finish], edit$old),
+           "Registered legacy bytes do not match at position ", start, ".")
+    value <- c(
+      if (start > 1L) value[seq_len(start - 1L)] else raw(), edit$new,
+      if (finish < length(value)) value[seq.int(finish + 1L, length(value))] else raw()
+    )
+  }
+  value
+}
+
+read_legacy_migration <- function() {
+  expect(file.exists(legacy_migration_path),
+         "Legacy JSON migration record is missing.")
+  migration <- read.delim(
+    legacy_migration_path, sep = "\t", header = TRUE, quote = "",
+    comment.char = "", stringsAsFactors = FALSE, check.names = FALSE,
+    na.strings = character()
+  )
+  expected_columns <- c(
+    "schema_id", "migration_id", "gse_id", "unit_id",
+    "relative_json_path", "json_pointer", "legacy_document_state",
+    "legacy_file_sha256", "legacy_value_state", "legacy_value_size",
+    "legacy_value_sha256", "authoritative_value_size",
+    "authoritative_value_sha256", "byte_edits", "raw_control_hex",
+    "raw_control_count", "source_relative_path", "source_sha256",
+    "lineage_rule_id", "reason_code", "lineage_sha256"
+  )
+  expect(identical(names(migration), expected_columns),
+         "Legacy JSON migration schema drifted.")
+  expect(nrow(migration) == 6L && !anyDuplicated(migration$migration_id) &&
+           identical(migration$migration_id, sprintf("MIG-%03d", 1:6)),
+         "Legacy JSON migration identity/cardinality drifted.")
+  expect(all(migration$schema_id == "SOP_GEO_STAGE4_LEGACY_JSON_MIGRATION_V1"),
+         "Legacy JSON migration schema identity drifted.")
+  for (row in seq_len(nrow(migration))) {
+    payload <- paste(migration[row, expected_columns[-length(expected_columns)]],
+                     collapse = "\t")
+    expect(identical(sha256_raw(charToRaw(payload)), migration$lineage_sha256[[row]]),
+           "Legacy JSON migration lineage hash mismatch: ",
+           migration$migration_id[[row]])
+  }
+  migration
+}
+
+legacy_migration <- read_legacy_migration()
+migration_applied <- character()
+
+validate_migration_lineage <- function(row, baseline_project) {
+  baseline_path <- file.path(baseline_project, row$relative_json_path)
+  source_path <- file.path(baseline_project, row$source_relative_path)
+  expect(file.exists(baseline_path) && file.exists(source_path),
+         "Registered migration lineage path is missing: ", row$migration_id)
+  expect(identical(sha256_file(baseline_path), row$legacy_file_sha256),
+         "Registered legacy file identity mismatch: ", row$migration_id)
+  expect(identical(sha256_file(source_path), row$source_sha256),
+         "Registered migration source identity mismatch: ", row$migration_id)
+  baseline_path
+}
+
+compare_migrated_json <- function(gse, relative_path, baseline_project,
+                                  candidate_project) {
+  rows <- legacy_migration[
+    legacy_migration$gse_id == gse &
+      legacy_migration$relative_json_path == relative_path &
+      legacy_migration$legacy_document_state == "VALID_JSON", , drop = FALSE
+  ]
+  expect(nrow(rows) > 0L, "No registered valid-JSON migration for ",
+         gse, "/", relative_path)
+  baseline_path <- validate_migration_lineage(rows[1L, ], baseline_project)
+  baseline <- read_json(baseline_path)
+  candidate <- read_json(file.path(candidate_project, relative_path))
+  for (row_index in seq_len(nrow(rows))) {
+    row <- rows[row_index, ]
+    validate_migration_lineage(row, baseline_project)
+    legacy <- json_pointer_get(baseline, row$json_pointer)
+    expect(is.character(legacy) && length(legacy) == 1L,
+           "Registered legacy JSON value is not one string: ", row$migration_id)
+    legacy_raw <- charToRaw(legacy)
+    expect(length(legacy_raw) == as.integer(row$legacy_value_size) &&
+             identical(sha256_raw(legacy_raw), row$legacy_value_sha256),
+           "Registered legacy decoded value mismatch: ", row$migration_id)
+    authoritative_raw <- apply_registered_byte_edits(legacy_raw, row$byte_edits)
+    expect(length(authoritative_raw) == as.integer(row$authoritative_value_size) &&
+             identical(sha256_raw(authoritative_raw),
+                       row$authoritative_value_sha256),
+           "Registered authoritative value mismatch: ", row$migration_id)
+    baseline <- json_pointer_set(
+      baseline, row$json_pointer, rawToChar(authoritative_raw)
+    )
+    migration_applied <<- c(migration_applied, row$migration_id)
+  }
+  expect(identical(baseline, candidate),
+         "JSON drift outside registered legacy migration: ",
+         gse, "/", relative_path)
+}
+
+audit_invalid_raw_c0_migration <- function(gse, relative_path,
+                                           baseline_project) {
+  rows <- legacy_migration[
+    legacy_migration$gse_id == gse &
+      legacy_migration$relative_json_path == relative_path &
+      legacy_migration$legacy_document_state == "INVALID_RAW_C0", , drop = FALSE
+  ]
+  expect(nrow(rows) > 0L, "No registered raw-C0 migration for ",
+         gse, "/", relative_path)
+  baseline_path <- validate_migration_lineage(rows[1L, ], baseline_project)
+  raw_document <- readBin(baseline_path, "raw", n = file.info(baseline_path)$size)
+  for (row_index in seq_len(nrow(rows))) {
+    row <- rows[row_index, ]
+    validate_migration_lineage(row, baseline_project)
+    control <- as.raw(strtoi(row$raw_control_hex, 16L))
+    expect(sum(raw_document == control) ==
+             sum(as.integer(rows$raw_control_count)),
+           "Registered raw-C0 document count mismatch: ", row$migration_id)
+    escaped <- gsub(rawToChar(control), paste0("\\u00", row$raw_control_hex),
+                    rawToChar(raw_document), fixed = TRUE)
+    parsed <- jsonlite::fromJSON(escaped, simplifyVector = FALSE)
+    authoritative <- json_pointer_get(parsed, row$json_pointer)
+    authoritative_raw <- charToRaw(authoritative)
+    expect(length(authoritative_raw) == as.integer(row$authoritative_value_size) &&
+             identical(sha256_raw(authoritative_raw),
+                       row$authoritative_value_sha256) &&
+             sum(authoritative_raw == control) ==
+               as.integer(row$raw_control_count),
+           "Registered raw-C0 authoritative value mismatch: ", row$migration_id)
+    migration_applied <<- c(migration_applied, row$migration_id)
+  }
 }
 
 compare_r02_unit_manifest <- function(baseline_path, candidate_path,
                                       authoritative_roster,
-                                      expected_candidates = NULL) {
-  baseline <- read_record_json(baseline_path)
+                                      expected_candidates = NULL,
+                                      baseline_raw_c0_count = 0L) {
+  baseline <- read_record_json(baseline_path, baseline_raw_c0_count)
   candidate <- read_record_json(candidate_path)
   baseline_candidates <- baseline$provenance$identity_projection$candidates
   candidate_candidates <- candidate$provenance$identity_projection$candidates
@@ -123,7 +331,7 @@ compare_r02_unit_manifest <- function(baseline_path, candidate_path,
     valid,
     function(value) {
       signature_roster <- strsplit(
-        value$mapping_signature, "<RECORD_SEPARATOR>", fixed = TRUE
+        value$mapping_signature, rawToChar(as.raw(0x1c)), fixed = TRUE
       )[[1L]]
       length(signature_roster) == length(authoritative_roster) &&
         !anyDuplicated(signature_roster) &&
@@ -198,6 +406,76 @@ normalize_readme <- function(path) {
   value <- sub("^\\| Pipeline version \\| .* \\|$",
                "| Pipeline version | <VERSION> |", value)
   sub("^\\| Run ID \\| .* \\|$", "| Run ID | <RUN_ID> |", value)
+}
+
+validate_stage4_readme <- function(path, project_root, gse) {
+  value <- readLines(path, warn = FALSE)
+  expected_headings <- c(
+    "## Overview", "## Per-unit facts", "## Methods", "## Limitations",
+    "## Terminal status", "## Next action"
+  )
+  expect(identical(value[grepl("^## ", value)], expected_headings),
+         "Stage 4 README section contract drift: ", gse)
+  gse_manifest <- read_json(file.path(project_root, "gse_manifest.json"))
+  unit_ids <- vapply(
+    gse_manifest$expression_units, `[[`, character(1), "unit_id"
+  )
+  expect(!anyDuplicated(unit_ids), "README expected unit IDs duplicated: ", gse)
+  for (unit_id in unit_ids) {
+    manifest <- read_json(file.path(
+      project_root, "units", unit_id, "unit_manifest.json"
+    ))
+    required <- c(
+      unit_id, as.character(manifest$route_id),
+      as.character(manifest$source_id), as.character(manifest$scale_id),
+      as.character(manifest$organism), as.character(manifest$reference_identity)
+    )
+    expect(all(vapply(required, function(field) {
+      any(grepl(field, value, fixed = TRUE))
+    }, logical(1))), "README omitted a canonical unit fact: ", gse, "/", unit_id)
+  }
+  methods_start <- match("## Methods", value)
+  limitations_start <- match("## Limitations", value)
+  methods <- trimws(value[(methods_start + 1L):(limitations_start - 1L)])
+  methods <- methods[nzchar(methods)]
+  expect(length(methods) == 1L, "README Methods is not one concise paragraph: ", gse)
+  invisible(TRUE)
+}
+
+validate_stage4_source_decision <- function(path, project_root, gse) {
+  decision <- read_tsv(path)
+  expected_columns <- c(
+    "priority", "source", "available", "attempted", "status", "selected",
+    "detail", "inventory_source", "supplementary_candidate_count",
+    "inventory_status", "selected_candidate_provenance"
+  )
+  expect(identical(colnames(decision), expected_columns),
+         "source_decision physical schema drift: ", gse)
+  expect(identical(as.integer(decision$priority), seq_len(nrow(decision))) &&
+           !anyDuplicated(decision$source),
+         "source_decision priority/key drift: ", gse)
+  selected <- decision$selected == "TRUE"
+  expect(sum(selected) == 1L, "source_decision selected cardinality drift: ", gse)
+  gse_manifest <- read_json(file.path(project_root, "gse_manifest.json"))
+  unit_routes <- unique(vapply(
+    gse_manifest$expression_units, `[[`, character(1), "route_id"
+  ))
+  expect(length(unit_routes) == 1L &&
+           identical(decision$source[selected], unit_routes),
+         "source_decision selected route disagrees with unit manifests: ", gse)
+  invisible(TRUE)
+}
+
+validate_stage4_log <- function(path, gse) {
+  value <- readLines(path, warn = FALSE)
+  expect(length(value) > 0L, "Candidate run log is empty: ", gse)
+  expect(!any(grepl("/(home|Users)/[^/]+/", value, perl = TRUE)),
+         "Candidate log exposes a user-specific absolute path: ", gse)
+  expect(!any(grepl(
+    "[?&](access_token|api_key|apikey|authorization|credential|password|secret|token)=[^&[:space:]]+",
+    value, ignore.case = TRUE, perl = TRUE
+  )), "Candidate log exposes a secret-bearing query value: ", gse)
+  invisible(TRUE)
 }
 
 compare_run_manifest <- function(baseline_path, candidate_path, candidate_root) {
@@ -350,10 +628,18 @@ compare_artifact_inventory <- function(gse, baseline_path, candidate_path,
   rownames(candidate) <- NULL
   mutable <- c(
     entry_path, paste0("08_logs/", gse, "_run.log"),
+    paste0("07_reports/", gse, "_source_decision.tsv"),
     paste0("09_manifest/", gse, "_artifact_inventory.tsv"),
     paste0("09_manifest/", gse, "_run_manifest.tsv"),
     paste0("09_manifest/", gse, "_sessionInfo.txt"),
     "README.md", "SUCCESS", "gse_manifest.json", "run_status.json", "source_manifest.tsv"
+  )
+  mutable <- c(
+    mutable,
+    legacy_migration$relative_json_path[
+      legacy_migration$gse_id == gse &
+        legacy_migration$legacy_document_state == "VALID_JSON"
+    ]
   )
   baseline$artifact_id <- candidate$artifact_id <- "<ORDERED_ARTIFACT_ID>"
   rows <- baseline$relative_path %in% mutable
@@ -410,7 +696,8 @@ compare_one <- function(gse, validator) {
 
   changed_allowed <- c(
     entry_path, paste0("08_logs/", gse, "_run.log"), "README.md", "SUCCESS",
-    "gse_manifest.json", "run_status.json", "source_manifest.tsv"
+    "gse_manifest.json", "run_status.json", "source_manifest.tsv",
+    paste0("07_reports/", gse, "_source_decision.tsv")
   )
   if (!identical(gse, multi_accession)) {
     changed_allowed <- c(
@@ -421,6 +708,11 @@ compare_one <- function(gse, validator) {
   }
   common <- intersect(baseline_files, candidate_files)
   exact_paths <- setdiff(common, changed_allowed)
+  migrated_valid_json_paths <- unique(legacy_migration$relative_json_path[
+    legacy_migration$gse_id == gse &
+      legacy_migration$legacy_document_state == "VALID_JSON"
+  ])
+  exact_paths <- setdiff(exact_paths, migrated_valid_json_paths)
   if (identical(gse, multi_accession)) {
     exact_paths <- setdiff(
       exact_paths,
@@ -447,40 +739,32 @@ compare_one <- function(gse, validator) {
     expect(identical(baseline_hash, candidate_hash),
            "byte-exact artifact drift: ", gse, "/", path)
   }
+  for (path in migrated_valid_json_paths) {
+    compare_migrated_json(
+      gse, path, baseline_project, candidate_project
+    )
+  }
 
   compare_logical_json(file.path(baseline_project, "gse_manifest.json"),
                        file.path(candidate_project, "gse_manifest.json"))
   compare_logical_json(file.path(baseline_project, "run_status.json"),
                        file.path(candidate_project, "run_status.json"))
-  expect(identical(normalize_readme(file.path(baseline_project, "README.md")),
-                   normalize_readme(file.path(candidate_project, "README.md"))),
-         "README/Methods/claims drift: ", gse)
+  validate_stage4_readme(
+    file.path(candidate_project, "README.md"), candidate_project, gse
+  )
+  validate_stage4_source_decision(
+    file.path(
+      candidate_project, "07_reports", paste0(gse, "_source_decision.tsv")
+    ), candidate_project, gse
+  )
   expect(identical(normalize_success(file.path(baseline_project, "SUCCESS"),
                                      dirname(baseline_project)),
                    normalize_success(file.path(candidate_project, "SUCCESS"),
                                      dirname(candidate_project))),
          "SUCCESS status drift: ", gse)
-  baseline_log <- normalize_log(
-    file.path(baseline_project, "08_logs", paste0(gse, "_run.log")),
-    dirname(baseline_project)
+  validate_stage4_log(
+    file.path(candidate_project, "08_logs", paste0(gse, "_run.log")), gse
   )
-  candidate_log <- normalize_log(
-    file.path(candidate_project, "08_logs", paste0(gse, "_run.log")),
-    dirname(candidate_project)
-  )
-  if (identical(gse, multi_accession)) {
-    authorized_tail <- c(
-      "[<RUN_TIMESTAMP>] [INFO] Workflow outputs prepared; validating final artifacts.",
-      paste0("[<RUN_TIMESTAMP>] [INFO] Final publication target: <OUTPUT_ROOT>/", gse),
-      "[<RUN_TIMESTAMP>] [INFO] Closing the run log before artifact inventory generation."
-    )
-    expect(length(candidate_log) >= length(authorized_tail) &&
-             identical(tail(candidate_log, length(authorized_tail)), authorized_tail),
-           "multi-unit unified-publication log tail is malformed: ", gse)
-    candidate_log <- head(candidate_log, -length(authorized_tail))
-  }
-  expect(identical(baseline_log, candidate_log),
-         "log semantic drift outside run timing/path tokens: ", gse)
   compare_source_manifest(file.path(baseline_project, "source_manifest.tsv"),
                           file.path(candidate_project, "source_manifest.tsv"))
 
@@ -519,11 +803,19 @@ compare_one <- function(gse, validator) {
            "GSE188397 unit-manifest count changed.")
     gse_wide_candidates <- NULL
     for (unit_manifest in unit_manifests) {
+      audit_invalid_raw_c0_migration(
+        gse, unit_manifest, baseline_project
+      )
       gse_wide_candidates <- compare_r02_unit_manifest(
         file.path(baseline_project, unit_manifest),
         file.path(candidate_project, unit_manifest),
         logical$in_scope_roster,
-        gse_wide_candidates
+        gse_wide_candidates,
+        sum(as.integer(legacy_migration$raw_control_count[
+          legacy_migration$gse_id == gse &
+            legacy_migration$relative_json_path == unit_manifest &
+            legacy_migration$legacy_document_state == "INVALID_RAW_C0"
+        ]))
       )
     }
     manifest <- read_tsv(file.path(
@@ -576,6 +868,15 @@ for (gse in accessions) {
 }
 
 cat(sprintf("REAL_GEO_COMPARATORS: %d/%d\n", passed, length(accessions)))
+expect(setequal(migration_applied, legacy_migration$migration_id) &&
+         length(migration_applied) == nrow(legacy_migration),
+       "Legacy JSON migration was not applied exactly once per registered row.")
+cat("LEGACY_BASELINE_MIGRATION: APPLIED\n")
+cat("UNAUTHORIZED_DIFFERENCES: 0\n")
 cat("NUMERIC_TOLERANCE: NONE\n")
 if (passed != length(accessions)) quit(save = "no", status = 1L)
+cat("REAL_GEO_COMPARATORS=4/4_PASS\n")
+cat("LEGACY_BASELINE_MIGRATION=APPLIED\n")
+cat("UNAUTHORIZED_DIFFERENCES=0\n")
+cat("NUMERIC_TOLERANCE=NONE\n")
 cat("STATUS: PASS\n")

@@ -226,7 +226,9 @@ for (name in c(
   "human_readable_selected_source", "build_review_notes",
   "build_run_summary", "build_primary_output_list",
   "build_detailed_records", "scope_and_limitations_report_lines",
-  "write_scope_and_limitations_report", "build_applicable_limitations"
+  "write_scope_and_limitations_report", "build_applicable_limitations",
+  "build_stage4_information_view_model", "render_stage4_readme",
+  "project_route_source_decisions"
 )) {
   extract_local(name)
 }
@@ -1089,10 +1091,20 @@ run_test(
       !inherits(unsupported_error, "sop_geo_scientific_review_stop"),
       "Explicitly unsupported non-expression objects were classified as Review."
     )
+    selected_single <- science$choose_geo_object(list(expression_object))
     expect_identical(
-      science$choose_geo_object(list(expression_object)),
-      expression_object,
-      "The single-object route was changed by multi-platform screening."
+      selected_single$payload,
+      expression_object$payload,
+      "The single-object payload was changed by platform screening."
+    )
+    expect_true(
+      !is.null(attr(
+        selected_single, "sop_geo_object_owner_b_fact", exact = TRUE
+      )) &&
+        !is.null(attr(
+          selected_single, "sop_geo_object_owner_c_fact", exact = TRUE
+        )),
+      "The single-object route did not transport its validated Owner B/C facts."
     )
   }
 )
@@ -2722,29 +2734,49 @@ run_test(
       detailed$locations, c("07_reports/", "08_logs/", "09_manifest/"),
       "Detailed Records locations changed."
     )
-    readme <- c(
-      science$build_run_summary(
-        "0.6.5", "synthetic", "microarray", "series_matrix",
-        "GPL900401", "microarray_processed_log_like", TRUE,
-        c(20L, 3L), c(10L, 3L), "available", "110", FALSE
-      )$readme_lines,
-      science$build_review_notes(
-        "microarray", TRUE, 2L, 0L, 0L, 0L, 1L,
-        "microarray_max_mean_probe", FALSE, FALSE
-      )$readme_lines,
-      science$build_methods_draft(
-        "GSE900401", "microarray", "series_matrix", "GPL900401",
-        "microarray_processed_log_like", "2.74.0", TRUE,
-        "available", "110", TRUE, "microarray_max_mean_probe"
-      )$readme_lines,
-      primary$readme_lines, detailed$readme_lines, limitations$readme_lines
+    gse_manifest <- list(
+      gse_id = "GSE900401",
+      schema_id = "sop-geo-001/expression-units/1",
+      expression_units = list(list(
+        unit_id = "GSE900401__EU__0000000000000001",
+        route_id = "PR-01", source_id = "geo_series_matrix"
+      )),
+      terminal_status = "SUCCESS"
     )
+    unit_manifest <- list(
+      schema_id = "sop-geo-001/expression-units/1",
+      gse_id = "GSE900401",
+      unit_id = "GSE900401__EU__0000000000000001",
+      route_id = "PR-01", source_id = "geo_series_matrix",
+      source_display_name = "GPL900401",
+      scale_id = "microarray_processed_log_like",
+      organism = "Homo sapiens", taxid = 9606L,
+      reference_identity = "ensembl-r110-gene-crosswalk-v1/110",
+      annotation_level = "gene_level",
+      feature_identity_type = "probe_id",
+      unit_completeness = "COMPLETE",
+      stage4_collapse_method = "microarray_max_mean_probe"
+    )
+    methods <- science$build_methods_draft(
+      "GSE900401", "microarray", "series_matrix", "GPL900401",
+      "microarray_processed_log_like", "2.74.0", TRUE,
+      "available", "110", TRUE, "microarray_max_mean_probe"
+    )
+    model <- science$build_stage4_information_view_model(
+      gse_manifest, list(unit_manifest),
+      next_action = "Review the per-unit facts.",
+      methods_sentences = methods$sentences,
+      limitations = limitations$limitations,
+      navigation = c("gse_manifest.json", "source_manifest.tsv"),
+      run_log_path = "08_logs/GSE900401_run.log",
+      keep_source_files = TRUE
+    )
+    readme <- science$render_stage4_readme(model)
     expect_identical(
-      readme[grepl("^## ", readme)],
+      unname(readme[grepl("^## ", readme)]),
       c(
-        "## Run Summary", "## Review Notes",
-        "## Suggested Methods wording", "## Primary Outputs",
-        "## Detailed Records", "## Applicable Limitations"
+        "## Overview", "## Per-unit facts", "## Methods",
+        "## Limitations", "## Terminal status", "## Next action"
       ),
       "README heading order changed."
     )
@@ -2835,6 +2867,60 @@ run_test(
       ),
       "Gene-level identifier contract changed."
     )
+  }
+)
+
+run_test(
+  "Stage 4 source decision is the exact Owner C fact-scoped route projection",
+  function() {
+    fact <- list(
+      selected_route = "PR-03",
+      route_decisions = data.frame(
+        priority = 1:3,
+        route = c("PR-02", "PR-03", "PR-01"),
+        source_type = c(
+          "ncbi_geo_uniform_counts", "validated_supplementary_table",
+          "series_matrix"
+        ),
+        availability = c("rejected", "accepted", "unknown"),
+        evaluation_authorized = c(TRUE, TRUE, TRUE),
+        evaluated = c(TRUE, TRUE, FALSE),
+        decision_status = c("not_selected", "selected", "forbidden"),
+        selected = c(FALSE, TRUE, FALSE),
+        reason_code = c(
+          "rejected_incomplete_authoritative_coverage", "accepted",
+          "RNASEQ_SERIES_MATRIX_FORBIDDEN"
+        ),
+        reason = c("incomplete", "validated", "forbidden"),
+        stringsAsFactors = FALSE
+      ),
+      selected_sources = data.frame(
+        inventory_provenance = c("inventory:u1", "inventory:u2"),
+        stringsAsFactors = FALSE
+      )
+    )
+    a <- science$project_route_source_decisions(
+      fact, "Series_SOFT", 2L, "complete"
+    )
+    b <- science$project_route_source_decisions(
+      fact, "contradictory", 999L, "contradictory"
+    )
+    expect_identical(
+      colnames(a),
+      c(
+        "priority", "source", "available", "attempted", "status",
+        "selected", "detail", "inventory_source",
+        "supplementary_candidate_count", "inventory_status",
+        "selected_candidate_provenance"
+      ),
+      "Stage 4 changed the 11-column physical schema."
+    )
+    expect_identical(a[1:7], b[1:7],
+                     "Context changed formal Owner C decision fields.")
+    expect_identical(a$source, fact$route_decisions$route,
+                     "Historical source column does not contain route IDs.")
+    expect_true(is.na(a$selected_candidate_provenance[[2L]]),
+                "Heterogeneous provenance was concatenated.")
   }
 )
 

@@ -463,7 +463,7 @@ mutation_case("F-17", "claim mutation sentinel", list(claim = "supported"), "cla
 run_case("G-01", "Stage 2.3 40/40 + 52/52", function() run_external("Rscript", c("--vanilla", "tests/run_stage2_3_contract_tests.R"), c("STAGE_2_3_CONFORMANCE: 40/40", "STAGE_2_3_CONTROLLED_INTERNAL_MATRIX: 52/52", "STATUS: PASS")))
 run_case("G-02", "Stage 2.2 27/27", function() run_external("Rscript", c("--vanilla", "tests/run_stage2_2_contract_tests.R"), c("STAGE_2_2_CONFORMANCE: 27/27", "STATUS: PASS")))
 run_case("G-03", "Stage 2.1 30/30", function() run_external("Rscript", c("--vanilla", "tests/run_stage2_1_contract_tests.R"), c("STAGE_2_1_CONFORMANCE: 30/30", "STATUS: PASS")))
-run_case("G-04", "Stage 1 current-source 178/178", function() run_external("bash", "tests/run_current_source_acceptance_tests.sh", c("CURRENT_SOURCE_ACCEPTANCE: 178/178", "STATUS: PASS")))
+run_case("G-04", "current-source 214/214 including Stage 4", function() run_external("bash", "tests/run_current_source_acceptance_tests.sh", c("CURRENT_SOURCE_ACCEPTANCE: 214/214", "STATUS: PASS")))
 run_case("G-05", "four real-GEO comparators and closure", function() {
   baseline <- Sys.getenv("SOP_GEO_STAGE2_4_BASELINE_ROOT", unset = "")
   candidate <- Sys.getenv("SOP_GEO_STAGE2_4_CANDIDATE_ROOT", unset = "")

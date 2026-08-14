@@ -315,10 +315,10 @@ CLI_USAGE <- c(
   "    In the final project:",
   "      1. Confirm that the project root contains SUCCESS.",
   "      2. Open README.md.",
-  "      3. Read Run Summary.",
-  "      4. Read Review Notes.",
-  "      5. Locate the files listed under Primary Outputs.",
-  "      6. Read Applicable Limitations.",
+  "      3. Read Overview and Per-unit facts.",
+  "      4. Read Methods and Limitations.",
+  "      5. Confirm Terminal status.",
+  "      6. Follow Next action.",
   "",
   "  STOPPED_FOR_REVIEW",
   "    The run stopped safely because scientific review is required.",
@@ -773,11 +773,12 @@ doctor_run <- function(
   }
 
   readme_lines <- if (file.exists(readme_path)) {
-    tryCatch(
-      readLines(readme_path, warn = FALSE),
-      error = function(error) {
-        "README.md could not be read for this failed run."
-      }
+    c(
+      "README.md is retained at the project root.",
+      paste0(
+        "Canonical status, reason and action below come from the run manifest, ",
+        "not README prose."
+      )
     )
   } else {
     "README.md was not retained for this failed run."
@@ -794,10 +795,10 @@ doctor_run <- function(
       ignore.case = TRUE, value = TRUE
     )
     if (length(error_lines)) {
-      actual_error <- display_value(sub(
+      actual_error <- sanitize_stage4_text(display_value(sub(
         "^error_message:[[:space:]]*", "",
         error_lines[[length(error_lines)]], ignore.case = TRUE
-      ))
+      )))
     }
   }
 
@@ -3411,32 +3412,501 @@ bind_owner_b_resolution_context <- function(
 project_route_source_decisions <- function(
     route_source_resolution_fact, inventory_source, candidate_count,
     inventory_status) {
+  if (!is.list(route_source_resolution_fact) ||
+      !is.data.frame(route_source_resolution_fact$route_decisions) ||
+      !is.data.frame(route_source_resolution_fact$selected_sources) ||
+      !all(c(
+        "priority", "route", "availability", "evaluated",
+        "decision_status", "selected", "reason"
+      ) %in% colnames(route_source_resolution_fact$route_decisions))) {
+    stop("Source-decision projection requires one Owner C final fact.")
+  }
   decisions <- route_source_resolution_fact$route_decisions
+  if (!nrow(decisions) || anyDuplicated(decisions$route) ||
+      anyDuplicated(decisions$priority) ||
+      !identical(decisions$priority, seq_len(nrow(decisions)))) {
+    stop("Owner C route decisions are missing, duplicated or out of order.")
+  }
+  scalar_context <- function(value, field, integer = FALSE) {
+    if (!length(value) || is.null(value) || is.na(value[[1L]])) {
+      return(if (integer) NA_integer_ else NA_character_)
+    }
+    if (length(value) != 1L) {
+      stop("Source-decision context requires one ", field, " value.")
+    }
+    if (integer) {
+      value <- suppressWarnings(as.integer(value))
+      if (is.na(value) || value < 0L) {
+        stop("Source-decision candidate count is invalid.")
+      }
+      return(value)
+    }
+    value <- as.character(value)
+    if (!nzchar(trimws(value))) return(NA_character_)
+    value
+  }
+  selected_provenance <- NA_character_
+  if (nrow(route_source_resolution_fact$selected_sources) &&
+      "inventory_provenance" %in%
+        colnames(route_source_resolution_fact$selected_sources)) {
+    values <- as.character(
+      route_source_resolution_fact$selected_sources$inventory_provenance
+    )
+    if (length(values) && !anyNA(values) && all(nzchar(values)) &&
+        length(unique(values)) == 1L) {
+      selected_provenance <- values[[1L]]
+    }
+  }
+  selected_route <- route_source_resolution_fact$selected_route
+  provenance <- rep(NA_character_, nrow(decisions))
+  if (length(selected_route) == 1L && !is.na(selected_route)) {
+    selected_row <- decisions$route == selected_route
+    if (sum(selected_row) != 1L ||
+        !isTRUE(decisions$selected[selected_row][[1L]])) {
+      stop("Owner C selected route does not match its route-decision row.")
+    }
+    provenance[selected_row] <- selected_provenance
+  } else if (any(decisions$selected)) {
+    stop("Owner C route decisions select a route without a top-level route.")
+  }
   data.frame(
     priority = decisions$priority,
-    source = ifelse(
-      decisions$route == "PR-02", "NCBI uniformly computed raw counts",
-      ifelse(
-        decisions$route == "PR-03", "Author supplementary expression table",
-        "GEO Series Matrix"
+    source = decisions$route,
+    available = decisions$availability,
+    attempted = decisions$evaluated,
+    status = decisions$decision_status,
+    selected = decisions$selected,
+    detail = decisions$reason,
+    inventory_source = rep(
+      scalar_context(inventory_source, "inventory source"), nrow(decisions)
+    ),
+    supplementary_candidate_count = rep(
+      scalar_context(candidate_count, "candidate count", integer = TRUE),
+      nrow(decisions)
+    ),
+    inventory_status = rep(
+      scalar_context(inventory_status, "inventory status"), nrow(decisions)
+    ),
+    selected_candidate_provenance = provenance,
+    stringsAsFactors = FALSE
+  )
+}
+
+validate_keep_source_files <- function(value = KEEP_SOURCE_FILES) {
+  if (!is.logical(value) || length(value) != 1L || !isTRUE(value)) {
+    stop(
+      "KEEP_SOURCE_FILES must remain TRUE before acquisition or publication.",
+      call. = FALSE
+    )
+  }
+  TRUE
+}
+
+stage4_required_unit_value <- function(unit, field) {
+  value <- unit[[field]]
+  if (is.null(value) || length(value) != 1L || is.na(value) ||
+      !nzchar(trimws(as.character(value)))) {
+    stop(
+      "Stage 4 view requires unit-local field '", field,
+      "' for unit ", as.character(unit$unit_id), "."
+    )
+  }
+  as.character(value)
+}
+
+stage4_shared_scalar <- function(units, field) {
+  if (!length(units)) return(NA_character_)
+  values <- vapply(units, stage4_required_unit_value, character(1), field)
+  values <- unique(values)
+  if (length(values) == 1L) values[[1L]] else NA_character_
+}
+
+sanitize_stage4_text <- function(value) {
+  value <- enc2utf8(as.character(value))
+  value <- gsub("[\t\r\n]+", " ", value)
+  value <- gsub(
+    "([?&](access_token|api_key|apikey|authorization|credential|password|secret|token)=)[^&#[:space:]]+",
+    "\\1[REDACTED]", value, ignore.case = TRUE, perl = TRUE
+  )
+  value <- gsub(
+    "(https?://)[^/@[:space:]]+:[^/@[:space:]]+@",
+    "\\1[REDACTED]@", value, ignore.case = TRUE, perl = TRUE
+  )
+  gsub("\\|", "/", value)
+}
+
+stage4_log_path_registry <- function(
+    project_root = character(), run_root = character(),
+    home_root = path.expand("~"), runtime_root = SOFTWARE_RUNTIME_ROOT,
+    library_paths = .libPaths()) {
+  entries <- data.frame(root = character(), replacement = character(),
+                        stringsAsFactors = FALSE)
+  add <- function(paths, replacements) {
+    paths <- as.character(paths)
+    keep <- !is.na(paths) & nzchar(paths)
+    paths <- paths[keep]
+    replacements <- rep(as.character(replacements), length.out = length(keep))[keep]
+    if (!length(paths)) return(invisible(NULL))
+    normalized <- vapply(paths, function(path) normalizePath(
+      path, winslash = "/", mustWork = FALSE
+    ), character(1))
+    entries <<- rbind(entries, data.frame(
+      root = sub("/+$", "", normalized), replacement = replacements,
+      stringsAsFactors = FALSE
+    ))
+    invisible(NULL)
+  }
+  add(project_root, ".")
+  add(run_root, "$RUN_ROOT")
+  add(runtime_root, "$RUNTIME_ROOT")
+  add(library_paths, paste0("$R_LIBRARY[", seq_along(library_paths), "]"))
+  add(home_root, "$HOME")
+  entries <- entries[!duplicated(entries$root), , drop = FALSE]
+  entries <- entries[order(-nchar(entries$root), entries$root,
+                           method = "radix"), , drop = FALSE]
+  rownames(entries) <- NULL
+  entries
+}
+
+stage4_replace_registered_path <- function(value, root, replacement) {
+  if (!nzchar(root) || !nzchar(value)) return(value)
+  locations <- gregexpr(root, value, fixed = TRUE)[[1L]]
+  if (!length(locations) || locations[[1L]] < 0L) return(value)
+  for (start in rev(locations)) {
+    finish <- start + nchar(root, type = "bytes") - 1L
+    previous <- if (start == 1L) "" else substr(value, start - 1L, start - 1L)
+    following <- if (finish == nchar(value, type = "bytes")) "" else
+      substr(value, finish + 1L, finish + 1L)
+    left_boundary <- !nzchar(previous) || grepl(
+      "[[:space:]=;:,('\\\"\\[]", previous, perl = TRUE
+    )
+    right_boundary <- !nzchar(following) || identical(following, "/")
+    if (!left_boundary || !right_boundary) next
+    prefix <- if (start > 1L) substr(value, 1L, start - 1L) else ""
+    suffix <- if (finish < nchar(value, type = "bytes")) {
+      substr(value, finish + 1L, nchar(value, type = "bytes"))
+    } else ""
+    value <- paste0(prefix, replacement, suffix)
+  }
+  value
+}
+
+stage4_normalize_log_paths <- function(value, registry) {
+  value <- enc2utf8(as.character(value))
+  if (!is.data.frame(registry) ||
+      !identical(names(registry), c("root", "replacement"))) {
+    stop("Stage 4 log path registry is malformed.")
+  }
+  for (row in seq_len(nrow(registry))) {
+    value <- vapply(value, stage4_replace_registered_path, character(1),
+                    root = registry$root[[row]],
+                    replacement = registry$replacement[[row]],
+                    USE.NAMES = FALSE)
+  }
+  value
+}
+
+stage4_capture_logged_output <- function(operation_fn, logger_fn, registry) {
+  if (!is.function(operation_fn) || !is.function(logger_fn)) {
+    stop("Captured log output requires operation and logger functions.")
+  }
+  result <- NULL
+  operation_error <- NULL
+  messages <- character()
+  output <- utils::capture.output(
+    result <- tryCatch(
+      withCallingHandlers(
+        operation_fn(),
+        message = function(condition) {
+          messages <<- c(messages, conditionMessage(condition))
+          invokeRestart("muffleMessage")
+        }
+      ),
+      error = function(error) {
+        operation_error <<- error
+        NULL
+      }
+    ),
+    type = "output"
+  )
+  messages <- unlist(strsplit(messages, "\n", fixed = TRUE), use.names = FALSE)
+  for (line in c(output, messages)) {
+    logger_fn("INFO", stage4_normalize_log_paths(line, registry))
+  }
+  if (inherits(operation_error, "error")) stop(operation_error)
+  result
+}
+
+build_stage4_information_view_model <- function(
+    gse_manifest, unit_manifests, terminal_reason_codes = character(),
+    next_action, methods_sentences, limitations = character(),
+    navigation = character(), run_log_path = NA_character_,
+    keep_source_files = KEEP_SOURCE_FILES) {
+  validate_keep_source_files(keep_source_files)
+  expected_ids <- stage4_expected_unit_ids(gse_manifest)
+  if (!is.list(unit_manifests) || length(unit_manifests) != length(expected_ids)) {
+    stop("Stage 4 view unit-manifest cardinality is not exact.")
+  }
+  manifest_ids <- vapply(unit_manifests, function(unit) {
+    stage4_required_unit_value(unit, "unit_id")
+  }, character(1))
+  if (anyDuplicated(manifest_ids)) {
+    stop("Stage 4 view unit IDs are duplicated.")
+  }
+  if (!setequal(expected_ids, manifest_ids)) {
+    stop("Stage 4 view unit ID set does not equal the GSE manifest.")
+  }
+  names(unit_manifests) <- manifest_ids
+  unit_manifests <- unit_manifests[sort(expected_ids, method = "radix")]
+  required_fields <- c(
+    "route_id", "source_id", "source_display_name", "scale_id",
+    "organism", "taxid", "reference_identity", "annotation_level",
+    "feature_identity_type", "unit_completeness"
+  )
+  unit_rows <- lapply(unit_manifests, function(unit) {
+    values <- stats::setNames(lapply(required_fields, function(field) {
+      stage4_required_unit_value(unit, field)
+    }), required_fields)
+    collapse_method <- unit$stage4_collapse_method
+    if (is.null(collapse_method) || !length(collapse_method) ||
+        is.na(collapse_method[[1L]]) ||
+        !nzchar(trimws(as.character(collapse_method[[1L]])))) {
+      collapse_method <- NA_character_
+    } else {
+      collapse_method <- as.character(collapse_method[[1L]])
+    }
+    unit_limitation <- unit$stage4_limitation
+    if (is.null(unit_limitation) || !length(unit_limitation) ||
+        is.na(unit_limitation[[1L]]) ||
+        !nzchar(trimws(as.character(unit_limitation[[1L]])))) {
+      unit_limitation <- NA_character_
+    } else {
+      unit_limitation <- as.character(unit_limitation[[1L]])
+    }
+    c(
+      list(unit_id = as.character(unit$unit_id)), values,
+      list(collapse_method = collapse_method, limitation = unit_limitation)
+    )
+  })
+  names(unit_rows) <- names(unit_manifests)
+  terminal_status <- stage4_manifest_scalar(
+    gse_manifest$terminal_status, "terminal status"
+  )
+  if (!terminal_status %in% c("SUCCESS", "STOPPED_FOR_REVIEW", "FAILED")) {
+    stop("Stage 4 view received an invalid terminal status.")
+  }
+  terminal_reason_codes <- unique(as.character(terminal_reason_codes))
+  terminal_reason_codes <- terminal_reason_codes[
+    !is.na(terminal_reason_codes) & nzchar(terminal_reason_codes)
+  ]
+  next_action <- stage4_manifest_scalar(next_action, "next action")
+  methods_sentences <- as.character(methods_sentences)
+  if (!length(methods_sentences) || length(methods_sentences) > 3L ||
+      anyNA(methods_sentences) || any(!nzchar(trimws(methods_sentences)))) {
+    stop("Stage 4 Methods requires one to three complete sentences.")
+  }
+  limitations <- unique(as.character(limitations))
+  limitations <- limitations[!is.na(limitations) & nzchar(limitations)]
+  navigation <- unique(as.character(navigation))
+  navigation <- navigation[!is.na(navigation) & nzchar(navigation)]
+  if (length(navigation) && !all(vapply(
+    navigation, is_relative_posix_path, logical(1)
+  ))) {
+    stop("Stage 4 navigation paths must be project-relative.")
+  }
+  if (!is.na(run_log_path) &&
+      !is_relative_posix_path(as.character(run_log_path))) {
+    stop("Stage 4 log path must be project-relative.")
+  }
+  list(
+    gse_id = stage4_manifest_scalar(gse_manifest$gse_id, "GSE ID"),
+    unit_count = as.integer(length(unit_rows)),
+    units = unit_rows,
+    summary = list(
+      route_id = stage4_shared_scalar(unit_rows, "route_id"),
+      source_id = stage4_shared_scalar(unit_rows, "source_id"),
+      scale_id = stage4_shared_scalar(unit_rows, "scale_id"),
+      organism = stage4_shared_scalar(unit_rows, "organism"),
+      reference_identity = stage4_shared_scalar(
+        unit_rows, "reference_identity"
+      ),
+      annotation_level = stage4_shared_scalar(
+        unit_rows, "annotation_level"
       )
     ),
-    available = as.character(decisions$availability %in%
-      c("available", "accepted", "rejected", "blocked", "ambiguous")),
-    attempted = as.character(decisions$evaluated),
-    status = decisions$reason_code,
-    selected = as.character(decisions$selected),
-    detail = decisions$reason,
-    inventory_source = inventory_source,
-    supplementary_candidate_count = as.integer(candidate_count),
-    inventory_status = inventory_status,
-    selected_candidate_provenance = if (
-      nrow(route_source_resolution_fact$selected_sources)
-    ) paste(
-      route_source_resolution_fact$selected_sources$inventory_provenance,
-      collapse = " | "
-    ) else NA_character_,
-    stringsAsFactors = FALSE
+    keep_source_files = TRUE,
+    methods_sentences = methods_sentences,
+    limitations = limitations,
+    terminal_status = terminal_status,
+    terminal_reason_codes = terminal_reason_codes,
+    run_log_path = as.character(run_log_path),
+    next_action = next_action,
+    navigation = navigation
+  )
+}
+
+validate_stage4_owner_c_source_bindings <- function(
+    route_source_resolution_fact, gse_manifest, unit_manifests,
+    source_manifest) {
+  if (!is.list(route_source_resolution_fact) ||
+      !is.data.frame(route_source_resolution_fact$selected_sources) ||
+      !is.data.frame(source_manifest) ||
+      !all(c("sha256", "scientific_state") %in% colnames(source_manifest))) {
+    stop("Stage 4 source binding validation received malformed facts.")
+  }
+  expected_ids <- stage4_expected_unit_ids(gse_manifest)
+  manifest_ids <- vapply(unit_manifests, function(unit) {
+    stage4_required_unit_value(unit, "unit_id")
+  }, character(1))
+  if (anyDuplicated(manifest_ids) || !setequal(manifest_ids, expected_ids)) {
+    stop("Stage 4 source binding unit-manifest set is not exact.")
+  }
+  names(unit_manifests) <- manifest_ids
+  selected <- route_source_resolution_fact$selected_sources
+  if (!nrow(selected)) return(invisible(TRUE))
+  required <- c("unit_id", "source_sha256")
+  if (!all(required %in% colnames(selected))) {
+    stop("Owner C selected-source schema is incomplete.")
+  }
+  unit_rows <- !is.na(selected$unit_id) & nzchar(selected$unit_id)
+  if (!any(unit_rows)) return(invisible(TRUE))
+  selected_unit_ids <- as.character(selected$unit_id[unit_rows])
+  if (anyDuplicated(selected_unit_ids) ||
+      !setequal(selected_unit_ids, expected_ids)) {
+    stop("Owner C expression-unit selections do not equal the expected unit set.")
+  }
+  selected_route <- stage4_manifest_scalar(
+    route_source_resolution_fact$selected_route, "Owner C selected route"
+  )
+  publication_source_id <- stage4_manifest_scalar(
+    route_source_resolution_fact$publication_source_id,
+    "Owner C publication source ID"
+  )
+  for (row in which(unit_rows)) {
+    unit_id <- as.character(selected$unit_id[[row]])
+    manifest <- unit_manifests[[unit_id]]
+    if (!identical(as.character(manifest$route_id), selected_route) ||
+        !identical(as.character(manifest$source_id), publication_source_id)) {
+      stop("Owner C and unit-manifest route/source facts disagree: ", unit_id)
+    }
+    sha256 <- as.character(selected$source_sha256[[row]])
+    if (!is.na(sha256) && nzchar(sha256)) {
+      matches <- which(
+        !is.na(source_manifest$sha256) &
+          tolower(source_manifest$sha256) == tolower(sha256)
+      )
+      if (length(matches) != 1L ||
+          !identical(
+            as.character(source_manifest$scientific_state[[matches]]),
+            "SELECTED_CONSTITUENT"
+          )) {
+        stop("Owner C selected source does not match one retained source: ",
+             unit_id)
+      }
+    }
+  }
+  invisible(TRUE)
+}
+
+render_stage4_readme <- function(view_model) {
+  if (!is.list(view_model) || !is.list(view_model$units) ||
+      !is.list(view_model$summary) ||
+      !isTRUE(view_model$keep_source_files)) {
+    stop("Stage 4 README renderer requires one validated view model.")
+  }
+  display <- function(value, heterogeneous = FALSE) {
+    if (length(value) != 1L || is.na(value) || !nzchar(as.character(value))) {
+      if (heterogeneous && view_model$unit_count > 1L) {
+        "varies by unit"
+      } else {
+        "Not available"
+      }
+    } else sanitize_stage4_text(value)
+  }
+  unit_lines <- if (length(view_model$units)) {
+    vapply(view_model$units, function(unit) {
+      paste0(
+        "| ", sanitize_stage4_text(unit$unit_id), " | ",
+        sanitize_stage4_text(unit$route_id), " | ",
+        sanitize_stage4_text(unit$source_id), " | ",
+        sanitize_stage4_text(unit$source_display_name), " | ",
+        sanitize_stage4_text(unit$scale_id), " | ",
+        sanitize_stage4_text(unit$organism), " / ",
+        sanitize_stage4_text(unit$taxid), " | ",
+        sanitize_stage4_text(unit$reference_identity), " | ",
+        sanitize_stage4_text(unit$annotation_level), " | ",
+        sanitize_stage4_text(unit$feature_identity_type), " | ",
+        display(unit$collapse_method), " | ",
+        sanitize_stage4_text(unit$unit_completeness), " | ",
+        display(unit$limitation), " |"
+      )
+    }, character(1))
+  } else {
+    "No completed expression-unit facts were available."
+  }
+  reason_text <- if (length(view_model$terminal_reason_codes)) {
+    paste(sanitize_stage4_text(view_model$terminal_reason_codes), collapse = ", ")
+  } else {
+    "None"
+  }
+  c(
+    paste0("# ", sanitize_stage4_text(view_model$gse_id)),
+    "",
+    "## Overview",
+    "",
+    paste0("- Validated expression-unit count: ", view_model$unit_count),
+    paste0("- Shared route: ", display(
+      view_model$summary$route_id, heterogeneous = TRUE
+    )),
+    paste0("- Shared source: ", display(
+      view_model$summary$source_id, heterogeneous = TRUE
+    )),
+    paste0("- Shared expression scale: ", display(
+      view_model$summary$scale_id, heterogeneous = TRUE
+    )),
+    "- Source retention: acquired source files are retained (TRUE).",
+    if (length(view_model$navigation)) c(
+      "- Canonical navigation:",
+      paste0("  - `", view_model$navigation, "`")
+    ) else NULL,
+    "",
+    "## Per-unit facts",
+    "",
+    if (length(view_model$units)) c(
+      paste0(
+        "| Unit ID | Route | Source ID | Source | Scale | Organism / taxid | ",
+        "Reference | Annotation | Feature identity | Collapse | Completeness | ",
+        "Limitation |"
+      ),
+      "|---|---|---|---|---|---|---|---|---|---|---|---|"
+    ) else NULL,
+    unit_lines,
+    "",
+    "## Methods",
+    "",
+    paste(sanitize_stage4_text(view_model$methods_sentences), collapse = " "),
+    "",
+    "## Limitations",
+    "",
+    if (length(view_model$limitations)) {
+      paste0("- ", sanitize_stage4_text(view_model$limitations))
+    } else {
+      "No additional run-specific limitation was recorded."
+    },
+    "",
+    "## Terminal status",
+    "",
+    paste0("- Status: ", sanitize_stage4_text(view_model$terminal_status)),
+    paste0("- Reason code(s): ", reason_text),
+    if (!is.na(view_model$run_log_path)) {
+      paste0("- Run log: `", sanitize_stage4_text(
+        view_model$run_log_path
+      ), "`")
+    } else NULL,
+    "",
+    "## Next action",
+    "",
+    sanitize_stage4_text(view_model$next_action)
   )
 }
 
@@ -3663,12 +4133,9 @@ write_blocked_rnaseq_failure <- function(status, detail, evidence_paths,
       evidence_paths$ncbi_expected_sample_coverage
     )
   }
-  decisions <- build_blocked_source_decision(
-    status, detail, ncbi_available, ncbi_attempted,
-    supplementary_available, series_matrix_available
-  )
-  write_tsv_fn(decisions, evidence_paths$source_decision)
-  invisible(decisions)
+  # A pre-final lifecycle blocker has no Owner C final fact and therefore no
+  # formal source_decision.tsv. Coverage evidence remains independently useful.
+  invisible(NULL)
 }
 
 select_unique_validated_supplementary <- function(
@@ -3979,15 +4446,30 @@ stage1_species_support <- function(taxid) {
   )
 }
 
+stage1_json_escape_bytes <- function(value) {
+  if (!is.raw(value)) stop("JSON byte escaping requires a raw vector.")
+  if (!length(value)) return("")
+  escaped <- raw()
+  for (byte in as.integer(value)) {
+    replacement <- switch(
+      as.character(byte),
+      `8` = "\\b", `9` = "\\t", `10` = "\\n", `12` = "\\f",
+      `13` = "\\r", `34` = '\\"', `92` = "\\\\", NULL
+    )
+    if (is.null(replacement) && byte < 32L) {
+      replacement <- sprintf("\\u%04x", byte)
+    }
+    escaped <- c(
+      escaped,
+      if (is.null(replacement)) as.raw(byte) else charToRaw(replacement)
+    )
+  }
+  rawToChar(escaped)
+}
+
 stage1_json_escape <- function(value) {
   value <- enc2utf8(as.character(value))
-  value <- gsub("\\\\", "\\\\\\\\", value, fixed = TRUE)
-  value <- gsub('"', '\\\\"', value, fixed = TRUE)
-  value <- gsub("\b", "\\\\b", value, fixed = TRUE)
-  value <- gsub("\f", "\\\\f", value, fixed = TRUE)
-  value <- gsub("\n", "\\\\n", value, fixed = TRUE)
-  value <- gsub("\r", "\\\\r", value, fixed = TRUE)
-  gsub("\t", "\\\\t", value, fixed = TRUE)
+  stage1_json_escape_bytes(charToRaw(value))
 }
 
 stage1_json_encode <- function(value, indent = 0L) {
@@ -4321,7 +4803,10 @@ stage1_publish_single_unit_contract <- function(
     list(gse_id = gse_id, schema_id = STAGE1_SCHEMA_ID), terminal,
     list(completed_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))
   ), file.path(project_root, "run_status.json"))
-  invisible(list(unit_id = identity$unit_id, unit_manifest = unit_manifest))
+  invisible(list(
+    unit_id = identity$unit_id, unit_manifest = unit_manifest,
+    gse_manifest = gse_manifest
+  ))
 }
 
 stage1_publish_multi_unit_contract <- function(
@@ -4860,7 +5345,9 @@ project_multi_unit_machine_facts <- function(
 build_configuration_snapshot <- function(
     accession, annotation_reference_filename = NA_character_,
     annotation_reference_sha256 = NA_character_,
-    annotation_reference_resolution_method = NULL) {
+    annotation_reference_resolution_method = NULL,
+    keep_source_files = KEEP_SOURCE_FILES) {
+  validate_keep_source_files(keep_source_files)
   accession <- toupper(machine_scalar(accession, "accession"))
   environment_root <- Sys.getenv(
     "SOP_GEO_ANNOTATION_REFERENCE_ROOT", unset = ""
@@ -4898,7 +5385,7 @@ build_configuration_snapshot <- function(
       "disabled"
     },
     as.character(LOG2_PSEUDOCOUNT),
-    as.character(KEEP_SOURCE_FILES),
+    "TRUE",
     as.character(REPLACE_EXISTING_PROJECT),
     as.character(PRESERVE_FAILED_RUNS),
     if (isTRUE(UPDATE_PIPELINE_PACKAGES)) "update_enabled" else "no_update"
@@ -5247,40 +5734,35 @@ build_failure_readme <- function(
     function(path) file.exists(file.path(project_dir, path)),
     logical(1)
   )]
-  c(
-    paste0("# ", gse_id),
-    "",
-    "## Run Summary",
-    "",
-    "| Item | Result |",
-    "|---|---|",
-    paste0("| Pipeline version | ", pipeline_version, " |"),
-    paste0("| Run ID | ", gsub("\\|", "/", run_id), " |"),
-    paste0("| Run status | ", gsub("\\|", "/", run_status), " |"),
-    paste0("| Failed/stopped stage | ", failed_stage, " |"),
-    paste0("| Failure category | ", classification$failure_reason_code, " |"),
-    paste0("| Reason | ", summary_reason, " |"),
-    paste0("| Actual error | ", actual_error, " |"),
-    paste0("| Action required | ", action_required, " |"),
-    "",
-    "## What Happened",
-    "",
-    summary_reason,
-    "",
-    paste0("Actual error: ", actual_error),
-    "",
-    "## Recommended Next Step",
-    "",
-    action_required,
-    "",
-    "## Detailed Records",
-    "",
-    if (length(candidates)) {
-      paste0("- ", names(candidates), ": `", candidates, "`")
+  view_model <- build_stage4_information_view_model(
+    list(
+      gse_id = gse_id, schema_id = STAGE1_SCHEMA_ID,
+      expression_units = list(), terminal_status = run_status
+    ),
+    list(),
+    terminal_reason_codes = classification$failure_reason_code,
+    next_action = action_required,
+    methods_sentences = paste0(
+      "The workflow stopped before a complete expression-unit publication ",
+      "was available."
+    ),
+    limitations = c(
+      paste0("Pipeline version: ", pipeline_version, "; run ID: ", run_id, "."),
+      paste0("Failure stage: ", failed_stage, "."),
+      summary_reason,
+      paste0("Actual error: ", actual_error)
+    ),
+    navigation = unname(candidates),
+    run_log_path = if (file.exists(file.path(
+      project_dir, "08_logs", paste0(gse_id, "_run.log")
+    ))) {
+      file.path("08_logs", paste0(gse_id, "_run.log"))
     } else {
-      "No additional retained record files were available."
-    }
+      NA_character_
+    },
+    keep_source_files = KEEP_SOURCE_FILES
   )
+  render_stage4_readme(view_model)
 }
 
 failure_context_value <- function(context, name, default = NA_character_) {
@@ -5597,6 +6079,7 @@ main <- function(gse_id, run_context = NULL) {
 # A final project does not exist at this stage. Files in staging or a retained
 # failed-run directory are audit evidence, not approved scientific outputs.
 # ----------------------------------------------------------------------------
+validate_keep_source_files(KEEP_SOURCE_FILES)
 gse_id <- validate_cli_gse_id(gse_id)
 run_started_at <- Sys.time()
 run_id <- paste0(format(run_started_at, "%Y%m%dT%H%M%S"), "_pid", Sys.getpid())
@@ -5852,9 +6335,20 @@ logging_active <- TRUE
 sink(log_con, type = "output", split = TRUE)
 sink(log_con, type = "message", append = TRUE)
 
+log_path_registry <- stage4_log_path_registry(
+  project_root = project_dir,
+  run_root = run_admin_dir,
+  home_root = path.expand("~"),
+  runtime_root = SOFTWARE_RUNTIME_ROOT,
+  library_paths = .libPaths()
+)
+
 log_message <- function(level = "INFO", ...) {
+  text <- paste0(..., collapse = "")
+  text <- stage4_normalize_log_paths(text, log_path_registry)
+  text <- sanitize_stage4_text(text)
   message(sprintf("[%s] [%s] %s", format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-                  level, paste0(..., collapse = "")))
+                  level, text))
 }
 
 log_stage <- function(...) {
@@ -5881,9 +6375,13 @@ network_log <- function(message) {
 log_message("INFO", "Starting ", PIPELINE_NAME, " v", PIPELINE_VERSION)
 log_message("INFO", "GEO accession: ", gse_id)
 log_message("INFO", "Run ID: ", run_id)
-log_message("INFO", "Execution lock: ", normalizePath(lock_dir, winslash = "/", mustWork = FALSE))
-log_message("INFO", "Staging directory: ", normalizePath(project_dir, winslash = "/", mustWork = FALSE))
-log_message("INFO", "Final directory: ", normalizePath(final_project_dir, winslash = "/", mustWork = FALSE))
+log_message("INFO", "Execution lock: ", file.path(
+  "_runs", "locks", basename(lock_dir)
+))
+log_message("INFO", "Staging directory: ", file.path(
+  "_runs", "staging", basename(project_dir)
+))
+log_message("INFO", "Final directory: ", gse_id)
 log_stage("Checking R dependencies and GEOquery capabilities...")
 
 # ============================================================================
@@ -7428,8 +7926,12 @@ get_geo_series_objects <- function(accession, destination) {
           file.path(destination, paste0(gpl_id, ".soft.gz")),
           resource_role = "gpl_metadata", logger_fn = network_log
         )
-        GEOquery::getGEO(
-          filename = matrix_path, destdir = destination, getGPL = TRUE
+        stage4_capture_logged_output(
+          function() GEOquery::getGEO(
+            filename = matrix_path, destdir = destination, getGPL = TRUE
+          ),
+          logger_fn = log_message,
+          registry = log_path_registry
         )
       }
     )
@@ -8431,7 +8933,6 @@ supp_names <- if (nrow(supp_inventory)) {
 } else {
   character()
 }
-selected_candidate_provenance_projection <- NA_character_
 write_supplementary_inventory_report <- function(
     selected_candidate = NA_character_) {
   write_tsv(
@@ -8879,7 +9380,12 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
   if (length(selected_index) != 1L) {
     stop("Owner C selected identity does not map to exactly one Series Matrix object.")
   }
-  gse_objects[[valid[selected_index]]]
+  chosen_object <- gse_objects[[valid[selected_index]]]
+  attr(chosen_object, "sop_geo_object_screening") <- screening
+  attr(chosen_object, "sop_geo_object_owner_b_fact") <-
+    aggregate_consistency_fact
+  attr(chosen_object, "sop_geo_object_owner_c_fact") <- resolution_fact
+  chosen_object
 }
 
 build_series_matrix_screening_source_decisions <- function(
@@ -10144,37 +10650,28 @@ validate_supplementary_candidate <- function(
 #   unresolved or no unique validated expression matrix exists.
 # ----------------------------------------------------------------------------
 route_result <- NULL
-source_decision_rows <- list()
 supplementary_metadata_field_audit_path <- NA_character_
 supplementary_ranking_path <- NA_character_
 
+# Legacy calls remain temporarily as non-authoritative observations while the
+# bounded Stage 4 change avoids unrelated routing cleanup. They retain no state
+# and have no serialization effect.
 record_source_decision <- function(priority, source, available, attempted,
                                    status, selected, detail) {
-  source_decision_rows[[length(source_decision_rows) + 1L]] <<- data.frame(
-    priority = priority,
-    source = source,
-    available = as.character(available),
-    attempted = as.character(attempted),
-    status = status,
-    selected = as.character(selected),
-    detail = detail,
-    inventory_source = "Series_SOFT",
-    supplementary_candidate_count =
-      as.integer(series_soft$header$candidate_count),
-    inventory_status = series_soft$header$inventory_status,
-    selected_candidate_provenance = selected_candidate_provenance_projection,
-    stringsAsFactors = FALSE
-  )
+  invisible(NULL)
 }
 
-write_source_decision_report <- function() {
-  if (!length(source_decision_rows)) return(invisible(NULL))
-  report <- do.call(rbind, source_decision_rows)
-  rownames(report) <- NULL
-  write_tsv(
-    report,
-    evidence_paths$source_decision
+write_source_decision_report <- function(route_source_resolution_fact) {
+  if (is.null(route_source_resolution_fact)) {
+    return(invisible(NULL))
+  }
+  report <- project_route_source_decisions(
+    route_source_resolution_fact,
+    inventory_source = "Series_SOFT",
+    candidate_count = series_soft$header$candidate_count %||% NA_integer_,
+    inventory_status = series_soft$header$inventory_status %||% NA_character_
   )
+  write_tsv(report, evidence_paths$source_decision)
   invisible(report)
 }
 
@@ -10196,7 +10693,13 @@ if (study_class$technology == "microarray") {
     assay_name = payload$assay_name,
     mapping_fact = study_integrity_bundle$mapping_fact,
     parsed_candidate = study_integrity_bundle$parsed_candidate,
-    integrity_fact = study_integrity_bundle$integrity_fact
+    integrity_fact = study_integrity_bundle$integrity_fact,
+    aggregate_consistency_fact = attr(
+      primary_geo_object, "sop_geo_object_owner_b_fact", exact = TRUE
+    ),
+    route_source_resolution_fact = attr(
+      primary_geo_object, "sop_geo_object_owner_c_fact", exact = TRUE
+    )
   )
   screening_decisions <- build_series_matrix_screening_source_decisions(
     attr(
@@ -11229,10 +11732,6 @@ if (study_class$technology == "microarray") {
         selected_units[[unit_index]]$gse_mapping_fact <- global_mapping_fact
       }
       write_supplementary_inventory_report(unique(selected_names))
-      selected_candidate_provenance_projection <<- paste(
-        selected_source_rows$inventory_provenance,
-        collapse = " | "
-      )
       record_source_decision(
         2L, "Author supplementary expression tables", TRUE, TRUE,
         "accepted_per_unit", TRUE,
@@ -11469,9 +11968,6 @@ if (study_class$technology == "microarray") {
       candidate <- owner_c_provisional$route_source_resolution_fact$
         selected_sources$member_identity[[1L]]
       parsed <- candidate_results[[candidate]]$parsed
-      selected_candidate_provenance_projection <<-
-        owner_c_provisional$route_source_resolution_fact$
-          selected_sources$inventory_provenance[[1L]]
       write_supplementary_inventory_report(candidate)
       record_source_decision(
         2L, "Author supplementary expression table", TRUE, TRUE,
@@ -11487,9 +11983,7 @@ if (study_class$technology == "microarray") {
           "; expression_scale=",
           candidate_results[[candidate]]$report$expression_scale,
           "; inventory_status=",
-          series_soft$header$inventory_status,
-          "; selected_candidate_provenance=",
-          selected_candidate_provenance_projection
+          series_soft$header$inventory_status
         )
       )
       log_message("INFO", "Selected uniquely validated supplementary expression file: ", candidate)
@@ -11732,9 +12226,9 @@ if (study_class$technology == "microarray") {
     }
   }
   if (identical(route_result$outcome, "blocked")) {
-    if (!identical(ncbi_result$outcome, "blocked")) {
-      write_source_decision_report()
-    }
+    write_source_decision_report(
+      route_result$route_source_resolution_fact
+    )
     if (identical(route_result$status, "EXTERNAL_ACCESS_FAILURE")) {
       stop(route_result$detail)
     }
@@ -11785,7 +12279,7 @@ if (!is.null(route_result$study_class)) {
   study_class <- route_result$study_class
 }
 
-write_source_decision_report()
+write_source_decision_report(route_source_resolution_fact)
 
 failure_context$technology <- study_class$technology
 failure_context$selected_source_type <- selected_source
@@ -15200,6 +15694,23 @@ if (length(stage1_multi_unit_payload) > 1L) {
     } else {
       "NOT_APPLICABLE"
     }
+    payload$stage4_collapse_method <- if (
+      unit_gene_generated && is.data.frame(unit_collapsed$report) &&
+      "collapse_method" %in% colnames(unit_collapsed$report)
+    ) {
+      methods <- sort(unique(as.character(
+        unit_collapsed$report$collapse_method
+      )), method = "radix")
+      methods <- methods[!is.na(methods) & nzchar(methods)]
+      if (length(methods)) paste(methods, collapse = ", ") else NA_character_
+    } else {
+      NA_character_
+    }
+    payload$stage4_limitation <- if (!unit_gene_generated) {
+      "No gene-level matrix was generated for this unit."
+    } else {
+      NA_character_
+    }
     payload$gates_pass <- TRUE
     payload$source_column_projection <- identity_projection[, c(
       "original_header", "gsm"
@@ -15350,12 +15861,62 @@ if (length(stage1_multi_unit_payload) > 1L) {
       if (length(snapshot_ids) == 1L) snapshot_ids[[1L]] else NA_character_
     }
   )
-  writeLines(c(
-    paste0("# ", gse_id), "", "## Run Summary", "",
-    "The GSE completed with two independently validated expression units; use `gse_manifest.json` and `units/` to access them.",
-    "Processed expression values were obtained from preserved author-deposited TPM matrices, and samples are identified by GEO GSM accession.",
-    "Gene-level output was generated only for units with fixed-reference-compatible gene features; no additional normalization or batch correction was performed."
-  ), file.path(project_dir, "README.md"))
+  stage4_unit_views <- Map(function(manifest, unit) {
+    manifest$stage4_collapse_method <- unit$stage4_collapse_method
+    manifest$stage4_limitation <- unit$stage4_limitation
+    manifest
+  }, stage1_contract_result$units, resolved_units)
+  validate_stage4_manifest_closure(
+    project_dir, stage1_contract_result$gse_manifest, stage4_unit_views
+  )
+  stage4_source_manifest <- utils::read.delim(
+    file.path(project_dir, "source_manifest.tsv"),
+    stringsAsFactors = FALSE, check.names = FALSE, quote = "",
+    comment.char = "", na.strings = c("", "NA")
+  )
+  validate_stage4_owner_c_source_bindings(
+    route_source_resolution_fact, stage1_contract_result$gse_manifest,
+    stage4_unit_views, stage4_source_manifest
+  )
+  stage4_view_model <- build_stage4_information_view_model(
+    stage1_contract_result$gse_manifest, stage4_unit_views,
+    terminal_reason_codes = owner_d_stage1_projection$reason_codes,
+    next_action = "Review the per-unit facts before downstream analysis.",
+    methods_sentences = c(
+      paste0(
+        "For ", gse_id, ", expression sources were selected by the ",
+        "validated per-unit route policy and retained at their deposited scales."
+      ),
+      paste0(
+        "Samples were identified by GEO GSM accession and delivered in ",
+        "scientifically compatible expression units."
+      ),
+      "No additional normalization or batch correction was performed."
+    ),
+    limitations = c(
+      "Raw-assay preprocessing was outside this workflow.",
+      if (any(vapply(stage4_unit_views, function(unit) {
+        !identical(unit$scale_id, stage4_unit_views[[1L]]$scale_id) ||
+          !identical(unit$organism, stage4_unit_views[[1L]]$organism) ||
+          !identical(
+            unit$reference_identity,
+            stage4_unit_views[[1L]]$reference_identity
+          )
+      }, logical(1)))) {
+        "Unit-local scientific facts vary and are reported in the per-unit table."
+      } else NULL
+    ),
+    navigation = c(
+      "gse_manifest.json", "gsm_manifest.tsv", "source_manifest.tsv",
+      "units", file.path("09_manifest", basename(evidence_paths$run_manifest))
+    ),
+    run_log_path = file.path("08_logs", basename(log_file)),
+    keep_source_files = KEEP_SOURCE_FILES
+  )
+  writeLines(
+    render_stage4_readme(stage4_view_model),
+    file.path(project_dir, "README.md"), useBytes = TRUE
+  )
 
   run_completed_at <- Sys.time()
   configuration_snapshot <- build_configuration_snapshot(
@@ -15780,22 +16341,8 @@ applicable_limitations <- build_applicable_limitations(
   scope_report_relative_path = scope_report_relative_path
 )
 
-readme <- c(
-  paste0("# ", gse_id),
-  "",
-  run_summary$readme_lines,
-  "",
-  review_notes$readme_lines,
-  "",
-  methods_draft$readme_lines,
-  "",
-  primary_outputs$readme_lines,
-  "",
-  detailed_records$readme_lines,
-  "",
-  applicable_limitations$readme_lines
-)
-writeLines(readme, file.path(project_dir, "README.md"))
+# The final README is rendered once from the validated Stage 1/Owner D records
+# after the native expression-unit manifests have been materialized.
 
 # Stage 1 schema records wrap the established single-matrix outputs without
 # changing their compatibility paths. The unit copies use canonical GSM
@@ -16149,6 +16696,60 @@ if (!isTRUE(stage1_multi_unit)) {
     reference_snapshot_identity = stage1_reference_snapshot_identity
   )
 }
+
+stage4_unit_views <- if (!is.null(stage1_contract_result$unit_manifest)) {
+  list(stage1_contract_result$unit_manifest)
+} else {
+  stage1_contract_result$units
+}
+stage4_collapse_method <- if (length(actual_collapse_methods)) {
+  paste(sort(actual_collapse_methods, method = "radix"), collapse = ", ")
+} else {
+  NA_character_
+}
+stage4_unit_views <- lapply(stage4_unit_views, function(manifest) {
+  manifest$stage4_collapse_method <- stage4_collapse_method
+  manifest$stage4_limitation <- if (!isTRUE(gene_level_generated)) {
+    "No gene-level matrix was generated for this unit."
+  } else {
+    NA_character_
+  }
+  manifest
+})
+validate_stage4_manifest_closure(
+  project_dir, stage1_contract_result$gse_manifest, stage4_unit_views
+)
+stage4_source_manifest <- utils::read.delim(
+  file.path(project_dir, "source_manifest.tsv"),
+  stringsAsFactors = FALSE, check.names = FALSE, quote = "",
+  comment.char = "", na.strings = c("", "NA")
+)
+validate_stage4_owner_c_source_bindings(
+  route_source_resolution_fact, stage1_contract_result$gse_manifest,
+  stage4_unit_views, stage4_source_manifest
+)
+stage4_view_model <- build_stage4_information_view_model(
+  stage1_contract_result$gse_manifest, stage4_unit_views,
+  terminal_reason_codes = owner_d_stage1_projection$reason_codes,
+  next_action = if (identical(review_notes$action_required, "None")) {
+    "Review the per-unit facts before downstream analysis."
+  } else {
+    review_notes$action_required
+  },
+  methods_sentences = methods_draft$sentences,
+  limitations = applicable_limitations$limitations,
+  navigation = unique(c(
+    "gse_manifest.json", "gsm_manifest.tsv", "source_manifest.tsv", "units",
+    unname(primary_output_paths),
+    file.path("09_manifest", basename(evidence_paths$run_manifest))
+  )),
+  run_log_path = file.path("08_logs", basename(log_file)),
+  keep_source_files = KEEP_SOURCE_FILES
+)
+writeLines(
+  render_stage4_readme(stage4_view_model),
+  file.path(project_dir, "README.md"), useBytes = TRUE
+)
 
 # Final canonical machine records and software versions
 run_completed_at <- Sys.time()

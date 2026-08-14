@@ -6,8 +6,9 @@ Schema v1 remains the compatible TSV machine-readable interface for one
 SOP-GEO-001 run.
 It records final run state, QC disposition, effective configuration and
 persisted artifacts without changing source selection, technology or scale
-classification, sample mapping, annotation, collapse, matrices, README
-structure or project publication lifecycle.
+classification, sample mapping, annotation, collapse, matrices or project
+publication lifecycle. README presentation is a projection of the same v1
+facts and does not extend the machine vocabulary.
 
 Detailed scientific evidence remains in `07_reports/`. The chronological
 human-readable log remains in `08_logs/`. Canonical final state and retained
@@ -50,6 +51,11 @@ These records carry scientific membership, completeness, source preservation
 and terminal linkage. The compatible TSV records do not authorize an ambiguous
 multi-unit top-level matrix alias.
 
+All schema-v1 JSON artifacts use standards-compliant string escaping for the
+complete U+0000-U+001F control range. A conforming parser recovers the exact
+original decoded bytes; this representation rule does not sanitize TSVs, logs,
+digests or in-memory facts and does not add a field, vocabulary or schema ID.
+
 The following detailed environment records remain:
 
 ```text
@@ -61,6 +67,31 @@ Other existing supporting records may remain, but they are not part of the
 four-file canonical interface. A schema-v1 run does not create
 `<GSE>_failure_manifest.tsv`, `<GSE>_file_checksums.tsv`,
 `warning_summary.tsv` or a structured event log.
+
+The existing detailed `07_reports/<GSE>_source_decision.tsv` has exactly these
+ordered columns:
+
+```text
+priority
+source
+available
+attempted
+status
+selected
+detail
+inventory_source
+supplementary_candidate_count
+inventory_status
+selected_candidate_provenance
+```
+
+Its grain is one row per Owner C `route_decisions` row in policy-priority
+order. Columns 1–7 are exact Owner C projections; the historical `source`
+column contains the exact route ID. Columns 8–11 are non-decisional context.
+Multiple selected-source provenance values are never concatenated: the scalar
+is present only when all native selections share one non-missing value.
+Per-unit selected-source identity remains in Owner C native selections,
+`unit_manifest.json` and `source_manifest.tsv`.
 
 ## Common serialization contract
 
@@ -212,6 +243,11 @@ are always `NA`, because no single GSE-wide matrix exists. Unit row counts are
 never summed to manufacture a GSE-wide dimension. The existing success/QC and
 action vocabularies are unchanged.
 
+Multi-unit status is derived from the validated GSE manifest cardinality, not
+from recursive `unit_manifest.json` counts. Expected unit IDs, unit-directory
+IDs, unit-manifest IDs and corresponding artifact-inventory paths must be
+unique and equal as exact sets.
+
 The five record pointers are project-relative. `readme_path`,
 `qc_summary_path`, `configuration_snapshot_path` and
 `artifact_inventory_path` are required. `run_log_path` is `NA` only when a run
@@ -349,6 +385,10 @@ package_update_mode
 `stop_when_uncertain` remains the literal boolean `TRUE` for schema-v1
 compatibility. From v0.6.4 onward it records an unconditional scientific
 invariant rather than a maintainer switch; no permissive override exists.
+
+`keep_source_files` likewise remains literal `TRUE`. It is a fixed retention
+invariant, not a user switch; false or invalid internal input is rejected by
+configuration validation before acquisition or publication.
 
 The snapshot contains only values that affected the run. An unresolved or
 inapplicable derived reference filename/checksum is `NA`. Reference identity is

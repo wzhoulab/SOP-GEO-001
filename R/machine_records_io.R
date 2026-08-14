@@ -92,6 +92,170 @@ sha256_file_machine <- function(path) {
   checksum
 }
 
+read_stage4_json_record <- function(path) {
+  if (!file.exists(path) || dir.exists(path)) {
+    stop("Stage 4 JSON record is missing: ", path)
+  }
+  if (!requireNamespace("jsonlite", quietly = TRUE)) {
+    stop(
+      "Stage 4 manifest validation requires the installed jsonlite namespace.",
+      call. = FALSE
+    )
+  }
+  jsonlite::fromJSON(path, simplifyVector = FALSE)
+}
+
+stage4_manifest_scalar <- function(value, field) {
+  value <- as.character(value)
+  if (length(value) != 1L || is.na(value) || !nzchar(trimws(value))) {
+    stop("Stage 4 manifest requires one non-empty ", field, ".")
+  }
+  trimws(value)
+}
+
+stage4_expected_unit_ids <- function(gse_manifest) {
+  if (!is.list(gse_manifest) ||
+      !identical(gse_manifest$schema_id, "sop-geo-001/expression-units/1") ||
+      !is.list(gse_manifest$expression_units)) {
+    stop("Stage 4 GSE manifest schema is invalid.")
+  }
+  units <- gse_manifest$expression_units
+  ids <- vapply(units, function(unit) {
+    if (!is.list(unit)) {
+      stop("Stage 4 GSE manifest contains a malformed unit summary.")
+    }
+    stage4_manifest_scalar(unit$unit_id, "expected unit ID")
+  }, character(1))
+  if (anyDuplicated(ids)) {
+    stop("Stage 4 expected unit IDs are duplicated.")
+  }
+  if (length(ids) && any(grepl("[/\\\\\t\r\n]", ids))) {
+    stop("Stage 4 expected unit ID is unsafe.")
+  }
+  ids
+}
+
+validate_stage4_manifest_closure <- function(
+    project_root, gse_manifest, unit_manifests,
+    artifact_relative_paths = NULL) {
+  project_root <- normalizePath(
+    project_root, winslash = "/", mustWork = TRUE
+  )
+  expected_ids <- stage4_expected_unit_ids(gse_manifest)
+  units_root <- file.path(project_root, "units")
+  actual_directories <- if (dir.exists(units_root)) {
+    paths <- list.dirs(units_root, recursive = FALSE, full.names = TRUE)
+    basename(paths[nzchar(paths)])
+  } else {
+    character()
+  }
+  actual_directories <- sort(actual_directories, method = "radix")
+  if (anyDuplicated(actual_directories) ||
+      !setequal(actual_directories, expected_ids)) {
+    stop("Stage 4 unit-directory set does not equal the expected unit set.")
+  }
+
+  expected_manifest_paths <- file.path(
+    "units", expected_ids, "unit_manifest.json"
+  )
+  observed_manifest_paths <- list.files(
+    project_root, pattern = "^unit_manifest\\.json$", recursive = TRUE,
+    full.names = TRUE, all.files = TRUE, no.. = TRUE
+  )
+  prefix <- paste0(project_root, "/")
+  observed_manifest_paths <- gsub(
+    "\\\\", "/",
+    substring(
+      normalizePath(
+        observed_manifest_paths, winslash = "/", mustWork = TRUE
+      ),
+      nchar(prefix) + 1L
+    )
+  )
+  if (anyDuplicated(observed_manifest_paths) ||
+      !setequal(observed_manifest_paths, expected_manifest_paths)) {
+    stop("Stage 4 unit_manifest.json set does not equal the expected set.")
+  }
+
+  if (!is.list(unit_manifests) || length(unit_manifests) != length(expected_ids)) {
+    stop("Stage 4 unit-manifest object count is invalid.")
+  }
+  manifest_ids <- vapply(unit_manifests, function(unit) {
+    if (!is.list(unit)) stop("Stage 4 unit-manifest object is malformed.")
+    stage4_manifest_scalar(unit$unit_id, "unit-manifest ID")
+  }, character(1))
+  if (anyDuplicated(manifest_ids)) {
+    stop("Stage 4 unit-manifest IDs are duplicated.")
+  }
+  if (!setequal(manifest_ids, expected_ids)) {
+    stop("Stage 4 unit-manifest ID set does not equal the expected unit set.")
+  }
+
+  gse_id <- stage4_manifest_scalar(gse_manifest$gse_id, "GSE ID")
+  summaries <- gse_manifest$expression_units
+  names(summaries) <- expected_ids
+  names(unit_manifests) <- manifest_ids
+  unit_manifests <- unit_manifests[expected_ids]
+  for (unit_id in expected_ids) {
+    summary <- summaries[[unit_id]]
+    manifest <- unit_manifests[[unit_id]]
+    if (!identical(stage4_manifest_scalar(manifest$gse_id, "unit GSE ID"),
+                   gse_id) ||
+        !identical(stage4_manifest_scalar(manifest$schema_id,
+                                          "unit schema ID"),
+                   "sop-geo-001/expression-units/1") ||
+        !identical(stage4_manifest_scalar(manifest$route_id,
+                                          "unit route ID"),
+                   stage4_manifest_scalar(summary$route_id,
+                                          "summary route ID")) ||
+        !identical(stage4_manifest_scalar(manifest$source_id,
+                                          "unit source ID"),
+                   stage4_manifest_scalar(summary$source_id,
+                                          "summary source ID"))) {
+      stop("Stage 4 unit manifest disagrees with its GSE unit summary: ",
+           unit_id)
+    }
+  }
+
+  if (!file.exists(file.path(project_root, "source_manifest.tsv"))) {
+    stop("Stage 4 source_manifest.tsv is missing.")
+  }
+  if (!is.null(artifact_relative_paths)) {
+    artifact_relative_paths <- as.character(artifact_relative_paths)
+    if (anyNA(artifact_relative_paths) ||
+        anyDuplicated(artifact_relative_paths)) {
+      stop("Stage 4 artifact inventory paths are missing or duplicated.")
+    }
+    recorded_unit_manifests <- artifact_relative_paths[grepl(
+      "^units/[^/]+/unit_manifest\\.json$", artifact_relative_paths
+    )]
+    if (!setequal(recorded_unit_manifests, expected_manifest_paths)) {
+      stop("Stage 4 artifact inventory unit-manifest set is not exact.")
+    }
+    required_unit_artifacts <- unlist(lapply(unit_manifests, function(unit) {
+      unit_id <- as.character(unit$unit_id)
+      artifacts <- unlist(unit$artifacts, use.names = FALSE)
+      artifacts <- as.character(artifacts[!is.na(artifacts) & nzchar(artifacts)])
+      file.path("units", unit_id, artifacts)
+    }), use.names = FALSE)
+    required_sources <- unique(unlist(lapply(unit_manifests, function(unit) {
+      as.character(unlist(unit$source_files, use.names = FALSE))
+    }), use.names = FALSE))
+    required_paths <- c(
+      expected_manifest_paths, required_unit_artifacts, required_sources,
+      "source_manifest.tsv"
+    )
+    required_paths <- required_paths[!is.na(required_paths) & nzchar(required_paths)]
+    if (!all(required_paths %in% artifact_relative_paths)) {
+      stop("Stage 4 artifact inventory omits a required unit or source artifact.")
+    }
+  }
+  invisible(list(
+    expected_unit_ids = sort(expected_ids, method = "radix"),
+    unit_manifests = unit_manifests
+  ))
+}
+
 build_artifact_inventory <- function(
     project_root, accession, run_status, inventory_path,
     matrix_metadata = NULL) {
@@ -240,11 +404,25 @@ validate_machine_record_schema <- function(project_root, accession) {
     manifest = manifest, qc = qc, configuration = configuration,
     inventory = inventory
   )
-  unit_manifests <- list.files(
-    file.path(project_root, "units"), pattern = "^unit_manifest\\.json$",
-    recursive = TRUE, full.names = TRUE
-  )
-  is_multi_unit_delivery <- length(unit_manifests) >= 2L
+  gse_manifest_path <- file.path(project_root, "gse_manifest.json")
+  stage4_closure <- NULL
+  if (file.exists(gse_manifest_path)) {
+    gse_manifest <- read_stage4_json_record(gse_manifest_path)
+    expected_unit_ids <- stage4_expected_unit_ids(gse_manifest)
+    unit_manifest_paths <- file.path(
+      project_root, "units", expected_unit_ids, "unit_manifest.json"
+    )
+    unit_manifests <- lapply(unit_manifest_paths, read_stage4_json_record)
+    stage4_closure <- validate_stage4_manifest_closure(
+      project_root, gse_manifest, unit_manifests,
+      artifact_relative_paths = inventory$relative_path
+    )
+    is_multi_unit_delivery <- length(
+      stage4_closure$expected_unit_ids
+    ) >= 2L
+  } else {
+    is_multi_unit_delivery <- FALSE
+  }
   expected_columns <- list(
     manifest = RUN_MANIFEST_COLUMNS,
     qc = QC_SUMMARY_COLUMNS,
@@ -451,6 +629,12 @@ validate_machine_record_schema <- function(project_root, accession) {
   boolean_rows <- configuration$value_type == "boolean"
   if (any(!configuration$value[boolean_rows] %in% c("TRUE", "FALSE"))) {
     stop("Configuration snapshot contains a non-canonical boolean.")
+  }
+  keep_source_files <- configuration$value[
+    configuration$key == "keep_source_files"
+  ]
+  if (!identical(keep_source_files, "TRUE")) {
+    stop("Configuration snapshot violates fixed source retention.")
   }
   reference_sha <- configuration$value[
     configuration$key == "annotation_reference_sha256"

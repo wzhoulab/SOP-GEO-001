@@ -822,6 +822,18 @@ run_test("canonical TSV serialization is deterministic", function() {
       "Repeated canonical serialization changed bytes."
     )
   }
+  signature <- paste(c("GSM6205700", "GSM6205701"),
+                     collapse = intToUtf8(28L))
+  encoded <- pipeline$stage1_json_encode(list(mapping_signature = signature))
+  decoded <- jsonlite::fromJSON(
+    encoded, simplifyVector = FALSE
+  )$mapping_signature
+  expect_true(!any(charToRaw(encoded) == as.raw(28L)),
+              "Schema-v1 JSON retained a literal U+001C byte.")
+  expect_identical(
+    charToRaw(decoded), charToRaw(signature),
+    "Schema-v1 JSON control-character round-trip changed decoded bytes."
+  )
 })
 
 run_test("each final project persists exactly one canonical record of each type", function() {
