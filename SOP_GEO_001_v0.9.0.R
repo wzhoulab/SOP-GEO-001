@@ -3,7 +3,7 @@
 #
 # Version: 0.9.0
 # Status: Development line; not a formal release or release candidate
-# Intended use: Internal laboratory research
+# Intended use: Internal laboratory research under the accepted SOP contract.
 #
 # =============================================================================
 # 1. PURPOSE
@@ -42,12 +42,12 @@
 # Routine users must not change source priorities, confidence rules, sample
 # mapping, annotation rules or maintainer settings to make a dataset pass.
 #
-# SOP MAINTAINER (PRINCIPAL INVESTIGATOR ONLY)
+# GOVERNANCE BOUNDARY
 #
-# Under current repository governance, the Principal Investigator is the only SOP
-# maintainer. The maintainer reviews uncertain studies, approves scientific or
-# software-environment changes, updates tests and completes regression
-# validation before releasing a new version.
+# Scientific policy and machine contracts are owned by the accepted authorities
+# outside this script. Runtime code consumes those facts and stops when they are
+# absent or contradictory; it must not be edited to make an uncertain study
+# pass.
 #
 # =============================================================================
 # 3. BASIC GEO CONCEPTS
@@ -178,9 +178,9 @@
 # 7. ROUTINE USE AND OUTPUTS
 # =============================================================================
 #
-#   1. Run: Rscript SOP_GEO_001_v0.9.0.R GSE31056
+#   1. Run the canonical entrypoint with one GSE accession.
 #   2. Do not edit workflow logic or maintainer settings.
-#   3. Open: ~/Lab_Project/Public_GEO/<GSE_ID>/
+#   3. Open the finalized project directory for the requested GSE.
 #   4. Confirm SUCCESS and read README.md.
 #   5. Review source, data-type, sample-mapping and annotation reports before
 #      using the expression matrix.
@@ -200,20 +200,15 @@
 # plotting and must not replace raw counts in methods that require counts.
 #
 # =============================================================================
-# 8. READING PATH AND DEVELOPMENT POLICY
+# 8. READING PATH AND MAINTENANCE BOUNDARY
 # =============================================================================
 #
-# Routine users should read this header, CLI usage and each completed
-# project's README. Users learning the scientific workflow should read the
-# concise introductions to Sections 4 through 11. Maintainers should read the
-# complete script, including local implementation comments and the accompanying
-# offline contract tests.
-#
-# Pre-v0.4 development history is preserved in the validated v0.3.13 script and
-# its Phase A/Phase B records. Versions v0.4.0 through v0.4.15 are
-# documentation-only revisions; executable behavior is unchanged from v0.3.13
-# except for the pipeline-version identifier. Future behavior changes require
-# linked Issue/Change records, updated tests and regression validation.
+# Routine users should read this header, the CLI usage and each completed
+# project's README. Readers learning the scientific workflow should then follow
+# Sections 4 through 11 in order. Maintainers should read the relevant module
+# boundary before changing mechanics: comments may explain a validated fact or
+# safety invariant, but source priority, schema, terminal semantics and
+# publication rules belong to their canonical authorities.
 #
 ###############################################################################
 

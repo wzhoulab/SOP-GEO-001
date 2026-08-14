@@ -6,10 +6,10 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 ## Current status
 
 <!-- REGISTER:ROOT_CURRENT_STATUS:BEGIN -->
-Canonical current facts: Register revision `S3R-REV-20260812-06`, proposed snapshot `S3R-20260812-a814927edc4c` (`PENDING_PI_REVIEW`).
+Canonical current facts: Register revision `S3R-REV-20260812-06`, proposed snapshot `S3R-20260812-655d172b5b8e` (`PENDING_PI_REVIEW`).
 
 - Formal product `ART-FORMAL-V081`: v0.8.1, `RELEASE_PUBLISHED_AND_VERIFIED`.
-- Current proposed development artifact `ART-DEV-V090-BOOTSTRAP`: v0.9.0, `V090_DEVELOPMENT_BOOTSTRAP_PROPOSED`, commit `c215a8b2eecffec39a907e3984478a2ac73f9309`, tree `1569142f4306c4a8f328c6b2e57cbd409e9f0e8a`.
+- Current proposed development artifact `ART-DEV-V090-BOOTSTRAP`: v0.9.0, `V090_DEVELOPMENT_BOOTSTRAP_PROPOSED`, commit `64eb9b97bb4db7b737a4aea9197926c3e5b8be00`, tree `60b1360c5f978a9feb60f4d2d3e0ba0f33ca329b`.
 - Accepted Stage 3 checkpoint `ART-STAGE3-SEAM-ACCEPTED` remains immutable and is the exact ancestor of this development line.
 - Formal product `v0.8.1`, accepted Stage 3 checkpoint, and proposed `v0.9.0` development candidate are distinct artifacts.
 - Stage 3 overall closeout is accepted; v0.9.0 bootstrap authorization does not imply candidate acceptance, formal release, RC, platform qualification, v1 readiness, or Stage 4 authority.

@@ -51,7 +51,7 @@ SEAM_EVIDENCE_ORACLE_BINDING	PASS	real evidence uses Stage 1 oracle and six repo
 GAP_001_RECONCILIATION	PASS	GAP-001 retains history and binds accepted remediation evidence and authority
 PRIOR_SNAPSHOT_IMMUTABILITY	PASS	five frozen prior snapshot directories match the canonical inventory hash
 V1_READY_PROHIBITED	PASS	5 unresolved v1-blocking gaps and no READY claim
-CANONICAL_CONTENT_HASH	PASS	content_hash a814927edc4c421b2100215d3bd149316b6714556c403008e2d571362389663d snapshot_id S3R-20260812-a814927edc4c
+CANONICAL_CONTENT_HASH	PASS	content_hash 655d172b5b8ed995a033ffc5b11d2497aeeb076d5f6254c09300bab56300dc29 snapshot_id S3R-20260812-655d172b5b8e
 GENERATED_CURRENT_DRIFT	PASS	16 generated/current targets byte-exact
 SNAPSHOT_REPRODUCIBLE	PASS	two independent temporary final snapshot builds are byte-identical and pass read-only semantic verification
 OVERALL	PASS	functional_checks_passed=55 functional_checks_total=55
