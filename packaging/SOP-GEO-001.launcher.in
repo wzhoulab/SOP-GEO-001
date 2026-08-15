@@ -7,6 +7,8 @@
 set -u
 
 @VERSION_ASSIGNMENT@
+@ENGINE_RELATIVE_ASSIGNMENT@
+@UNINSTALLER_RELATIVE_ASSIGNMENT@
 
 print_help() {
   while IFS= read -r line; do
@@ -27,8 +29,8 @@ if [[ $# -eq 1 && $1 == '--help' ]]; then
   exit 0
 fi
 
-engine_display="~/.local/share/SOP-GEO-001/releases/${version}/SOP_GEO_001_v${version}.R"
-uninstaller_display='~/.local/share/SOP-GEO-001/uninstall.sh'
+engine_display="~/${engine_relative}"
+uninstaller_display="~/${uninstaller_relative}"
 
 if [[ -z ${HOME:-} ]]; then
   printf '%s\n' \
@@ -37,8 +39,8 @@ if [[ -z ${HOME:-} ]]; then
   exit 2
 fi
 
-engine="$HOME/.local/share/SOP-GEO-001/releases/${version}/SOP_GEO_001_v${version}.R"
-uninstaller="$HOME/.local/share/SOP-GEO-001/uninstall.sh"
+engine="$HOME/$engine_relative"
+uninstaller="$HOME/$uninstaller_relative"
 
 # The installer publishes the uninstaller at this fixed path. This exact single
 # management argument remains usable without the R engine or Rscript.

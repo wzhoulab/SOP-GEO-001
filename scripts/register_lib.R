@@ -367,7 +367,7 @@ register_reconciliation_contract <- function(data, root) {
     candidate$artifact_id == "ART-DEV-V090-BOOTSTRAP" && candidate$version == "0.9.0" &&
     candidate$git_commit == "64eb9b97bb4db7b737a4aea9197926c3e5b8be00" &&
     candidate$git_tree == "60b1360c5f978a9feb60f4d2d3e0ba0f33ca329b" &&
-    candidate$runtime_manifest_sha256 == "ab161d2eb02890f25bd291cec4195d091d0461006fe674415c2963c4c7d55cf4" &&
+    candidate$runtime_manifest_sha256 == "53af1147569323ec23014b0b6031fffa4cf52467e7664f26d8ae7807b8baac0b" &&
     candidate$reference == "SOP_GEO_001_v0.9.0.R" && file.exists(entrypoint) &&
     candidate$file_sha256 == register_sha256_file(entrypoint) &&
     candidate$size_bytes == as.character(file.info(entrypoint)$size) &&
@@ -898,6 +898,7 @@ register_expected_blocks <- function(root) {
   data <- register_load(root)
   control <- data$register_control[1L, ]
   snapshot_id <- register_snapshot_id(root)
+  runtime <- register_read_tsv(file.path(root, "software_tree_manifest.tsv"))
   candidate <- data$artifact_refs[data$artifact_refs$artifact_id == control$candidate_artifact_id, , drop = FALSE]
   gap1 <- data$gaps[data$gaps$gap_id == "GAP-001", , drop = FALSE]
   remaining_v1 <- data$gaps$gap_id[data$gaps$v1_blocking == "YES" & data$gaps$gap_state != "RESOLVED"]
@@ -935,7 +936,7 @@ register_expected_blocks <- function(root) {
     )),
     SOFTWARE_IDENTITY = register_block("SOFTWARE_IDENTITY", c(
       "The sole canonical runtime member list is the repository-root [`software_tree_manifest.tsv`](../software_tree_manifest.tsv). This document does not duplicate its rows.", "",
-      paste0("For exact candidate `", control$candidate_artifact_id, "`, the manifest has 15 runtime components and SHA-256 `", register_sha256_file(file.path(root, "software_tree_manifest.tsv")), "`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `", snapshot_id, "`."), "",
+      paste0("For exact candidate `", control$candidate_artifact_id, "`, the manifest has ", nrow(runtime), " runtime components and SHA-256 `", register_sha256_file(file.path(root, "software_tree_manifest.tsv")), "`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `", snapshot_id, "`."), "",
       "Register tools, generated views, validation output, snapshots, docs, and tests are outside `SOP_GEO_SOFTWARE_TREE_SHA256_V1`."
     )),
     CLI_CURRENT_STATUS = register_block("CLI_CURRENT_STATUS", c(

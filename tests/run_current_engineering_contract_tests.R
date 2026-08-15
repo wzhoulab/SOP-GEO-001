@@ -3527,10 +3527,17 @@ run_test(
       "methods", "parallel", "splines", "stats", "stats4", "tcltk",
       "tools", "utils"
     )
-    mandatory <- unique(c(
-      main_binding("cran_packages"), main_binding("bioc_packages")
-    ))
-    optional <- main_binding("bootstrap_packages", required = FALSE)
+    dependency_authority <- utils::read.delim(
+      file.path(repo_root, "dependency_manifest.tsv"), sep = "\t",
+      quote = "", comment.char = "", stringsAsFactors = FALSE,
+      check.names = FALSE, colClasses = "character"
+    )
+    mandatory <- dependency_authority$name[
+      dependency_authority$dependency_class == "R_REQUIRED_RUNTIME"
+    ]
+    optional <- dependency_authority$name[
+      dependency_authority$dependency_class == "R_BOOTSTRAP"
+    ]
     uncovered <- setdiff(
       direct_packages, c(base_and_recommended, mandatory, optional)
     )

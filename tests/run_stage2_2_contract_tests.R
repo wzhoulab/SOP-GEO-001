@@ -14,7 +14,7 @@ source("tests/lib/stage2_2_contract_helpers.R", local = TRUE)
 args <- commandArgs(TRUE)
 baseline_mode <- identical(args, "--baseline-validator-matrix")
 engine_path <- Sys.getenv(
-  "SOP_GEO_TEST_ENGINE_PATH", unset = "SOP_GEO_001_v0.8.1.R"
+  "SOP_GEO_TEST_ENGINE_PATH", unset = "SOP_GEO_001_v0.9.0.R"
 )
 api <- stage2_2_load_api(engine_path)
 
@@ -186,7 +186,7 @@ run_test("A-05", "runtime manifest and verified load order are exact", function(
                 "R/scientific_route_source_resolution.R",
                 "R/scientific_scale_authority.R",
                 "R/terminal_contract.R",
-                basename(engine_path))
+                basename(engine_path), "dependency_manifest.tsv")
   stage2_2_expect_identical(manifest$relative_posix_path, expected, "Runtime manifest set/order changed.")
   load_order <- c("R/machine_contract.R", "R/terminal_contract.R",
                   "R/machine_records.R", "R/machine_records_io.R",

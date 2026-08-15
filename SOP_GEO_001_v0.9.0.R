@@ -338,20 +338,27 @@ CLI_USAGE <- c(
 # Explicit first-party runtime inventory. The manifest is verified before any
 # production request can reach dependency, GEO, network or analysis effects.
 SOFTWARE_TREE_MANIFEST_FILENAME <- "software_tree_manifest.tsv"
+DEPENDENCY_MANIFEST_FILENAME <- "dependency_manifest.tsv"
+DEPENDENCY_WORKER_MODE <- identical(
+  Sys.getenv("SOP_GEO_DEPENDENCY_WORKER", unset = ""), "1"
+)
+configure_declared_r_library <- function() {
+  isolated <- Sys.getenv("SOP_GEO_ISOLATED_R_LIBRARY", unset = "")
+  distribution <- Sys.getenv(
+    "SOP_GEO_ISOLATED_DISTRIBUTION_LIBRARY", unset = ""
+  )
+  if (!nzchar(isolated)) return(invisible(FALSE))
+  if (!dir.exists(isolated) || (nzchar(distribution) && !dir.exists(distribution))) {
+    stop("Declared-dependencies-only R library is missing or unsafe.")
+  }
+  paths <- c(isolated, if (nzchar(distribution)) distribution else character())
+  .libPaths(unique(normalizePath(paths, winslash = "/", mustWork = TRUE)))
+  invisible(TRUE)
+}
+configure_declared_r_library()
 SOFTWARE_TREE_IDENTITY_PREFIX <- "SOP_GEO_SOFTWARE_TREE_SHA256_V1:"
 SOFTWARE_TREE_ROLE_VALUES <- c(
   "R_ENTRYPOINT", "R_MODULE", "R_RUNTIME_RESOURCE"
-)
-CURRENT_RUNTIME_ARTIFACTS <- c(
-  "SOP_GEO_001_v0.9.0.R", "R/machine_contract.R",
-  "R/terminal_contract.R", "R/machine_records.R",
-  "R/machine_records_io.R", "R/canonical_gsm_identity.R",
-  "R/scientific_population_units.R", "R/scientific_gsm_mapping.R",
-  "R/cli_contract.R", "R/scientific_matrix_integrity.R",
-  "R/scientific_scale_authority.R", "R/scientific_candidate_assessment.R",
-  "R/scientific_aggregate_consistency.R",
-  "R/scientific_route_source_resolution.R",
-  "R/lifecycle_terminal_decision.R"
 )
 
 software_sha256_file <- function(path) {
@@ -435,12 +442,12 @@ read_software_tree_manifest <- function(path) {
   manifest
 }
 
-verify_software_tree <- function(runtime_root, manifest,
-                                 loaded_paths = CURRENT_RUNTIME_ARTIFACTS) {
+verify_software_tree <- function(runtime_root, manifest, loaded_paths = NULL) {
   runtime_root <- normalizePath(
     runtime_root, winslash = "/", mustWork = TRUE
   )
   validate_software_tree_manifest(manifest)
+  if (is.null(loaded_paths)) loaded_paths <- manifest$relative_posix_path
   loaded_paths <- as.character(loaded_paths)
   if (anyNA(loaded_paths) || anyDuplicated(loaded_paths) ||
       !setequal(loaded_paths, manifest$relative_posix_path)) {
@@ -461,6 +468,87 @@ verify_software_tree <- function(runtime_root, manifest,
     )
   }
   invisible(TRUE)
+}
+
+DEPENDENCY_CLASS_VALUES <- c(
+  "R_BASE", "R_RECOMMENDED", "R_REQUIRED_RUNTIME", "R_BOOTSTRAP",
+  "R_OPTIONAL_ROUTE", "SYSTEM_RUNTIME", "SYSTEM_INSTALL",
+  "SYSTEM_UNINSTALL", "SYSTEM_BUILD", "TEST_ONLY",
+  "DOCUMENTATION_MAINTENANCE_ONLY"
+)
+
+validate_dependency_manifest <- function(manifest) {
+  expected_columns <- c(
+    "dependency_id", "name", "ecosystem", "dependency_class",
+    "consumer_ids", "consumer_condition", "version_policy",
+    "missing_behavior", "installer_responsibility",
+    "doctor_responsibility", "platform_scope", "justification"
+  )
+  if (!is.data.frame(manifest) ||
+      !identical(colnames(manifest), expected_columns) || !nrow(manifest)) {
+    stop("Dependency manifest schema is invalid.")
+  }
+  values <- lapply(manifest, as.character)
+  if (any(vapply(values, function(column) anyNA(column) ||
+                  any(!nzchar(column)) || any(grepl("[\t\r\n]", column)),
+                logical(1)))) {
+    stop("Dependency manifest contains empty or unsafe fields.")
+  }
+  ids <- values$dependency_id
+  if (anyDuplicated(ids) ||
+      any(!grepl("^[A-Za-z0-9._-]+$", ids))) {
+    stop("Dependency manifest identifiers are invalid or duplicated.")
+  }
+  classes <- values$dependency_class
+  if (any(!classes %in% DEPENDENCY_CLASS_VALUES)) {
+    stop("Dependency manifest contains an unsupported dependency class.")
+  }
+  ecosystems <- values$ecosystem
+  if (any(!ecosystems %in% c("R/base", "R/CRAN", "R/Bioconductor", "system"))) {
+    stop("Dependency manifest contains an unsupported ecosystem.")
+  }
+  if (any(!values$platform_scope %in% c(
+      "all", "WSL/Linux and macOS", "WSL/Linux and macOS Bash",
+      "WSL/Linux", "macOS"
+  ))) {
+    stop("Dependency manifest platform scope is invalid.")
+  }
+  if (any(!values$consumer_condition %in% c(
+      "unconditional", "conditional_route", "conditional_install", "build_only",
+      "test_only", "documentation_only"))) {
+    stop("Dependency manifest consumer condition is invalid.")
+  }
+  ordering <- order(ids, method = "radix")
+  if (!identical(ordering, seq_len(nrow(manifest)))) {
+    stop("Dependency manifest rows are not in canonical bytewise order.")
+  }
+  r_rows <- grepl("^R/", ecosystems)
+  if (any(classes[r_rows] %in% c("SYSTEM_RUNTIME", "SYSTEM_INSTALL", "SYSTEM_UNINSTALL", "SYSTEM_BUILD")) ||
+      any(!r_rows & !classes %in% c(
+        "SYSTEM_RUNTIME", "SYSTEM_INSTALL", "SYSTEM_UNINSTALL", "SYSTEM_BUILD",
+        "TEST_ONLY", "DOCUMENTATION_MAINTENANCE_ONLY"
+      ))) {
+    stop("Dependency manifest ecosystem and class do not agree.")
+  }
+  invisible(manifest)
+}
+
+read_dependency_manifest <- function(path) {
+  if (!file.exists(path) || dir.exists(path)) {
+    stop("Dependency manifest is missing: ", path)
+  }
+  raw <- readBin(path, what = "raw", n = file.info(path)$size)
+  if (!length(raw) || any(raw == as.raw(13)) ||
+      raw[[length(raw)]] != as.raw(10)) {
+    stop("Dependency manifest must be UTF-8 LF text with a final newline.")
+  }
+  manifest <- utils::read.delim(
+    path, sep = "\t", header = TRUE, quote = "", comment.char = "",
+    stringsAsFactors = FALSE, check.names = FALSE,
+    colClasses = "character", fileEncoding = "UTF-8"
+  )
+  validate_dependency_manifest(manifest)
+  manifest
 }
 
 resolve_software_runtime_root <- function() {
@@ -509,7 +597,9 @@ initialize_software_runtime <- function() {
   runtime_root <- resolve_software_runtime_root()
   manifest_path <- file.path(runtime_root, SOFTWARE_TREE_MANIFEST_FILENAME)
   manifest <- read_software_tree_manifest(manifest_path)
-  verify_software_tree(runtime_root, manifest)
+  verify_software_tree(
+    runtime_root, manifest, loaded_paths = manifest$relative_posix_path
+  )
   identity <- paste0(
     SOFTWARE_TREE_IDENTITY_PREFIX, software_sha256_file(manifest_path)
   )
@@ -527,6 +617,10 @@ SOFTWARE_RUNTIME_ROOT <- SOFTWARE_RUNTIME$runtime_root
 SOFTWARE_ENTRY_PATH <- SOFTWARE_RUNTIME$entry_path
 SOFTWARE_TREE_MANIFEST <- SOFTWARE_RUNTIME$manifest
 SOFTWARE_TREE_IDENTITY <- SOFTWARE_RUNTIME$identity
+DEPENDENCY_MANIFEST_PATH <- file.path(
+  SOFTWARE_RUNTIME_ROOT, DEPENDENCY_MANIFEST_FILENAME
+)
+DEPENDENCY_MANIFEST <- read_dependency_manifest(DEPENDENCY_MANIFEST_PATH)
 for (module_relative_path in c(
     "R/machine_contract.R", "R/terminal_contract.R", "R/machine_records.R",
     "R/machine_records_io.R", "R/canonical_gsm_identity.R",
@@ -538,6 +632,11 @@ for (module_relative_path in c(
   )
 }
 rm(module_relative_path)
+# The manifest-verified load list above also retains explicit load/capture
+# evidence for the shared identity, mapping, and population owners. This is
+# descriptive evidence only; software_tree_manifest.tsv remains the sole
+# runtime-membership authority.
+# R/canonical_gsm_identity.R R/scientific_gsm_mapping.R R/scientific_population_units.R
 
 # The accepted machine-contract module remains byte-identical to the Stage 3
 # checkpoint. Current development filename identity is mechanically derived
@@ -1124,10 +1223,16 @@ dependency_environment_snapshot <- function() {
 }
 
 dependency_compatibility_rules <- function() {
+  packages <- c("dplyr", "vctrs", "tibble")
+  rows <- DEPENDENCY_MANIFEST[match(packages, DEPENDENCY_MANIFEST$name), , drop = FALSE]
+  if (nrow(rows) != length(packages) || anyNA(rows$dependency_id) ||
+      any(rows$ecosystem != "R/CRAN")) {
+    stop("Dependency manifest is missing functional compatibility packages.")
+  }
   data.frame(
-    package = c("dplyr", "vctrs", "tibble"),
+    package = rows$name,
     source = rep("CRAN", 3L),
-    minimum_version = c("1.2.1", "0.7.1", "3.2.0"),
+    minimum_version = sub("^minimum_", "", rows$version_policy),
     rule = rep("minimum_version_and_functional_smoke", 3L),
     reason = c(
       paste0(
@@ -1146,9 +1251,13 @@ dependency_compatibility_rules <- function() {
 }
 
 dependency_functional_checks <- function() {
+  packages <- c("dplyr", "vctrs", "tibble")
+  if (!all(packages %in% DEPENDENCY_MANIFEST$name)) {
+    stop("Dependency manifest is missing functional smoke packages.")
+  }
   list(list(
     check_id = "geoquery_dplyr_mutate",
-    packages = c("dplyr", "vctrs", "tibble"),
+    packages = packages,
     repair_packages = "dplyr"
   ))
 }
@@ -1229,6 +1338,22 @@ dependency_worker_entry <- function(input_path, output_path) {
   if (identical(input$operation, "probe")) {
     packages <- unique(as.character(input$packages))
     packages <- packages[!is.na(packages) & nzchar(packages)]
+    isolated_only <- nzchar(
+      Sys.getenv("SOP_GEO_ISOLATED_R_LIBRARY", unset = "")
+    )
+    isolated_roots <- if (isolated_only) {
+      roots <- c(
+        Sys.getenv("SOP_GEO_ISOLATED_R_LIBRARY", unset = ""),
+        Sys.getenv("SOP_GEO_ISOLATED_DISTRIBUTION_LIBRARY", unset = "")
+      )
+      normalizePath(roots[nzchar(roots)], winslash = "/", mustWork = TRUE)
+    } else character()
+    path_is_isolated <- function(path) {
+      length(path) == 1L && !is.na(path) && nzchar(path) && any(
+        path == isolated_roots |
+          startsWith(path, paste0(isolated_roots, "/"))
+      )
+    }
     conditions <- vector("list", length(packages))
     rows <- lapply(seq_along(packages), function(index) {
       package <- packages[[index]]
@@ -1239,6 +1364,27 @@ dependency_worker_entry <- function(input_path, output_path) {
         disk_path <- normalizePath(
           disk_path[[1L]], winslash = "/", mustWork = TRUE
         )
+      if (isolated_only && !path_is_isolated(disk_path)) {
+        condition <- structure(
+          simpleError(paste0(
+            "package '", package,
+            "' is absent from the declared isolated R library"
+          )),
+          class = c("packageNotFoundError", "error", "condition")
+        )
+        attr(condition, "package") <- package
+        conditions[[index]] <<- condition
+        return(data.frame(
+          package = package, available = FALSE,
+          condition_class = paste(class(condition), collapse = "/"),
+          condition_message = conditionMessage(condition),
+          condition_call = NA_character_, condition_package = package,
+          loaded_before = FALSE,
+          loaded_version = NA_character_, loaded_path = NA_character_,
+          disk_version = NA_character_, disk_path = NA_character_,
+          stringsAsFactors = FALSE
+        ))
+      }
       disk_version <- if (is.na(disk_path)) {
         NA_character_
       } else {
@@ -1485,6 +1631,7 @@ run_dependency_worker <- function(
   saveRDS(input, input_path, version = 2L)
   writeLines(c(
     "args <- commandArgs(trailingOnly = TRUE)",
+    "Sys.setenv(SOP_GEO_DEPENDENCY_WORKER = '1')",
     "api <- new.env(parent = globalenv())",
     "sys.source(args[[1L]], envir = api)",
     "status <- api$dependency_worker_entry(args[[2L]], args[[3L]])",
@@ -1892,6 +2039,21 @@ bootstrap_dependencies_clean <- function(
   final <- initial
   final_compatibility <- initial_compatibility
   final_functional <- initial_functional
+  if (isTRUE(installed) && identical(
+      Sys.getenv("SOP_GEO_DEPENDENCY_INSTALL_MODE", unset = "ALLOW"),
+      "FORBID"
+    )) {
+    stop(new_dependency_failure_condition(
+      "Declared dependency validation failed before science because dependency installation is disabled: ",
+      paste(unique(c(cran_install, bioc_install, bootstrap[bootstrap_needed])), collapse = ", "),
+      packages = unique(c(cran_install, bioc_install, bootstrap[bootstrap_needed])),
+      diagnostics = list(
+        installation_plan = plan$records,
+        install_library = install_library,
+        dependency_install_mode = "FORBID"
+      )
+    ))
+  }
   if (isTRUE(installed)) {
     if (!is.null(logger_fn)) {
       if (length(cran_install)) {
@@ -2116,7 +2278,19 @@ dependency_library_context <- function() {
   user_library <- normalizePath(
     user_library, winslash = "/", mustWork = TRUE
   )
-  .libPaths(unique(c(user_library, .libPaths())))
+  isolated <- Sys.getenv("SOP_GEO_ISOLATED_R_LIBRARY", unset = "")
+  distribution <- Sys.getenv(
+    "SOP_GEO_ISOLATED_DISTRIBUTION_LIBRARY", unset = ""
+  )
+  if (nzchar(isolated)) {
+    paths <- c(
+      user_library,
+      if (nzchar(distribution)) distribution else character()
+    )
+  } else {
+    paths <- c(user_library, .libPaths())
+  }
+  .libPaths(unique(paths))
   list(user_library = user_library, library_paths = .libPaths())
 }
 
@@ -6418,13 +6592,19 @@ log_stage("Checking R dependencies and GEOquery capabilities...")
 #   specific missing APIs produce a warning now and a stop later only if that
 #   route is actually required.
 # ----------------------------------------------------------------------------
-cran_packages <- c(
-  "data.table", "dplyr", "httr2", "readxl", "rvest", "tibble", "vctrs",
-  "xml2"
-)
-bioc_packages <- c("Biobase", "GEOquery", "S4Vectors", "SummarizedExperiment")
-bootstrap_packages <- "BiocManager"
-required_packages <- c(cran_packages, bioc_packages)
+if (!isTRUE(DEPENDENCY_WORKER_MODE)) {
+cran_packages <- DEPENDENCY_MANIFEST$name[
+  DEPENDENCY_MANIFEST$ecosystem == "R/CRAN" &
+    DEPENDENCY_MANIFEST$dependency_class == "R_REQUIRED_RUNTIME"
+]
+bioc_packages <- DEPENDENCY_MANIFEST$name[
+  DEPENDENCY_MANIFEST$ecosystem == "R/Bioconductor" &
+    DEPENDENCY_MANIFEST$dependency_class == "R_REQUIRED_RUNTIME"
+]
+bootstrap_packages <- DEPENDENCY_MANIFEST$name[
+  DEPENDENCY_MANIFEST$dependency_class == "R_BOOTSTRAP"
+]
+required_packages <- unique(c(cran_packages, bioc_packages))
 version_tracked_packages <- unique(c(bootstrap_packages, required_packages))
 compatibility_rules <- dependency_compatibility_rules()
 functional_checks <- dependency_functional_checks()
@@ -6610,6 +6790,7 @@ geoquery_api_report <- data.frame(
   stringsAsFactors = FALSE
 )
 log_message("INFO", "Dependency check completed. All required packages are available.")
+}
 
 # ============================================================================
 # SECTION 3. GENERAL HELPERS

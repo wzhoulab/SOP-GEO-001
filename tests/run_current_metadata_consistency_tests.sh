@@ -149,17 +149,18 @@ test_launcher_identity() {
 }
 
 test_installer_uninstaller_identity() {
-  local path
-  for path in packaging/install.sh packaging/uninstall.sh; do
-    if grep -Fq '0.8.0' "$path"; then
-      fail_with "$path retains current-product 0.8.0 identity"
-      return 1
-    fi
-    grep -Fq '0.9.0' "$path" ||
-      fail_with "$path does not contain current-product 0.9.0 identity" || return 1
-  done
-  require_fixed_line packaging/install.sh "version='0.9.0'" || return 1
-  require_fixed_line packaging/uninstall.sh "version='0.9.0'" || return 1
+  if grep -Fq '0.8.0' packaging/install.sh packaging/uninstall.sh; then
+    fail_with 'packaging scripts retain the obsolete current-product 0.8.0 identity'
+    return 1
+  fi
+  grep -Fq 'release_inventory.tsv' packaging/install.sh ||
+    fail_with 'installer does not consume release_inventory.tsv' || return 1
+  grep -Fq 'release_inventory' packaging/uninstall.sh ||
+    fail_with 'uninstaller does not consume the installed release inventory' || return 1
+  grep -Fq 'INSTALL_MANIFEST.json' packaging/install.sh ||
+    fail_with 'installer does not emit INSTALL_MANIFEST.json' || return 1
+  grep -Fq 'INSTALL_MANIFEST.json' packaging/uninstall.sh ||
+    fail_with 'uninstaller does not validate INSTALL_MANIFEST.json'
 }
 
 test_bundle_manifest_identity() {
