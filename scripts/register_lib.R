@@ -365,9 +365,9 @@ register_reconciliation_contract <- function(data, root) {
     candidate$artifact_kind == "DEVELOPMENT_CANDIDATE" && candidate$role == "CANDIDATE" &&
     control$candidate_state == "V090_DEVELOPMENT_BOOTSTRAP_PROPOSED" &&
     candidate$artifact_id == "ART-DEV-V090-BOOTSTRAP" && candidate$version == "0.9.0" &&
-    candidate$git_commit == "64eb9b97bb4db7b737a4aea9197926c3e5b8be00" &&
-    candidate$git_tree == "60b1360c5f978a9feb60f4d2d3e0ba0f33ca329b" &&
-    candidate$runtime_manifest_sha256 == "53af1147569323ec23014b0b6031fffa4cf52467e7664f26d8ae7807b8baac0b" &&
+    candidate$git_commit == "924a4cb4b718ac37e39d1fb14d2a7e009e1c3300" &&
+    candidate$git_tree == "0e27c882536ca81ac6a12796016403ca6994756c" &&
+    candidate$runtime_manifest_sha256 == "60c12e4ce3ca0440d083bbae658031dc02cc0465a7b172645170d1c62cc92756" &&
     candidate$reference == "SOP_GEO_001_v0.9.0.R" && file.exists(entrypoint) &&
     candidate$file_sha256 == register_sha256_file(entrypoint) &&
     candidate$size_bytes == as.character(file.info(entrypoint)$size) &&

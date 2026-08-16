@@ -621,6 +621,7 @@ DEPENDENCY_MANIFEST_PATH <- file.path(
   SOFTWARE_RUNTIME_ROOT, DEPENDENCY_MANIFEST_FILENAME
 )
 DEPENDENCY_MANIFEST <- read_dependency_manifest(DEPENDENCY_MANIFEST_PATH)
+`%||%` <- function(x, y) if (is.null(x) || !length(x) || all(is.na(x))) y else x
 for (module_relative_path in c(
     "R/machine_contract.R", "R/terminal_contract.R", "R/machine_records.R",
     "R/machine_records_io.R", "R/canonical_gsm_identity.R",
@@ -6824,8 +6825,6 @@ log_message("INFO", "Dependency check completed. All required packages are avail
 # Changes to shared helpers can affect several routes and therefore require
 # targeted contract checks and regression review.
 # ----------------------------------------------------------------------------
-`%||%` <- function(x, y) if (is.null(x) || !length(x) || all(is.na(x))) y else x
-
 write_tsv <- function(x, path, row_names = FALSE) {
   utils::write.table(x, file = path, sep = "\t", quote = FALSE,
                      row.names = row_names, col.names = TRUE, na = "")
