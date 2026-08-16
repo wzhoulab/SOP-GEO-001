@@ -14615,6 +14615,12 @@ log_message(
 )
 gene_level_identifier <- "not_generated"
 if (!is.null(collapsed$expr)) {
+  if (!is.null(selected_parsed_candidate)) {
+    matrix_integrity_fact <- derive_matrix_integrity_fact(
+      selected_parsed_candidate, sample_mapping_fact,
+      matrix_integrity_fact$variant
+    )
+  }
   collapsed_keys <- safe_character(collapsed$annotation$gene_key)
   valid_gene_key_contract <-
     length(collapsed_keys) == nrow(collapsed$expr) &&
