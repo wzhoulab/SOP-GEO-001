@@ -261,15 +261,9 @@ run_test("S1-SYN-11", "multi-unit schema and stable keys", function() {
     population_facts = population_facts,
     unit_bundle = unit_bundle,
     units = units, sample_mapping = mapping, mapping_fact = mapping_fact,
-    organism = "Homo sapiens",
-    taxid = 9606L, assay_class = "rnaseq", route_id = "PR-02",
+    assay_class = "rnaseq", route_id = "PR-02",
     source_id = "ncbi_geo_uniform_counts",
-    source_display_name = "NCBI GEO uniformly computed RNA-seq counts",
     selected_source_paths = source,
-    scale = list(scale_id = "raw_counts", scale_label = "Raw counts",
-                 source_declared_wording = "raw counts", transform_state = "none"),
-    feature_identity_type = "ensembl_gene_id", reference_identity = "GRCh38",
-    annotation_level = "gene_level",
     terminal_projection = list(
       terminal_status = "SUCCESS", exit_code = 0L,
       reason_codes = character(), success_marker = TRUE

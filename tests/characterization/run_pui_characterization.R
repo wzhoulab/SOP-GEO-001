@@ -641,17 +641,10 @@ publish_characterization_project <- function(api, run) {
     units = units,
     sample_mapping = run$global_mapping$mapping,
     mapping_fact = run$global_mapping,
-    organism = organism,
-    taxid = as.integer(taxid),
     assay_class = "rnaseq",
     route_id = "PR-03",
     source_id = "validated_author_source",
-    source_display_name = "Validated author expression source",
     selected_source_paths = copied_paths,
-    scale = units[[1L]]$scale,
-    feature_identity_type = "unit_specific",
-    reference_identity = "unit_specific",
-    annotation_level = "unit_specific",
     terminal_projection = stage1_projection,
     reference_snapshot_identity = run$annotation_snapshot_sha256
   )

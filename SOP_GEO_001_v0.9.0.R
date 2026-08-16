@@ -3480,15 +3480,6 @@ route_source_ordering_context <- function() {
   )
 }
 
-empty_route_observations <- function() {
-  data.frame(
-    observation_id = character(), route = character(),
-    evidence_stage = character(), evidence_outcome = character(),
-    status_code = character(), detail = character(),
-    evidence_digest = character(), stringsAsFactors = FALSE
-  )
-}
-
 new_route_observation <- function(observation_id, route, evidence_stage,
                                   evidence_outcome, status_code, detail = "") {
   row <- data.frame(
@@ -4775,7 +4766,7 @@ stage1_validate_terminal_projection <- function(terminal_projection) {
 
 stage1_publish_single_unit_contract <- function(
     project_root, gse_id, run_id, script_sha256, population_facts,
-    unit_bundle, sample_mapping, mapping_fact, organism, taxid, assay_class, route_id, source_id,
+    unit_bundle, sample_mapping, mapping_fact, taxid, assay_class, route_id, source_id,
     source_display_name, selected_source_paths, scale, feature_identity_type,
     reference_identity, annotation_level, role_paths, terminal_projection,
     reference_snapshot_identity = NA_character_) {
@@ -4982,9 +4973,9 @@ stage1_publish_single_unit_contract <- function(
 stage1_publish_multi_unit_contract <- function(
     project_root, gse_id, run_id, script_sha256, population_facts,
     unit_bundle, units, sample_mapping, mapping_fact,
-    organism, taxid, assay_class, route_id, source_id, source_display_name,
-    selected_source_paths, scale, feature_identity_type, reference_identity,
-    annotation_level, terminal_projection,
+    assay_class, route_id, source_id,
+    selected_source_paths,
+    terminal_projection,
     reference_snapshot_identity = NA_character_) {
   terminal_projection <- stage1_validate_terminal_projection(
     terminal_projection
@@ -10830,14 +10821,6 @@ route_result <- NULL
 supplementary_metadata_field_audit_path <- NA_character_
 supplementary_ranking_path <- NA_character_
 
-# Legacy calls remain temporarily as non-authoritative observations while the
-# bounded Stage 4 change avoids unrelated routing cleanup. They retain no state
-# and have no serialization effect.
-record_source_decision <- function(priority, source, available, attempted,
-                                   status, selected, detail) {
-  invisible(NULL)
-}
-
 write_source_decision_report <- function(route_source_resolution_fact) {
   if (is.null(route_source_resolution_fact)) {
     return(invisible(NULL))
@@ -10895,19 +10878,8 @@ if (study_class$technology == "microarray") {
   if (nrow(screening_decisions)) {
     for (i in seq_len(nrow(screening_decisions))) {
       decision <- screening_decisions[i, , drop = FALSE]
-      record_source_decision(
-        decision$priority[[1L]], decision$source[[1L]],
-        decision$available[[1L]], decision$attempted[[1L]],
-        decision$status[[1L]], decision$selected[[1L]],
-        decision$detail[[1L]]
-      )
     }
   } else {
-    record_source_decision(
-      1L, "GEO Series Matrix", TRUE, TRUE, "accepted", TRUE,
-      paste0("Selected for microarray; object=", payload$object_type,
-             ", assay=", payload$assay_name)
-    )
   }
 } else if (study_class$technology == "rnaseq") {
   # Priority 1: NCBI uniformly computed raw counts.
@@ -11213,27 +11185,12 @@ if (study_class$technology == "microarray") {
       ncbi_result$detail <- paste(
         ncbi_result$detail, roster_summary_detail
       )
-      record_source_decision(
-        1L, "NCBI uniformly computed raw counts", TRUE, TRUE,
-        ncbi_result$status, FALSE, ncbi_result$detail
-      )
       log_message(
         "WARNING", ncbi_result$detail,
         " Continuing to independently validate route 2."
       )
     }
   } else {
-    record_source_decision(
-      1L, "NCBI uniformly computed raw counts", FALSE, FALSE,
-      ncbi_probe$status, FALSE,
-      paste0(
-        "Validated link gate did not establish exactly one NCBI raw-count/annotation pair; ",
-        "GEOquery advisory=", ncbi_probe$advisory,
-        ", raw_count_urls=", ncbi_probe$raw_count_url_count,
-        ", annotation_urls=", ncbi_probe$annotation_url_count,
-        "; ", roster_summary_detail
-      )
-    )
     ncbi_result <- make_route_result(
       "unavailable", ncbi_probe$status,
       "The direct link audit did not establish a unique NCBI count pair."
@@ -11417,29 +11374,6 @@ if (study_class$technology == "microarray") {
       accepted_study_class$evidence,
       "Retrieved NCBI matrix independently validates non-negative integer raw counts"
     ))
-    record_source_decision(
-      1L, "NCBI uniformly computed raw counts", TRUE, TRUE,
-      "accepted", TRUE,
-      paste0(
-        "Validated eligible-expression Series coverage and internal sample ",
-        "bijection; ", roster_summary_detail,
-        "; NCBI eligible coverage=",
-        gate_result$coverage_audits[[2L]]$summary$n_matched, "/",
-        gate_result$coverage_audits[[2L]]$summary$n_expected,
-        "; object=", ncbi_payload$object_type,
-        ", assay=", ncbi_payload$assay_name
-      )
-    )
-    record_source_decision(
-      2L, "Author supplementary expression table", length(supp_names) > 0L,
-      FALSE, "not_needed", FALSE,
-      "A higher-priority standardized NCBI count source was accepted"
-    )
-    record_source_decision(
-      3L, "GEO Series Matrix", !is.null(primary_geo_object), FALSE,
-      "not_needed", FALSE,
-      "A higher-priority standardized NCBI count source was accepted"
-    )
     ncbi_owner_a_binding <- "A::PR-02:ncbi_geo_uniform_counts"
     ncbi_owner_a_contexts <- list()
     ncbi_owner_a_contexts[[ncbi_owner_a_binding]] <-
@@ -11526,11 +11460,6 @@ if (study_class$technology == "microarray") {
       "GEO Series Matrix"
     }
     if (is.null(supplementary_metadata) || !nrow(supplementary_metadata)) {
-      record_source_decision(
-        2L, "Author supplementary expression table", length(supp_names) > 0L,
-        FALSE, "not_attempted", FALSE,
-        paste0(supplementary_metadata_source, " sample metadata are unavailable")
-      )
       return(make_route_result(
         "blocked", "metadata_unavailable",
         "RNA-seq supplementary tables cannot be validated without GEO sample metadata."
@@ -11541,11 +11470,6 @@ if (study_class$technology == "microarray") {
       ranked$file_name[ranked$supported_tabular]
     } else character()
     if (length(candidate_names) > MAX_SUPPLEMENTARY_CANDIDATES) {
-      record_source_decision(
-        2L, "Author supplementary expression table", TRUE, FALSE,
-        "manual_review_required", FALSE,
-        paste0(length(candidate_names), " candidates exceed validation limit")
-      )
       return(make_route_result(
         "blocked", "manual_review_required",
         paste0(
@@ -11909,21 +11833,6 @@ if (study_class$technology == "microarray") {
         selected_units[[unit_index]]$gse_mapping_fact <- global_mapping_fact
       }
       write_supplementary_inventory_report(unique(selected_names))
-      record_source_decision(
-        2L, "Author supplementary expression tables", TRUE, TRUE,
-        "accepted_per_unit", TRUE,
-        paste0(
-          "Each of ", length(selected_units),
-          " expression units has one complete validated PR-03 source; selected=",
-          paste(selected_names, collapse = ","),
-          "; filename ranking was inspection order only"
-        )
-      )
-      record_source_decision(
-        3L, "GEO Series Matrix", !is.null(series_payload), FALSE,
-        "RNASEQ_SERIES_MATRIX_FORBIDDEN", FALSE,
-        "RNA-seq Series Matrix expression is forbidden; metadata remains supporting evidence only."
-      )
       return(make_route_result(
         "selected", "accepted", selected = TRUE,
         source = "validated_supplementary_table",
@@ -11983,10 +11892,6 @@ if (study_class$technology == "microarray") {
           candidate_path, "sop_geo_external_access_failure"
         )) {
           detail <- conditionMessage(candidate_path)
-          record_source_decision(
-            2L, "Author supplementary expression table", TRUE, TRUE,
-            "EXTERNAL_ACCESS_FAILURE", FALSE, detail
-          )
           return(make_route_result(
             "blocked", "EXTERNAL_ACCESS_FAILURE", detail
           ))
@@ -12110,11 +12015,6 @@ if (study_class$technology == "microarray") {
     valid_candidates <- candidate_selection$valid_candidates
 
     if (identical(candidate_selection$status, "ambiguous")) {
-      record_source_decision(
-        2L, "Author supplementary expression table", TRUE, TRUE,
-        "ambiguous", FALSE,
-        paste("Multiple validated candidates:", paste(valid_candidates, collapse = ", "))
-      )
       return(make_route_result(
         "blocked", "ambiguous",
         paste0(
@@ -12146,29 +12046,7 @@ if (study_class$technology == "microarray") {
         selected_sources$member_identity[[1L]]
       parsed <- candidate_results[[candidate]]$parsed
       write_supplementary_inventory_report(candidate)
-      record_source_decision(
-        2L, "Author supplementary expression table", TRUE, TRUE,
-        "accepted", TRUE,
-        paste0(
-          "Unique scientifically validated candidate or canonical equivalent duplicate: ",
-          candidate,
-          "; filename inspection rank was not used as scientific authority",
-          "; all_valid_candidates=",
-          paste(candidate_selection$all_valid_candidates, collapse = ","),
-          "; metadata_mapping=",
-          candidate_results[[candidate]]$report$metadata_mapping_status,
-          "; expression_scale=",
-          candidate_results[[candidate]]$report$expression_scale,
-          "; inventory_status=",
-          series_soft$header$inventory_status
-        )
-      )
       log_message("INFO", "Selected uniquely validated supplementary expression file: ", candidate)
-      record_source_decision(
-        3L, "GEO Series Matrix", !is.null(series_payload), FALSE,
-        "not_needed", FALSE,
-        "A higher-priority validated supplementary expression table was accepted"
-      )
       return(make_route_result(
         "selected", "accepted", selected = TRUE,
         source = "validated_supplementary_table", source_name = candidate,
@@ -12208,14 +12086,6 @@ if (study_class$technology == "microarray") {
         identity_equivalent_alternatives =
           candidate_results[[candidate]]$identity_equivalent_alternatives
       ))
-    } else {
-      record_source_decision(
-        2L, "Author supplementary expression table", length(candidate_names) > 0L,
-        length(candidate_names) > 0L,
-        if (length(candidate_names)) "validation_failed" else "not_available",
-        FALSE,
-        if (length(candidate_names)) "No candidate passed validation" else "No supported candidate was found"
-      )
     }
     make_route_result(
       "unavailable", "not_available",
@@ -12387,10 +12257,6 @@ if (study_class$technology == "microarray") {
       forbidden_detail <- paste0(
         "No validated PR-02 or PR-03 expression source covers the complete ",
         "RNA-seq unit. GEO Series Matrix expression was rejected by Stage 1."
-      )
-      record_source_decision(
-        3L, "GEO Series Matrix", !is.null(primary_geo_object), FALSE,
-        "RNASEQ_SERIES_MATRIX_FORBIDDEN", FALSE, forbidden_detail
       )
       route_result <- make_route_result(
         "blocked", "NO_VALIDATED_EXPRESSION_SOURCE", forbidden_detail
@@ -16028,16 +15894,9 @@ if (length(stage1_multi_unit_payload) > 1L) {
     unit_bundle = stage1_unit_bundle,
     units = resolved_units, sample_mapping = combined_mapping,
     mapping_fact = stage1_multi_unit_payload[[1L]]$result$gse_mapping_fact,
-    organism = "unit_specific",
-    taxid = NA_integer_,
     assay_class = "rnaseq", route_id = "PR-03",
     source_id = "validated_author_source",
-    source_display_name = "Validated author expression source",
     selected_source_paths = unique(selected_unit_sources),
-    scale = resolved_units[[1L]]$scale,
-    feature_identity_type = "unit_specific",
-    reference_identity = "unit_specific",
-    annotation_level = "unit_specific",
     terminal_projection = owner_d_stage1_projection,
     reference_snapshot_identity = {
       snapshot_ids <- unique(vapply(
@@ -16830,7 +16689,7 @@ if (!isTRUE(stage1_multi_unit)) {
     unit_bundle = stage1_unit_bundle,
     sample_mapping = sample_mapping,
     mapping_fact = sample_mapping_fact,
-    organism = stage1_organism, taxid = stage1_taxid,
+    taxid = stage1_taxid,
     assay_class = study_class$technology,
     route_id = stage1_route, source_id = stage1_source_id,
     source_display_name = stage1_source_label,
@@ -16890,14 +16749,9 @@ if (!isTRUE(stage1_multi_unit)) {
     unit_bundle = stage1_unit_bundle,
     units = stage1_delivery_units, sample_mapping = sample_mapping,
     mapping_fact = sample_mapping_fact,
-    organism = stage1_organism, taxid = stage1_taxid,
     assay_class = study_class$technology,
     route_id = stage1_route, source_id = stage1_source_id,
-    source_display_name = stage1_source_label,
-    selected_source_paths = stage1_source_paths, scale = stage1_scale,
-    feature_identity_type = feature_type,
-    reference_identity = stage1_reference_identity,
-    annotation_level = if (isTRUE(gene_level_generated)) "gene_level" else "feature_level",
+    selected_source_paths = stage1_source_paths,
     terminal_projection = owner_d_stage1_projection,
     reference_snapshot_identity = stage1_reference_snapshot_identity
   )

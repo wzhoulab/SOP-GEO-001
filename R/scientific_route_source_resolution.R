@@ -79,36 +79,6 @@ stage2_9_scalar_identity <- function(value) {
   is.character(value) && length(value) == 1L && !is.na(value) && nzchar(value)
 }
 
-stage2_9_empty_character <- function() character()
-
-stage2_9_empty_route_observations <- function() {
-  data.frame(
-    observation_id = character(), route = character(),
-    evidence_stage = character(), evidence_outcome = character(),
-    status_code = character(), detail = character(),
-    evidence_digest = character(), stringsAsFactors = FALSE
-  )
-}
-
-stage2_9_empty_source_identity_records <- function() {
-  data.frame(
-    selection_scope_id = character(), unit_ordinal = integer(),
-    unit_id = character(), member_identity = character(),
-    candidate_identity = character(), source_url = character(),
-    archive_member_path = character(), source_sha256 = character(),
-    inventory_provenance = character(), stringsAsFactors = FALSE
-  )
-}
-
-stage2_9_empty_history <- function() {
-  data.frame(
-    sequence = integer(), phase = character(), action = character(),
-    authorized_route = character(), finalization_authorized = logical(),
-    directive_digest = character(), input_digest = character(),
-    policy_digest = character(), stringsAsFactors = FALSE
-  )
-}
-
 stage2_9_empty_selected_sources <- function() {
   data.frame(
     selection_ordinal = integer(), selection_scope_id = character(),
@@ -118,15 +88,6 @@ stage2_9_empty_selected_sources <- function() {
     archive_member_path = character(), source_sha256 = character(),
     inventory_provenance = character(), representative_key = character(),
     publication_source_label = character(), stringsAsFactors = FALSE
-  )
-}
-
-stage2_9_empty_route_decisions <- function() {
-  data.frame(
-    priority = integer(), route = character(), source_type = character(),
-    availability = character(), evaluation_authorized = logical(),
-    evaluated = logical(), decision_status = character(), selected = logical(),
-    reason_code = character(), reason = character(), stringsAsFactors = FALSE
   )
 }
 

@@ -99,18 +99,6 @@ stage2_10_digest <- function(object) {
   )))
 }
 
-stage2_10_empty_observations <- function() {
-  data.frame(
-    sequence = integer(), observation_id = character(),
-    directive_digest = character(), action = character(), outcome = character(),
-    record_projection_digest = character(), record_set_state = character(),
-    records_written_count = integer(), location_state = character(),
-    archive_state = character(), error_condition_classes = character(),
-    error_message = character(), adapter_locator = character(),
-    observation_digest = character(), stringsAsFactors = FALSE
-  )
-}
-
 stage2_10_empty_history <- function() {
   data.frame(
     sequence = integer(), state_before = character(), action = character(),
