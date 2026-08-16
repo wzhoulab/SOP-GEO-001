@@ -3,7 +3,7 @@
 <!-- REGISTER:CLI_CURRENT_STATUS:BEGIN -->
 This guide distinguishes formal product `ART-FORMAL-V081` (v0.8.1) from current proposed development artifact `ART-DEV-V090-BOOTSTRAP` (v0.9.0).
 
-The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The current candidate is `V090_DEVELOPMENT_BOOTSTRAP_PROPOSED` and is not accepted, a release asset, RC, platform qualification, or READY_FOR_V1_0 statement. Current facts are bound to proposed Register snapshot `S3R-20260812-906ed1053fac` (`PENDING_PI_REVIEW`).
+The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The current candidate is `V090_DEVELOPMENT_BOOTSTRAP_PROPOSED` and is not accepted, a release asset, RC, platform qualification, or READY_FOR_V1_0 statement. Current facts are bound to proposed Register snapshot `S3R-20260812-a7ce5b9a1f75` (`PENDING_PI_REVIEW`).
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
 ## Current source bundle

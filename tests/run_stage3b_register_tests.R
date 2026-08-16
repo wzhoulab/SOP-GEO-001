@@ -417,9 +417,9 @@ stage3_evidence <- canonical$evidence[
   canonical$evidence$artifact_id == "ART-STAGE3-SEAM-ACCEPTED", , drop = FALSE]
 binding_assertions <- c(
   control$candidate_artifact_id == "ART-DEV-V090-BOOTSTRAP",
-  candidate$git_commit == "b8d1d04c2c93d8e587eb78004cbf00850795dca0",
-  candidate$git_tree == "534f8b3cbbfa5d6936697f698144bf48f0adc3eb",
-  candidate$runtime_manifest_sha256 == "3edcc8bf04b0b209f310eb452d04ab5687d28dfbce4fe645697acf216b93c957",
+  candidate$git_commit == "f63d7bffcb96e0e73b510d898727a34f0a4294df",
+  candidate$git_tree == "baeb2f2be4e105cf6debf6599ca72f23775a1004",
+  candidate$runtime_manifest_sha256 == "e520a776ab448528f69099949e1a6f7894e5f8b3f28f9c87af553661430e5aaa",
   stage3$git_commit == "557de72976b27443a1ca1247cf471b5c9db63118",
   stage3$git_tree == "fe3c89e0990d46f2eb5fd78895f92f13d2d23991",
   stage3$runtime_manifest_sha256 == "49d3bcc2e60a1933cb477e9bb3b6c8904e162a34674cbcfb54a63e7544ae3f2b",

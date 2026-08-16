@@ -1,7 +1,7 @@
 # Register-derived allowed claims
 
 Register revision: `S3R-REV-20260812-06`
-Proposed snapshot: `S3R-20260812-906ed1053fac`
+Proposed snapshot: `S3R-20260812-a7ce5b9a1f75`
 Current development candidate: `ART-DEV-V090-BOOTSTRAP`
 Acceptance state: `PENDING_PI_REVIEW`
 

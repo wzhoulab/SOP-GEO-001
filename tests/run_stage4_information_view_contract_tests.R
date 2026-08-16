@@ -801,6 +801,15 @@ run_case("N09", "filesystem multiplicity cannot relax required unit fields", fun
                "Multiple files relaxed a required unit field.")
 })
 
+run_case("N10", "standard multi navigation uses canonical unit paths", function() {
+  model <- view(list(unit_manifest("U1"), unit_manifest("U2")))
+  model$navigation <- c("03_expression/units/U1/feature_level_matrix.tsv", "03_expression/units/U2/feature_level_matrix.tsv")
+  model$limitations <- c(model$limitations, paste("This source-wide non-unit projection is retained for provenance and review.", "It is not a merged GSE-wide expression matrix and must not be used", "in place of the per-unit matrices for downstream analysis."))
+  readme <- api$render_stage4_readme(model)
+  expect_true(all(vapply(c("03_expression/units/U1/feature_level_matrix.tsv", "03_expression/units/U2/feature_level_matrix.tsv", "not a merged GSE-wide expression matrix", "per-unit matrices for downstream analysis."), function(value) any(grepl(value, readme, fixed = TRUE)), logical(1))), "README lost standard multi navigation or projection guidance.")
+  expect_true(!any(grepl("`units`", readme, fixed = TRUE)), "README retained the bare units path.")
+})
+
 cat("\nStage 4 information-view contract tests: ", tests_passed, "/",
     tests_run, " passed.\n", sep = "")
 if (tests_passed != tests_run) quit(status = 1L)

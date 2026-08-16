@@ -16797,12 +16797,12 @@ stage4_view_model <- build_stage4_information_view_model(
     review_notes$action_required
   },
   methods_sentences = methods_draft$sentences,
-  limitations = applicable_limitations$limitations,
+  limitations = c(applicable_limitations$limitations, if (isTRUE(stage1_multi_unit)) paste("This source-wide non-unit projection is retained for provenance and review. It is not a merged GSE-wide expression matrix and must not be used in place of the per-unit matrices for downstream analysis.") else NULL),
   navigation = unique(c(
     unname(unlist(stage1_delivery_paths()[c(
       "gse_manifest", "gsm_manifest", "source_manifest"
     )], use.names = FALSE)),
-    "units",
+    if (isTRUE(stage1_multi_unit)) unname(unlist(lapply(stage4_unit_views, function(unit) file.path(stage1_delivery_paths()$multi_units_root, unit$unit_id, unlist(unit$artifacts, use.names = FALSE))), use.names = FALSE)) else "units",
     unname(primary_output_paths),
     file.path("09_manifest", basename(evidence_paths$run_manifest))
   )),
