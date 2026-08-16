@@ -4931,8 +4931,8 @@ stage1_publish_single_unit_contract <- function(
     manifest$scope_reason[excluded_rows] <- reasons
     manifest$delivery_state[excluded_rows] <- "EXCLUDED"
   }
-  stage1_write_tsv(manifest, file.path(project_root, "gsm_manifest.tsv"))
-  stage1_write_tsv(source_inventory, file.path(project_root, "source_manifest.tsv"))
+  stage1_write_tsv(manifest, file.path(project_root, stage1_delivery_paths()$gsm_manifest))
+  stage1_write_tsv(source_inventory, file.path(project_root, stage1_delivery_paths()$source_manifest))
 
   terminal <- list(
     terminal_status = terminal_projection$terminal_status,
@@ -4957,8 +4957,8 @@ stage1_publish_single_unit_contract <- function(
     ),
     terminal_status = terminal$terminal_status, exit_code = terminal$exit_code,
     reason_codes = terminal$reason_codes,
-    source_inventory = "source_manifest.tsv",
-    provenance = list(gsm_manifest = "gsm_manifest.tsv", unit_manifest = file.path(
+    source_inventory = stage1_delivery_paths()$source_manifest,
+    provenance = list(gsm_manifest = stage1_delivery_paths()$gsm_manifest, unit_manifest = file.path(
       "units", identity$unit_id, "unit_manifest.json"
     )),
     reference_snapshot_identity = reference_snapshot_identity,
@@ -4968,11 +4968,11 @@ stage1_publish_single_unit_contract <- function(
       git_tree = SOFTWARE_TREE_IDENTITY
     )
   )
-  stage1_write_json(gse_manifest, file.path(project_root, "gse_manifest.json"))
+  stage1_write_json(gse_manifest, file.path(project_root, stage1_delivery_paths()$gse_manifest))
   stage1_write_json(c(
     list(gse_id = gse_id, schema_id = STAGE1_SCHEMA_ID), terminal,
     list(completed_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"))
-  ), file.path(project_root, "run_status.json"))
+  ), file.path(project_root, stage1_delivery_paths()$run_status))
   invisible(list(
     unit_id = identity$unit_id, unit_manifest = unit_manifest,
     gse_manifest = gse_manifest
@@ -5074,7 +5074,7 @@ stage1_publish_multi_unit_contract <- function(
     )
     unit_organism <- require_unit_fact(unit, "organism")
     unit_taxid <- as.integer(unit$taxid)
-    unit_dir <- file.path(project_root, "units", identity$unit_id)
+    unit_dir <- file.path(project_root, stage1_delivery_paths()$multi_units_root, identity$unit_id)
     dir.create(unit_dir, recursive = TRUE, showWarnings = FALSE)
     role_destinations <- c(
       feature_level_matrix = "feature_level_matrix.tsv",
@@ -5209,8 +5209,8 @@ stage1_publish_multi_unit_contract <- function(
     gsm_manifest$scope_reason[excluded_rows] <- reasons
     gsm_manifest$delivery_state[excluded_rows] <- "EXCLUDED"
   }
-  stage1_write_tsv(gsm_manifest, file.path(project_root, "gsm_manifest.tsv"))
-  stage1_write_tsv(source_inventory, file.path(project_root, "source_manifest.tsv"))
+  stage1_write_tsv(gsm_manifest, file.path(project_root, stage1_delivery_paths()$gsm_manifest))
+  stage1_write_tsv(source_inventory, file.path(project_root, stage1_delivery_paths()$source_manifest))
   gse_manifest <- list(
     gse_id = gse_id, schema_id = STAGE1_SCHEMA_ID,
     authoritative_roster = authoritative_roster, in_scope_roster = in_scope_roster,
@@ -5224,8 +5224,9 @@ stage1_publish_multi_unit_contract <- function(
     terminal_status = terminal_projection$terminal_status,
     exit_code = terminal_projection$exit_code,
     reason_codes = as.list(terminal_projection$reason_codes),
-    source_inventory = "source_manifest.tsv",
-    provenance = list(gsm_manifest = "gsm_manifest.tsv", units_directory = "units"),
+    source_inventory = stage1_delivery_paths()$source_manifest,
+    provenance = list(gsm_manifest = stage1_delivery_paths()$gsm_manifest,
+                      units_directory = stage1_delivery_paths()$multi_units_root),
     reference_snapshot_identity = reference_snapshot_identity,
     run_identity = run_id,
     software_tree_identity = list(
@@ -5233,14 +5234,14 @@ stage1_publish_multi_unit_contract <- function(
       git_tree = SOFTWARE_TREE_IDENTITY
     )
   )
-  stage1_write_json(gse_manifest, file.path(project_root, "gse_manifest.json"))
+  stage1_write_json(gse_manifest, file.path(project_root, stage1_delivery_paths()$gse_manifest))
   stage1_write_json(list(
     gse_id = gse_id, schema_id = STAGE1_SCHEMA_ID,
     terminal_status = terminal_projection$terminal_status,
     exit_code = terminal_projection$exit_code,
     reason_codes = as.list(terminal_projection$reason_codes),
     completed_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
-  ), file.path(project_root, "run_status.json"))
+  ), file.path(project_root, stage1_delivery_paths()$run_status))
   invisible(list(units = manifest_units, gse_manifest = gse_manifest))
 }
 
@@ -5256,30 +5257,31 @@ stage1_write_non_success_contract <- function(
     terminal_status = terminal_status, exit_code = as.integer(exit_code),
     reason_codes = as.list(reason_codes), success_marker = FALSE,
     completed_at = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
-  ), file.path(project_root, "run_status.json"))
+  ), file.path(project_root, stage1_delivery_paths()$run_status))
   stage1_write_json(list(
     gse_id = gse_id, schema_id = STAGE1_SCHEMA_ID,
     authoritative_roster = list(), in_scope_roster = list(), excluded_roster = list(),
     expression_units = retained_units, gse_completeness = list(
       state = "INCOMPLETE", delivery_states = as.list(delivery_states)
     ), terminal_status = terminal_status, exit_code = as.integer(exit_code),
-    reason_codes = as.list(reason_codes), source_inventory = "source_manifest.tsv",
+    reason_codes = as.list(reason_codes),
+    source_inventory = stage1_delivery_paths()$source_manifest,
     provenance = list(), reference_snapshot_identity = NA_character_,
     run_identity = run_id,
     software_tree_identity = list(
       script_sha256 = script_sha256, git_tree = SOFTWARE_TREE_IDENTITY
     )
-  ), file.path(project_root, "gse_manifest.json"))
+  ), file.path(project_root, stage1_delivery_paths()$gse_manifest))
   source_inventory <- stage1_source_inventory(file.path(project_root, "00_source"))
-  stage1_write_tsv(source_inventory, file.path(project_root, "source_manifest.tsv"))
-  if (!file.exists(file.path(project_root, "gsm_manifest.tsv"))) {
+  stage1_write_tsv(source_inventory, file.path(project_root, stage1_delivery_paths()$source_manifest))
+  if (!file.exists(file.path(project_root, stage1_delivery_paths()$gsm_manifest))) {
     stage1_write_tsv(data.frame(
       gse_id = character(), gsm = character(), scope_state = character(),
       scope_reason = character(), unit_id = character(), platform_accession = character(),
       assay_class = character(), identity_method = character(), identity_field = character(),
       original_header = character(), route_id = character(), source_id = character(),
       delivery_state = character(), stringsAsFactors = FALSE
-    ), file.path(project_root, "gsm_manifest.tsv"))
+    ), file.path(project_root, stage1_delivery_paths()$gsm_manifest))
   }
   invisible(project_root)
 }
@@ -15802,6 +15804,10 @@ if (length(stage1_multi_unit_payload) > 1L) {
       "scale_id", "scale_label", "source_declared_wording",
       "transform_state"
     )]
+    payload$feature_row_count <- as.integer(nrow(unit_expr))
+    payload$gene_row_count <- if (unit_gene_generated) as.integer(
+      nrow(unit_collapsed$expr)
+    ) else NA_integer_
     payload$role_paths <- list(
       feature_level_matrix = unit_feature_path,
       sample_metadata = unit_metadata_path,
@@ -15991,11 +15997,12 @@ if (length(stage1_multi_unit_payload) > 1L) {
     gene_row_count = multi_unit_facts$gene_row_count
   )
   first_unit_id <- resolved_units[[1L]]$unit_id
-  first_unit_root <- file.path("units", first_unit_id)
+  first_unit_root <- file.path("03_expression", "units", first_unit_id)
   first_unit_manifest <- file.path(first_unit_root, "unit_manifest.json")
   multi_unit_qc$evidence_path[[2L]] <- first_unit_manifest
   multi_unit_qc$evidence_path[[4L]] <- first_unit_manifest
-  multi_unit_qc$evidence_path[[5L]] <- "gsm_manifest.tsv"
+  multi_unit_qc$evidence_path[[5L]] <-
+    stage1_delivery_paths()$gsm_manifest
   multi_unit_qc$evidence_path[[6L]] <- file.path(
     first_unit_root, "feature_annotation.tsv"
   )
@@ -16051,10 +16058,21 @@ if (length(stage1_multi_unit_payload) > 1L) {
     project_dir, stage1_contract_result$gse_manifest, stage4_unit_views
   )
   stage4_source_manifest <- utils::read.delim(
-    file.path(project_dir, "source_manifest.tsv"),
+    stage1_delivery_paths(project_dir)$source_manifest,
     stringsAsFactors = FALSE, check.names = FALSE, quote = "",
     comment.char = "", na.strings = c("", "NA")
   )
+  multi_matrix_metadata <- do.call(rbind, lapply(resolved_units, function(unit) {
+    gene <- identical(unit$gene_level_status, "GENERATED")
+    data.frame(
+      relative_path = file.path("03_expression", "units", unit$unit_id,
+        c("feature_level_matrix.tsv", if (gene) "gene_level_matrix.tsv")),
+      rows = c(unit$feature_row_count, if (gene) unit$gene_row_count),
+      columns = length(unit$gsm_roster),
+      data_level = c("feature", if (gene) "gene"),
+      expression_scale = unit$expression_scale, stringsAsFactors = FALSE
+    )
+  }))
   validate_stage4_owner_c_source_bindings(
     route_source_resolution_fact, stage1_contract_result$gse_manifest,
     stage4_unit_views, stage4_source_manifest
@@ -16076,6 +16094,10 @@ if (length(stage1_multi_unit_payload) > 1L) {
     ),
     limitations = c(
       "Raw-assay preprocessing was outside this workflow.",
+      paste0(
+        "This GSE contains multiple expression units that cannot be ",
+        "scientifically combined; no GSE-wide expression matrix was created."
+      ),
       if (any(vapply(stage4_unit_views, function(unit) {
         !identical(unit$scale_id, stage4_unit_views[[1L]]$scale_id) ||
           !identical(unit$organism, stage4_unit_views[[1L]]$organism) ||
@@ -16088,8 +16110,11 @@ if (length(stage1_multi_unit_payload) > 1L) {
       } else NULL
     ),
     navigation = c(
-      "gse_manifest.json", "gsm_manifest.tsv", "source_manifest.tsv",
-      "units", file.path("09_manifest", basename(evidence_paths$run_manifest))
+      unname(unlist(stage1_delivery_paths()[c(
+        "gse_manifest", "gsm_manifest", "source_manifest"
+      )], use.names = FALSE)),
+      unname(multi_matrix_metadata$relative_path),
+      file.path("09_manifest", basename(evidence_paths$run_manifest))
     ),
     run_log_path = file.path("08_logs", basename(log_file)),
     keep_source_files = KEEP_SOURCE_FILES
@@ -16167,7 +16192,7 @@ if (length(stage1_multi_unit_payload) > 1L) {
     accession = gse_id,
     run_completed_at = run_completed_at,
     inventory_path = evidence_paths$artifact_inventory,
-    matrix_metadata = NULL,
+    matrix_metadata = multi_matrix_metadata,
     close_logging_fn = close_logging,
     log_message_fn = log_message,
     status_path_fn = status_path,
@@ -16901,7 +16926,7 @@ validate_stage4_manifest_closure(
   project_dir, stage1_contract_result$gse_manifest, stage4_unit_views
 )
 stage4_source_manifest <- utils::read.delim(
-  file.path(project_dir, "source_manifest.tsv"),
+  stage1_delivery_paths(project_dir)$source_manifest,
   stringsAsFactors = FALSE, check.names = FALSE, quote = "",
   comment.char = "", na.strings = c("", "NA")
 )
@@ -16920,7 +16945,10 @@ stage4_view_model <- build_stage4_information_view_model(
   methods_sentences = methods_draft$sentences,
   limitations = applicable_limitations$limitations,
   navigation = unique(c(
-    "gse_manifest.json", "gsm_manifest.tsv", "source_manifest.tsv", "units",
+    unname(unlist(stage1_delivery_paths()[c(
+      "gse_manifest", "gsm_manifest", "source_manifest"
+    )], use.names = FALSE)),
+    "units",
     unname(primary_output_paths),
     file.path("09_manifest", basename(evidence_paths$run_manifest))
   )),

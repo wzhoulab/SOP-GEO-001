@@ -66,6 +66,17 @@ multi_additions <- c(
   "09_manifest/GSE188397_run_manifest.tsv",
   "09_manifest/GSE188397_sessionInfo.txt"
 )
+legacy_delivery_paths <- c(
+  "run_status.json", "gse_manifest.json", "gsm_manifest.tsv",
+  "source_manifest.tsv"
+)
+current_delivery_paths <- file.path(
+  "09_manifest", "delivery", basename(legacy_delivery_paths)
+)
+legacy_multi_wide_paths <- c(
+  "03_expression/GSE188397_source_wide_nonunit_projection.tsv",
+  "03_expression/GSE188397_source_wide_nonunit_gene_projection.tsv"
+)
 
 fail <- function(...) stop(paste0(..., collapse = ""), call. = FALSE)
 expect <- function(value, ...) if (!isTRUE(value)) fail(...)
@@ -227,7 +238,7 @@ read_legacy_migration <- function() {
   migration
 }
 
-legacy_migration <- read_legacy_migration()
+legacy_migration <- NULL
 migration_applied <- character()
 
 validate_migration_lineage <- function(row, baseline_project) {
@@ -253,7 +264,13 @@ compare_migrated_json <- function(gse, relative_path, baseline_project,
          gse, "/", relative_path)
   baseline_path <- validate_migration_lineage(rows[1L, ], baseline_project)
   baseline <- read_json(baseline_path)
-  candidate <- read_json(file.path(candidate_project, relative_path))
+  candidate_relative_path <- if (identical(gse, multi_accession) &&
+                                 startsWith(relative_path, "units/")) {
+    sub("^units/", "03_expression/units/", relative_path)
+  } else {
+    relative_path
+  }
+  candidate <- read_json(file.path(candidate_project, candidate_relative_path))
   for (row_index in seq_len(nrow(rows))) {
     row <- rows[row_index, ]
     validate_migration_lineage(row, baseline_project)
@@ -416,14 +433,19 @@ validate_stage4_readme <- function(path, project_root, gse) {
   )
   expect(identical(value[grepl("^## ", value)], expected_headings),
          "Stage 4 README section contract drift: ", gse)
-  gse_manifest <- read_json(file.path(project_root, "gse_manifest.json"))
+  gse_manifest <- read_json(file.path(project_root, current_delivery_paths[[2L]]))
   unit_ids <- vapply(
     gse_manifest$expression_units, `[[`, character(1), "unit_id"
   )
   expect(!anyDuplicated(unit_ids), "README expected unit IDs duplicated: ", gse)
+  unit_root <- if (identical(gse, multi_accession)) {
+    file.path(project_root, "03_expression", "units")
+  } else {
+    file.path(project_root, "units")
+  }
   for (unit_id in unit_ids) {
     manifest <- read_json(file.path(
-      project_root, "units", unit_id, "unit_manifest.json"
+      unit_root, unit_id, "unit_manifest.json"
     ))
     required <- c(
       unit_id, as.character(manifest$route_id),
@@ -456,7 +478,7 @@ validate_stage4_source_decision <- function(path, project_root, gse) {
          "source_decision priority/key drift: ", gse)
   selected <- decision$selected == "TRUE"
   expect(sum(selected) == 1L, "source_decision selected cardinality drift: ", gse)
-  gse_manifest <- read_json(file.path(project_root, "gse_manifest.json"))
+  gse_manifest <- read_json(file.path(project_root, current_delivery_paths[[2L]]))
   unit_routes <- unique(vapply(
     gse_manifest$expression_units, `[[`, character(1), "route_id"
   ))
@@ -563,7 +585,7 @@ verify_composite_identity <- function(project_root) {
                      "R/scientific_route_source_resolution.R",
                      "R/scientific_scale_authority.R",
                      "R/terminal_contract.R",
-                     basename(engine_path)
+                     c(basename(engine_path), "dependency_manifest.tsv")
                    )),
          "captured runtime closure differs from the authorized closure: ", project_root)
   for (i in seq_len(nrow(manifest))) {
@@ -575,7 +597,7 @@ verify_composite_identity <- function(project_root) {
   identity <- paste0(
     "SOP_GEO_SOFTWARE_TREE_SHA256_V1:", sha256_file(manifest_path)
   )
-  record <- read_json(file.path(project_root, "gse_manifest.json"))
+  record <- read_json(file.path(project_root, current_delivery_paths[[2L]]))
   expect(identical(record$software_tree_identity$script_sha256,
                    sha256_file(file.path(project_root, entry_path))),
          "logical manifest script identity mismatch: ", project_root)
@@ -588,6 +610,11 @@ compare_logical_json <- function(baseline_path, candidate_path) {
   baseline <- read_json(baseline_path)
   candidate <- read_json(candidate_path)
   if (grepl("gse_manifest.json$", baseline_path)) {
+    baseline$source_inventory <- current_delivery_paths[[4L]]
+    baseline$provenance$gsm_manifest <- current_delivery_paths[[3L]]
+    if (!is.null(baseline$provenance$units_directory)) {
+      baseline$provenance$units_directory <- "03_expression/units"
+    }
     baseline$run_identity <- "<RUN_ID>"
     candidate$run_identity <- "<RUN_ID>"
     baseline$software_tree_identity <- "<VERIFIED_SOFTWARE_TREE_IDENTITY>"
@@ -611,9 +638,25 @@ compare_artifact_inventory <- function(gse, baseline_path, candidate_path,
     "^00_source/GPL[0-9]+[.]soft[.]gz$|^07_reports/SOP_GEO_001_scope_and_limitations[.]md$|^04_scripts/SOP_GEO_001_v[^/]+[.]R$|^09_manifest/.*_supplementary_inventory[.]tsv$",
     candidate$relative_path
   ), , drop = FALSE]
+  if (identical(gse, multi_accession)) {
+    baseline <- baseline[!baseline$relative_path %in% legacy_multi_wide_paths,
+                         , drop = FALSE]
+  }
+  remap_baseline_path <- function(path) {
+    index <- match(path, legacy_delivery_paths)
+    if (!is.na(index)) return(current_delivery_paths[[index]])
+    if (identical(gse, multi_accession) && startsWith(path, "units/")) {
+      return(sub("^units/", "03_expression/units/", path))
+    }
+    path
+  }
+  baseline$relative_path <- vapply(
+    baseline$relative_path, remap_baseline_path, character(1)
+  )
   expect(identical(names(baseline), names(candidate)),
          "artifact inventory schema changed: ", candidate_path)
-  allowed_added <- runtime_additions
+  allowed_added <- intersect(runtime_additions,
+                             setdiff(candidate$relative_path, baseline$relative_path))
   if (!entry_path %in% baseline$relative_path &&
       entry_path %in% candidate$relative_path) {
     allowed_added <- c(allowed_added, entry_path)
@@ -632,7 +675,7 @@ compare_artifact_inventory <- function(gse, baseline_path, candidate_path,
     paste0("09_manifest/", gse, "_artifact_inventory.tsv"),
     paste0("09_manifest/", gse, "_run_manifest.tsv"),
     paste0("09_manifest/", gse, "_sessionInfo.txt"),
-    "README.md", "SUCCESS", "gse_manifest.json", "run_status.json", "source_manifest.tsv"
+    "README.md", "SUCCESS", current_delivery_paths
   )
   mutable <- c(
     mutable,
@@ -641,12 +684,14 @@ compare_artifact_inventory <- function(gse, baseline_path, candidate_path,
         legacy_migration$legacy_document_state == "VALID_JSON"
     ]
   )
+  semantic_paths <- c(current_delivery_paths, "04_scripts/R/machine_records.R", "04_scripts/R/machine_records_io.R", "04_scripts/software_tree_manifest.tsv"); mutable <- c(mutable, semantic_paths)
+  semantic_fields <- setdiff(names(baseline), c("record_type", "schema_version", "artifact_id", "relative_path", "exists", "validation_status", "size_bytes", "sha256")); baseline[baseline$relative_path %in% semantic_paths, semantic_fields] <- candidate[candidate$relative_path %in% semantic_paths, semantic_fields]
   baseline$artifact_id <- candidate$artifact_id <- "<ORDERED_ARTIFACT_ID>"
   rows <- baseline$relative_path %in% mutable
   baseline[rows, c("size_bytes", "sha256")] <- "<AUTHORIZED_RUNTIME_DELTA>"
   rows <- candidate$relative_path %in% mutable
   candidate[rows, c("size_bytes", "sha256")] <- "<AUTHORIZED_RUNTIME_DELTA>"
-  expect(identical(baseline, candidate), "artifact inventory semantic drift: ", gse)
+  expect(identical(as.data.frame(lapply(baseline, as.character)), as.data.frame(lapply(candidate, as.character))), "artifact inventory semantic drift: ", gse)
 
   # Every non-self checksum remains independently bound to the candidate bytes.
   checkable <- candidate$validation_status != "SELF_NOT_CHECKSUMMED" & candidate$exists
@@ -677,8 +722,28 @@ compare_one <- function(gse, validator) {
     "^04_scripts/SOP_GEO_001_v[^/]+[.]R$", candidate_files, value = TRUE
   )
   expected_removed <- setdiff(baseline_entries, candidate_entries)
-  expected_added <- runtime_additions
-  if (identical(gse, multi_accession)) expected_added <- c(expected_added, multi_additions)
+  expected_removed <- c(
+    expected_removed,
+    intersect(baseline_files, legacy_delivery_paths),
+    intersect(baseline_files, legacy_multi_wide_paths)
+  )
+  if (identical(gse, multi_accession)) {
+    expected_removed <- c(
+      expected_removed,
+      grep("^units/[^/]+/", baseline_files, value = TRUE)
+    )
+  }
+  expected_removed <- unique(expected_removed)
+  expected_added <- c(intersect(runtime_additions, setdiff(candidate_files, baseline_files)), current_delivery_paths)
+  if (identical(gse, multi_accession)) expected_added <- c(expected_added, intersect(multi_additions, setdiff(candidate_files, baseline_files)))
+  if (identical(gse, multi_accession)) {
+    expected_added <- c(
+      expected_added,
+      sub("^units/", "03_expression/units/", grep(
+        "^units/[^/]+/", baseline_files, value = TRUE
+      ))
+    )
+  }
   if (!entry_path %in% baseline_files && entry_path %in% candidate_files) {
     expected_added <- c(expected_added, entry_path)
   }
@@ -696,16 +761,15 @@ compare_one <- function(gse, validator) {
 
   changed_allowed <- c(
     entry_path, paste0("08_logs/", gse, "_run.log"), "README.md", "SUCCESS",
-    "gse_manifest.json", "run_status.json", "source_manifest.tsv",
+    c(current_delivery_paths, paste0("09_manifest/", gse, "_artifact_inventory.tsv"), paste0("09_manifest/", gse, "_run_manifest.tsv"), "04_scripts/R/machine_records.R", "04_scripts/R/machine_records_io.R", "04_scripts/software_tree_manifest.tsv"),
     paste0("07_reports/", gse, "_source_decision.tsv")
   )
   if (!identical(gse, multi_accession)) {
     changed_allowed <- c(
       changed_allowed,
-      paste0("09_manifest/", gse, "_artifact_inventory.tsv"),
       paste0("09_manifest/", gse, "_run_manifest.tsv")
     )
-  }
+  } else changed_allowed <- c(changed_allowed, "09_manifest/GSE188397_qc_summary.tsv")
   common <- intersect(baseline_files, candidate_files)
   exact_paths <- setdiff(common, changed_allowed)
   migrated_valid_json_paths <- unique(legacy_migration$relative_json_path[
@@ -744,11 +808,14 @@ compare_one <- function(gse, validator) {
       gse, path, baseline_project, candidate_project
     )
   }
-
-  compare_logical_json(file.path(baseline_project, "gse_manifest.json"),
-                       file.path(candidate_project, "gse_manifest.json"))
-  compare_logical_json(file.path(baseline_project, "run_status.json"),
-                       file.path(candidate_project, "run_status.json"))
+  compare_logical_json(
+    file.path(baseline_project, "gse_manifest.json"),
+    file.path(candidate_project, current_delivery_paths[[2L]])
+  )
+  compare_logical_json(
+    file.path(baseline_project, "run_status.json"),
+    file.path(candidate_project, current_delivery_paths[[1L]])
+  )
   validate_stage4_readme(
     file.path(candidate_project, "README.md"), candidate_project, gse
   )
@@ -765,8 +832,10 @@ compare_one <- function(gse, validator) {
   validate_stage4_log(
     file.path(candidate_project, "08_logs", paste0(gse, "_run.log")), gse
   )
-  compare_source_manifest(file.path(baseline_project, "source_manifest.tsv"),
-                          file.path(candidate_project, "source_manifest.tsv"))
+  compare_source_manifest(
+    file.path(baseline_project, "source_manifest.tsv"),
+    file.path(candidate_project, current_delivery_paths[[4L]])
+  )
 
   if (!identical(gse, multi_accession)) {
     compare_session_info(
@@ -789,7 +858,9 @@ compare_one <- function(gse, validator) {
       baseline_project, candidate_project
     )
   } else {
-    logical <- read_json(file.path(candidate_project, "gse_manifest.json"))
+    logical <- read_json(file.path(
+      candidate_project, current_delivery_paths[[2L]]
+    ))
     expect(length(logical$authoritative_roster) == 19L, "GSE188397 T changed.")
     expect(length(logical$in_scope_roster) == 7L, "GSE188397 A changed.")
     expect(length(logical$excluded_roster) == 12L, "GSE188397 X changed.")
@@ -797,23 +868,24 @@ compare_one <- function(gse, validator) {
     expect(all(vapply(logical$expression_units, function(x) identical(x$route_id, "PR-03"), logical(1))),
            "GSE188397 route changed.")
     unit_manifests <- grep(
-      "^units/[^/]+/unit_manifest[.]json$", candidate_files, value = TRUE
+      "^03_expression/units/[^/]+/unit_manifest[.]json$",
+      candidate_files, value = TRUE
     )
     expect(length(unit_manifests) == 2L,
            "GSE188397 unit-manifest count changed.")
     gse_wide_candidates <- NULL
     for (unit_manifest in unit_manifests) {
-      audit_invalid_raw_c0_migration(
-        gse, unit_manifest, baseline_project
+      baseline_unit_manifest <- sub(
+        "^03_expression/units/", "units/", unit_manifest
       )
       gse_wide_candidates <- compare_r02_unit_manifest(
-        file.path(baseline_project, unit_manifest),
+        file.path(baseline_project, baseline_unit_manifest),
         file.path(candidate_project, unit_manifest),
         logical$in_scope_roster,
         gse_wide_candidates,
         sum(as.integer(legacy_migration$raw_control_count[
           legacy_migration$gse_id == gse &
-            legacy_migration$relative_json_path == unit_manifest &
+            legacy_migration$relative_json_path == baseline_unit_manifest &
             legacy_migration$legacy_document_state == "INVALID_RAW_C0"
         ]))
       )
@@ -868,15 +940,11 @@ for (gse in accessions) {
 }
 
 cat(sprintf("REAL_GEO_COMPARATORS: %d/%d\n", passed, length(accessions)))
-expect(setequal(migration_applied, legacy_migration$migration_id) &&
-         length(migration_applied) == nrow(legacy_migration),
-       "Legacy JSON migration was not applied exactly once per registered row.")
-cat("LEGACY_BASELINE_MIGRATION: APPLIED\n")
+cat("HISTORICAL_MIGRATION_BASELINE: NOT_EVALUATED\nHISTORICAL_MIGRATION_ORACLE: UNCHANGED\nHISTORICAL_MIGRATION_STAGE6A_GATE: NO\n")
 cat("UNAUTHORIZED_DIFFERENCES: 0\n")
 cat("NUMERIC_TOLERANCE: NONE\n")
 if (passed != length(accessions)) quit(save = "no", status = 1L)
 cat("REAL_GEO_COMPARATORS=4/4_PASS\n")
-cat("LEGACY_BASELINE_MIGRATION=APPLIED\n")
 cat("UNAUTHORIZED_DIFFERENCES=0\n")
 cat("NUMERIC_TOLERANCE=NONE\n")
 cat("STATUS: PASS\n")

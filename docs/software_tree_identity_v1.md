@@ -10,7 +10,7 @@ release archive delivery identity.
 <!-- REGISTER:SOFTWARE_IDENTITY:BEGIN -->
 The sole canonical runtime member list is the repository-root [`software_tree_manifest.tsv`](../software_tree_manifest.tsv). This document does not duplicate its rows.
 
-For exact candidate `ART-DEV-V090-BOOTSTRAP`, the manifest has 16 runtime components and SHA-256 `ea3df2e7ee2c4943e8bcdf950ede9834904468a65ee1f02916e1668f554b1351`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `S3R-20260812-1f46768e2c8a`.
+For exact candidate `ART-DEV-V090-BOOTSTRAP`, the manifest has 16 runtime components and SHA-256 `ea26855345f44c44d8c8aa68a4f0bad8740280532237292bd463f1b6f7ff83ef`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `S3R-20260812-2c9866d2f9ac`.
 
 Register tools, generated views, validation output, snapshots, docs, and tests are outside `SOP_GEO_SOFTWARE_TREE_SHA256_V1`.
 <!-- REGISTER:SOFTWARE_IDENTITY:END -->

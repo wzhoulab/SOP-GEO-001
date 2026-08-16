@@ -200,18 +200,22 @@ run_case("JSON-P01", "GSE188397-shaped multi-unit JSON closes exactly", function
   root <- tempfile("stage4_json_multi_")
   on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
   dir.create(root, recursive = TRUE)
-  writeLines("relative_path\tsha256", file.path(root, "source_manifest.tsv"))
-  api$stage1_write_json(gse, file.path(root, "gse_manifest.json"))
+  delivery <- file.path(root, "09_manifest", "delivery")
+  dir.create(delivery, recursive = TRUE)
+  writeLines("synthetic", file.path(delivery, "run_status.json"))
+  writeLines("synthetic", file.path(delivery, "gsm_manifest.tsv"))
+  writeLines("relative_path\tsha256", file.path(delivery, "source_manifest.tsv"))
+  api$stage1_write_json(gse, file.path(delivery, "gse_manifest.json"))
   for (index in seq_along(ids)) {
-    unit_root <- file.path(root, "units", ids[[index]])
+    unit_root <- file.path(root, "03_expression", "units", ids[[index]])
     dir.create(unit_root, recursive = TRUE)
     api$stage1_write_json(
       units[[index]], file.path(unit_root, "unit_manifest.json")
     )
   }
   json_paths <- c(
-    file.path(root, "gse_manifest.json"),
-    file.path(root, "units", ids, "unit_manifest.json")
+    file.path(delivery, "gse_manifest.json"),
+    file.path(root, "03_expression", "units", ids, "unit_manifest.json")
   )
   json_bytes <- lapply(json_paths, function(path) {
     readBin(path, "raw", n = file.info(path)$size)
@@ -231,7 +235,8 @@ run_case("JSON-P01", "GSE188397-shaped multi-unit JSON closes exactly", function
     identical(charToRaw(decoded), charToRaw(signature))
   }, logical(1))), "Decoded mapping_signature bytes changed.")
   inventory <- c(
-    file.path("units", ids, "unit_manifest.json"), "source_manifest.tsv"
+    file.path("03_expression", "units", ids, "unit_manifest.json"),
+    "09_manifest/delivery/source_manifest.tsv"
   )
   closed <- api$validate_stage4_manifest_closure(
     root, parsed_gse, parsed_units, inventory
@@ -506,10 +511,20 @@ run_case("JSON-N02", "deleted or replaced U+001C fails byte equality", function(
 
 make_manifest_tree <- function(ids) {
   root <- tempfile("stage4_manifest_")
-  dir.create(file.path(root, "units"), recursive = TRUE)
-  writeLines("synthetic", file.path(root, "source_manifest.tsv"))
+  unit_root <- if (length(ids) >= 2L) {
+    file.path(root, "03_expression", "units")
+  } else {
+    file.path(root, "units")
+  }
+  dir.create(unit_root, recursive = TRUE)
+  delivery <- file.path(root, "09_manifest", "delivery")
+  dir.create(delivery, recursive = TRUE)
+  writeLines("synthetic", file.path(delivery, "run_status.json"))
+  writeLines("synthetic", file.path(delivery, "gse_manifest.json"))
+  writeLines("synthetic", file.path(delivery, "gsm_manifest.tsv"))
+  writeLines("synthetic", file.path(delivery, "source_manifest.tsv"))
   for (id in ids) {
-    path <- file.path(root, "units", id)
+    path <- file.path(unit_root, id)
     dir.create(path, recursive = TRUE)
     writeLines("{}", file.path(path, "unit_manifest.json"))
   }
@@ -726,7 +741,10 @@ for (case in list(
 run_case("N03f", "artifact inventory must cover exact unit records", function() {
   root <- make_manifest_tree(c("U1", "U2"))
   on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
-  paths <- c("units/U1/unit_manifest.json", "source_manifest.tsv")
+  paths <- c(
+    "03_expression/units/U1/unit_manifest.json",
+    "09_manifest/delivery/source_manifest.tsv"
+  )
   expect_error(function() api$validate_stage4_manifest_closure(
     root, gse_manifest(c("U1", "U2")),
     list(unit_manifest("U1"), unit_manifest("U2")), paths

@@ -40,11 +40,11 @@ Every final or retained run for which the staging project was established has:
 Stage 1 also requires:
 
 ```text
-run_status.json
-gse_manifest.json
-gsm_manifest.tsv
-source_manifest.tsv
-units/
+09_manifest/delivery/run_status.json
+09_manifest/delivery/gse_manifest.json
+09_manifest/delivery/gsm_manifest.tsv
+09_manifest/delivery/source_manifest.tsv
+03_expression/units/<unit_id>/  # multi-unit deliveries only
 ```
 
 These records carry scientific membership, completeness, source preservation

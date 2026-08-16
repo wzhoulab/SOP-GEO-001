@@ -142,7 +142,19 @@ validate_stage4_manifest_closure <- function(
     project_root, winslash = "/", mustWork = TRUE
   )
   expected_ids <- stage4_expected_unit_ids(gse_manifest)
-  units_root <- file.path(project_root, "units")
+  layout <- stage1_delivery_paths(project_root)
+  relative_layout <- stage1_delivery_paths()
+  is_multi_unit_delivery <- length(expected_ids) >= 2L
+  units_root <- if (is_multi_unit_delivery) {
+    layout$multi_units_root
+  } else {
+    file.path(project_root, "units")
+  }
+  unit_relative_root <- if (is_multi_unit_delivery) {
+    relative_layout$multi_units_root
+  } else {
+    "units"
+  }
   actual_directories <- if (dir.exists(units_root)) {
     paths <- list.dirs(units_root, recursive = FALSE, full.names = TRUE)
     basename(paths[nzchar(paths)])
@@ -156,7 +168,7 @@ validate_stage4_manifest_closure <- function(
   }
 
   expected_manifest_paths <- file.path(
-    "units", expected_ids, "unit_manifest.json"
+    unit_relative_root, expected_ids, "unit_manifest.json"
   )
   observed_manifest_paths <- list.files(
     project_root, pattern = "^unit_manifest\\.json$", recursive = TRUE,
@@ -191,6 +203,14 @@ validate_stage4_manifest_closure <- function(
     stop("Stage 4 unit-manifest ID set does not equal the expected unit set.")
   }
 
+  delivery_names <- c(
+    "run_status", "gse_manifest", "gsm_manifest", "source_manifest"
+  )
+  expected_delivery <- relative_layout[delivery_names]
+  if (!all(file.exists(unlist(layout[delivery_names], use.names = FALSE)))) {
+    stop("Stage 4 delivery-record set is incomplete.")
+  }
+
   gse_id <- stage4_manifest_scalar(gse_manifest$gse_id, "GSE ID")
   summaries <- gse_manifest$expression_units
   names(summaries) <- expected_ids
@@ -217,8 +237,18 @@ validate_stage4_manifest_closure <- function(
     }
   }
 
-  if (!file.exists(file.path(project_root, "source_manifest.tsv"))) {
-    stop("Stage 4 source_manifest.tsv is missing.")
+  path_value <- function(value) if (is.null(value)) NA_character_ else as.character(value)
+  provenance <- if (is.list(gse_manifest$provenance)) gse_manifest$provenance else list()
+  observed_paths <- c(path_value(gse_manifest$source_inventory),
+    path_value(provenance$gsm_manifest), path_value(if (is_multi_unit_delivery) {
+      provenance$units_directory
+    } else provenance$unit_manifest))
+  expected_paths <- c(expected_delivery[c("source_manifest", "gsm_manifest")],
+    if (is_multi_unit_delivery) relative_layout$multi_units_root else if (
+      length(expected_manifest_paths)
+    ) expected_manifest_paths[[1L]] else NA_character_)
+  if (any(!is.na(observed_paths) & observed_paths != expected_paths)) {
+    stop("Stage 4 GSE manifest contains a non-canonical path.")
   }
   if (!is.null(artifact_relative_paths)) {
     artifact_relative_paths <- as.character(artifact_relative_paths)
@@ -227,7 +257,8 @@ validate_stage4_manifest_closure <- function(
       stop("Stage 4 artifact inventory paths are missing or duplicated.")
     }
     recorded_unit_manifests <- artifact_relative_paths[grepl(
-      "^units/[^/]+/unit_manifest\\.json$", artifact_relative_paths
+      paste0("^", unit_relative_root,
+             "/[^/]+/unit_manifest\\.json$"), artifact_relative_paths
     )]
     if (!setequal(recorded_unit_manifests, expected_manifest_paths)) {
       stop("Stage 4 artifact inventory unit-manifest set is not exact.")
@@ -236,14 +267,14 @@ validate_stage4_manifest_closure <- function(
       unit_id <- as.character(unit$unit_id)
       artifacts <- unlist(unit$artifacts, use.names = FALSE)
       artifacts <- as.character(artifacts[!is.na(artifacts) & nzchar(artifacts)])
-      file.path("units", unit_id, artifacts)
+      file.path(unit_relative_root, unit_id, artifacts)
     }), use.names = FALSE)
     required_sources <- unique(unlist(lapply(unit_manifests, function(unit) {
       as.character(unlist(unit$source_files, use.names = FALSE))
     }), use.names = FALSE))
     required_paths <- c(
       expected_manifest_paths, required_unit_artifacts, required_sources,
-      "source_manifest.tsv"
+      expected_delivery[["source_manifest"]]
     )
     required_paths <- required_paths[!is.na(required_paths) & nzchar(required_paths)]
     if (!all(required_paths %in% artifact_relative_paths)) {
@@ -404,13 +435,17 @@ validate_machine_record_schema <- function(project_root, accession) {
     manifest = manifest, qc = qc, configuration = configuration,
     inventory = inventory
   )
-  gse_manifest_path <- file.path(project_root, "gse_manifest.json")
+  layout <- stage1_delivery_paths(project_root)
+  relative_layout <- stage1_delivery_paths()
+  gse_manifest_path <- layout$gse_manifest
   stage4_closure <- NULL
   if (file.exists(gse_manifest_path)) {
     gse_manifest <- read_stage4_json_record(gse_manifest_path)
     expected_unit_ids <- stage4_expected_unit_ids(gse_manifest)
     unit_manifest_paths <- file.path(
-      project_root, "units", expected_unit_ids, "unit_manifest.json"
+      project_root,
+      if (length(expected_unit_ids) >= 2L) relative_layout$multi_units_root else "units",
+      expected_unit_ids, "unit_manifest.json"
     )
     unit_manifests <- lapply(unit_manifest_paths, read_stage4_json_record)
     stage4_closure <- validate_stage4_manifest_closure(
@@ -717,6 +752,12 @@ validate_machine_record_schema <- function(project_root, accession) {
   required_inventory_paths <- c(
     unname(canonical_relative), "README.md",
     manifest$run_log_path[!is.na(manifest$run_log_path)]
+  )
+  required_inventory_paths <- c(
+    required_inventory_paths,
+    if (file.exists(gse_manifest_path)) unname(relative_layout[c(
+      "run_status", "gse_manifest", "gsm_manifest", "source_manifest"
+    )]) else NULL
   )
   if (!all(required_inventory_paths %in% inventory$relative_path)) {
     stop("Artifact inventory omits a canonical referenced file.")

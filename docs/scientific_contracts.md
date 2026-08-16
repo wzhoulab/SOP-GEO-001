@@ -82,9 +82,13 @@ or Release.
 - Source feature/sample identities, row/column order, numeric values and scale
   wording remain traceable. Canonical matrices may reorder deterministically
   but must link every derived row and column to its source.
-- Each run writes `run_status.json`, `gse_manifest.json`, `gsm_manifest.tsv`,
-  `source_manifest.tsv` and `units/` under schema
-  `sop-geo-001/expression-units/1`.
+- Each run writes `09_manifest/delivery/run_status.json`,
+  `09_manifest/delivery/gse_manifest.json`,
+  `09_manifest/delivery/gsm_manifest.tsv` and
+  `09_manifest/delivery/source_manifest.tsv` under schema
+  `sop-geo-001/expression-units/1`. Multi-unit expression-unit bundles are
+  delivered under `03_expression/units/<unit_id>/`; single-unit matrix paths
+  remain unchanged.
 - A legacy top-level matrix view exists only for a complete successful
   single-unit GSE. Multi-unit runs expose explicit source-wide preservation and
   require unit access through the GSE manifest.

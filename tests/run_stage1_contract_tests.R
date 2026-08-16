@@ -283,11 +283,26 @@ run_test("S1-SYN-11", "multi-unit schema and stable keys", function() {
     unit_bundle, unit_bundle_snapshot,
     "Multi-unit publisher mutated authoritative unit facts."
   )
-  gse_json <- paste(readLines(file.path(root, "gse_manifest.json")), collapse = "\n")
+  delivery <- file.path(root, "09_manifest", "delivery")
+  gse_json <- paste(
+    readLines(file.path(delivery, "gse_manifest.json")), collapse = "\n"
+  )
   expect_true(grepl('"schema_id": "sop-geo-001/expression-units/1"', gse_json,
                     fixed = TRUE), "Multi-unit schema record was not serialized.")
-  expect_true(length(list.files(file.path(root, "units"))) == 2L,
+  expect_true(length(list.files(file.path(root, "03_expression", "units"))) == 2L,
               "Multi-unit artifact directories were not materialized.")
+  expect_true(!dir.exists(file.path(root, "units")) &&
+                all(file.exists(file.path(
+                  delivery,
+                  c("run_status.json", "gse_manifest.json",
+                    "gsm_manifest.tsv", "source_manifest.tsv")
+                ))) &&
+                !any(file.exists(file.path(
+                  root,
+                  c("run_status.json", "gse_manifest.json",
+                    "gsm_manifest.tsv", "source_manifest.tsv")
+                ))),
+              "Multi-unit canonical output layout is not closed.")
 })
 
 run_test("S1-SYN-12", "species and precise scale/source labels", function() {

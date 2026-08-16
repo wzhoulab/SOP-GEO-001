@@ -3,9 +3,14 @@
 `sop-geo-001/expression-units/1` is the logical Stage 1 delivery schema. It is
 not a product version and does not replace the formal v0.8.1 release identity.
 
-Every started run retains `run_status.json`, `gse_manifest.json`,
-`gsm_manifest.tsv`, `source_manifest.tsv`, a README, `units/`, and exact source
-files. `gse_manifest.json` binds the authoritative, in-scope and excluded GSM
+Every started run retains `09_manifest/delivery/run_status.json`,
+`09_manifest/delivery/gse_manifest.json`,
+`09_manifest/delivery/gsm_manifest.tsv`,
+`09_manifest/delivery/source_manifest.tsv`, a README, and exact source files.
+For a multi-unit delivery, the self-contained units are under
+`03_expression/units/<unit_id>/`; a single-unit delivery retains its existing
+top-level matrix layout and does not gain a one-member `units/` wrapper.
+`gse_manifest.json` binds the authoritative, in-scope and excluded GSM
 rosters; unit summaries; union/disjointness results; terminal/exit identity;
 source inventory; reference snapshot; run identity; and exact script identity.
 Schema-v1 JSON strings encode every U+0000-U+001F control character with a
@@ -20,7 +25,7 @@ sample count, reports shared unit scalars only when identical and uses `NA` for
 GSE-wide feature/gene row counts because no such matrix exists. See
 [machine-record schema v1](machine_record_schema_v1.md).
 
-Each `units/<unit_id>/unit_manifest.json` binds the full membership digest,
+Each multi-unit `03_expression/units/<unit_id>/unit_manifest.json` binds the full membership digest,
 ordinal, organism/taxid, assay, platform, experiment-membership authority,
 processing semantics, canonical GSM roster, PR-01/02/03 route, scientific
 source and source-instance digest, files, precise scale/transform, feature and
@@ -29,7 +34,7 @@ artifact roles. Derived unit matrices use canonical GSM columns. Source file
 references and provenance link back to exact preserved bytes and original
 row/column identity.
 
-The validated `gse_manifest.json` expression-unit list is the sole authority
+The validated `09_manifest/delivery/gse_manifest.json` expression-unit list is the sole authority
 for unit cardinality and identity. Validation rejects duplicate expected IDs
 before inspecting member records, then requires exact equality among expected
 IDs, unit directories, `unit_manifest.json` identities and artifact-inventory
