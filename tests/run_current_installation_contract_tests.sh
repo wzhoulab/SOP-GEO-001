@@ -91,9 +91,9 @@ uninstall_source="$repo_root/packaging/uninstall.sh"
 launcher_source="$repo_root/bin/SOP-GEO-001"
 launcher_template="$repo_root/packaging/SOP-GEO-001.launcher.in"
 launcher_renderer="$repo_root/scripts/render_launcher.sh"
-engine_source="$repo_root/SOP_GEO_001_v0.9.0.R"
-bundle_name='SOP-GEO-001-v0.9.0'
-engine_relative='.local/share/SOP-GEO-001/releases/0.9.0/SOP_GEO_001_v0.9.0.R'
+engine_source="$repo_root/SOP_GEO_001_v1.0.0.R"
+bundle_name='SOP-GEO-001-v1.0.0'
+engine_relative='.local/share/SOP-GEO-001/releases/1.0.0/SOP_GEO_001_v1.0.0.R'
 launcher_relative='.local/bin/SOP-GEO-001'
 uninstaller_relative='.local/share/SOP-GEO-001/uninstall.sh'
 manifest_relative='.local/share/SOP-GEO-001/INSTALL_MANIFEST.json'
@@ -592,20 +592,20 @@ test_generated_launcher_and_version_contract() {
   local rendered="$test_root/launcher.rendered"
   local version
   version=$(< "$repo_root/VERSION") || return 1
-  [[ $version == '0.9.0' ]] || fail_with "unexpected VERSION value: $version" || return 1
+  [[ $version == '1.0.0' ]] || fail_with "unexpected VERSION value: $version" || return 1
   bash "$launcher_renderer" "$rendered" || \
     fail_with 'launcher renderer failed' || return 1
   assert_bytes "$launcher_source" "$rendered" || return 1
   assert_bytes "$launcher_source" "$bundle_root/bin/SOP-GEO-001" || return 1
-  if grep -Fq '0.9.0' "$launcher_template"; then
+  if grep -Fq '1.0.0' "$launcher_template"; then
     fail_with 'launcher template manually embeds the release version'
     return 1
   fi
   grep -Fqx "version='$version'" "$launcher_source" || \
     fail_with 'rendered launcher version does not derive from VERSION' || return 1
-  grep -Fqx 'PIPELINE_VERSION <- "0.9.0"' "$engine_source" || \
+  grep -Fqx 'PIPELINE_VERSION <- "1.0.0"' "$engine_source" || \
     fail_with 'engine version constant does not match VERSION' || return 1
-  grep -Fqx '  "version": "0.9.0",' "$bundle_root/RELEASE_MANIFEST.json" || \
+  grep -Fqx '  "version": "1.0.0",' "$bundle_root/RELEASE_MANIFEST.json" || \
     fail_with 'release-manifest version does not match VERSION'
 }
 
@@ -856,7 +856,7 @@ test_darwin_shasum_fallback_installs() {
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
   assert_status 0 "$status" || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.9.0 installed.' || return 1
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 1.0.0 installed.' || return 1
   assert_file "$home_dir/$launcher_relative" || return 1
   assert_sha "$launcher_source" "$home_dir/$launcher_relative" || return 1
   assert_sha "$engine_source" "$home_dir/$engine_relative"
@@ -986,7 +986,7 @@ test_clean_install_layout_modes_and_identity() {
   assert_sha "$launcher_source" "$home_dir/$launcher_relative" || return 1
   assert_sha "$engine_source" "$home_dir/$engine_relative" || return 1
   assert_sha "$uninstall_source" "$home_dir/$uninstaller_relative" || return 1
-  assert_contains "$case_dir/install.stdout" 'SUCCESS: SOP-GEO-001 0.9.0 installed.'
+  assert_contains "$case_dir/install.stdout" 'SUCCESS: SOP-GEO-001 1.0.0 installed.'
 }
 
 test_installed_static_fast_paths_bypass_failing_rscript() {
@@ -1005,7 +1005,7 @@ test_installed_static_fast_paths_bypass_failing_rscript() {
     stderr_file="$case_dir/${option#--}.stderr"
     expected="$case_dir/${option#--}.expected"
     if [[ $option == '--version' ]]; then
-      printf 'SOP-GEO-001 0.9.0\n' > "$expected"
+      printf 'SOP-GEO-001 1.0.0\n' > "$expected"
     else
       cp -- "$help_expected" "$expected"
     fi
@@ -1036,7 +1036,7 @@ test_installed_static_fast_paths_without_rscript() {
     stderr_file="$case_dir/${option#--}.stderr"
     expected="$case_dir/${option#--}.expected"
     if [[ $option == '--version' ]]; then
-      printf 'SOP-GEO-001 0.9.0\n' > "$expected"
+      printf 'SOP-GEO-001 1.0.0\n' > "$expected"
     else
       cp -- "$help_expected" "$expected"
     fi
@@ -1098,7 +1098,7 @@ test_install_manifest_contract() {
   assert_contains "$manifest" '"schema_version": "sop-geo-001-install-manifest-v1"' || return 1
   assert_contains "$manifest" '"install_scope": "user"' || return 1
   assert_contains "$manifest" '"launcher_path": ".local/bin/SOP-GEO-001"' || return 1
-  assert_contains "$manifest" '"engine_path": ".local/share/SOP-GEO-001/releases/0.9.0/SOP_GEO_001_v0.9.0.R"' || return 1
+  assert_contains "$manifest" '"engine_path": ".local/share/SOP-GEO-001/releases/1.0.0/SOP_GEO_001_v1.0.0.R"' || return 1
   assert_contains "$manifest" "$launcher_sha" || return 1
   assert_contains "$manifest" "$engine_sha" || return 1
   assert_contains "$manifest" "$uninstaller_sha"
@@ -1163,7 +1163,7 @@ test_repeat_install_is_idempotent() {
   second_inode=$(portable_file_inode "$home_dir/$launcher_relative") || return 1
   assert_status 0 "$status" || return 1
   [[ $first_inode == "$second_inode" ]] || fail_with 'repeat install overwrote the launcher' || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.9.0 is already installed and verified.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 1.0.0 is already installed and verified.'
 }
 
 test_conflicting_launcher_stops_before_writes() {
@@ -1343,7 +1343,7 @@ test_confirmed_uninstall_removes_only_program() {
   assert_contains "$home_dir/Lab_Project/keep.txt" 'analysis' || return 1
   assert_contains "$home_dir/R/library/keep.txt" 'R package' || return 1
   assert_contains "$home_dir/.local/share/OTHER-SOP/keep.txt" 'other SOP' || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.9.0 uninstalled.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 1.0.0 uninstalled.'
 }
 
 test_uninstall_works_without_engine_or_rscript() {
@@ -1495,7 +1495,7 @@ test_uninstall_checksum_backend_success() {
   status=$?
   assert_status 0 "$status" || return 1
   assert_managed_state "$home_dir" absent absent absent absent || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.9.0 uninstalled.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 1.0.0 uninstalled.'
 }
 
 test_uninstall_checksum_mismatch_backend() {
@@ -1745,7 +1745,7 @@ test_uninstall_rejects_manifest_state() {
   install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
   case $state in
     product) portable_sed_replace 's/"product": "SOP-GEO-001"/"product": "UNKNOWN"/' "$manifest" || return 1 ;;
-    version) portable_sed_replace 's/"version": "0.9.0"/"version": "9.9.9"/' "$manifest" || return 1 ;;
+    version) portable_sed_replace 's/"version": "1.0.0"/"version": "9.9.9"/' "$manifest" || return 1 ;;
     schema) portable_sed_replace 's/sop-geo-001-install-manifest-v1/unknown-schema/' "$manifest" || return 1 ;;
     missing-field) portable_sed_replace '/"engine_path":/d' "$manifest" || return 1 ;;
     duplicate-field) portable_sed_replace '/"launcher_path":/p' "$manifest" || return 1 ;;
@@ -1892,7 +1892,7 @@ test_uninstall_rm_failure_residuals() {
   [[ $(< "$counter") -eq $fail_at ]] || fail_with 'uninstaller continued calling rm after the injected failure' || return 1
   assert_file "$home_dir/$uninstaller_relative" || return 1
   assert_file "$home_dir/$manifest_relative" || return 1
-  [[ -d $home_dir/.local/share/SOP-GEO-001/releases/0.9.0 ]] || \
+  [[ -d $home_dir/.local/share/SOP-GEO-001/releases/1.0.0 ]] || \
     fail_with 'file-removal failure unexpectedly entered directory cleanup'
 }
 
@@ -1942,7 +1942,7 @@ test_uninstall_retains_nonempty_directory() {
   assert_managed_state "$home_dir" absent absent absent absent || return 1
   assert_contains "$sentinel" 'sentinel' || return 1
   assert_contains "$stderr_file" 'NOTICE: retained non-empty directory:' || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.9.0 uninstalled.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 1.0.0 uninstalled.'
 }
 
 test_uninstall_rmdir_failure_is_incomplete() {
@@ -1965,7 +1965,7 @@ test_uninstall_rmdir_failure_is_incomplete() {
   status=$?
   assert_status 1 "$status" || return 1
   assert_managed_state "$home_dir" absent absent absent absent || return 1
-  [[ -d $home_dir/.local/share/SOP-GEO-001/releases/0.9.0 ]] || \
+  [[ -d $home_dir/.local/share/SOP-GEO-001/releases/1.0.0 ]] || \
     fail_with 'expected empty release directory to remain after injected rmdir failure' || return 1
   [[ -d $home_dir/.local/share/SOP-GEO-001/releases ]] || \
     fail_with 'expected releases directory to remain after injected rmdir failure' || return 1
@@ -2076,7 +2076,7 @@ if [[ $authority_mode == '--rc' && -n $bundle_root && -d $bundle_root ]]; then
   record_case 'installer rejects a symlinked releases root' \
     test_install_rejects_parent_symlink_component releases '.local/share/SOP-GEO-001/releases'
   record_case 'installer rejects a symlinked release directory' \
-    test_install_rejects_parent_symlink_component release '.local/share/SOP-GEO-001/releases/0.9.0'
+    test_install_rejects_parent_symlink_component release '.local/share/SOP-GEO-001/releases/1.0.0'
   record_case 'negative uninstall confirmation preserves installation' test_cancelled_uninstall_preserves_installation
   record_case 'EOF uninstall confirmation preserves installation' test_eof_uninstall_preserves_installation
   record_case 'confirmed uninstall removes only SOP program files' test_confirmed_uninstall_removes_only_program
@@ -2126,7 +2126,7 @@ if [[ $authority_mode == '--rc' && -n $bundle_root && -d $bundle_root ]]; then
   record_case 'symlinked releases root is rejected before confirmation or deletion' \
     test_uninstall_rejects_parent_symlink_component releases '.local/share/SOP-GEO-001/releases'
   record_case 'symlinked release directory is rejected before confirmation or deletion' \
-    test_uninstall_rejects_parent_symlink_component release '.local/share/SOP-GEO-001/releases/0.9.0'
+    test_uninstall_rejects_parent_symlink_component release '.local/share/SOP-GEO-001/releases/1.0.0'
   record_case 'bundle-copy uninstaller rejects installed uninstaller symlink' \
     test_bundle_uninstaller_rejects_installed_uninstaller_symlink
   record_case 'missing launcher remains recoverable through bundle uninstaller' \

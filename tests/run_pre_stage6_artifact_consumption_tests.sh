@@ -61,7 +61,7 @@ run_full_artifact_validation() {
   local label=$1 engine_path=$2 library=$3 home=$4
   run_declared_dependency_preflight "$label" "$engine_path" "$library" "$home"
   run_engine "$label" "$engine_path" "$library" "$home" --version 0
-  grep -Fqx 'SOP-GEO-001 0.9.0' "$workspace/$label.--version.output"
+  grep -Fqx 'SOP-GEO-001 1.0.0' "$workspace/$label.--version.output"
   run_engine "$label" "$engine_path" "$library" "$home" --help 0
   grep -Fq 'SOP-GEO-001' "$workspace/$label.--help.output"
   run_engine "$label" "$engine_path" "$library" "$home" --doctor 1
@@ -231,7 +231,7 @@ installed_home="$workspace/home-installed"
 mkdir -p -- "$installed_home"
 env HOME="$installed_home" PATH="$PATH" bash "$artifact_root/install.sh" \
   > "$workspace/install.stdout" 2> "$workspace/install.stderr"
-installed_root="$installed_home/.local/share/SOP-GEO-001/releases/0.9.0"
+installed_root="$installed_home/.local/share/SOP-GEO-001/releases/1.0.0"
 [[ -f "$installed_home/.local/share/SOP-GEO-001/INSTALL_MANIFEST.json" ]] || {
   printf 'ERROR: installed manifest is missing.\n' >&2
   exit 1

@@ -14,7 +14,7 @@ on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root, TZ = "UTC")
 
 api <- new.env(parent = baseenv())
-sys.source("SOP_GEO_001_v0.9.0.R", envir = api)
+sys.source("SOP_GEO_001_v1.0.0.R", envir = api)
 
 tests_run <- 0L
 tests_passed <- 0L

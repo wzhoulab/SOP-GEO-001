@@ -6,6 +6,12 @@ This contract is interpreted through Register revision `S3R-REV-20260812-06` and
 Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence.
 <!-- REGISTER:INSTALL_CURRENT_STATUS:END -->
 
+Source-versus-release boundary: this repository carries the current v1.0.0
+source identity. A checkout or source-built candidate does not, by itself,
+establish formal release status; installation must use the exact formal artifact
+and its release record. The formal v0.8.1 identity remains historical and
+unchanged.
+
 ## Release inventory and fixed identities
 
 The current source bundle contains exactly six user-facing files:

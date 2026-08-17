@@ -14,7 +14,7 @@ source("tests/lib/stage2_2_contract_helpers.R", local = TRUE)
 args <- commandArgs(TRUE)
 baseline_mode <- identical(args, "--baseline-validator-matrix")
 engine_path <- Sys.getenv(
-  "SOP_GEO_TEST_ENGINE_PATH", unset = "SOP_GEO_001_v0.9.0.R"
+  "SOP_GEO_TEST_ENGINE_PATH", unset = "SOP_GEO_001_v1.0.0.R"
 )
 api <- stage2_2_load_api(engine_path)
 

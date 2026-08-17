@@ -534,7 +534,7 @@ register_case("P-03", "schemas status claims unchanged", 2L, function() {
   expect_identical(sha256("R/cli_contract.R"), "d5c64a3e02547ae270374108b650e2767290ac6fafdf59734650a087fa8cd075", "CLI contract changed.")
 })
 register_case("P-04", "VERSION/release boundary unchanged", 2L, function() {
-  expect_identical(readLines("VERSION", warn = FALSE), "0.9.0", "VERSION changed.")
+  expect_identical(readLines("VERSION", warn = FALSE), "1.0.0", "VERSION changed.")
   expect_identical(sha256("VERSION"), "9d8c94f1ad3ea96b1e2ac4914fda4cb93c76b4a3e0d8cc6dd8976d6c0b227d15", "VERSION bytes changed.")
 })
 
@@ -598,7 +598,7 @@ sha256 <- function(path) {
   sub("[[:space:]].*$", "", output[[1L]])
 }
 owner_path <- "R/scientific_scale_authority.R"
-engine_path <- "SOP_GEO_001_v0.9.0.R"
+engine_path <- "SOP_GEO_001_v1.0.0.R"
 engine_blob <- read_blob(engine_path)
 owner_blob <- if (file.exists(owner_path)) read_blob(owner_path) else ""
 mapping_blob <- read_blob("R/scientific_gsm_mapping.R")

@@ -6,6 +6,12 @@ This guide distinguishes formal product `ART-FORMAL-V081` (v0.8.1) from current 
 The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The current candidate is `V090_DEVELOPMENT_BOOTSTRAP_PROPOSED` and is not accepted, a release asset, RC, platform qualification, or READY_FOR_V1_0 statement. Current facts are bound to proposed Register snapshot `S3R-20260812-a7ce5b9a1f75` (`PENDING_PI_REVIEW`).
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
+Source-versus-release boundary: this repository carries the current v1.0.0
+source identity. A checkout or source-built candidate does not, by itself,
+establish formal release status; user installation must use the exact formal
+artifact and its release record. The formal v0.8.1 identity remains historical
+and unchanged.
+
 ## Current source bundle
 
 The release builder creates this user-facing directory and matching `.tar.gz`

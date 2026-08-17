@@ -34,7 +34,7 @@ dir.create(evidence_root, recursive = TRUE, showWarnings = FALSE)
 cat("EVIDENCE_ROOT=", evidence_root, "\n", sep = "")
 
 api <- new.env(parent = baseenv())
-suppressMessages(sys.source("SOP_GEO_001_v0.9.0.R", envir = api))
+suppressMessages(sys.source("SOP_GEO_001_v1.0.0.R", envir = api))
 
 `%||%` <- function(x, y) if (is.null(x) || !length(x) || all(is.na(x))) y else x
 

@@ -10,7 +10,7 @@ on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root)
 
 engine_path <- Sys.getenv(
-  "SOP_GEO_TEST_ENGINE_PATH", unset = "SOP_GEO_001_v0.9.0.R"
+  "SOP_GEO_TEST_ENGINE_PATH", unset = "SOP_GEO_001_v1.0.0.R"
 )
 engine_text <- readLines(engine_path, warn = FALSE)
 engine_blob <- paste(engine_text, collapse = "\n")

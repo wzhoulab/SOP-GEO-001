@@ -1,8 +1,8 @@
 ###############################################################################
 # SOP-GEO-001: GEO Expression Acquisition and Harmonization Workflow
 #
-# Version: 0.9.0
-# Status: Development line; not a formal release or release candidate
+# Version: 1.0.0
+# Status: Current source identity; release status is established by its formal release record
 # Intended use: Internal laboratory research under the accepted SOP contract.
 #
 # =============================================================================
@@ -213,7 +213,7 @@
 ###############################################################################
 
 # ============================================================================
-# COMMAND-LINE ENTRY -- v0.9.0
+# COMMAND-LINE ENTRY -- v1.0.0
 # ============================================================================
 # Supply exactly one GSE accession to Rscript. Help, version, doctor and invalid
 # invocations stop before main(), package handling, network access or directory
@@ -224,7 +224,7 @@
 # LABORATORY SETTINGS -- SOP MAINTAINERS ONLY
 # ============================================================================
 PIPELINE_NAME <- "SOP-GEO-001"
-PIPELINE_VERSION <- "0.9.0"
+PIPELINE_VERSION <- "1.0.0"
 LAB_PROJECT_ROOT <- file.path(path.expand("~"), "Lab_Project")
 DATA_CATEGORY <- "Public_GEO"
 KEEP_SOURCE_FILES <- TRUE
@@ -417,7 +417,7 @@ validate_software_tree_manifest <- function(manifest) {
   }
   if (sum(roles == "R_ENTRYPOINT") != 1L ||
       !identical(
-        paths[roles == "R_ENTRYPOINT"], "SOP_GEO_001_v0.9.0.R"
+        paths[roles == "R_ENTRYPOINT"], "SOP_GEO_001_v1.0.0.R"
       )) {
     stop("Software-tree manifest entrypoint identity is invalid.")
   }
@@ -562,7 +562,7 @@ resolve_software_runtime_root <- function() {
   )
   all_arguments <- commandArgs(trailingOnly = FALSE)
   argument_files <- all_arguments[
-    basename(all_arguments) == "SOP_GEO_001_v0.9.0.R" &
+    basename(all_arguments) == "SOP_GEO_001_v1.0.0.R" &
       file.exists(all_arguments)
   ]
   invoking_files <- if (length(script_args)) {
@@ -572,11 +572,11 @@ resolve_software_runtime_root <- function() {
   }
   candidates <- c(
     if (nzchar(environment_root)) environment_root else character(),
-    dirname(frame_paths[basename(frame_paths) == "SOP_GEO_001_v0.9.0.R"]),
+    dirname(frame_paths[basename(frame_paths) == "SOP_GEO_001_v1.0.0.R"]),
     dirname(argument_files),
     if (length(script_args) && identical(
       basename(sub("^--file=", "", script_args[[1L]])),
-      "SOP_GEO_001_v0.9.0.R"
+      "SOP_GEO_001_v1.0.0.R"
     )) dirname(sub("^--file=", "", script_args[[1L]])) else character(),
     dirname(invoking_files),
     dirname(dirname(invoking_files)),
@@ -584,7 +584,7 @@ resolve_software_runtime_root <- function() {
   )
   candidates <- unique(candidates[nzchar(candidates)])
   for (candidate in candidates) {
-    entry <- file.path(candidate, "SOP_GEO_001_v0.9.0.R")
+    entry <- file.path(candidate, "SOP_GEO_001_v1.0.0.R")
     manifest <- file.path(candidate, SOFTWARE_TREE_MANIFEST_FILENAME)
     if (file.exists(entry) && file.exists(manifest)) {
       return(normalizePath(candidate, winslash = "/", mustWork = TRUE))
@@ -605,7 +605,7 @@ initialize_software_runtime <- function() {
   )
   list(
     runtime_root = runtime_root,
-    entry_path = file.path(runtime_root, "SOP_GEO_001_v0.9.0.R"),
+    entry_path = file.path(runtime_root, "SOP_GEO_001_v1.0.0.R"),
     manifest_path = manifest_path,
     manifest = manifest,
     identity = identity
@@ -16411,7 +16411,7 @@ applicable_limitations <- build_applicable_limitations(
 
 # Stage 1 schema records wrap the established single-matrix outputs without
 # changing their compatibility paths. The unit copies use canonical GSM
-# headers; the legacy top-level view retains the v0.9.0 readable labels.
+# headers; the legacy top-level view retains the v1.0.0 readable labels.
 stage1_mapping_gsm <- toupper(as.character(sample_mapping$geo_accession))
 stage1_mapping_gsm_parsed <- stage1_parse_canonical_gsm(stage1_mapping_gsm)
 if (anyNA(stage1_mapping_gsm) || anyDuplicated(stage1_mapping_gsm) ||

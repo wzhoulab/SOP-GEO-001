@@ -70,32 +70,32 @@ test_version_and_engine_name() {
   local version
   local engine engines=''
   IFS= read -r version < VERSION || return 1
-  [[ $version == '0.9.0' ]] ||
-    fail_with "VERSION is $version, expected 0.9.0" || return 1
+  [[ $version == '1.0.0' ]] ||
+    fail_with "VERSION is $version, expected 1.0.0" || return 1
   for engine in ./SOP_GEO_001_v*.R; do
     [[ -f $engine && ! -L $engine ]] || continue
     engines=${engines}${engines:+$'\n'}${engine#./}
   done
   engines=$(printf '%s\n' "$engines" | LC_ALL=C sort)
-  [[ $engines == 'SOP_GEO_001_v0.9.0.R' ]] ||
-    fail_with "current root engine inventory is not exactly SOP_GEO_001_v0.9.0.R" || return 1
+  [[ $engines == 'SOP_GEO_001_v1.0.0.R' ]] ||
+    fail_with "current root engine inventory is not exactly SOP_GEO_001_v1.0.0.R" || return 1
 }
 
 test_engine_metadata() {
-  local engine='SOP_GEO_001_v0.9.0.R'
+  local engine='SOP_GEO_001_v1.0.0.R'
   local machine_contract='R/machine_contract.R'
   [[ -f $engine ]] || fail_with "missing current engine: $engine" || return 1
   [[ -f $machine_contract ]] ||
     fail_with "missing current machine contract: $machine_contract" || return 1
-  require_fixed_line "$engine" '# Version: 0.9.0' || return 1
-  require_fixed_line "$engine" '# Status: Development line; not a formal release or release candidate' || return 1
-  require_fixed_line "$engine" 'PIPELINE_VERSION <- "0.9.0"' || return 1
+  require_fixed_line "$engine" '# Version: 1.0.0' || return 1
+  require_fixed_line "$engine" '# Status: Current source identity; release status is established by its formal release record' || return 1
+  require_fixed_line "$engine" 'PIPELINE_VERSION <- "1.0.0"' || return 1
   require_fixed_line "$engine" 'CURRENT_SCRIPT_FILENAME <- basename(SOFTWARE_ENTRY_PATH)' || return 1
   if grep -Fq 'CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.8.1.R"' "$machine_contract"; then
     fail_with 'legacy v0.8.1 current-script binding remains in machine_contract'
     return 1
   fi
-  if grep -Fqx 'CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v0.9.0.R"' "$engine"; then
+  if grep -Fqx 'CURRENT_SCRIPT_FILENAME <- "SOP_GEO_001_v1.0.0.R"' "$engine"; then
     fail_with 'current script filename is hard-coded instead of manifest-derived'
     return 1
   fi
@@ -115,28 +115,28 @@ normalize_bootstrap_engine() {
 }
 
 test_current_engine_identity_closure() {
-  local engine='SOP_GEO_001_v0.9.0.R'
+  local engine='SOP_GEO_001_v1.0.0.R'
   local manifest='software_tree_manifest.tsv'
   local observed expected row_count role actual_hash manifest_hash
   [[ -f $engine ]] || fail_with "missing current engine: $engine" || return 1
   [[ -f $manifest ]] || fail_with "missing software-tree manifest: $manifest" || return 1
   [[ ! -e SOP_GEO_001_v0.8.1.R ]] ||
     fail_with 'legacy v0.8.1 entrypoint must not be present as a current engine' || return 1
-  row_count=$(awk -F '\t' '$1 == "SOP_GEO_001_v0.9.0.R" { count += 1 } END { print count + 0 }' "$manifest")
+  row_count=$(awk -F '\t' '$1 == "SOP_GEO_001_v1.0.0.R" { count += 1 } END { print count + 0 }' "$manifest")
   [[ $row_count == 1 ]] ||
     fail_with "software-tree manifest must contain exactly one current engine row; found $row_count" || return 1
-  role=$(awk -F '\t' '$1 == "SOP_GEO_001_v0.9.0.R" { print $2; exit }' "$manifest")
+  role=$(awk -F '\t' '$1 == "SOP_GEO_001_v1.0.0.R" { print $2; exit }' "$manifest")
   [[ $role == 'R_ENTRYPOINT' ]] ||
     fail_with "current engine manifest role is $role, expected R_ENTRYPOINT" || return 1
-  manifest_hash=$(awk -F '\t' '$1 == "SOP_GEO_001_v0.9.0.R" { print $3; exit }' "$manifest")
+  manifest_hash=$(awk -F '\t' '$1 == "SOP_GEO_001_v1.0.0.R" { print $3; exit }' "$manifest")
   [[ $manifest_hash =~ ^[0-9a-f]{64}$ ]] ||
     fail_with "current engine manifest hash is malformed: $manifest_hash" || return 1
   actual_hash=$(sha256sum "$engine" | awk '{ print $1 }')
   [[ $actual_hash == "$manifest_hash" ]] ||
     fail_with "current engine hash $actual_hash does not match manifest hash $manifest_hash" || return 1
   IFS= read -r version < VERSION || return 1
-  [[ $version == '0.9.0' ]] ||
-    fail_with "VERSION $version is inconsistent with current engine v0.9.0" || return 1
+  [[ $version == '1.0.0' ]] ||
+    fail_with "VERSION $version is inconsistent with current engine v1.0.0" || return 1
 }
 
 test_launcher_identity() {
@@ -145,7 +145,7 @@ test_launcher_identity() {
     fail_with 'launcher rendering failed' || return 1
   cmp -s -- bin/SOP-GEO-001 "$rendered" ||
     fail_with 'committed launcher differs from VERSION/template/engine rendering' || return 1
-  require_fixed_line bin/SOP-GEO-001 "version='0.9.0'" || return 1
+  require_fixed_line bin/SOP-GEO-001 "version='1.0.0'" || return 1
 }
 
 test_installer_uninstaller_identity() {
@@ -167,12 +167,12 @@ test_bundle_manifest_identity() {
   local output="$test_root/bundle"
   bash scripts/build_release_bundle.sh "$output" >/dev/null ||
     fail_with 'release bundle build failed current identity checks' || return 1
-  local root="$output/SOP-GEO-001-v0.9.0"
-  [[ -f $root/engine/SOP_GEO_001_v0.9.0.R ]] ||
-    fail_with 'bundle engine path does not use v0.9.0 identity' || return 1
-  require_fixed_line "$root/RELEASE_MANIFEST.json" '  "version": "0.9.0",' || return 1
-  grep -Fq 'engine/SOP_GEO_001_v0.9.0.R' "$root/SHA256SUMS" ||
-    fail_with 'bundle checksum inventory does not use the v0.9.0 engine' || return 1
+  local root="$output/SOP-GEO-001-v1.0.0"
+  [[ -f $root/engine/SOP_GEO_001_v1.0.0.R ]] ||
+    fail_with 'bundle engine path does not use v1.0.0 identity' || return 1
+  require_fixed_line "$root/RELEASE_MANIFEST.json" '  "version": "1.0.0",' || return 1
+  grep -Fq 'engine/SOP_GEO_001_v1.0.0.R' "$root/SHA256SUMS" ||
+    fail_with 'bundle checksum inventory does not use the v1.0.0 engine' || return 1
 }
 
 test_release_facing_current_identity() {
@@ -243,20 +243,20 @@ test_gate_responsibility_boundary() {
 }
 
 if [[ $authority_mode == '--source' ]]; then
-  record_case 'VERSION and sole root engine use v0.9.0' test_version_and_engine_name
+  record_case 'VERSION and sole root engine use v1.0.0' test_version_and_engine_name
   record_case 'engine header and runtime identity agree' test_engine_metadata
   record_case 'current engine identity, version, and software-tree manifest are closed' test_current_engine_identity_closure
-  record_case 'committed launcher matches generated v0.9.0 identity' test_launcher_identity
-  record_case 'installer and uninstaller use v0.9.0 identity' test_installer_uninstaller_identity
+  record_case 'committed launcher matches generated v1.0.0 identity' test_launcher_identity
+  record_case 'installer and uninstaller use v1.0.0 identity' test_installer_uninstaller_identity
   record_case 'release-facing docs preserve formal v0.8.1 identity' test_release_facing_current_identity
   record_case 'release-facing docs do not call v0.7.1 latest' test_no_stale_latest_release_claim
   record_case 'CHANGELOG records v0.8.0 formal and v0.8.1 correction' test_changelog_release_history
   record_case 'historical fixture contains the v0.8.0 formal identity' test_historical_identity_fixture
   record_case 'historical gate covers all 13 prior formal releases' test_historical_gate_scope
-  record_case 'current tests and required runner use v0.9.0 identity' test_current_test_identity
+  record_case 'current tests and required runner use v1.0.0 identity' test_current_test_identity
   record_case 'local-versus-post-release gate boundary is explicit' test_gate_responsibility_boundary
 else
-  record_case 'bundle and generated manifest use v0.9.0 identity' test_bundle_manifest_identity
+  record_case 'bundle and generated manifest use v1.0.0 identity' test_bundle_manifest_identity
 fi
 
 if [[ $case_index -ne $expected_count ]]; then

@@ -2,6 +2,13 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 1.0.0 - Current source identity
+
+- Established the current v1.0.0 source identity and its pre-RC Register
+  candidate binding without changing scientific or runtime behavior.
+- Formal release status remains established only by the separately authorized
+  annotated tag, GitHub Release, release assets, and formal Register promotion.
+
 ## 0.8.1 - Metadata and governance correction
 
 - Corrected post-v0.8.0 current-product metadata and synchronized `VERSION`,

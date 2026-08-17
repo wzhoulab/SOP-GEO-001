@@ -16,6 +16,12 @@ Canonical current facts: Register revision `S3R-REV-20260812-06`, proposed snaps
 - `SOP_GEO_001_v0.9.0.R` is the only current production entrypoint; Register tooling is outside the runtime closure.
 <!-- REGISTER:ROOT_CURRENT_STATUS:END -->
 
+Source-versus-release boundary: this repository carries the current v1.0.0
+source identity. A checkout or source-built candidate is not, by itself, a
+formal published release; user installation must use the exact formal artifact
+and its release record. The formal v0.8.1 identity documented below remains
+historical and unchanged.
+
 The frozen v0.7.0 executable header still contains the pre-publication status
 string `Local formal release candidate; not yet published`. This is a preserved
 release-metadata inconsistency in the released bytes and does not affect
