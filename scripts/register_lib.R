@@ -360,15 +360,15 @@ register_reconciliation_contract <- function(data, root) {
   decision <- if (nrow(pi_authority) == 1L) data$artifact_refs[
     data$artifact_refs$artifact_id == pi_authority$artifact_id, , drop = FALSE] else
     data$artifact_refs[FALSE, , drop = FALSE]
-  entrypoint <- file.path(root, "SOP_GEO_001_v0.9.0.R")
+  entrypoint <- file.path(root, "SOP_GEO_001_v1.0.0.R")
   candidate_ok <- nrow(candidate) == 1L && nrow(decision) == 1L &&
     candidate$artifact_kind == "DEVELOPMENT_CANDIDATE" && candidate$role == "CANDIDATE" &&
-    control$candidate_state == "V090_DEVELOPMENT_BOOTSTRAP_PROPOSED" &&
-    candidate$artifact_id == "ART-DEV-V090-BOOTSTRAP" && candidate$version == "0.9.0" &&
-    candidate$git_commit == "f63d7bffcb96e0e73b510d898727a34f0a4294df" &&
-    candidate$git_tree == "baeb2f2be4e105cf6debf6599ca72f23775a1004" &&
-    candidate$runtime_manifest_sha256 == "e520a776ab448528f69099949e1a6f7894e5f8b3f28f9c87af553661430e5aaa" &&
-    candidate$reference == "SOP_GEO_001_v0.9.0.R" && file.exists(entrypoint) &&
+    control$candidate_state == "V100_PRE_RC_CANDIDATE" &&
+    candidate$artifact_id == "ART-DEV-V100-PRERC" && candidate$version == "1.0.0" &&
+    candidate$git_commit == "421cbb31f59970addbb2c40e0543aa79efa33433" &&
+    candidate$git_tree == "9f477687ad7fce6bccac6749e3c59e78312e09f5" &&
+    candidate$runtime_manifest_sha256 == "639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266" &&
+    candidate$reference == "SOP_GEO_001_v1.0.0.R" && file.exists(entrypoint) &&
     candidate$file_sha256 == register_sha256_file(entrypoint) &&
     candidate$size_bytes == as.character(file.info(entrypoint)$size) &&
     candidate$version == trimws(readLines(file.path(root, "VERSION"), warn = FALSE)[1L]) &&
@@ -428,11 +428,11 @@ register_reconciliation_contract <- function(data, root) {
   claim_ok <- nrow(current_rel) == 1L && !anyNA(current_claims$claim_id) &&
     all(current_rel$from_id == control$candidate_artifact_id) &&
     all(current_claims$artifact_id == control$candidate_artifact_id) &&
-    current_claims$claim_id[[1L]] == "CLM-DEV-V090-READINESS" &&
+    current_claims$claim_id[[1L]] == "CLM-DEV-V100-READINESS" &&
     current_claims$claim_kind[[1L]] == "READINESS" &&
     current_claims$claim_state[[1L]] == "ALLOWED_WITH_QUALIFIER" &&
     identical(sort(register_relation_targets(data, "CLAIM_REPORTS_GAP",
-      "CLM-DEV-V090-READINESS"), method = "radix"), open_v1_ids) &&
+      "CLM-DEV-V100-READINESS"), method = "radix"), open_v1_ids) &&
     !any(data$claims$artifact_id == control$candidate_artifact_id &
          data$claims$claim_kind == "POSITIVE_SUPPORT")
 
@@ -493,9 +493,9 @@ register_reconciliation_contract <- function(data, root) {
     nrow(real) == 1L && real$oracle_authority_id == "AUTH-STAGE1-SCIENCE"
 
   dev_evidence <- data$evidence[data$evidence$evidence_id ==
-    "EVD-DEV-V090-CURRENT-SOURCE", , drop = FALSE]
+    "EVD-DEV-V100-CURRENT-SOURCE", , drop = FALSE]
   dev_platform <- data$platform_qualification[data$platform_qualification$platform_id ==
-    "PLAT-DEV-V090-WSL", , drop = FALSE]
+    "PLAT-DEV-V100-WSL", , drop = FALSE]
   candidate_ok <- candidate_ok && nrow(dev_evidence) == 1L && nrow(dev_platform) == 1L &&
     dev_evidence$artifact_id == control$candidate_artifact_id &&
     dev_evidence$validity_state == "PENDING_REVIEW" &&
@@ -733,7 +733,7 @@ register_validate <- function(root = ".", check_snapshot = TRUE, check_drift = T
                                "claims equal capability evidence platform and blocking-gap intersection")
   reconciliation <- register_reconciliation_contract(data, root)
   checks <- register_add_check(checks, "CURRENT_CANDIDATE_BINDING", reconciliation$candidate,
-                               "current v0.9.0 development candidate binds exact known commit tree runtime and authorization without acceptance")
+                               "current v1.0.0 pre-RC candidate binds exact known commit tree runtime and authorization without acceptance")
   checks <- register_add_check(checks, "STAGE3_ACCEPTED_CHECKPOINT_INVARIANT", reconciliation$stage3,
                                "accepted Stage 3 artifact identity and PI acceptance relation remain exact")
   checks <- register_add_check(checks, "CURRENT_CLAIM_ARTIFACT_BINDING", reconciliation$claims,
@@ -914,21 +914,21 @@ register_expected_blocks <- function(root) {
              candidate$version, ", `", control$candidate_state, "`, commit `", candidate$git_commit,
              "`, tree `", candidate$git_tree, "`."),
       "- Accepted Stage 3 checkpoint `ART-STAGE3-SEAM-ACCEPTED` remains immutable and is the exact ancestor of this development line.",
-      "- Formal product `v0.8.1`, accepted Stage 3 checkpoint, and proposed `v0.9.0` development candidate are distinct artifacts.",
-      "- Stage 3 overall closeout is accepted; v0.9.0 bootstrap authorization does not imply candidate acceptance, formal release, RC, platform qualification, v1 readiness, or Stage 4 authority.",
-      "- `SOP_GEO_001_v0.9.0.R` is the only current production entrypoint; Register tooling is outside the runtime closure."
+      "- Formal product `v0.8.1`, accepted Stage 3 checkpoint, and proposed `v1.0.0` pre-RC candidate are distinct artifacts.",
+      "- Existing bounded development authorization does not imply candidate acceptance, formal release, RC, platform qualification, v1 readiness, or Stage 4 authority.",
+      "- `SOP_GEO_001_v1.0.0.R` is the only current production entrypoint; Register tooling is outside the runtime closure."
     )),
     ROOT_PLATFORM = register_block("ROOT_PLATFORM", c(
       paste0("Formal v0.8.1 WSL x86_64 user use is `", state("PLAT-FORMAL-WSL"), "`; formal native macOS arm64 user use is `", state("PLAT-FORMAL-MAC"), "` under its exact artifact-only lineage."), "",
-      paste0("Current v0.9.0 development candidate `", control$candidate_artifact_id, "` has WSL x86_64 current-source evidence in `", state("PLAT-DEV-V090-WSL"), "` state. It has no accepted native Linux, macOS, builder, formal-release, or wider platform qualification. Accepted Stage 3 evidence remains bound only to `ART-STAGE3-SEAM-ACCEPTED`; no status is inherited across artifacts.")
+      paste0("Current v1.0.0 pre-RC candidate `", control$candidate_artifact_id, "` has WSL x86_64 current-source evidence in `", state("PLAT-DEV-V100-WSL"), "` state. It has no accepted native Linux, macOS, builder, formal-release, or wider platform qualification. Accepted Stage 3 evidence remains bound only to `ART-STAGE3-SEAM-ACCEPTED`; no status is inherited across artifacts.")
     )),
     ROOT_SCIENCE = register_block("ROOT_SCIENCE", c(
       paste0("The canonical denominator is 29/29 unique capability cells plus 7/7 excluded axes (`AUTH-STAGE1-SCIENCE`). Current dispositions are ", paste(paste0(names(counts), "=", as.integer(counts)), collapse = ", "), "."), "",
       paste0("The Register records applicability and support only; Stage 1 owns scientific definitions and the Owner A→B→C→D DAG owns runtime decisions. `GAP-001` retains `MIXED_RESPONSIBILITY` / `OWNER_AUTHORITY_CONTRADICTION` history and is now `", gap1$gap_state, "` with `", gap1$stage3_impact, "`. Stage 3 implementation completion does not imply v1 readiness; remaining v1 blockers are ", paste(remaining_v1, collapse = ", "), ".")
     )),
     ROOT_EVIDENCE = register_block("ROOT_EVIDENCE", c(
-      "Accepted WSL evidence remains bound to exact Stage 3 artifact `ART-STAGE3-SEAM-ACCEPTED`: `EVD-S3-SEAM-TARGETED`, `EVD-S3-OWNER-CLOSURE`, and `EVD-S3-REAL-EXACT`. It is not silently rebound to v0.9.0.", "",
-      paste0("`EVD-DEV-V090-CURRENT-SOURCE` records direct bootstrap checks for `", control$candidate_artifact_id, "` as `PENDING_REVIEW`; it is not accepted evidence or platform qualification. Stage 2 evidence remains historical foundation, and `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`.")
+      "Accepted WSL evidence remains bound to exact Stage 3 artifact `ART-STAGE3-SEAM-ACCEPTED`: `EVD-S3-SEAM-TARGETED`, `EVD-S3-OWNER-CLOSURE`, and `EVD-S3-REAL-EXACT`. It is not silently rebound to the v1.0.0 candidate.", "",
+      paste0("`EVD-DEV-V100-CURRENT-SOURCE` records direct current-source checks for `", control$candidate_artifact_id, "` as `PENDING_REVIEW`; it is not accepted evidence or platform qualification. Stage 2 evidence remains historical foundation, and `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`.")
     )),
     DOCS_EVIDENCE_INDEX = register_block("DOCS_EVIDENCE_INDEX", c(
       paste0("The deterministic historical Stage 2 evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `", snapshot_id, "`."), "",
@@ -940,17 +940,17 @@ register_expected_blocks <- function(root) {
       "Register tools, generated views, validation output, snapshots, docs, and tests are outside `SOP_GEO_SOFTWARE_TREE_SHA256_V1`."
     )),
     CLI_CURRENT_STATUS = register_block("CLI_CURRENT_STATUS", c(
-      paste0("This guide distinguishes formal product `ART-FORMAL-V081` (v0.8.1) from current proposed development artifact `", control$candidate_artifact_id, "` (v0.9.0)."), "",
+      paste0("This guide distinguishes formal product `ART-FORMAL-V081` (v0.8.1) from current proposed pre-RC candidate `", control$candidate_artifact_id, "` (v1.0.0)."), "",
       paste0("The formal product is `", control$formal_product_state, "`. The current candidate is `", control$candidate_state, "` and is not accepted, a release asset, RC, platform qualification, or READY_FOR_V1_0 statement. Current facts are bound to proposed Register snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`).")
     )),
     CLI_PLATFORM = register_block("CLI_PLATFORM", c(
-      paste0("Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Current candidate `", control$candidate_artifact_id, "` has only pending WSL x86_64 current-source evidence (`PLAT-DEV-V090-WSL`)."), "",
-      "No v0.9.0 native Linux, macOS, builder, formal-release, RC, or wider platform qualification is claimed."
+      paste0("Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Current candidate `", control$candidate_artifact_id, "` has only pending WSL x86_64 current-source evidence (`PLAT-DEV-V100-WSL`)."), "",
+      "No v1.0.0 native Linux, macOS, builder, formal-release, RC, or wider platform qualification is claimed."
     )),
     INSTALL_CURRENT_STATUS = register_block("INSTALL_CURRENT_STATUS", c(
       paste0("This contract is interpreted through Register revision `", control$register_revision_id,
              "` and proposed snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`). Formal `ART-FORMAL-V081` is `",
-             control$formal_product_state, "`; `", control$candidate_artifact_id, "` is the separate proposed v0.9.0 development artifact."), "",
+             control$formal_product_state, "`; `", control$candidate_artifact_id, "` is the separate proposed v1.0.0 pre-RC candidate."), "",
       "Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence."
     )),
     INSTALL_PLATFORM = register_block("INSTALL_PLATFORM", c(
@@ -960,7 +960,7 @@ register_expected_blocks <- function(root) {
     TESTS_CURRENT_STATUS = register_block("TESTS_CURRENT_STATUS", c(
       paste0("The current proposed development artifact is `", control$candidate_artifact_id, "` (`", control$candidate_state,
              "`), bound to Register revision `", control$register_revision_id, "` and proposed snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`)."), "",
-      "Accepted Stage 3 seam evidence remains bound to its accepted v0.8.1 checkpoint. v0.9.0 bootstrap checks are pending review and do not qualify native Linux, native macOS, builder, formal release, RC, or wider scientific/platform claims."
+      "Accepted Stage 3 seam evidence remains bound to its accepted v0.8.1 checkpoint. v1.0.0 pre-RC current-source checks are pending review and do not qualify native Linux, native macOS, builder, formal release, RC, or wider scientific/platform claims."
     )),
     TESTS_STAGE2_INDEX = register_block("TESTS_STAGE2_INDEX", c(
       "Accepted Stage 2 checkpoints are 2.1 (30/30), 2.2 (27/27), 2.3 (40/40 plus 52/52 controlled), 2.4 (71/71; 172 assertions), 2.5 (100/100; 229 assertions), 2.6 (78/78; 228 assertions), 2.7 Owner A (16/16; 48 assertions), 2.8 Owner B (18/18; 72 assertions), 2.9 Owner C (50/50; 200 assertions), and 2.10 Owner D (89/89; 523 assertions).", "",

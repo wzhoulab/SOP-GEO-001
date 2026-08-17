@@ -6,14 +6,14 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 ## Current status
 
 <!-- REGISTER:ROOT_CURRENT_STATUS:BEGIN -->
-Canonical current facts: Register revision `S3R-REV-20260812-06`, proposed snapshot `S3R-20260812-a7ce5b9a1f75` (`PENDING_PI_REVIEW`).
+Canonical current facts: Register revision `S3R-REV-20260812-06`, proposed snapshot `S3R-20260812-54b85c6788e1` (`PENDING_PI_REVIEW`).
 
 - Formal product `ART-FORMAL-V081`: v0.8.1, `RELEASE_PUBLISHED_AND_VERIFIED`.
-- Current proposed development artifact `ART-DEV-V090-BOOTSTRAP`: v0.9.0, `V090_DEVELOPMENT_BOOTSTRAP_PROPOSED`, commit `f63d7bffcb96e0e73b510d898727a34f0a4294df`, tree `baeb2f2be4e105cf6debf6599ca72f23775a1004`.
+- Current proposed development artifact `ART-DEV-V100-PRERC`: v1.0.0, `V100_PRE_RC_CANDIDATE`, commit `421cbb31f59970addbb2c40e0543aa79efa33433`, tree `9f477687ad7fce6bccac6749e3c59e78312e09f5`.
 - Accepted Stage 3 checkpoint `ART-STAGE3-SEAM-ACCEPTED` remains immutable and is the exact ancestor of this development line.
-- Formal product `v0.8.1`, accepted Stage 3 checkpoint, and proposed `v0.9.0` development candidate are distinct artifacts.
-- Stage 3 overall closeout is accepted; v0.9.0 bootstrap authorization does not imply candidate acceptance, formal release, RC, platform qualification, v1 readiness, or Stage 4 authority.
-- `SOP_GEO_001_v0.9.0.R` is the only current production entrypoint; Register tooling is outside the runtime closure.
+- Formal product `v0.8.1`, accepted Stage 3 checkpoint, and proposed `v1.0.0` pre-RC candidate are distinct artifacts.
+- Existing bounded development authorization does not imply candidate acceptance, formal release, RC, platform qualification, v1 readiness, or Stage 4 authority.
+- `SOP_GEO_001_v1.0.0.R` is the only current production entrypoint; Register tooling is outside the runtime closure.
 <!-- REGISTER:ROOT_CURRENT_STATUS:END -->
 
 Source-versus-release boundary: this repository carries the current v1.0.0
@@ -82,7 +82,7 @@ lifecycle and safety rules are in the
 <!-- REGISTER:ROOT_PLATFORM:BEGIN -->
 Formal v0.8.1 WSL x86_64 user use is `QUALIFIED`; formal native macOS arm64 user use is `QUALIFIED` under its exact artifact-only lineage.
 
-Current v0.9.0 development candidate `ART-DEV-V090-BOOTSTRAP` has WSL x86_64 current-source evidence in `PENDING_REVIEW` state. It has no accepted native Linux, macOS, builder, formal-release, or wider platform qualification. Accepted Stage 3 evidence remains bound only to `ART-STAGE3-SEAM-ACCEPTED`; no status is inherited across artifacts.
+Current v1.0.0 pre-RC candidate `ART-DEV-V100-PRERC` has WSL x86_64 current-source evidence in `PENDING_REVIEW` state. It has no accepted native Linux, macOS, builder, formal-release, or wider platform qualification. Accepted Stage 3 evidence remains bound only to `ART-STAGE3-SEAM-ACCEPTED`; no status is inherited across artifacts.
 <!-- REGISTER:ROOT_PLATFORM:END -->
 
 ## Scientific boundary
@@ -159,9 +159,9 @@ an external-access failure, not resource absence.
 ## Validation scope
 
 <!-- REGISTER:ROOT_EVIDENCE:BEGIN -->
-Accepted WSL evidence remains bound to exact Stage 3 artifact `ART-STAGE3-SEAM-ACCEPTED`: `EVD-S3-SEAM-TARGETED`, `EVD-S3-OWNER-CLOSURE`, and `EVD-S3-REAL-EXACT`. It is not silently rebound to v0.9.0.
+Accepted WSL evidence remains bound to exact Stage 3 artifact `ART-STAGE3-SEAM-ACCEPTED`: `EVD-S3-SEAM-TARGETED`, `EVD-S3-OWNER-CLOSURE`, and `EVD-S3-REAL-EXACT`. It is not silently rebound to the v1.0.0 candidate.
 
-`EVD-DEV-V090-CURRENT-SOURCE` records direct bootstrap checks for `ART-DEV-V090-BOOTSTRAP` as `PENDING_REVIEW`; it is not accepted evidence or platform qualification. Stage 2 evidence remains historical foundation, and `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`.
+`EVD-DEV-V100-CURRENT-SOURCE` records direct current-source checks for `ART-DEV-V100-PRERC` as `PENDING_REVIEW`; it is not accepted evidence or platform qualification. Stage 2 evidence remains historical foundation, and `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`.
 <!-- REGISTER:ROOT_EVIDENCE:END -->
 
 Current-tree validation evidence is intentionally selective:

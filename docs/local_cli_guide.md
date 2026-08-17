@@ -1,9 +1,9 @@
 # Local CLI guide
 
 <!-- REGISTER:CLI_CURRENT_STATUS:BEGIN -->
-This guide distinguishes formal product `ART-FORMAL-V081` (v0.8.1) from current proposed development artifact `ART-DEV-V090-BOOTSTRAP` (v0.9.0).
+This guide distinguishes formal product `ART-FORMAL-V081` (v0.8.1) from current proposed pre-RC candidate `ART-DEV-V100-PRERC` (v1.0.0).
 
-The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The current candidate is `V090_DEVELOPMENT_BOOTSTRAP_PROPOSED` and is not accepted, a release asset, RC, platform qualification, or READY_FOR_V1_0 statement. Current facts are bound to proposed Register snapshot `S3R-20260812-a7ce5b9a1f75` (`PENDING_PI_REVIEW`).
+The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The current candidate is `V100_PRE_RC_CANDIDATE` and is not accepted, a release asset, RC, platform qualification, or READY_FOR_V1_0 statement. Current facts are bound to proposed Register snapshot `S3R-20260812-54b85c6788e1` (`PENDING_PI_REVIEW`).
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
 Source-versus-release boundary: this repository carries the current v1.0.0
@@ -68,9 +68,9 @@ post-release readback gate.
 ## Source verification versus release installation
 
 <!-- REGISTER:CLI_PLATFORM:BEGIN -->
-Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Current candidate `ART-DEV-V090-BOOTSTRAP` has only pending WSL x86_64 current-source evidence (`PLAT-DEV-V090-WSL`).
+Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Current candidate `ART-DEV-V100-PRERC` has only pending WSL x86_64 current-source evidence (`PLAT-DEV-V100-WSL`).
 
-No v0.9.0 native Linux, macOS, builder, formal-release, RC, or wider platform qualification is claimed.
+No v1.0.0 native Linux, macOS, builder, formal-release, RC, or wider platform qualification is claimed.
 <!-- REGISTER:CLI_PLATFORM:END -->
 
 The release bundle contains only the six files above. It does not contain Git

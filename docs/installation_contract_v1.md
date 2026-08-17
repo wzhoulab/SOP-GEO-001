@@ -1,7 +1,7 @@
 # SOP-GEO-001 installation contract v1
 
 <!-- REGISTER:INSTALL_CURRENT_STATUS:BEGIN -->
-This contract is interpreted through Register revision `S3R-REV-20260812-06` and proposed snapshot `S3R-20260812-a7ce5b9a1f75` (`PENDING_PI_REVIEW`). Formal `ART-FORMAL-V081` is `RELEASE_PUBLISHED_AND_VERIFIED`; `ART-DEV-V090-BOOTSTRAP` is the separate proposed v0.9.0 development artifact.
+This contract is interpreted through Register revision `S3R-REV-20260812-06` and proposed snapshot `S3R-20260812-54b85c6788e1` (`PENDING_PI_REVIEW`). Formal `ART-FORMAL-V081` is `RELEASE_PUBLISHED_AND_VERIFIED`; `ART-DEV-V100-PRERC` is the separate proposed v1.0.0 pre-RC candidate.
 
 Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence.
 <!-- REGISTER:INSTALL_CURRENT_STATUS:END -->
@@ -96,7 +96,7 @@ The fixed v0.8.1 launcher target remains exactly:
 <!-- REGISTER:INSTALL_PLATFORM:BEGIN -->
 For formal `ART-FORMAL-V081`, WSL x86_64 and native macOS arm64 user installation/use are qualified only under their exact evidence records. The macOS lineage uses artifact-only verified equivalence and preserves exact OS, architecture, and runtime role. The formal Linux/GNU builder record is maintainer-only and formal-artifact-only.
 
-For current proposed candidate `ART-DEV-V090-BOOTSTRAP`, WSL current-source evidence is `PENDING_REVIEW` and no installation, native Linux, native macOS arm64, builder, formal-release, or RC qualification is claimed. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
+For current proposed candidate `ART-DEV-V100-PRERC`, WSL current-source evidence is `PENDING_REVIEW` and no installation, native Linux, native macOS arm64, builder, formal-release, or RC qualification is claimed. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
 <!-- REGISTER:INSTALL_PLATFORM:END -->
 
 The installed launcher handles only exact single-argument `--help` and
