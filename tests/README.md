@@ -14,29 +14,39 @@ Accepted Stage 3 seam evidence remains bound to its accepted v0.8.1 checkpoint. 
 ## Validation authorities
 
 Authority selection is not a test case and is never reported as a case PASS.
-Run cross-platform current-source acceptance from a repository or exported
-implementation snapshot:
+The v1.0 current automated portfolio consists of exactly these eight existing
+direct suites. Each row owns its own denominator, artifact and oracle. There
+is no formal combined denominator and arithmetic sums are informational only.
+
+| Suite | Command | Direct denominator |
+| --- | --- | ---: |
+| Metadata consistency | `bash tests/run_current_metadata_consistency_tests.sh --source` | 12 |
+| Scientific/reporting | `bash tests/run_current_scientific_reporting_tests.sh` | 26 |
+| Engineering | `bash tests/run_current_engineering_contract_tests.sh` | 48 |
+| Machine records | `bash tests/run_current_machine_record_tests.sh` | 19 |
+| Launcher | `bash tests/run_current_launcher_contract_tests.sh` | 37 |
+| Installation source boundary | `bash tests/run_current_installation_contract_tests.sh --source` | 4 |
+| Stage 1 core contract | `bash tests/run_stage1_contract_tests.sh` | 33 |
+| Stage 4 information views | `bash tests/run_stage4_information_view_contract_tests.sh` | 37 |
+
+The authority inventory for these rows is
+`tests/fixtures/current_test_authority.tsv`, checked by
+`tests/run_authority_inventory_tests.sh`. The current-source runner is an
+orchestrator only: it preserves each child failure and prints component
+results, but it does not create a mixed PASS/FAIL denominator.
+
+Run the authority inventory and current-source orchestration from a repository
+or exported implementation snapshot:
 
 ```sh
+bash tests/run_authority_inventory_tests.sh
 bash tests/run_current_source_acceptance_tests.sh
 ```
 
-The runner targets the accepted current-source artifact and contains:
-
-| Suite | Command | Contracts |
-| --- | --- | ---: |
-| Source-local metadata consistency | `bash tests/run_current_metadata_consistency_tests.sh --source` | 11 |
-| Scientific and reporting | `bash tests/run_current_scientific_reporting_tests.sh` | 26 |
-| Engineering | `bash tests/run_current_engineering_contract_tests.sh` | 48 |
-| Machine record | `bash tests/run_current_machine_record_tests.sh` | 19 |
-| Launcher | `bash tests/run_current_launcher_contract_tests.sh` | 37 |
-| Installation source boundary | `bash tests/run_current_installation_contract_tests.sh --source` | 4 |
-| Stage 1 synthetic and negative contract | `bash tests/run_stage1_contract_tests.sh` | 33 |
-| Stage 4 information/view and migration | `bash tests/run_stage4_information_view_contract_tests.sh` | 36 |
-
-The current-source denominator is 214: the accepted 178-case scope plus 36
-Stage 4 JSON, log, migration and information-view cases. Frozen-candidate platform acceptance
-requires one separately built archive and its canonical SHA-256:
+The arithmetic sum of the eight direct denominators is 216 for orientation
+only; `216/216` is not a release authority or maturity KPI. Frozen-candidate
+platform acceptance requires one separately built archive and its canonical
+SHA-256:
 
 ```sh
 bash tests/run_frozen_rc_platform_acceptance_tests.sh \
@@ -54,9 +64,10 @@ Linux/WSL maintainers run the 3-case GNU deterministic-builder authority with:
 bash tests/run_linux_release_builder_tests.sh
 ```
 
-The historical v0.8.1 Linux/WSL complete local inventory remains 250 cases
-(144 + 103 + 3). It is release evidence and is not the Stage 1 candidate
-denominator:
+The historical v0.8.1 Linux/WSL composition remains a separate collection of
+current-source, frozen-RC and Linux release-builder authorities. Its old
+combined total is informational and non-authoritative; it is not the current
+required check:
 
 ```sh
 bash tests/run_all_offline_tests.sh \
@@ -74,7 +85,7 @@ archive identity where applicable; no exclusion is a silent skip.
 bash tests/run_current_metadata_consistency_tests.sh --source
 ```
 
-This 11-case source-local gate binds `VERSION`, the sole engine filename and
+This 12-case source-local gate binds `VERSION`, the sole engine filename and
 internal constants, generated launcher, installer/uninstaller paths,
 release-facing current wording, CHANGELOG, current tests, and the historical
 identity fixture. Its separate one-case `--builder` mode checks generated
@@ -169,11 +180,14 @@ subprocess seams avoid R execution and network access.
 bash tests/run_current_installation_contract_tests.sh --source
 ```
 
-One shared 109-case implementation is partitioned without duplication:
+One shared implementation is partitioned without duplication:
 
 - `--source`: 4 current-source boundary cases;
 - `--rc ARCHIVE EXPECTED_SHA256`: 103 frozen-archive platform cases; and
 - `--builder`: 2 Linux/WSL deterministic build/rebuild cases.
+
+These are separate authorities; their arithmetic sum is not a current-source
+or release PASS denominator.
 
 Across those authorities it covers the exact release inventory, internal and
 external SHA-256 records, reproducible packaging, manifest content, R
@@ -201,16 +215,17 @@ count, and SHA-256 computed from the tagged Git blob. It reads Git objects but
 never sources or executes a historical production script, installs packages,
 accesses the network, or runs real GEO data.
 
-The historical `13/13` gate is separate from the 144/103/3 local authorities
-and their 250-case inventory. The formal v0.8.0 release record remains
+The historical `13/13` gate is separate from the current-source, frozen-RC
+and Linux release-builder authorities. Any old combined inventory total is
+informational and non-authoritative. The formal v0.8.0 release record remains
 `238/238`. An exported
 implementation snapshot intentionally lacks Git tag and object history, so
 historical identity verification must run in the authoritative repository.
 
 ## Stage 2.1 architecture-foundation authority
 
-Stage 2.1 adds a separate 30-case current-source conformance denominator; it
-does not alter or absorb the 214 current-source cases:
+Stage 2.1 remains a separate inherited/historical conformance authority; it
+does not enter the eight-suite current required check:
 
 ```sh
 bash tests/run_stage2_1_contract_tests.sh
@@ -240,9 +255,8 @@ numeric tolerance.
 
 ## Stage 2.2 contract-substrate authority
 
-Stage 2.2 adds a separate 27-case current-source conformance denominator; it
-does not alter or absorb either the 30 Stage 2.1 cases or the 214 current-source
-cases:
+Stage 2.2 remains a separate inherited 27-case conformance authority; it does
+not enter or absorb the eight-suite current required check:
 
 ```sh
 bash tests/run_stage2_2_contract_tests.sh

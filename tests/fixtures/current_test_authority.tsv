@@ -1,11 +1,12 @@
-suite	authority	case_selector	case_count
-metadata	current-source	1-4,6-12	11
-scientific	current-source	1-25	25
-engineering	current-source	1-48	48
-machine-record	current-source	1-19	19
-launcher	current-source	1-37	37
-installation	current-source	1,107-109	4
-stage1-contract	current-source	S1-SYN-01..13,S1-NEG-01..20	33
-installation	frozen-rc-platform	3-9,11-106	103
-metadata	linux-release-builder	5	1
-installation	linux-release-builder	2,10	2
+suite	authority	entry	role	case_selector	case_count
+metadata	current-source	tests/run_current_metadata_consistency_tests.sh --source	primary-direct	1-12	12
+scientific	current-source	tests/run_current_scientific_reporting_tests.sh	primary-direct	1-26	26
+engineering	current-source	tests/run_current_engineering_contract_tests.sh	primary-direct	1-48	48
+machine-record	current-source	tests/run_current_machine_record_tests.sh	primary-direct	1-19	19
+launcher	current-source	tests/run_current_launcher_contract_tests.sh	primary-direct	1-37	37
+installation-source	current-source	tests/run_current_installation_contract_tests.sh --source	primary-direct	1-4	4
+stage1-contract	current-source	tests/run_stage1_contract_tests.sh	primary-direct	S1-SYN-01..13,S1-NEG-01..20	33
+stage4-information-view	current-source	tests/run_stage4_information_view_contract_tests.sh	primary-direct	1-37	37
+installation-rc	frozen-rc-platform	tests/run_current_installation_contract_tests.sh --rc ARCHIVE EXPECTED_SHA256	manual-direct	3-9,11-106	103
+metadata-builder	linux-release-builder	tests/run_current_metadata_consistency_tests.sh --builder	manual-direct	5	1
+installation-builder	linux-release-builder	tests/run_current_installation_contract_tests.sh --builder	manual-direct	2,10	2

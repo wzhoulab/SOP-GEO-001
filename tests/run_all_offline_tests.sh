@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# Linux/WSL complete local contract inventory: 144 + 103 + 3 = 250.
+# Linux/WSL composition orchestrator for separate authorities.
 
 set -uo pipefail
 
@@ -28,11 +28,12 @@ observed_sha=$(authority_sha256_file "$1") || {
   printf 'STATUS: UNKNOWN\nERROR: could not hash frozen archive.\n' >&2
   exit 1
 }
-authority_print_environment linux-full-local-inventory 250 \
+authority_print_environment linux-full-local-inventory \
+  'current-source direct portfolio + frozen-RC authority + Linux release-builder authority' \
   'repository identity: NOT_RUN; separate Git-aware authority' \
   'post-release remote identity: NOT_RUN'
 printf '%s\n' \
-  'COMPOSITION: current-source 144 + frozen-RC 103 + Linux release-builder 3' \
+  'COMPOSITION: current-source direct portfolio; frozen-RC authority; Linux release-builder authority' \
   'POST_RELEASE_REMOTE_IDENTITY_STATUS: NOT_RUN' \
   "RC_FILENAME: ${1##*/}" \
   "RC_EXPECTED_SHA256: $2" \
@@ -43,4 +44,4 @@ bash tests/run_current_source_acceptance_tests.sh || exit $?
 bash tests/run_frozen_rc_platform_acceptance_tests.sh "$1" "$2" || exit $?
 bash tests/run_linux_release_builder_tests.sh || exit $?
 
-printf '%s\n' 'STATUS: PASS' 'LINUX_FULL_LOCAL_INVENTORY: 250/250'
+printf '%s\n' 'STATUS: PASS' 'LINUX_FULL_LOCAL_INVENTORY: PASS'
