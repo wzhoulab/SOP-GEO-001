@@ -1,9 +1,9 @@
 # Local CLI guide
 
 <!-- REGISTER:CLI_CURRENT_STATUS:BEGIN -->
-This guide distinguishes formal product `ART-FORMAL-V081` (v0.8.1) from current proposed pre-RC candidate `ART-DEV-V100-PRERC` (v1.0.0).
+This guide distinguishes formal product `ART-FORMAL-V081` (v0.8.1) from current RC-audit candidate `ART-DEV-V100-PRERC` (v1.0.0).
 
-The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The current candidate is `V100_PRE_RC_CANDIDATE`; exact WSL x86_64 archive qualification is scoped and does not imply candidate acceptance, a formal release asset, RC, or READY_FOR_V1_0 statement. Current facts are bound to proposed Register snapshot `S3R-20260817-9dcd7f55c888` (`PENDING_PI_REVIEW`).
+The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The current candidate is `V100_RC_AUDIT_PASS_PENDING_FORMAL_RELEASE`; the six-domain RC audit PASS is scoped to the exact WSL x86_64 archive and does not imply formal tag/release identity or READY_FOR_V1_0. Current facts are bound to proposed Register snapshot `S3R-20260817-2829397d764b` (`PENDING_PI_REVIEW`).
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
 Source-versus-release boundary: this repository carries the current v1.0.0

@@ -20,6 +20,7 @@ copy_test_root <- function(source_root) {
     "README.md", "docs/README.md", "docs/software_tree_identity_v1.md",
     "docs/local_cli_guide.md", "docs/installation_contract_v1.md", "tests/README.md",
     "VERSION", "SOP_GEO_001_v1.0.0.R", "software_tree_manifest.tsv",
+    "validation/v1.0.0_stage8_6_six_domain_rc_audit.md",
     "scripts/register_lib.R", "scripts/validate_register.R",
     "scripts/create_register_snapshot.R"
   )
@@ -140,6 +141,11 @@ negative_cases <- list(
   case("NEG_CURRENT_ARCHIVE_IDENTITY", "CURRENT_CANDIDATE_BINDING", function(r) {
     mutate_tsv(r, "register/records/artifact_refs.tsv", function(x) {
       x$file_sha256[x$artifact_id == "ART-DEV-V100-WSL-ARCHIVE"] <- strrep("2", 64L); x
+    })
+  }),
+  case("NEG_CURRENT_RC_AUDIT_REPORT", "CURRENT_CANDIDATE_BINDING", function(r) {
+    mutate_tsv(r, "register/records/artifact_refs.tsv", function(x) {
+      x$file_sha256[x$artifact_id == "ART-DOC-V100-RC-AUDIT"] <- strrep("3", 64L); x
     })
   }),
   case("NEG_DEV_CANDIDATE_FALSE_ACCEPTANCE", "CURRENT_CANDIDATE_BINDING", function(r) {
@@ -435,16 +441,17 @@ stage3_evidence <- canonical$evidence[
   canonical$evidence$artifact_id == "ART-STAGE3-SEAM-ACCEPTED", , drop = FALSE]
 binding_assertions <- c(
   control$candidate_artifact_id == "ART-DEV-V100-PRERC",
-  control$register_revision_id == "S3R-REV-20260817-08",
+  control$register_revision_id == "S3R-REV-20260817-09",
   control$review_cutoff == "2026-08-17",
-  control$schema_version == "1.2.2",
-  control$generator_version == "1.5.0",
-  control$validator_version == "1.7.0",
-  control$pi_decision_id == "AUTH-PI-V100-WSL-SCOPE",
+  control$schema_version == "1.2.3",
+  control$generator_version == "1.6.0",
+  control$validator_version == "1.8.0",
+  control$candidate_state == "V100_RC_AUDIT_PASS_PENDING_FORMAL_RELEASE",
+  control$pi_decision_id == "AUTH-PI-V100-RC-AUDIT",
   canonical$authority_refs$canonical_fact_key[canonical$authority_refs$authority_id ==
-    "AUTH-PI-V100-WSL-SCOPE"] == "V100_WSL_ONLY_PLATFORM_SCOPE",
+    "AUTH-PI-V100-RC-AUDIT"] == "V100_WSL_SIX_DOMAIN_RC_AUDIT_AUTHORIZATION",
   canonical$authority_refs$artifact_id[canonical$authority_refs$authority_id ==
-    "AUTH-PI-V100-WSL-SCOPE"] == "ART-PI-DECISION-20260817-V100-WSL-SCOPE",
+    "AUTH-PI-V100-RC-AUDIT"] == "ART-PI-DECISION-20260817-V100-RC-AUDIT",
   candidate$git_commit == "ef68dad98993ab58ccdba126f48a59656f15f2d2",
   candidate$git_tree == "656490e4428966b356869b1924cf4f85281d553e",
   candidate$runtime_manifest_sha256 == "639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266",
@@ -454,6 +461,12 @@ binding_assertions <- c(
     "ART-DEV-V100-WSL-ARCHIVE"] == "227079",
   canonical$platform_qualification$qualification_state[canonical$platform_qualification$platform_id ==
     "PLAT-DEV-V100-WSL-USE"] == "QUALIFIED_WITH_SCOPE",
+  canonical$gaps$v1_blocking[canonical$gaps$gap_id == "GAP-009"] == "NO",
+  canonical$gaps$v1_blocking[canonical$gaps$gap_id == "GAP-012"] == "YES",
+  canonical$evidence$validity_state[canonical$evidence$evidence_id ==
+    "EVD-DEV-V100-RC-AUDIT"] == "ACCEPTED",
+  canonical$artifact_refs$file_sha256[canonical$artifact_refs$artifact_id ==
+    "ART-DOC-V100-RC-AUDIT"] == "8ebe8765eed870bf1dedd6b0389330b1fd0082c2824be4b35fdf747d37c55a7b",
   canonical$gaps$v1_blocking[canonical$gaps$gap_id %in% c("GAP-002", "GAP-003", "GAP-004")] ==
     c("NO", "NO", "NO"),
   stage3$git_commit == "557de72976b27443a1ca1247cf471b5c9db63118",
@@ -479,7 +492,7 @@ binding_assertions <- c(
 add_result("positive_test_cases", "POSITIVE_STAGE3_RECONCILIATION_BINDINGS", "NONE", 0L,
            character(), sum(binding_assertions), length(binding_assertions),
            if (all(binding_assertions)) "PASS" else "FAIL",
-           "v1.0.0 pre-RC candidate and accepted Stage 3 checkpoint bindings are exact and acceptance remains separate")
+           "v1.0.0 RC-audit candidate, exact audit report, archive, and accepted Stage 3 checkpoint bindings are exact")
 
 expected_report_a <- register_expected_final_report_bytes(root)
 expected_report_b <- register_expected_final_report_bytes(root)

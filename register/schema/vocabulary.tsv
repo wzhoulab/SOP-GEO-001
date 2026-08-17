@@ -96,6 +96,7 @@ PRODUCT_STATE	STAGE2_COMPLETE_PASS_ACCEPTED	Accepted Stage 2 development anchor 
 PRODUCT_STATE	STAGE3_IMPLEMENTATION_COMPLETE_PASS_ACCEPTED	Accepted Stage 3 implementation checkpoint; not a formal release or v1 readiness
 PRODUCT_STATE	V090_DEVELOPMENT_BOOTSTRAP_PROPOSED	Bounded v0.9.0 development line; not accepted evidence, formal release, RC, or platform qualification
 PRODUCT_STATE	V100_PRE_RC_CANDIDATE	Bounded v1.0.0 pre-RC candidate identity; not accepted evidence, formal release, or platform qualification
+PRODUCT_STATE	V100_RC_AUDIT_PASS_PENDING_FORMAL_RELEASE	Six-domain v1.0.0 RC audit passed for the exact scoped candidate; formal tag and release identity remain pending
 RELATION_TYPE	AFFECTED_BY_GAP	Capability is affected by a gap
 RELATION_TYPE	ARTIFACT_ACCEPTED_BY_AUTHORITY	Artifact acceptance is bound to an accepted authority
 RELATION_TYPE	ARTIFACT_AUTHORIZED_BY_AUTHORITY	Artifact creation is in an authorized scope without implying acceptance

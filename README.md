@@ -6,13 +6,14 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 ## Current status
 
 <!-- REGISTER:ROOT_CURRENT_STATUS:BEGIN -->
-Canonical current facts: Register revision `S3R-REV-20260817-08`, proposed snapshot `S3R-20260817-9dcd7f55c888` (`PENDING_PI_REVIEW`).
+Canonical current facts: Register revision `S3R-REV-20260817-09`, proposed snapshot `S3R-20260817-2829397d764b` (`PENDING_PI_REVIEW`).
 
 - Formal product `ART-FORMAL-V081`: v0.8.1, `RELEASE_PUBLISHED_AND_VERIFIED`.
-- Current proposed development artifact `ART-DEV-V100-PRERC`: v1.0.0, `V100_PRE_RC_CANDIDATE`, commit `ef68dad98993ab58ccdba126f48a59656f15f2d2`, tree `656490e4428966b356869b1924cf4f85281d553e`.
+- Current proposed development artifact `ART-DEV-V100-PRERC`: v1.0.0, `V100_RC_AUDIT_PASS_PENDING_FORMAL_RELEASE`, commit `ef68dad98993ab58ccdba126f48a59656f15f2d2`, tree `656490e4428966b356869b1924cf4f85281d553e`.
 - Accepted Stage 3 checkpoint `ART-STAGE3-SEAM-ACCEPTED` remains immutable and is the exact ancestor of this development line.
-- Formal product `v0.8.1`, accepted Stage 3 checkpoint, and proposed `v1.0.0` pre-RC candidate are distinct artifacts.
-- Existing bounded development authorization and scoped WSL qualification do not imply candidate acceptance, formal release, RC, v1 readiness, or Stage 4 authority.
+- Formal product `v0.8.1`, accepted Stage 3 checkpoint, and the exact `v1.0.0` RC-audit candidate are distinct artifacts.
+- Six-domain RC audit status is PASS for the exact WSL x86_64 candidate/archive; formal tag/release identity and v1 readiness remain pending.
+- The candidate may proceed only to independently authorized Stage 8.7; no main, tag, GitHub Release, formal promotion, or Issue #4 closure authority is implied.
 - `SOP_GEO_001_v1.0.0.R` is the only current production entrypoint; Register tooling is outside the runtime closure.
 <!-- REGISTER:ROOT_CURRENT_STATUS:END -->
 
@@ -92,7 +93,7 @@ Current/formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ub
 <!-- REGISTER:ROOT_SCIENCE:BEGIN -->
 The canonical denominator is 29/29 unique capability cells plus 7/7 excluded axes (`AUTH-STAGE1-SCIENCE`). Current dispositions are SUPPORTED=14, SUPPORTED_CONDITIONAL=12, SUPPORTED_FOR_FORMAL_ARTIFACT_ONLY=1, UNSUPPORTED=2.
 
-The Register records applicability and support only; Stage 1 owns scientific definitions and the Owner A→B→C→D DAG owns runtime decisions. `GAP-001` retains `MIXED_RESPONSIBILITY` / `OWNER_AUTHORITY_CONTRADICTION` history and is now `RESOLVED` with `RESOLVED_FOR_STAGE3_OVERALL`. Stage 3 implementation completion does not imply v1 readiness; remaining v1 blockers are GAP-009, GAP-012.
+The Register records applicability and support only; Stage 1 owns scientific definitions and the Owner A→B→C→D DAG owns runtime decisions. `GAP-001` retains `MIXED_RESPONSIBILITY` / `OWNER_AUTHORITY_CONTRADICTION` history and is now `RESOLVED` with `RESOLVED_FOR_STAGE3_OVERALL`. Stage 3 implementation completion does not imply v1 readiness; remaining v1 blockers are GAP-012.
 <!-- REGISTER:ROOT_SCIENCE:END -->
 
 Normative scientific definitions remain in [scientific contracts](docs/scientific_contracts.md);
@@ -163,7 +164,7 @@ an external-access failure, not resource absence.
 <!-- REGISTER:ROOT_EVIDENCE:BEGIN -->
 Accepted WSL evidence remains bound to exact Stage 3 artifact `ART-STAGE3-SEAM-ACCEPTED`: `EVD-S3-SEAM-TARGETED`, `EVD-S3-OWNER-CLOSURE`, and `EVD-S3-REAL-EXACT`. It is not silently rebound to the v1.0.0 candidate.
 
-`EVD-DEV-V100-CURRENT-SOURCE` records direct current-source checks for `ART-DEV-V100-PRERC` as `PENDING_REVIEW`. Exact archive evidence `EVD-DEV-V100-BUILDER`, `EVD-DEV-V100-CONSUMPTION`, and `EVD-DEV-V100-WSL-USE` is bound to `ART-DEV-V100-WSL-ARCHIVE` and the WSL-only scope authority. Stage 2 evidence remains historical foundation, and `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`.
+`EVD-DEV-V100-CURRENT-SOURCE` records direct current-source checks for `ART-DEV-V100-PRERC` as `PENDING_REVIEW`. Exact archive evidence `EVD-DEV-V100-BUILDER`, `EVD-DEV-V100-CONSUMPTION`, and `EVD-DEV-V100-WSL-USE` is bound to `ART-DEV-V100-WSL-ARCHIVE`; `EVD-DEV-V100-RC-AUDIT` records the six-domain PASS for the exact source/archive and formal-identity-pending boundary. Stage 2 evidence remains historical foundation, and `GAP-009` is an accepted nonblocking limitation while `GAP-012` remains the sole v1 blocker.
 <!-- REGISTER:ROOT_EVIDENCE:END -->
 
 Current-tree validation evidence is intentionally selective:
