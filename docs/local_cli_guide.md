@@ -1,9 +1,9 @@
 # Local CLI guide
 
 <!-- REGISTER:CLI_CURRENT_STATUS:BEGIN -->
-This guide distinguishes formal product `ART-FORMAL-V081` (v0.8.1) from current RC-audit candidate `ART-DEV-V100-PRERC` (v1.0.0).
+This guide distinguishes historical formal product `ART-FORMAL-V081` (v0.8.1) from published formal product `ART-FORMAL-V100` (v1.0.0).
 
-The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The current candidate is `V100_RC_AUDIT_PASS_PENDING_FORMAL_RELEASE`; the six-domain RC audit PASS is scoped to the exact WSL x86_64 archive and does not imply formal tag/release identity or READY_FOR_V1_0. Current facts are bound to proposed Register snapshot `S3R-20260817-16374bc63aef` (`PENDING_PI_REVIEW`).
+The formal product is `RELEASE_PUBLISHED_AND_VERIFIED` and the promoted source candidate is `ART-DEV-V100-PRERC`. The six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are complete for the WSL x86_64 scope; native Linux and macOS arm64 remain post-v1 deferred. Current facts are bound to Register snapshot `S3R-20260817-a32f094807a2` (`PENDING_PI_REVIEW`).
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
 Source-versus-release boundary: this repository carries the current v1.0.0
@@ -68,7 +68,7 @@ post-release readback gate.
 ## Source verification versus release installation
 
 <!-- REGISTER:CLI_PLATFORM:BEGIN -->
-Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Current/formal v1.0.0 support is limited to WSL x86_64, with exact archive qualification recorded in `PLAT-DEV-V100-WSL-USE`.
+Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Formal v1.0.0 support is limited to WSL x86_64, with exact qualification recorded in `PLAT-FORMAL-V100-WSL`.
 
 Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Historical v0.8.1 macOS arm64 qualification is not inherited by v1.0.0; native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
 <!-- REGISTER:CLI_PLATFORM:END -->
