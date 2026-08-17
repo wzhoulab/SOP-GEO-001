@@ -6,7 +6,7 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 ## Current status
 
 <!-- REGISTER:ROOT_CURRENT_STATUS:BEGIN -->
-Canonical current facts: Register revision `S3R-REV-20260817-09`, proposed snapshot `S3R-20260817-2829397d764b` (`PENDING_PI_REVIEW`).
+Canonical current facts: Register revision `S3R-REV-20260817-09`, proposed snapshot `S3R-20260817-16374bc63aef` (`PENDING_PI_REVIEW`).
 
 - Formal product `ART-FORMAL-V081`: v0.8.1, `RELEASE_PUBLISHED_AND_VERIFIED`.
 - Current proposed development artifact `ART-DEV-V100-PRERC`: v1.0.0, `V100_RC_AUDIT_PASS_PENDING_FORMAL_RELEASE`, commit `ef68dad98993ab58ccdba126f48a59656f15f2d2`, tree `656490e4428966b356869b1924cf4f85281d553e`.

@@ -466,7 +466,7 @@ binding_assertions <- c(
   canonical$evidence$validity_state[canonical$evidence$evidence_id ==
     "EVD-DEV-V100-RC-AUDIT"] == "ACCEPTED",
   canonical$artifact_refs$file_sha256[canonical$artifact_refs$artifact_id ==
-    "ART-DOC-V100-RC-AUDIT"] == "8ebe8765eed870bf1dedd6b0389330b1fd0082c2824be4b35fdf747d37c55a7b",
+    "ART-DOC-V100-RC-AUDIT"] == "ca25e914f1626a61399b7ae660a6a2897abcf91f4db882b7f304883119031bb2",
   canonical$gaps$v1_blocking[canonical$gaps$gap_id %in% c("GAP-002", "GAP-003", "GAP-004")] ==
     c("NO", "NO", "NO"),
   stage3$git_commit == "557de72976b27443a1ca1247cf471b5c9db63118",

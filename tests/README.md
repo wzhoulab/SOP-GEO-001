@@ -6,7 +6,7 @@ outputs. Real-GEO acceptance is outside offline-test authority and requires
 separate PI execution and approval.
 
 <!-- REGISTER:TESTS_CURRENT_STATUS:BEGIN -->
-The current development artifact is `ART-DEV-V100-PRERC` (`V100_RC_AUDIT_PASS_PENDING_FORMAL_RELEASE`), bound to Register revision `S3R-REV-20260817-09` and proposed snapshot `S3R-20260817-2829397d764b` (`PENDING_PI_REVIEW`).
+The current development artifact is `ART-DEV-V100-PRERC` (`V100_RC_AUDIT_PASS_PENDING_FORMAL_RELEASE`), bound to Register revision `S3R-REV-20260817-09` and proposed snapshot `S3R-20260817-16374bc63aef` (`PENDING_PI_REVIEW`).
 
 The exact v1.0.0 archive has WSL x86_64 qualification on Ubuntu 24.04.1 WSL2 x86_64 and the six-domain RC audit is PASS. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Formal identity remains pending at GAP-012. Accepted Stage 3 seam evidence and historical v0.8.1 macOS qualification remain bound to their exact artifacts.
 <!-- REGISTER:TESTS_CURRENT_STATUS:END -->
