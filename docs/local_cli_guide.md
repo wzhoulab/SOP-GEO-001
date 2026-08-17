@@ -15,16 +15,16 @@ and unchanged.
 ## Current source bundle
 
 The release builder creates this user-facing directory and matching `.tar.gz`
-asset:
+asset for the current v1.0.0 source identity:
 
 ```text
-SOP-GEO-001-v0.8.1/
+SOP-GEO-001-v1.0.0/
 ├── install.sh
 ├── uninstall.sh
 ├── bin/
 │   └── SOP-GEO-001
 ├── engine/
-│   └── SOP_GEO_001_v0.8.1.R
+│   └── SOP_GEO_001_v1.0.0.R
 ├── SHA256SUMS
 └── RELEASE_MANIFEST.json
 ```
@@ -33,9 +33,9 @@ Place the archive and its external `.sha256` file in the same directory, then
 verify before extraction:
 
 ```bash
-sha256sum -c SOP-GEO-001-v0.8.1.tar.gz.sha256
-tar -xzf SOP-GEO-001-v0.8.1.tar.gz
-cd SOP-GEO-001-v0.8.1
+sha256sum -c SOP-GEO-001-v1.0.0.tar.gz.sha256
+tar -xzf SOP-GEO-001-v1.0.0.tar.gz
+cd SOP-GEO-001-v1.0.0
 sha256sum -c SHA256SUMS
 ```
 
@@ -50,7 +50,7 @@ bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY
 
 The builder is intentionally a Linux/WSL maintainer authority, not a product
 platform requirement. It refuses non-Linux or non-GNU-tar environments and
-existing outputs, verifies the fixed current v0.8.1
+existing outputs, verifies the fixed current v1.0.0
 engine identity, renders the launcher from `VERSION` and the engine-owned
 `CLI_USAGE`, emits an internally checksummed bundle and writes a separate
 archive SHA-256 file. It does not commit, tag, push or contact GitHub.
@@ -72,6 +72,8 @@ Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Curr
 
 No v1.0.0 native Linux, macOS, builder, formal-release, RC, or wider platform qualification is claimed.
 <!-- REGISTER:CLI_PLATFORM:END -->
+
+Current/formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, meaning not currently qualified rather than failed or incompatible. Historical macOS arm64 qualification remains bound only to the formal v0.8.1 artifact; no v1.0.0 qualification is inherited from historical macOS, WSL, or static Darwin tests.
 
 The release bundle contains only the six files above. It does not contain Git
 history or repository tests; verify it with the external archive checksum and

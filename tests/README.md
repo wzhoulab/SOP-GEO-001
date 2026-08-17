@@ -11,6 +11,8 @@ The current proposed development artifact is `ART-DEV-V100-PRERC` (`V100_PRE_RC_
 Accepted Stage 3 seam evidence remains bound to its accepted v0.8.1 checkpoint. v1.0.0 pre-RC current-source checks are pending review and do not qualify native Linux, native macOS, builder, formal release, RC, or wider scientific/platform claims.
 <!-- REGISTER:TESTS_CURRENT_STATUS:END -->
 
+Current/formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Historical v0.8.1 macOS arm64 qualification remains bound to its exact artifact; no v1.0.0 platform qualification is inherited from historical macOS, WSL, or static Darwin tests.
+
 ## Validation authorities
 
 Authority selection is not a test case and is never reported as a case PASS.
@@ -50,7 +52,7 @@ SHA-256:
 
 ```sh
 bash tests/run_frozen_rc_platform_acceptance_tests.sh \
-  /absolute/path/SOP-GEO-001-v0.8.1.tar.gz EXPECTED_SHA256
+  /absolute/path/SOP-GEO-001-v1.0.0.tar.gz EXPECTED_SHA256
 ```
 
 That runner verifies the archive SHA before extraction, never calls the

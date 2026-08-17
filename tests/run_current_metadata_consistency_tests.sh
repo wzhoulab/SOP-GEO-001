@@ -171,6 +171,7 @@ test_bundle_manifest_identity() {
   [[ -f $root/engine/SOP_GEO_001_v1.0.0.R ]] ||
     fail_with 'bundle engine path does not use v1.0.0 identity' || return 1
   require_fixed_line "$root/RELEASE_MANIFEST.json" '  "version": "1.0.0",' || return 1
+  require_fixed_line "$root/RELEASE_MANIFEST.json" '  "supported_platform": "WSL x86_64",' || return 1
   grep -Fq 'engine/SOP_GEO_001_v1.0.0.R' "$root/SHA256SUMS" ||
     fail_with 'bundle checksum inventory does not use the v1.0.0 engine' || return 1
 }

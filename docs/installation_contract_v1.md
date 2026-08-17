@@ -14,19 +14,19 @@ unchanged.
 
 ## Release inventory and fixed identities
 
-The current source bundle contains exactly six user-facing files:
+The current v1.0.0 source bundle contains exactly six user-facing files:
 
 ```text
-SOP-GEO-001-v0.8.1/
+SOP-GEO-001-v1.0.0/
 ├── install.sh
 ├── uninstall.sh
 ├── bin/SOP-GEO-001
-├── engine/SOP_GEO_001_v0.8.1.R
+├── engine/SOP_GEO_001_v1.0.0.R
 ├── SHA256SUMS
 └── RELEASE_MANIFEST.json
 ```
 
-- The bundle is built from one fixed launcher and the fixed current v0.8.1 R
+- The bundle is built from one fixed launcher and the fixed current v1.0.0 R
   engine; runtime version discovery is prohibited.
 - `SHA256SUMS` and `RELEASE_MANIFEST.json` bind the payload identities. The
   `.tar.gz` asset has a separate SHA-256 file for download verification.
@@ -98,6 +98,8 @@ For formal `ART-FORMAL-V081`, WSL x86_64 and native macOS arm64 user installatio
 
 For current proposed candidate `ART-DEV-V100-PRERC`, WSL current-source evidence is `PENDING_REVIEW` and no installation, native Linux, native macOS arm64, builder, formal-release, or RC qualification is claimed. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
 <!-- REGISTER:INSTALL_PLATFORM:END -->
+
+Current/formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work; this means not currently qualified, not failed or incompatible. The formal v0.8.1 macOS arm64 qualification remains bound only to its exact historical artifact and is not inherited by v1.0.0.
 
 The installed launcher handles only exact single-argument `--help` and
 `--version` before HOME, engine, and Rscript checks. Those static commands do

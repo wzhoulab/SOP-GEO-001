@@ -268,7 +268,7 @@ printf '%s\n' \
   '  "schema_version": "sop-geo-001-release-manifest-v1",' \
   '  "product": "SOP-GEO-001",' \
   "  \"version\": \"$version\"," \
-  '  "supported_platform": "WSL/Linux and macOS Bash",' \
+  '  "supported_platform": "WSL x86_64",' \
   '  "r_interpreter_embedded": false,' \
   '  "software_runtime_closure_complete": true,' \
   "  \"software_tree_manifest_sha256\": \"$(sha256_file "$software_manifest_source")\"," \

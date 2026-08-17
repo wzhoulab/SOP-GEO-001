@@ -85,6 +85,8 @@ Formal v0.8.1 WSL x86_64 user use is `QUALIFIED`; formal native macOS arm64 user
 Current v1.0.0 pre-RC candidate `ART-DEV-V100-PRERC` has WSL x86_64 current-source evidence in `PENDING_REVIEW` state. It has no accepted native Linux, macOS, builder, formal-release, or wider platform qualification. Accepted Stage 3 evidence remains bound only to `ART-STAGE3-SEAM-ACCEPTED`; no status is inherited across artifacts.
 <!-- REGISTER:ROOT_PLATFORM:END -->
 
+Current/formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are post-v1.0.0 qualification work: `POST_V1_DEFERRED` means not currently qualified, not failed or incompatible. The formal v0.8.1 macOS arm64 qualification remains bound only to `ART-FORMAL-V081`; no v1.0.0 platform qualification is inherited from historical macOS, WSL, or static Darwin tests.
+
 ## Scientific boundary
 
 <!-- REGISTER:ROOT_SCIENCE:BEGIN -->
