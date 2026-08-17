@@ -6,7 +6,7 @@ outputs. Real-GEO acceptance is outside offline-test authority and requires
 separate PI execution and approval.
 
 <!-- REGISTER:TESTS_CURRENT_STATUS:BEGIN -->
-The current proposed development artifact is `ART-DEV-V100-PRERC` (`V100_PRE_RC_CANDIDATE`), bound to Register revision `S3R-REV-20260816-07` and proposed snapshot `S3R-20260816-178f19d07ff4` (`PENDING_PI_REVIEW`).
+The current proposed development artifact is `ART-DEV-V100-PRERC` (`V100_PRE_RC_CANDIDATE`), bound to Register revision `S3R-REV-20260816-07` and proposed snapshot `S3R-20260816-e59cf3ca091c` (`PENDING_PI_REVIEW`).
 
 Accepted Stage 3 seam evidence remains bound to its accepted v0.8.1 checkpoint. v1.0.0 pre-RC current-source checks are pending review and do not qualify native Linux, native macOS, builder, formal release, RC, or wider scientific/platform claims.
 <!-- REGISTER:TESTS_CURRENT_STATUS:END -->

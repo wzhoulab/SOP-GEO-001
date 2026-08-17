@@ -368,8 +368,8 @@ register_reconciliation_contract <- function(data, root) {
     control$pi_decision_id == "AUTH-PI-V100-PRERC" &&
     control$candidate_state == "V100_PRE_RC_CANDIDATE" &&
     candidate$artifact_id == "ART-DEV-V100-PRERC" && candidate$version == "1.0.0" &&
-    candidate$git_commit == "421cbb31f59970addbb2c40e0543aa79efa33433" &&
-    candidate$git_tree == "9f477687ad7fce6bccac6749e3c59e78312e09f5" &&
+    candidate$git_commit == "485bf94bb670e9bed5cc469d0b86c4efe91a32bf" &&
+    candidate$git_tree == "4f53f9391fb1c51cb10ffd7bc19a20c161affc41" &&
     candidate$runtime_manifest_sha256 == "639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266" &&
     candidate$reference == "SOP_GEO_001_v1.0.0.R" && file.exists(entrypoint) &&
     candidate$file_sha256 == register_sha256_file(entrypoint) &&

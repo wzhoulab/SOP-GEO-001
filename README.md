@@ -6,10 +6,10 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 ## Current status
 
 <!-- REGISTER:ROOT_CURRENT_STATUS:BEGIN -->
-Canonical current facts: Register revision `S3R-REV-20260816-07`, proposed snapshot `S3R-20260816-178f19d07ff4` (`PENDING_PI_REVIEW`).
+Canonical current facts: Register revision `S3R-REV-20260816-07`, proposed snapshot `S3R-20260816-e59cf3ca091c` (`PENDING_PI_REVIEW`).
 
 - Formal product `ART-FORMAL-V081`: v0.8.1, `RELEASE_PUBLISHED_AND_VERIFIED`.
-- Current proposed development artifact `ART-DEV-V100-PRERC`: v1.0.0, `V100_PRE_RC_CANDIDATE`, commit `421cbb31f59970addbb2c40e0543aa79efa33433`, tree `9f477687ad7fce6bccac6749e3c59e78312e09f5`.
+- Current proposed development artifact `ART-DEV-V100-PRERC`: v1.0.0, `V100_PRE_RC_CANDIDATE`, commit `485bf94bb670e9bed5cc469d0b86c4efe91a32bf`, tree `4f53f9391fb1c51cb10ffd7bc19a20c161affc41`.
 - Accepted Stage 3 checkpoint `ART-STAGE3-SEAM-ACCEPTED` remains immutable and is the exact ancestor of this development line.
 - Formal product `v0.8.1`, accepted Stage 3 checkpoint, and proposed `v1.0.0` pre-RC candidate are distinct artifacts.
 - Existing bounded development authorization does not imply candidate acceptance, formal release, RC, platform qualification, v1 readiness, or Stage 4 authority.

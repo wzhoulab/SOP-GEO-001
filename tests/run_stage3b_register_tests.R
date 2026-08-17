@@ -440,8 +440,8 @@ binding_assertions <- c(
     "AUTH-PI-V100-PRERC"] == "V100_PRE_RC_CANDIDATE_AUTHORIZATION",
   canonical$authority_refs$artifact_id[canonical$authority_refs$authority_id ==
     "AUTH-PI-V100-PRERC"] == "ART-PI-DECISION-20260816-V100",
-  candidate$git_commit == "421cbb31f59970addbb2c40e0543aa79efa33433",
-  candidate$git_tree == "9f477687ad7fce6bccac6749e3c59e78312e09f5",
+  candidate$git_commit == "485bf94bb670e9bed5cc469d0b86c4efe91a32bf",
+  candidate$git_tree == "4f53f9391fb1c51cb10ffd7bc19a20c161affc41",
   candidate$runtime_manifest_sha256 == "639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266",
   stage3$git_commit == "557de72976b27443a1ca1247cf471b5c9db63118",
   stage3$git_tree == "fe3c89e0990d46f2eb5fd78895f92f13d2d23991",
