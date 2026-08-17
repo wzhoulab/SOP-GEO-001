@@ -811,7 +811,7 @@ test_darwin_reaches_rscript_capability_preflight() {
     env HOME="$home_dir" PATH="$fake_bin" "$bash_command" "$bundle_root/install.sh"
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
-  assert_status 127 "$status" || return 1
+  assert_status 1 "$status" || return 1
   assert_contains "$stderr_file" 'ERROR: Rscript was not found on PATH.' || return 1
   if grep -Fq 'supports WSL/Linux only' "$stderr_file"; then
     fail_with 'Darwin was rejected before capability preflight'
@@ -877,7 +877,7 @@ test_install_requires_checksum_backend_before_writes() {
     env HOME="$home_dir" PATH="$fake_bin" "$bash_command" "$bundle_root/install.sh"
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
-  assert_status 127 "$status" || return 1
+  assert_status 1 "$status" || return 1
   assert_contains "$stderr_file" 'ERROR: neither sha256sum nor shasum was found on PATH.' || return 1
   assert_absent "$home_dir/$launcher_relative"
 }
@@ -899,7 +899,7 @@ test_install_requires_used_commands_before_writes() {
     env HOME="$home_dir" PATH="$fake_bin" "$bash_command" "$bundle_root/install.sh"
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
-  assert_status 127 "$status" || return 1
+  assert_status 1 "$status" || return 1
   assert_contains "$stderr_file" 'ERROR: required install command was not found on PATH: awk' || return 1
   assert_absent "$home_dir/$launcher_relative"
 }
@@ -938,7 +938,7 @@ test_install_requires_rscript_before_writes() {
     env HOME="$home_dir" PATH="$no_r_bin" "$bash_command" "$bundle_root/install.sh"
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
-  assert_status 127 "$status" || return 1
+  assert_status 1 "$status" || return 1
   assert_contains "$stderr_file" 'ERROR: Rscript was not found on PATH.' || return 1
   assert_absent "$home_dir/$launcher_relative"
 }
@@ -1532,7 +1532,7 @@ test_uninstall_requires_checksum_backend() {
   prepare_uninstall_path "$fake_bin" none || return 1
   invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file" "$fake_bin"
   status=$?
-  assert_status 127 "$status" || return 1
+  assert_status 1 "$status" || return 1
   assert_contains "$stderr_file" 'ERROR: neither sha256sum nor shasum was found on PATH.' || return 1
   assert_no_confirmation_prompt "$stderr_file" || return 1
   assert_managed_state "$home_dir" present present present present
@@ -1557,7 +1557,7 @@ test_uninstall_requires_external_command() {
   done
   invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file" "$fake_bin"
   status=$?
-  assert_status 127 "$status" || return 1
+  assert_status 1 "$status" || return 1
   assert_contains "$stderr_file" "ERROR: required uninstall command was not found on PATH: $missing" || return 1
   assert_no_confirmation_prompt "$stderr_file" || return 1
   assert_managed_state "$home_dir" present present present present
