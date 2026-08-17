@@ -12,7 +12,7 @@ HEADERS	PASS	headers match schema field order
 SORT_ORDER	PASS	canonical records use deterministic order
 REQUIRED_FIELDS	PASS	required values are present
 VOCABULARY	PASS	controlled values are known
-DUPLICATE_ID	PASS	297 globally unique IDs
+DUPLICATE_ID	PASS	314 globally unique IDs
 ID_FORMAT	PASS	stable uppercase ID syntax
 DUPLICATE_OWNER	PASS	canonical fact keys are unique
 DUPLICATE_CELL	PASS	capability cell keys are unique
@@ -42,7 +42,7 @@ OWNER_EDGE_A_B_REQUIRED	PASS	Owner B requires Owner A
 OWNER_EDGE_B_C_REQUIRED	PASS	Owner C requires Owner B
 OWNER_EDGE_C_D_REQUIRED	PASS	Owner D requires Owner C
 CLAIM_INTERSECTION	PASS	claims equal capability evidence platform and blocking-gap intersection
-CURRENT_CANDIDATE_BINDING	PASS	current v1.0.0 RC-audit candidate binds exact known commit tree runtime archive audit evidence and formal identity pending
+CURRENT_CANDIDATE_BINDING	PASS	current v1.0.0 source candidate and formal product bind exact source tree runtime archive tag Release and remote-readback identity
 STAGE3_ACCEPTED_CHECKPOINT_INVARIANT	PASS	accepted Stage 3 artifact identity and PI acceptance relation remain exact
 CURRENT_CLAIM_ARTIFACT_BINDING	PASS	current claim relation set binds only the control-selected candidate
 SEAM_ACCEPTANCE_AUTHORITY_BINDING	PASS	seam acceptance authority is the exact accepted PI decision artifact
@@ -50,8 +50,8 @@ SEAM_EVIDENCE_ACCEPTANCE_BINDING	PASS	all seven current evidence records are acc
 SEAM_EVIDENCE_ORACLE_BINDING	PASS	real evidence uses Stage 1 oracle and six report facts use the exact report authority
 GAP_001_RECONCILIATION	PASS	GAP-001 retains history and binds accepted remediation evidence and authority
 PRIOR_SNAPSHOT_IMMUTABILITY	PASS	five frozen prior snapshot directories match the canonical inventory hash
-V1_READY_PROHIBITED	PASS	1 unresolved v1-blocking gaps and no READY claim
-CANONICAL_CONTENT_HASH	PASS	content_hash 16374bc63aefd3713273a4eb077510820585ca1e9513d01cee2ccad29ce9b26a snapshot_id S3R-20260817-16374bc63aef
+V1_READY_PROHIBITED	PASS	0 unresolved v1-blocking gaps and no READY claim
+CANONICAL_CONTENT_HASH	PASS	content_hash a32f094807a27d0ae1a3e6c519c436f35f4c1e44bc56108135d55db5c98b7949 snapshot_id S3R-20260817-a32f094807a2
 GENERATED_CURRENT_DRIFT	PASS	16 generated/current targets byte-exact
 SNAPSHOT_REPRODUCIBLE	PASS	two independent temporary final snapshot builds are byte-identical and pass read-only semantic verification
 OVERALL	PASS	functional_checks_passed=55 functional_checks_total=55

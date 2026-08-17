@@ -6,14 +6,14 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 ## Current status
 
 <!-- REGISTER:ROOT_CURRENT_STATUS:BEGIN -->
-Canonical current facts: Register revision `S3R-REV-20260817-09`, proposed snapshot `S3R-20260817-16374bc63aef` (`PENDING_PI_REVIEW`).
+Canonical current facts: Register revision `S3R-REV-20260817-10`, proposed snapshot `S3R-20260817-a32f094807a2` (`PENDING_PI_REVIEW`).
 
-- Formal product `ART-FORMAL-V081`: v0.8.1, `RELEASE_PUBLISHED_AND_VERIFIED`.
-- Current proposed development artifact `ART-DEV-V100-PRERC`: v1.0.0, `V100_RC_AUDIT_PASS_PENDING_FORMAL_RELEASE`, commit `ef68dad98993ab58ccdba126f48a59656f15f2d2`, tree `656490e4428966b356869b1924cf4f85281d553e`.
+- Formal product `ART-FORMAL-V100`: v1.0.0, `RELEASE_PUBLISHED_AND_VERIFIED`, source commit `ef68dad98993ab58ccdba126f48a59656f15f2d2`, tree `656490e4428966b356869b1924cf4f85281d553e`.
+- Promoted source candidate `ART-DEV-V100-PRERC`: v1.0.0, `RELEASE_PUBLISHED_AND_VERIFIED`, commit `ef68dad98993ab58ccdba126f48a59656f15f2d2`, tree `656490e4428966b356869b1924cf4f85281d553e`.
 - Accepted Stage 3 checkpoint `ART-STAGE3-SEAM-ACCEPTED` remains immutable and is the exact ancestor of this development line.
-- Formal product `v0.8.1`, accepted Stage 3 checkpoint, and the exact `v1.0.0` RC-audit candidate are distinct artifacts.
-- Six-domain RC audit status is PASS for the exact WSL x86_64 candidate/archive; formal tag/release identity and v1 readiness remain pending.
-- The candidate may proceed only to independently authorized Stage 8.7; no main, tag, GitHub Release, formal promotion, or Issue #4 closure authority is implied.
+- Formal v0.8.1 remains a historical artifact; the exact `v1.0.0` candidate/archive is promoted to the formal release identity through verified equivalence.
+- Six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are PASS for the exact WSL x86_64 formal product.
+- Formal release support is WSL x86_64 only; native Linux and macOS arm64 remain post-v1 deferred qualification work.
 - `SOP_GEO_001_v1.0.0.R` is the only current production entrypoint; Register tooling is outside the runtime closure.
 <!-- REGISTER:ROOT_CURRENT_STATUS:END -->
 
@@ -83,7 +83,7 @@ lifecycle and safety rules are in the
 <!-- REGISTER:ROOT_PLATFORM:BEGIN -->
 Formal v0.8.1 WSL x86_64 user use is `QUALIFIED`; formal native macOS arm64 user use is `QUALIFIED` only under its exact historical artifact lineage.
 
-Current/formal v1.0.0 support is limited to WSL x86_64: exact archive artifact `ART-DEV-V100-WSL-ARCHIVE` has WSL user-install qualification `QUALIFIED_WITH_SCOPE` for Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. No platform status is inherited from historical macOS, WSL, or static Darwin tests; accepted Stage 3 evidence remains bound only to `ART-STAGE3-SEAM-ACCEPTED`.
+Formal v1.0.0 support is limited to WSL x86_64: `PLAT-FORMAL-V100-WSL` is `QUALIFIED_WITH_SCOPE` for Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. No platform status is inherited from historical macOS, WSL, or static Darwin tests; accepted Stage 3 evidence remains bound only to `ART-STAGE3-SEAM-ACCEPTED`.
 <!-- REGISTER:ROOT_PLATFORM:END -->
 
 Current/formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are post-v1.0.0 qualification work: `POST_V1_DEFERRED` means not currently qualified, not failed or incompatible. The formal v0.8.1 macOS arm64 qualification remains bound only to `ART-FORMAL-V081`; no v1.0.0 platform qualification is inherited from historical macOS, WSL, or static Darwin tests.
@@ -93,7 +93,7 @@ Current/formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ub
 <!-- REGISTER:ROOT_SCIENCE:BEGIN -->
 The canonical denominator is 29/29 unique capability cells plus 7/7 excluded axes (`AUTH-STAGE1-SCIENCE`). Current dispositions are SUPPORTED=14, SUPPORTED_CONDITIONAL=12, SUPPORTED_FOR_FORMAL_ARTIFACT_ONLY=1, UNSUPPORTED=2.
 
-The Register records applicability and support only; Stage 1 owns scientific definitions and the Owner A→B→C→D DAG owns runtime decisions. `GAP-001` retains `MIXED_RESPONSIBILITY` / `OWNER_AUTHORITY_CONTRADICTION` history and is now `RESOLVED` with `RESOLVED_FOR_STAGE3_OVERALL`. Stage 3 implementation completion does not imply v1 readiness; remaining v1 blockers are GAP-012.
+The Register records applicability and support only; Stage 1 owns scientific definitions and the Owner A→B→C→D DAG owns runtime decisions. `GAP-001` retains `MIXED_RESPONSIBILITY` / `OWNER_AUTHORITY_CONTRADICTION` history and is now `RESOLVED` with `RESOLVED_FOR_STAGE3_OVERALL`. Formal v1.0.0 closure has no remaining v1 blockers; post-v1 platform work remains explicitly deferred.
 <!-- REGISTER:ROOT_SCIENCE:END -->
 
 Normative scientific definitions remain in [scientific contracts](docs/scientific_contracts.md);
@@ -164,7 +164,7 @@ an external-access failure, not resource absence.
 <!-- REGISTER:ROOT_EVIDENCE:BEGIN -->
 Accepted WSL evidence remains bound to exact Stage 3 artifact `ART-STAGE3-SEAM-ACCEPTED`: `EVD-S3-SEAM-TARGETED`, `EVD-S3-OWNER-CLOSURE`, and `EVD-S3-REAL-EXACT`. It is not silently rebound to the v1.0.0 candidate.
 
-`EVD-DEV-V100-CURRENT-SOURCE` records direct current-source checks for `ART-DEV-V100-PRERC` as `PENDING_REVIEW`. Exact archive evidence `EVD-DEV-V100-BUILDER`, `EVD-DEV-V100-CONSUMPTION`, and `EVD-DEV-V100-WSL-USE` is bound to `ART-DEV-V100-WSL-ARCHIVE`; `EVD-DEV-V100-RC-AUDIT` records the six-domain PASS for the exact source/archive and formal-identity-pending boundary. Stage 2 evidence remains historical foundation, and `GAP-009` is an accepted nonblocking limitation while `GAP-012` remains the sole v1 blocker.
+`EVD-FORMAL-V100-RELEASE-IDENTITY` records the exact annotated tag, GitHub Release, archive, checksum assets, and remote readback for `ART-FORMAL-V100`; `EVD-FORMAL-V100-WSL-USE` inherits only the exact candidate/archive WSL qualification through artifact-only verified equivalence. The Stage 8.6 audit remains accepted evidence, and `GAP-009` is an accepted nonblocking limitation while `GAP-012` is resolved by the formal identity closure.
 <!-- REGISTER:ROOT_EVIDENCE:END -->
 
 Current-tree validation evidence is intentionally selective:

@@ -21,6 +21,7 @@ copy_test_root <- function(source_root) {
     "docs/local_cli_guide.md", "docs/installation_contract_v1.md", "tests/README.md",
     "VERSION", "SOP_GEO_001_v1.0.0.R", "software_tree_manifest.tsv",
     "validation/v1.0.0_stage8_6_six_domain_rc_audit.md",
+    "validation/v1.0.0_stage8_7_formal_release_identity.md",
     "scripts/register_lib.R", "scripts/validate_register.R",
     "scripts/create_register_snapshot.R"
   )
@@ -124,7 +125,6 @@ negative_cases <- list(
   case("NEG_READY_CLAIM", "V1_READY_PROHIBITED", function(r) {
     mutate_tsv(r, "register/records/claims.tsv", function(x) {
       x$statement[x$claim_id == "CLM-DEV-V100-READINESS"] <- "READY_FOR_V1_0"
-      x$claim_state[x$claim_id == "CLM-DEV-V100-READINESS"] <- "ALLOWED"
       x
     })
   }),
@@ -441,17 +441,18 @@ stage3_evidence <- canonical$evidence[
   canonical$evidence$artifact_id == "ART-STAGE3-SEAM-ACCEPTED", , drop = FALSE]
 binding_assertions <- c(
   control$candidate_artifact_id == "ART-DEV-V100-PRERC",
-  control$register_revision_id == "S3R-REV-20260817-09",
+  control$formal_product_artifact_id == "ART-FORMAL-V100",
+  control$register_revision_id == "S3R-REV-20260817-10",
   control$review_cutoff == "2026-08-17",
   control$schema_version == "1.2.3",
-  control$generator_version == "1.6.0",
-  control$validator_version == "1.8.0",
-  control$candidate_state == "V100_RC_AUDIT_PASS_PENDING_FORMAL_RELEASE",
-  control$pi_decision_id == "AUTH-PI-V100-RC-AUDIT",
+  control$generator_version == "1.7.0",
+  control$validator_version == "1.9.0",
+  control$candidate_state == "RELEASE_PUBLISHED_AND_VERIFIED",
+  control$pi_decision_id == "AUTH-PI-V100-FORMAL-RELEASE",
   canonical$authority_refs$canonical_fact_key[canonical$authority_refs$authority_id ==
-    "AUTH-PI-V100-RC-AUDIT"] == "V100_WSL_SIX_DOMAIN_RC_AUDIT_AUTHORIZATION",
+    "AUTH-PI-V100-FORMAL-RELEASE"] == "V100_FORMAL_RELEASE_AUTHORIZATION_AND_ACCEPTANCE",
   canonical$authority_refs$artifact_id[canonical$authority_refs$authority_id ==
-    "AUTH-PI-V100-RC-AUDIT"] == "ART-PI-DECISION-20260817-V100-RC-AUDIT",
+    "AUTH-PI-V100-FORMAL-RELEASE"] == "ART-PI-DECISION-20260817-V100-FORMAL-RELEASE",
   candidate$git_commit == "ef68dad98993ab58ccdba126f48a59656f15f2d2",
   candidate$git_tree == "656490e4428966b356869b1924cf4f85281d553e",
   candidate$runtime_manifest_sha256 == "639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266",
@@ -462,11 +463,18 @@ binding_assertions <- c(
   canonical$platform_qualification$qualification_state[canonical$platform_qualification$platform_id ==
     "PLAT-DEV-V100-WSL-USE"] == "QUALIFIED_WITH_SCOPE",
   canonical$gaps$v1_blocking[canonical$gaps$gap_id == "GAP-009"] == "NO",
-  canonical$gaps$v1_blocking[canonical$gaps$gap_id == "GAP-012"] == "YES",
+  canonical$gaps$gap_state[canonical$gaps$gap_id == "GAP-012"] == "RESOLVED",
+  canonical$gaps$v1_blocking[canonical$gaps$gap_id == "GAP-012"] == "NO",
   canonical$evidence$validity_state[canonical$evidence$evidence_id ==
     "EVD-DEV-V100-RC-AUDIT"] == "ACCEPTED",
   canonical$artifact_refs$file_sha256[canonical$artifact_refs$artifact_id ==
     "ART-DOC-V100-RC-AUDIT"] == "ca25e914f1626a61399b7ae660a6a2897abcf91f4db882b7f304883119031bb2",
+  canonical$artifact_refs$file_sha256[canonical$artifact_refs$artifact_id ==
+    "ART-FORMAL-V100"] == "670495ac8137c1b2e44f9b994023565ba9de6951f262af07fb4f337dda6a614c",
+  canonical$artifact_refs$file_sha256[canonical$artifact_refs$artifact_id ==
+    "ART-DOC-V100-FORMAL-RELEASE"] == "96770ebfc653d0a322f54461c1b65aaaa5f9063adcc503c314222eebaf9081c2",
+  canonical$platform_qualification$qualification_state[canonical$platform_qualification$platform_id ==
+    "PLAT-FORMAL-V100-WSL"] == "QUALIFIED_WITH_SCOPE",
   canonical$gaps$v1_blocking[canonical$gaps$gap_id %in% c("GAP-002", "GAP-003", "GAP-004")] ==
     c("NO", "NO", "NO"),
   stage3$git_commit == "557de72976b27443a1ca1247cf471b5c9db63118",
@@ -486,13 +494,14 @@ binding_assertions <- c(
                                    control$candidate_artifact_id)) == 1L,
   canonical$evidence$validity_state[canonical$evidence$evidence_id ==
     "EVD-DEV-V100-CURRENT-SOURCE"] == "PENDING_REVIEW",
-  !any(canonical$relations$relation_type == "ARTIFACT_ACCEPTED_BY_AUTHORITY" &
-       canonical$relations$from_id == control$candidate_artifact_id)
+  sum(canonical$relations$relation_type == "ARTIFACT_ACCEPTED_BY_AUTHORITY" &
+       canonical$relations$from_id == control$candidate_artifact_id &
+       canonical$relations$to_id == "AUTH-PI-V100-FORMAL-RELEASE") == 1L
 )
 add_result("positive_test_cases", "POSITIVE_STAGE3_RECONCILIATION_BINDINGS", "NONE", 0L,
            character(), sum(binding_assertions), length(binding_assertions),
            if (all(binding_assertions)) "PASS" else "FAIL",
-           "v1.0.0 RC-audit candidate, exact audit report, archive, and accepted Stage 3 checkpoint bindings are exact")
+           "v1.0.0 formal product, exact release readback, promoted candidate, and accepted Stage 3 checkpoint bindings are exact")
 
 expected_report_a <- register_expected_final_report_bytes(root)
 expected_report_b <- register_expected_final_report_bytes(root)

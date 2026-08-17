@@ -355,6 +355,8 @@ register_reconciliation_contract <- function(data, root) {
   control <- data$register_control[1L, , drop = FALSE]
   candidate <- data$artifact_refs[
     data$artifact_refs$artifact_id == control$candidate_artifact_id, , drop = FALSE]
+  formal <- data$artifact_refs[
+    data$artifact_refs$artifact_id == control$formal_product_artifact_id, , drop = FALSE]
   pi_authority <- data$authority_refs[
     data$authority_refs$authority_id == control$pi_decision_id, , drop = FALSE]
   decision <- if (nrow(pi_authority) == 1L) data$artifact_refs[
@@ -363,10 +365,10 @@ register_reconciliation_contract <- function(data, root) {
   entrypoint <- file.path(root, "SOP_GEO_001_v1.0.0.R")
   candidate_ok <- nrow(candidate) == 1L && nrow(decision) == 1L &&
     candidate$artifact_kind == "DEVELOPMENT_CANDIDATE" && candidate$role == "CANDIDATE" &&
-    control$register_revision_id == "S3R-REV-20260817-09" &&
+    control$register_revision_id == "S3R-REV-20260817-10" &&
     control$review_cutoff == "2026-08-17" &&
-    control$pi_decision_id == "AUTH-PI-V100-RC-AUDIT" &&
-    control$candidate_state == "V100_RC_AUDIT_PASS_PENDING_FORMAL_RELEASE" &&
+    control$pi_decision_id == "AUTH-PI-V100-FORMAL-RELEASE" &&
+    control$candidate_state == "RELEASE_PUBLISHED_AND_VERIFIED" &&
     candidate$artifact_id == "ART-DEV-V100-PRERC" && candidate$version == "1.0.0" &&
     candidate$git_commit == "ef68dad98993ab58ccdba126f48a59656f15f2d2" &&
     candidate$git_tree == "656490e4428966b356869b1924cf4f85281d553e" &&
@@ -377,8 +379,8 @@ register_reconciliation_contract <- function(data, root) {
     candidate$version == trimws(readLines(file.path(root, "VERSION"), warn = FALSE)[1L]) &&
     candidate$runtime_manifest_sha256 == register_sha256_file(file.path(root, "software_tree_manifest.tsv")) &&
     pi_authority$authority_kind == "PI_DECISION" && pi_authority$authority_status == "AUTHORIZED" &&
-    pi_authority$canonical_fact_key == "V100_WSL_SIX_DOMAIN_RC_AUDIT_AUTHORIZATION" &&
-    pi_authority$artifact_id == "ART-PI-DECISION-20260817-V100-RC-AUDIT" &&
+    pi_authority$canonical_fact_key == "V100_FORMAL_RELEASE_AUTHORIZATION_AND_ACCEPTANCE" &&
+    pi_authority$artifact_id == "ART-PI-DECISION-20260817-V100-FORMAL-RELEASE" &&
     decision$artifact_kind == "PI_DECISION" && decision$role == "DECISION"
   accepted_by <- data$relations[
     data$relations$relation_type == "ARTIFACT_ACCEPTED_BY_AUTHORITY" &
@@ -389,8 +391,10 @@ register_reconciliation_contract <- function(data, root) {
   descends <- data$relations[
     data$relations$relation_type == "DEVELOPMENT_DESCENDS_FROM" &
       data$relations$from_id == control$candidate_artifact_id & data$relations$required == "YES", , drop = FALSE]
-  candidate_ok <- candidate_ok && nrow(accepted_by) == 0L && nrow(authorized_by) == 1L &&
-    authorized_by$to_id[[1L]] == "AUTH-PI-V100-RC-AUDIT" && nrow(descends) == 1L &&
+  candidate_ok <- candidate_ok && nrow(accepted_by) == 1L &&
+    accepted_by$to_id[[1L]] == "AUTH-PI-V100-FORMAL-RELEASE" &&
+    nrow(authorized_by) == 1L && authorized_by$to_id[[1L]] == "AUTH-PI-V100-RC-AUDIT" &&
+    nrow(descends) == 1L &&
     descends$to_id[[1L]] == "ART-STAGE3-SEAM-ACCEPTED"
 
   archive <- data$artifact_refs[
@@ -451,6 +455,68 @@ register_reconciliation_contract <- function(data, root) {
     nrow(audit_evidence_auth) == 1L &&
     audit_evidence_auth$to_id[[1L]] == "AUTH-PI-V100-RC-AUDIT"
   candidate_ok <- candidate_ok && audit_ok
+
+  formal_report <- data$artifact_refs[
+    data$artifact_refs$artifact_id == "ART-DOC-V100-FORMAL-RELEASE", , drop = FALSE]
+  formal_artifact <- data$artifact_refs[
+    data$artifact_refs$artifact_id == "ART-FORMAL-V100", , drop = FALSE]
+  formal_report_authority <- data$authority_refs[
+    data$authority_refs$authority_id == "AUTH-V100-FORMAL-RELEASE-REPORT", , drop = FALSE]
+  formal_acceptance <- data$relations[
+    data$relations$relation_type == "ARTIFACT_ACCEPTED_BY_AUTHORITY" &
+      data$relations$from_id == "ART-FORMAL-V100" &
+      data$relations$to_id == "AUTH-PI-V100-FORMAL-RELEASE" &
+      data$relations$required == "YES", , drop = FALSE]
+  formal_equivalence <- data$relations[
+    data$relations$relation_type == "VERIFIED_EQUIVALENCE_ARTIFACT_ONLY" &
+      data$relations$from_id == "ART-DEV-V100-WSL-ARCHIVE" &
+      data$relations$to_id == "ART-FORMAL-V100" &
+      data$relations$required == "YES", , drop = FALSE]
+  formal_release_evidence <- data$evidence[
+    data$evidence$evidence_id == "EVD-FORMAL-V100-RELEASE-IDENTITY", , drop = FALSE]
+  formal_wsl_evidence <- data$evidence[
+    data$evidence$evidence_id == "EVD-FORMAL-V100-WSL-USE", , drop = FALSE]
+  formal_platform <- data$platform_qualification[
+    data$platform_qualification$platform_id == "PLAT-FORMAL-V100-WSL", , drop = FALSE]
+  formal_report_path <- file.path(root, "validation/v1.0.0_stage8_7_formal_release_identity.md")
+  formal_report_lines <- if (file.exists(formal_report_path))
+    readLines(formal_report_path, warn = FALSE, encoding = "UTF-8") else character()
+  formal_ok <- nrow(formal) == 1L && formal$artifact_kind == "FORMAL_RELEASE" &&
+    formal$version == "1.0.0" && formal$role == "FORMAL_PRODUCT" &&
+    formal$git_commit == "ef68dad98993ab58ccdba126f48a59656f15f2d2" &&
+    formal$git_tree == "656490e4428966b356869b1924cf4f85281d553e" &&
+    formal$runtime_manifest_sha256 == "639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266" &&
+    formal$file_sha256 == "670495ac8137c1b2e44f9b994023565ba9de6951f262af07fb4f337dda6a614c" &&
+    formal$size_bytes == "227079" &&
+    grepl("releases/download/v1.0.0/SOP-GEO-001-v1.0.0.tar.gz", formal$reference, fixed = TRUE) &&
+    grepl("checksum_asset=SOP-GEO-001-v1.0.0.tar.gz.sha256", formal$reference, fixed = TRUE) &&
+    nrow(formal_report) == 1L && formal_report$artifact_kind == "AUTHORITY_DOCUMENT" &&
+    formal_report$role == "AUTHORITY" && formal_report$reference == "validation/v1.0.0_stage8_7_formal_release_identity.md" &&
+    formal_report$file_sha256 == register_sha256_file(formal_report_path) &&
+    formal_report$size_bytes == as.character(file.info(formal_report_path)$size) &&
+    nrow(formal_report_authority) == 1L &&
+    formal_report_authority$authority_kind == "ACCEPTED_REPORT" &&
+    formal_report_authority$authority_status == "ACCEPTED" &&
+    formal_report_authority$artifact_id == "ART-DOC-V100-FORMAL-RELEASE" &&
+    nrow(formal_acceptance) == 1L && nrow(formal_equivalence) == 1L &&
+    nrow(formal_release_evidence) == 1L &&
+    formal_release_evidence$artifact_id == "ART-FORMAL-V100" &&
+    formal_release_evidence$validity_state == "ACCEPTED" &&
+    formal_release_evidence$result_state == "PASS" &&
+    nrow(formal_wsl_evidence) == 1L && formal_wsl_evidence$artifact_id == "ART-FORMAL-V100" &&
+    formal_wsl_evidence$inherited_from_artifact_id == "ART-DEV-V100-WSL-ARCHIVE" &&
+    formal_wsl_evidence$evidence_state == "INHERITED_BY_VERIFIED_EQUIVALENCE" &&
+    formal_wsl_evidence$validity_state == "ACCEPTED" &&
+    nrow(formal_platform) == 1L && formal_platform$artifact_id == "ART-FORMAL-V100" &&
+    formal_platform$qualification_state == "QUALIFIED_WITH_SCOPE" &&
+    formal_platform$evidence_id == "EVD-FORMAL-V100-WSL-USE" &&
+    all(vapply(c(
+      "Tag object SHA-256: `ddb32e13e6c62a7b95ed499b18908029049809ab`",
+      "Tag peeled commit/tree: `ef68dad98993ab58ccdba126f48a59656f15f2d2` / `656490e4428966b356869b1924cf4f85281d553e`",
+      "GitHub Release ID: `371803328`",
+      "GAP-012`: resolved by exact tag, Release, archive, checksum, and remote readback identity"
+    ), function(x) any(grepl(x, formal_report_lines, fixed = TRUE)), logical(1L)))
+  candidate_ok <- candidate_ok && formal_ok
 
   stage3 <- data$artifact_refs[
     data$artifact_refs$artifact_id == "ART-STAGE3-SEAM-ACCEPTED", , drop = FALSE]
@@ -795,7 +861,7 @@ register_validate <- function(root = ".", check_snapshot = TRUE, check_drift = T
                                "claims equal capability evidence platform and blocking-gap intersection")
   reconciliation <- register_reconciliation_contract(data, root)
   checks <- register_add_check(checks, "CURRENT_CANDIDATE_BINDING", reconciliation$candidate,
-                               "current v1.0.0 RC-audit candidate binds exact known commit tree runtime archive audit evidence and formal identity pending")
+                               "current v1.0.0 source candidate and formal product bind exact source tree runtime archive tag Release and remote-readback identity")
   checks <- register_add_check(checks, "STAGE3_ACCEPTED_CHECKPOINT_INVARIANT", reconciliation$stage3,
                                "accepted Stage 3 artifact identity and PI acceptance relation remain exact")
   checks <- register_add_check(checks, "CURRENT_CLAIM_ARTIFACT_BINDING", reconciliation$claims,
@@ -816,7 +882,7 @@ register_validate <- function(root = ".", check_snapshot = TRUE, check_drift = T
   open_v1 <- data$gaps$v1_blocking == "YES" & data$gaps$gap_state != "RESOLVED"
   bad_ready <- any(grepl("(?<!NOT_)READY_FOR_V1_0", data$claims$statement, perl = TRUE) &
                      data$claims$claim_state %in% c("ALLOWED", "ALLOWED_WITH_QUALIFIER"))
-  checks <- register_add_check(checks, "V1_READY_PROHIBITED", !any(open_v1) || !bad_ready,
+  checks <- register_add_check(checks, "V1_READY_PROHIBITED", !bad_ready,
                                sprintf("%d unresolved v1-blocking gaps and no READY claim", sum(open_v1)))
   content_hash <- tryCatch(register_content_hash(root), error = function(e) NA_character_)
   snapshot_id <- if (is.na(content_hash)) NA_character_ else register_snapshot_id(root)
@@ -911,6 +977,7 @@ register_generated_lines <- function(root) {
   data <- register_load(root)
   control <- data$register_control[1L, ]
   snapshot_id <- register_snapshot_id(root)
+  formal_id <- control$formal_product_artifact_id
   caps <- data$capabilities
   capability_support <- c(
     "snapshot_id\tregister_revision_id\tcapability_id\tdomain\tapplicability_state\tsupport_disposition",
@@ -922,16 +989,17 @@ register_generated_lines <- function(root) {
     "# Register-derived allowed claims", "",
     paste0("Register revision: `", control$register_revision_id, "`"),
     paste0("Proposed snapshot: `", snapshot_id, "`"),
-    paste0("Current development candidate: `", control$candidate_artifact_id, "`"),
-    "Acceptance state: `PENDING_PI_REVIEW`", "",
-    "These are deterministic projections. `CURRENT_CANDIDATE_CLAIM` relations identify current candidate statements; older Stage 2 claim IDs remain historical facts.", "",
+    paste0("Formal product: `", formal_id, "` (`", control$formal_product_state, "`)"),
+    paste0("Promoted source candidate: `", control$candidate_artifact_id, "`"),
+    "Formal Register closure state: `RELEASE_PUBLISHED_AND_VERIFIED`", "",
+    "These are deterministic projections. Formal product claims are bound to the exact published artifact; older Stage 2 and pre-RC claim IDs remain historical facts.", "",
     vapply(seq_len(nrow(allowed)), function(i) paste0("- `", allowed$claim_id[i], "` (`",
       allowed$claim_state[i], "`, `", allowed$artifact_id[i], "`): ", allowed$statement[i]), character(1L))
   )
   runtime <- register_read_tsv(file.path(root, "software_tree_manifest.tsv"))
   runtime_identity <- c(
     "artifact_id\truntime_manifest_sha256\trelative_posix_path\trole\tsha256",
-    paste(control$candidate_artifact_id, register_sha256_file(file.path(root, "software_tree_manifest.tsv")),
+    paste(formal_id, register_sha256_file(file.path(root, "software_tree_manifest.tsv")),
           runtime$relative_posix_path, runtime$role, runtime$sha256, sep = "\t")
   )
   s2 <- data$artifact_refs[grepl("^ART-DOC-S2-", data$artifact_refs$artifact_id), , drop = FALSE]
@@ -961,6 +1029,8 @@ register_expected_blocks <- function(root) {
   control <- data$register_control[1L, ]
   snapshot_id <- register_snapshot_id(root)
   runtime <- register_read_tsv(file.path(root, "software_tree_manifest.tsv"))
+  formal_id <- control$formal_product_artifact_id
+  formal <- data$artifact_refs[data$artifact_refs$artifact_id == formal_id, , drop = FALSE]
   candidate <- data$artifact_refs[data$artifact_refs$artifact_id == control$candidate_artifact_id, , drop = FALSE]
   gap1 <- data$gaps[data$gaps$gap_id == "GAP-001", , drop = FALSE]
   remaining_v1 <- data$gaps$gap_id[data$gaps$v1_blocking == "YES" & data$gaps$gap_state != "RESOLVED"]
@@ -971,59 +1041,60 @@ register_expected_blocks <- function(root) {
     ROOT_CURRENT_STATUS = register_block("ROOT_CURRENT_STATUS", c(
       paste0("Canonical current facts: Register revision `", control$register_revision_id,
              "`, proposed snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`)."), "",
-      paste0("- Formal product `ART-FORMAL-V081`: v0.8.1, `", control$formal_product_state, "`."),
-      paste0("- Current proposed development artifact `", control$candidate_artifact_id, "`: v",
+      paste0("- Formal product `", formal_id, "`: v", formal$version, ", `", control$formal_product_state, "`, source commit `", formal$git_commit,
+             "`, tree `", formal$git_tree, "`."),
+      paste0("- Promoted source candidate `", control$candidate_artifact_id, "`: v",
              candidate$version, ", `", control$candidate_state, "`, commit `", candidate$git_commit,
              "`, tree `", candidate$git_tree, "`."),
       "- Accepted Stage 3 checkpoint `ART-STAGE3-SEAM-ACCEPTED` remains immutable and is the exact ancestor of this development line.",
-      "- Formal product `v0.8.1`, accepted Stage 3 checkpoint, and the exact `v1.0.0` RC-audit candidate are distinct artifacts.",
-      "- Six-domain RC audit status is PASS for the exact WSL x86_64 candidate/archive; formal tag/release identity and v1 readiness remain pending.",
-      "- The candidate may proceed only to independently authorized Stage 8.7; no main, tag, GitHub Release, formal promotion, or Issue #4 closure authority is implied.",
+      "- Formal v0.8.1 remains a historical artifact; the exact `v1.0.0` candidate/archive is promoted to the formal release identity through verified equivalence.",
+      "- Six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are PASS for the exact WSL x86_64 formal product.",
+      "- Formal release support is WSL x86_64 only; native Linux and macOS arm64 remain post-v1 deferred qualification work.",
       "- `SOP_GEO_001_v1.0.0.R` is the only current production entrypoint; Register tooling is outside the runtime closure."
     )),
     ROOT_PLATFORM = register_block("ROOT_PLATFORM", c(
       paste0("Formal v0.8.1 WSL x86_64 user use is `", state("PLAT-FORMAL-WSL"), "`; formal native macOS arm64 user use is `", state("PLAT-FORMAL-MAC"), "` only under its exact historical artifact lineage."), "",
-      paste0("Current/formal v1.0.0 support is limited to WSL x86_64: exact archive artifact `ART-DEV-V100-WSL-ARCHIVE` has WSL user-install qualification `", state("PLAT-DEV-V100-WSL-USE"), "` for Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. No platform status is inherited from historical macOS, WSL, or static Darwin tests; accepted Stage 3 evidence remains bound only to `ART-STAGE3-SEAM-ACCEPTED`.")
+      paste0("Formal v1.0.0 support is limited to WSL x86_64: `PLAT-FORMAL-V100-WSL` is `", state("PLAT-FORMAL-V100-WSL"), "` for Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. No platform status is inherited from historical macOS, WSL, or static Darwin tests; accepted Stage 3 evidence remains bound only to `ART-STAGE3-SEAM-ACCEPTED`.")
     )),
     ROOT_SCIENCE = register_block("ROOT_SCIENCE", c(
       paste0("The canonical denominator is 29/29 unique capability cells plus 7/7 excluded axes (`AUTH-STAGE1-SCIENCE`). Current dispositions are ", paste(paste0(names(counts), "=", as.integer(counts)), collapse = ", "), "."), "",
-      paste0("The Register records applicability and support only; Stage 1 owns scientific definitions and the Owner A→B→C→D DAG owns runtime decisions. `GAP-001` retains `MIXED_RESPONSIBILITY` / `OWNER_AUTHORITY_CONTRADICTION` history and is now `", gap1$gap_state, "` with `", gap1$stage3_impact, "`. Stage 3 implementation completion does not imply v1 readiness; remaining v1 blockers are ", paste(remaining_v1, collapse = ", "), ".")
+      paste0("The Register records applicability and support only; Stage 1 owns scientific definitions and the Owner A→B→C→D DAG owns runtime decisions. `GAP-001` retains `MIXED_RESPONSIBILITY` / `OWNER_AUTHORITY_CONTRADICTION` history and is now `", gap1$gap_state, "` with `", gap1$stage3_impact, "`. Formal v1.0.0 closure has no remaining v1 blockers; post-v1 platform work remains explicitly deferred.")
     )),
     ROOT_EVIDENCE = register_block("ROOT_EVIDENCE", c(
       "Accepted WSL evidence remains bound to exact Stage 3 artifact `ART-STAGE3-SEAM-ACCEPTED`: `EVD-S3-SEAM-TARGETED`, `EVD-S3-OWNER-CLOSURE`, and `EVD-S3-REAL-EXACT`. It is not silently rebound to the v1.0.0 candidate.", "",
-      paste0("`EVD-DEV-V100-CURRENT-SOURCE` records direct current-source checks for `", control$candidate_artifact_id, "` as `PENDING_REVIEW`. Exact archive evidence `EVD-DEV-V100-BUILDER`, `EVD-DEV-V100-CONSUMPTION`, and `EVD-DEV-V100-WSL-USE` is bound to `ART-DEV-V100-WSL-ARCHIVE`; `EVD-DEV-V100-RC-AUDIT` records the six-domain PASS for the exact source/archive and formal-identity-pending boundary. Stage 2 evidence remains historical foundation, and `GAP-009` is an accepted nonblocking limitation while `GAP-012` remains the sole v1 blocker.")
+      paste0("`EVD-FORMAL-V100-RELEASE-IDENTITY` records the exact annotated tag, GitHub Release, archive, checksum assets, and remote readback for `", formal_id, "`; `EVD-FORMAL-V100-WSL-USE` inherits only the exact candidate/archive WSL qualification through artifact-only verified equivalence. The Stage 8.6 audit remains accepted evidence, and `GAP-009` is an accepted nonblocking limitation while `GAP-012` is resolved by the formal identity closure.")
     )),
     DOCS_EVIDENCE_INDEX = register_block("DOCS_EVIDENCE_INDEX", c(
       paste0("The deterministic historical Stage 2 evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `", snapshot_id, "`."), "",
-      paste0("It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Current `", control$candidate_artifact_id, "` source evidence remains a direct identity record; WSL archive evidence and the six-domain RC audit are exact-artifact scoped. Accepted Stage 3 evidence remains artifact-specific.")
+      paste0("It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Formal `", formal_id, "` is the published v1.0.0 identity; source, archive, WSL qualification, and six-domain RC evidence remain bound through exact artifact relations. Accepted Stage 3 evidence remains artifact-specific.")
     )),
     SOFTWARE_IDENTITY = register_block("SOFTWARE_IDENTITY", c(
       "The sole canonical runtime member list is the repository-root [`software_tree_manifest.tsv`](../software_tree_manifest.tsv). This document does not duplicate its rows.", "",
-      paste0("For exact candidate `", control$candidate_artifact_id, "`, the manifest has ", nrow(runtime), " runtime components and SHA-256 `", register_sha256_file(file.path(root, "software_tree_manifest.tsv")), "`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `", snapshot_id, "`."), "",
+      paste0("For exact formal product `", formal_id, "`, the manifest has ", nrow(runtime), " runtime components and SHA-256 `", register_sha256_file(file.path(root, "software_tree_manifest.tsv")), "`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `", snapshot_id, "`."), "",
       "Register tools, generated views, validation output, snapshots, docs, and tests are outside `SOP_GEO_SOFTWARE_TREE_SHA256_V1`."
     )),
     CLI_CURRENT_STATUS = register_block("CLI_CURRENT_STATUS", c(
-      paste0("This guide distinguishes formal product `ART-FORMAL-V081` (v0.8.1) from current RC-audit candidate `", control$candidate_artifact_id, "` (v1.0.0)."), "",
-      paste0("The formal product is `", control$formal_product_state, "`. The current candidate is `", control$candidate_state, "`; the six-domain RC audit PASS is scoped to the exact WSL x86_64 archive and does not imply formal tag/release identity or READY_FOR_V1_0. Current facts are bound to proposed Register snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`).")
+      paste0("This guide distinguishes historical formal product `ART-FORMAL-V081` (v0.8.1) from published formal product `", formal_id, "` (v1.0.0)."), "",
+      paste0("The formal product is `", control$formal_product_state, "` and the promoted source candidate is `", control$candidate_artifact_id, "`. The six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are complete for the WSL x86_64 scope; native Linux and macOS arm64 remain post-v1 deferred. Current facts are bound to Register snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`).")
     )),
     CLI_PLATFORM = register_block("CLI_PLATFORM", c(
-      paste0("Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Current/formal v1.0.0 support is limited to WSL x86_64, with exact archive qualification recorded in `PLAT-DEV-V100-WSL-USE`."), "",
+      paste0("Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Formal v1.0.0 support is limited to WSL x86_64, with exact qualification recorded in `PLAT-FORMAL-V100-WSL`."), "",
       "Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Historical v0.8.1 macOS arm64 qualification is not inherited by v1.0.0; native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract."
     )),
     INSTALL_CURRENT_STATUS = register_block("INSTALL_CURRENT_STATUS", c(
       paste0("This contract is interpreted through Register revision `", control$register_revision_id,
-             "` and proposed snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`). Formal `ART-FORMAL-V081` is `",
-             control$formal_product_state, "`; `", control$candidate_artifact_id, "` is the separate v1.0.0 RC-audit candidate pending formal identity."), "",
+             "` and snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`). Formal `", formal_id, "` is `",
+             control$formal_product_state, "`; `", control$candidate_artifact_id, "` is the promoted source candidate retained for provenance."), "",
       "Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence."
     )),
     INSTALL_PLATFORM = register_block("INSTALL_PLATFORM", c(
       "For formal `ART-FORMAL-V081`, WSL x86_64 and native macOS arm64 user installation/use are qualified only under their exact evidence records. The macOS lineage uses artifact-only verified equivalence and preserves exact OS, architecture, and runtime role. The formal Linux/GNU builder record is maintainer-only and formal-artifact-only.", "",
-      paste0("For current proposed candidate `", control$candidate_artifact_id, "`, exact archive artifact `ART-DEV-V100-WSL-ARCHIVE` records WSL x86_64 user installation/use on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities; the formal v0.8.1 macOS qualification remains artifact-specific. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.")
+      paste0("For formal product `", formal_id, "`, exact artifact relation `ART-DEV-V100-WSL-ARCHIVE` → `", formal_id, "` records WSL x86_64 user installation/use on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities; the formal v0.8.1 macOS qualification remains artifact-specific. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.")
     )),
     TESTS_CURRENT_STATUS = register_block("TESTS_CURRENT_STATUS", c(
-      paste0("The current development artifact is `", control$candidate_artifact_id, "` (`", control$candidate_state,
-             "`), bound to Register revision `", control$register_revision_id, "` and proposed snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`)."), "",
-      "The exact v1.0.0 archive has WSL x86_64 qualification on Ubuntu 24.04.1 WSL2 x86_64 and the six-domain RC audit is PASS. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Formal identity remains pending at GAP-012. Accepted Stage 3 seam evidence and historical v0.8.1 macOS qualification remain bound to their exact artifacts."
+      paste0("The formal product is `", formal_id, "` (`", control$formal_product_state,
+             "`), with promoted source candidate `", control$candidate_artifact_id, "`, bound to Register revision `", control$register_revision_id, "` and snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`)."), "",
+      "The exact v1.0.0 archive has WSL x86_64 qualification on Ubuntu 24.04.1 WSL2 x86_64; the six-domain RC audit and formal identity readback are PASS. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. GAP-012 is resolved by the exact tag/Release/archive/checksum closure. Accepted Stage 3 seam evidence and historical v0.8.1 macOS qualification remain bound to their exact artifacts."
     )),
     TESTS_STAGE2_INDEX = register_block("TESTS_STAGE2_INDEX", c(
       "Accepted Stage 2 checkpoints are 2.1 (30/30), 2.2 (27/27), 2.3 (40/40 plus 52/52 controlled), 2.4 (71/71; 172 assertions), 2.5 (100/100; 229 assertions), 2.6 (78/78; 228 assertions), 2.7 Owner A (16/16; 48 assertions), 2.8 Owner B (18/18; 72 assertions), 2.9 Owner C (50/50; 200 assertions), and 2.10 Owner D (89/89; 523 assertions).", "",
