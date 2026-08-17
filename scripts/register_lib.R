@@ -363,6 +363,9 @@ register_reconciliation_contract <- function(data, root) {
   entrypoint <- file.path(root, "SOP_GEO_001_v1.0.0.R")
   candidate_ok <- nrow(candidate) == 1L && nrow(decision) == 1L &&
     candidate$artifact_kind == "DEVELOPMENT_CANDIDATE" && candidate$role == "CANDIDATE" &&
+    control$register_revision_id == "S3R-REV-20260816-07" &&
+    control$review_cutoff == "2026-08-16" &&
+    control$pi_decision_id == "AUTH-PI-V100-PRERC" &&
     control$candidate_state == "V100_PRE_RC_CANDIDATE" &&
     candidate$artifact_id == "ART-DEV-V100-PRERC" && candidate$version == "1.0.0" &&
     candidate$git_commit == "421cbb31f59970addbb2c40e0543aa79efa33433" &&
@@ -374,8 +377,8 @@ register_reconciliation_contract <- function(data, root) {
     candidate$version == trimws(readLines(file.path(root, "VERSION"), warn = FALSE)[1L]) &&
     candidate$runtime_manifest_sha256 == register_sha256_file(file.path(root, "software_tree_manifest.tsv")) &&
     pi_authority$authority_kind == "PI_DECISION" && pi_authority$authority_status == "AUTHORIZED" &&
-    pi_authority$canonical_fact_key == "V090_BOUNDED_BOOTSTRAP_AUTHORIZATION" &&
-    pi_authority$artifact_id == "ART-PI-DECISION-20260812-V090" &&
+    pi_authority$canonical_fact_key == "V100_PRE_RC_CANDIDATE_AUTHORIZATION" &&
+    pi_authority$artifact_id == "ART-PI-DECISION-20260816-V100" &&
     decision$artifact_kind == "PI_DECISION" && decision$role == "DECISION"
   accepted_by <- data$relations[
     data$relations$relation_type == "ARTIFACT_ACCEPTED_BY_AUTHORITY" &
@@ -387,7 +390,7 @@ register_reconciliation_contract <- function(data, root) {
     data$relations$relation_type == "DEVELOPMENT_DESCENDS_FROM" &
       data$relations$from_id == control$candidate_artifact_id & data$relations$required == "YES", , drop = FALSE]
   candidate_ok <- candidate_ok && nrow(accepted_by) == 0L && nrow(authorized_by) == 1L &&
-    authorized_by$to_id[[1L]] == "AUTH-PI-V090-BOOTSTRAP" && nrow(descends) == 1L &&
+    authorized_by$to_id[[1L]] == "AUTH-PI-V100-PRERC" && nrow(descends) == 1L &&
     descends$to_id[[1L]] == "ART-STAGE3-SEAM-ACCEPTED"
 
   stage3 <- data$artifact_refs[
@@ -733,7 +736,7 @@ register_validate <- function(root = ".", check_snapshot = TRUE, check_drift = T
                                "claims equal capability evidence platform and blocking-gap intersection")
   reconciliation <- register_reconciliation_contract(data, root)
   checks <- register_add_check(checks, "CURRENT_CANDIDATE_BINDING", reconciliation$candidate,
-                               "current v1.0.0 pre-RC candidate binds exact known commit tree runtime and authorization without acceptance")
+                               "current v1.0.0 pre-RC candidate binds exact known commit tree runtime and Stage 8 authority without acceptance")
   checks <- register_add_check(checks, "STAGE3_ACCEPTED_CHECKPOINT_INVARIANT", reconciliation$stage3,
                                "accepted Stage 3 artifact identity and PI acceptance relation remain exact")
   checks <- register_add_check(checks, "CURRENT_CLAIM_ARTIFACT_BINDING", reconciliation$claims,

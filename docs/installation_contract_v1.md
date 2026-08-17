@@ -1,7 +1,7 @@
 # SOP-GEO-001 installation contract v1
 
 <!-- REGISTER:INSTALL_CURRENT_STATUS:BEGIN -->
-This contract is interpreted through Register revision `S3R-REV-20260812-06` and proposed snapshot `S3R-20260812-54b85c6788e1` (`PENDING_PI_REVIEW`). Formal `ART-FORMAL-V081` is `RELEASE_PUBLISHED_AND_VERIFIED`; `ART-DEV-V100-PRERC` is the separate proposed v1.0.0 pre-RC candidate.
+This contract is interpreted through Register revision `S3R-REV-20260816-07` and proposed snapshot `S3R-20260816-178f19d07ff4` (`PENDING_PI_REVIEW`). Formal `ART-FORMAL-V081` is `RELEASE_PUBLISHED_AND_VERIFIED`; `ART-DEV-V100-PRERC` is the separate proposed v1.0.0 pre-RC candidate.
 
 Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence.
 <!-- REGISTER:INSTALL_CURRENT_STATUS:END -->

@@ -155,6 +155,19 @@ negative_cases <- list(
       x$candidate_artifact_id <- "ART-STAGE2-10"; x
     })
   }),
+  case("NEG_CURRENT_CANDIDATE_OLD_AUTHORITY", "CURRENT_CANDIDATE_BINDING", function(r) {
+    mutate_tsv(r, "register/records/relations.tsv", function(x) {
+      x$to_id[x$relation_id == "REL-ART-AUTH-V100-001"] <- "AUTH-PI-V090-BOOTSTRAP"; x
+    })
+  }),
+  case("NEG_CURRENT_REGISTER_OLD_PROVENANCE", "CURRENT_CANDIDATE_BINDING", function(r) {
+    mutate_tsv(r, "register/control/register_control.tsv", function(x) {
+      x$register_revision_id <- "S3R-REV-20260812-06"
+      x$review_cutoff <- "2026-08-12"
+      x$pi_decision_id <- "AUTH-PI-V090-BOOTSTRAP"
+      x
+    })
+  }),
   case("NEG_SEAM_ACCEPTANCE_AUTHORITY_POINTS_TO_REPORT", "SEAM_ACCEPTANCE_AUTHORITY_BINDING", function(r) {
     mutate_tsv(r, "register/records/authority_refs.tsv", function(x) {
       x$artifact_id[x$authority_id == "AUTH-STAGE3-SEAM-ACCEPTANCE"] <- "ART-DOC-STAGE3-SEAM"; x
@@ -417,6 +430,16 @@ stage3_evidence <- canonical$evidence[
   canonical$evidence$artifact_id == "ART-STAGE3-SEAM-ACCEPTED", , drop = FALSE]
 binding_assertions <- c(
   control$candidate_artifact_id == "ART-DEV-V100-PRERC",
+  control$register_revision_id == "S3R-REV-20260816-07",
+  control$review_cutoff == "2026-08-16",
+  control$schema_version == "1.2.1",
+  control$generator_version == "1.4.0",
+  control$validator_version == "1.6.0",
+  control$pi_decision_id == "AUTH-PI-V100-PRERC",
+  canonical$authority_refs$canonical_fact_key[canonical$authority_refs$authority_id ==
+    "AUTH-PI-V100-PRERC"] == "V100_PRE_RC_CANDIDATE_AUTHORIZATION",
+  canonical$authority_refs$artifact_id[canonical$authority_refs$authority_id ==
+    "AUTH-PI-V100-PRERC"] == "ART-PI-DECISION-20260816-V100",
   candidate$git_commit == "421cbb31f59970addbb2c40e0543aa79efa33433",
   candidate$git_tree == "9f477687ad7fce6bccac6749e3c59e78312e09f5",
   candidate$runtime_manifest_sha256 == "639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266",

@@ -34,7 +34,7 @@ accepted engine.
 ## Architecture conformance evidence
 
 <!-- REGISTER:DOCS_EVIDENCE_INDEX:BEGIN -->
-The deterministic historical Stage 2 evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `S3R-20260812-54b85c6788e1`.
+The deterministic historical Stage 2 evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `S3R-20260816-178f19d07ff4`.
 
 It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Current `ART-DEV-V100-PRERC` evidence is explicitly pending review; accepted Stage 3 evidence remains artifact-specific.
 <!-- REGISTER:DOCS_EVIDENCE_INDEX:END -->
