@@ -16,6 +16,10 @@ output=$1
 version_file="$repo_root/VERSION"
 template="$repo_root/packaging/SOP-GEO-001.launcher.in"
 extractor="$script_dir/extract_cli_help.R"
+software_manifest="$repo_root/software_tree_manifest.tsv"
+release_inventory="$repo_root/packaging/release_inventory.tsv"
+dependency_manifest="$repo_root/dependency_manifest.tsv"
+dependency_preflight="$repo_root/packaging/dependency_preflight.sh"
 
 version=''
 version_line_count=0
@@ -29,22 +33,57 @@ if [[ $version_line_count -ne 1 || ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; th
 fi
 engine="$repo_root/SOP_GEO_001_v${version}.R"
 
-for source in "$template" "$extractor" "$engine"; do
+for source in "$template" "$extractor" "$engine" "$software_manifest" "$release_inventory"; do
   if [[ ! -f $source || -L $source || ! -r $source ]]; then
     printf 'ERROR: required launcher-render source is missing, unreadable or unsafe: %s\n' \
       "$source" >&2
     exit 1
   fi
 done
-if ! command -v Rscript >/dev/null 2>&1; then
-  printf 'ERROR: Rscript is required to parse the engine-owned CLI_USAGE value.\n' >&2
-  exit 127
-fi
+[[ -f $dependency_preflight && ! -L $dependency_preflight && -r $dependency_preflight ]] || {
+  printf 'ERROR: canonical dependency preflight is missing or unsafe.\n' >&2
+  exit 1
+}
+bash "$dependency_preflight" --require "$dependency_manifest" SYSTEM_BUILD scripts.render_launcher || exit $?
 if [[ $(grep -Fxc '@VERSION_ASSIGNMENT@' "$template") -ne 1 ||
+      $(grep -Fxc '@ENGINE_RELATIVE_ASSIGNMENT@' "$template") -ne 1 ||
+      $(grep -Fxc '@UNINSTALLER_RELATIVE_ASSIGNMENT@' "$template") -ne 1 ||
       $(grep -Fxc '@CLI_HELP@' "$template") -ne 1 ]]; then
   printf 'ERROR: launcher template markers are missing or duplicated.\n' >&2
   exit 1
 fi
+
+entrypoint_relative=''
+while IFS=$'\t' read -r relative_path role digest; do
+  [[ -n $relative_path ]] || continue
+  if [[ $role == R_ENTRYPOINT ]]; then
+    entrypoint_relative=$relative_path
+  fi
+done < <(tail -n +2 "$software_manifest")
+[[ -n $entrypoint_relative ]] || {
+  printf 'ERROR: software-tree manifest has no entrypoint.\n' >&2
+  exit 1
+}
+runtime_template=$(awk -F '\t' '$1 == "runtime_tree" { print $7; exit }' "$release_inventory")
+uninstaller_relative=$(awk -F '\t' '$1 == "uninstaller" { print $7; exit }' "$release_inventory")
+if [[ -z $runtime_template || $runtime_template != *'{relative_posix_path}'* ]]; then
+  printf 'ERROR: release inventory has no runtime installed-path template.\n' >&2
+  exit 1
+fi
+if [[ -z $uninstaller_relative || $uninstaller_relative == /* || $uninstaller_relative == *//* ||
+      $uninstaller_relative == */../* || $uninstaller_relative == */./* ||
+      $uninstaller_relative == *$'\t'* || $uninstaller_relative == *$'\r'* ||
+      $uninstaller_relative == *$'\n'* ]]; then
+  printf 'ERROR: release inventory has no safe installed uninstaller path.\n' >&2
+  exit 1
+fi
+engine_relative=${runtime_template//\{relative_posix_path\}/$entrypoint_relative}
+case $engine_relative in
+  /*|*//*|*/../*|*/./*|*$'\t'*|*$'\r'*|*$'\n'*)
+    printf 'ERROR: release inventory produced an unsafe launcher engine path.\n' >&2
+    exit 1
+    ;;
+esac
 
 output_parent=$(dirname -- "$output")
 mkdir -p -- "$output_parent"
@@ -64,6 +103,8 @@ fi
 while IFS= read -r line || [[ -n $line ]]; do
   case $line in
     '@VERSION_ASSIGNMENT@') printf "version='%s'\n" "$version" ;;
+    '@ENGINE_RELATIVE_ASSIGNMENT@') printf "engine_relative='%s'\n" "$engine_relative" ;;
+    '@UNINSTALLER_RELATIVE_ASSIGNMENT@') printf "uninstaller_relative='%s'\n" "$uninstaller_relative" ;;
     '@CLI_HELP@') cat -- "$help_file" ;;
     *) printf '%s\n' "$line" ;;
   esac

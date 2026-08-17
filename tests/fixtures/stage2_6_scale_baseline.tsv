@@ -1,0 +1,22 @@
+baseline_id	authoritative_text	context_text	source_type	technology	candidate_specific	matrix_profile	expected_type	expected_confidence	expected_scale_id	expected_transform	expected_status
+ncbi_raw	NCBI uniformly computed raw counts generated with featureCounts		ncbi_geo_uniform_counts	rnaseq	FALSE	integer_small	rnaseq_raw_counts	high	raw_counts	none	NA
+labeled_raw	raw gene counts		supplementary_candidate	rnaseq	TRUE	integer_small	rnaseq_raw_counts	high	raw_counts	none	NA
+raw_shape_conflict	raw gene counts		supplementary_candidate	rnaseq	TRUE	negative_small	transformed_unknown	low	NA	NA	NA
+estimated_fractional	raw gene counts created with Salmon		supplementary_candidate	rnaseq	TRUE	fractional_small	rnaseq_estimated_counts	high	estimated_counts	none	NA
+quantifier_only	Salmon quantification		supplementary_candidate	rnaseq	FALSE	fractional_small	processed_log_like	low	NA	NA	NA
+estimated_normalized_conflict	raw gene counts created with Salmon; normalized abundance		supplementary_candidate	rnaseq	TRUE	fractional_small	conflicting_scale_labels	low	NA	NA	NA
+tpm	TPM		supplementary_candidate	rnaseq	TRUE	fractional_small	rnaseq_tpm	high	tpm	none	NA
+fpkm	FPKM		supplementary_candidate	rnaseq	TRUE	fractional_small	rnaseq_fpkm_rpkm	high	fpkm_or_rpkm	none	NA
+rpkm	RPKM		supplementary_candidate	rnaseq	TRUE	fractional_small	rnaseq_fpkm_rpkm	high	fpkm_or_rpkm	none	NA
+cpm	CPM		supplementary_candidate	rnaseq	TRUE	fractional_small	rnaseq_cpm	high	cpm	none	NA
+negative_tpm	TPM		supplementary_candidate	rnaseq	TRUE	negative_small	transformed_unknown	low	NA	NA	NA
+processed_log	log2 transformed expression		series_matrix	microarray	FALSE	integer_small	microarray_processed_log_like	high	processed_signal_intensity	log_transformed	NA
+sample_description_log	log2 transformed expression		series_matrix	microarray	FALSE	integer_small	microarray_processed_log_like	high	processed_signal_intensity	log_transformed	NA
+vst	VST		supplementary_candidate	rnaseq	TRUE	negative_small	rnaseq_vst	high	vst	variance_stabilizing_transform	NA
+rlog	rlog		supplementary_candidate	rnaseq	TRUE	negative_small	rnaseq_rlog	high	rlog	regularized_log	NA
+mas5	MAS 5.0 processed intensity		series_matrix	microarray	FALSE	linear_large	microarray_processed_linear_intensity	high	processed_signal_intensity	none	NA
+quantile_eligible	Quantile normalization		series_matrix	microarray	FALSE	linear_large	microarray_processed_linear_intensity	high	processed_signal_intensity	none	eligible
+multiple_labels	TPM and raw counts		supplementary_candidate	rnaseq	TRUE	integer_small	conflicting_scale_labels	low	NA	NA	NA
+count_like_unknown			supplementary_candidate	rnaseq	FALSE	integer_large	count_like_unknown	low	NA	NA	NA
+linear_unknown			series_matrix	microarray	FALSE	linear_fractional_large	microarray_linear_intensity_unknown	low	NA	NA	NA
+transformed_unknown			supplementary_candidate	rnaseq	FALSE	negative_small	transformed_unknown	low	NA	NA	NA

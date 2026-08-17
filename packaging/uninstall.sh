@@ -1,305 +1,292 @@
 #!/usr/bin/env bash
 
-# Safe user-space uninstaller for SOP-GEO-001 0.8.1. Paths are fixed by
-# this script; the manifest supplies identities but never arbitrary deletion
-# targets. Analysis data, R and other software are outside this script's scope.
+# Safe user-space uninstaller. The installed release inventory and software
+# manifest validate the installed manifest's exact path denominator before any
+# deletion; mutable JSON fields are never accepted as arbitrary delete paths.
 
 set -uo pipefail
+export LC_ALL=C
 
-product='SOP-GEO-001'
-version='0.8.1'
-installed_launcher_relative='.local/bin/SOP-GEO-001'
-installed_engine_relative='.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R'
-installed_uninstaller_relative='.local/share/SOP-GEO-001/uninstall.sh'
-installed_manifest_relative='.local/share/SOP-GEO-001/INSTALL_MANIFEST.json'
+if ((BASH_VERSINFO[0] < 3 ||
+    (BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] < 2))); then
+  printf 'ERROR: SOP-GEO-001 requires Bash 3.2 or newer.\n' >&2
+  exit 2
+fi
 
 error_exit() {
-  printf 'ERROR: %s\n' "$*" >&2
-  exit 1
-}
-
-status_error_exit() {
-  local status=$1
-  shift
+  local status=1
+  if [[ $# -gt 1 && $1 =~ ^[0-9]+$ ]]; then
+    status=$1
+    shift
+  fi
   printf 'ERROR: %s\n' "$*" >&2
   exit "$status"
 }
 
-incomplete_exit() {
-  printf 'ERROR: uninstall incomplete; %s\n' "$*" >&2
-  printf 'Earlier managed files may already have been removed.\n' >&2
-  exit 1
-}
-
-if ((BASH_VERSINFO[0] < 3 ||
-    (BASH_VERSINFO[0] == 3 && BASH_VERSINFO[1] < 2))); then
-  status_error_exit 2 'SOP-GEO-001 requires Bash 3.2 or newer.'
-fi
-
 validate_home() {
-  if [[ -z ${HOME:-} ]]; then
-    status_error_exit 2 'HOME is unset or empty; SOP-GEO-001 cannot resolve its installed files.'
-  fi
-  case $HOME in
-    /*) ;;
-    *) status_error_exit 2 'HOME must be an absolute directory without dot or dot-dot path components.' ;;
-  esac
+  [[ -n ${HOME:-} && $HOME == /* ]] || error_exit 2 'HOME is unset or not absolute.'
   case $HOME in
     /|//*|*/|*//*|*/./*|*/../*|*/.|*/..|*$'\n'*|*$'\r'*|*$'\t'*)
-      status_error_exit 2 'HOME must be a safe absolute directory and cannot be / or contain unsafe path components.'
+      error_exit 2 'HOME is unsafe or is the filesystem root.'
       ;;
   esac
-  if [[ -L $HOME || ! -d $HOME ]]; then
-    status_error_exit 2 'HOME must be an existing non-symlink directory.'
-  fi
-  if [[ ! -r $HOME || ! -w $HOME || ! -x $HOME ]]; then
-    status_error_exit 2 'HOME must be a readable, writable and searchable directory.'
-  fi
+  [[ -d $HOME && ! -L $HOME && -r $HOME && -w $HOME && -x $HOME ]] ||
+    error_exit 2 'HOME must be a readable, writable and searchable non-symlink directory.'
 }
 
-validate_home
-
-launcher="$HOME/$installed_launcher_relative"
-engine="$HOME/$installed_engine_relative"
-installed_uninstaller="$HOME/$installed_uninstaller_relative"
-manifest="$HOME/$installed_manifest_relative"
-release_dir="$HOME/.local/share/SOP-GEO-001/releases/0.8.1"
-releases_dir="$HOME/.local/share/SOP-GEO-001/releases"
-product_root="$HOME/.local/share/SOP-GEO-001"
-
-validate_managed_file_path() {
+safe_relative_path() {
   local path=$1
-  local expected_relative=$2
-  case $expected_relative in
-    ''|.|..|/*|//*|*/|*//*|./*|../*|*/./*|*/../*|*/.|*/..|*$'\n'*|*$'\r'*|*$'\t'*)
-      error_exit "compiled installed path is unsafe: $expected_relative"
-      ;;
-  esac
-  if [[ $path != "$HOME/$expected_relative" ]]; then
-    error_exit "installed path escaped HOME: $path"
-  fi
+  [[ -n $path && $path != /* && $path != *$'\t'* && $path != *$'\r'* &&
+    $path != *$'\n'* && $path != *//* ]] || return 1
+  [[ $path != */ && $path != . && $path != .. && $path != ./* &&
+    $path != ../* && $path != */./* && $path != */../* &&
+    $path != */. && $path != */.. ]] || return 1
 }
 
-validate_installation_paths() {
-  local directory_path
-  for directory_path in \
-      "$HOME" \
-      "$HOME/.local" \
-      "$HOME/.local/bin" \
-      "$HOME/.local/share" \
-      "$product_root" \
-      "$releases_dir" \
-      "$release_dir"; do
-    if [[ -L $directory_path ]]; then
-      error_exit "unsafe symlink in installed path: $directory_path"
-    fi
-    if [[ -e $directory_path && ! -d $directory_path ]]; then
-      error_exit "installed path component is not a directory: $directory_path"
-    fi
-    if [[ -e $directory_path &&
-          (! -r $directory_path || ! -w $directory_path || ! -x $directory_path) ]]; then
-      error_exit "installed directory is not readable, writable and searchable: $directory_path"
-    fi
+validate_installed_parents() {
+  local relative_path=$1 parent component current
+  safe_relative_path "$relative_path" || error_exit 'installed manifest contains an unsafe path.'
+  case $relative_path in
+    */*) parent=${relative_path%/*} ;;
+    *) return 0 ;;
+  esac
+  current=$HOME
+  local -a components
+  IFS=/ read -r -a components <<< "$parent"
+  for component in "${components[@]}"; do
+    [[ -n $component ]] || continue
+    current="$current/$component"
+    [[ ! -L $current ]] || error_exit "unsafe symlink in installed path: $relative_path"
   done
 }
 
-validate_managed_file_path "$launcher" "$installed_launcher_relative"
-validate_managed_file_path "$engine" "$installed_engine_relative"
-validate_managed_file_path "$installed_uninstaller" "$installed_uninstaller_relative"
-validate_managed_file_path "$manifest" "$installed_manifest_relative"
-validate_installation_paths
+validate_home
+script_dir=$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) ||
+  error_exit 1 'could not resolve the uninstaller directory.'
+product_root="$HOME/.local/share/SOP-GEO-001"
+releases_root="$product_root/releases"
+launcher="$HOME/.local/bin/SOP-GEO-001"
+uninstaller="$product_root/uninstall.sh"
+installed_manifest="$product_root/INSTALL_MANIFEST.json"
 
-# Narrow idempotence is allowed only when neither entry point into the
-# installation remains. Any product-root or launcher residue still requires a
-# valid manifest and is treated as an unknown or incomplete state.
-if [[ ! -e $launcher && ! -L $launcher &&
-      ! -e $product_root && ! -L $product_root ]]; then
-  printf 'SUCCESS: SOP-GEO-001 0.8.1 is already uninstalled.\n'
+if [[ ! -e $launcher && ! -L $launcher && ! -e $product_root && ! -L $product_root ]]; then
+  printf 'SUCCESS: SOP-GEO-001 is already uninstalled.\n'
   exit 0
 fi
+[[ ! -L $product_root ]] || error_exit "unsafe symlink in installed path: $product_root"
+[[ -f $installed_manifest && ! -L $installed_manifest ]] || error_exit 'installed manifest is missing or unsafe.'
 
-for command_name in ls rm rmdir; do
-  if ! command -v "$command_name" >/dev/null 2>&1; then
-    status_error_exit 127 "required uninstall command was not found on PATH: $command_name"
-  fi
-done
-
-if command -v sha256sum >/dev/null 2>&1; then
-  checksum_backend='sha256sum'
-elif command -v shasum >/dev/null 2>&1; then
-  checksum_backend='shasum'
-else
-  status_error_exit 127 'neither sha256sum nor shasum was found on PATH.'
-fi
+[[ -d $product_root && -d $releases_root ]] ||
+  error_exit 'installed product root or releases directory is missing or unsafe.'
+[[ ! -L $product_root ]] || error_exit "unsafe symlink in installed path: $product_root"
+[[ ! -L $releases_root ]] || error_exit "unsafe symlink in installed path: $releases_root"
 
 sha256_file() {
-  local path=$1
   local output
   case $checksum_backend in
-    sha256sum) output=$(sha256sum "$path") || return 1 ;;
-    shasum) output=$(shasum -a 256 "$path") || return 1 ;;
+    sha256sum) output=$(sha256sum "$1") || return 1 ;;
+    shasum) output=$(shasum -a 256 "$1") || return 1 ;;
   esac
   printf '%s\n' "${output%% *}"
 }
 
-manifest_value() {
-  local key=$1
-  local line regex value=''
-  local count=0
-  regex="^[[:space:]]*\"${key}\"[[:space:]]*:[[:space:]]*\"([^\"]*)\"[[:space:]]*,?[[:space:]]*$"
-  while IFS= read -r line || [[ -n $line ]]; do
-    if [[ $line =~ $regex ]]; then
-      count=$((count + 1))
-      value=${BASH_REMATCH[1]}
-    fi
-  done < "$manifest"
-  if [[ $count -ne 1 ]]; then
-    return 1
+expected_map="${TMPDIR:-/tmp}/sop-geo-001-uninstall-expected.$$"
+observed_map="${TMPDIR:-/tmp}/sop-geo-001-uninstall-observed.$$"
+cleanup_dirs="${TMPDIR:-/tmp}/sop-geo-001-uninstall-dirs.$$"
+removal_map="${TMPDIR:-/tmp}/sop-geo-001-uninstall-removal.$$"
+cleanup_map="${TMPDIR:-/tmp}/sop-geo-001-uninstall-cleanup.$$"
+trap 'rm -f "$expected_map" "$observed_map" "$observed_map.sorted" "$cleanup_dirs" "$removal_map" "$cleanup_map"' EXIT
+[[ -f $installed_manifest && ! -L $installed_manifest ]] || error_exit 'installed manifest is missing or unsafe.'
+release_name=''
+while IFS= read -r manifest_line || [[ -n $manifest_line ]]; do
+  case $manifest_line in
+    '  "version": "'*)
+      release_name=${manifest_line#'  "version": "'}
+      release_name=${release_name%%,*}
+      release_name=${release_name%\"}
+      break
+      ;;
+  esac
+done < "$installed_manifest"
+[[ $release_name =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || error_exit 'installed release directory has an invalid version.'
+release_dir="$releases_root/$release_name"
+[[ ! -L $release_dir ]] || error_exit "unsafe symlink in installed path: $release_dir"
+[[ -d $release_dir && ! -L $release_dir ]] || error_exit 'installation manifest is invalid or unsupported.'
+release_inventory="$release_dir/release_inventory.tsv"
+software_manifest="$release_dir/software_tree_manifest.tsv"
+dependency_manifest="$release_dir/dependency_manifest.tsv"
+release_manifest="$release_dir/RELEASE_MANIFEST.json"
+if [[ -f "$script_dir/engine/dependency_manifest.tsv" && -f "$script_dir/dependency_preflight.sh" ]]; then
+  preflight_manifest="$script_dir/engine/dependency_manifest.tsv"
+  preflight_script="$script_dir/dependency_preflight.sh"
+else
+  preflight_manifest="$dependency_manifest"
+  preflight_script="$product_root/dependency_preflight.sh"
+fi
+for source in "$installed_manifest" "$release_inventory" "$software_manifest" "$dependency_manifest" "$release_manifest" "$preflight_script"; do
+  [[ -f $source && ! -L $source && -r $source ]] || error_exit "installed release authority is missing or unsafe: $source"
+done
+bash "$preflight_script" --require "$preflight_manifest" SYSTEM_UNINSTALL packaging.uninstaller || exit $?
+if command -v sha256sum >/dev/null 2>&1; then
+  checksum_backend=sha256sum
+else
+  checksum_backend=shasum
+fi
+
+grep -Fqx '  "schema_version": "sop-geo-001-install-manifest-v1",' "$installed_manifest" || error_exit 'installation manifest is invalid or unsupported.'
+grep -Fqx '  "product": "SOP-GEO-001",' "$installed_manifest" || error_exit 'installation manifest is invalid or unsupported.'
+grep -Fqx "  \"version\": \"$release_name\"," "$installed_manifest" || error_exit 'installation manifest is invalid or unsupported.'
+grep -Fqx '  "install_scope": "user",' "$installed_manifest" || error_exit 'installation manifest is invalid or unsupported.'
+[[ $(head -n 1 "$release_inventory") == $'stable_id\tmember_class\tsource_authority\tsource_reference\tbundle_path\tinstall_disposition\tinstalled_relative_path\tmode\trequired' ]] || error_exit 'installed release inventory header is invalid.'
+awk -F '\t' 'NR > 1 && NF != 9 { exit 1 }' "$release_inventory" || error_exit 'installed release inventory is malformed.'
+[[ $(head -n 1 "$software_manifest") == $'relative_posix_path\trole\tsha256' ]] || error_exit 'installed software manifest header is invalid.'
+awk -F '\t' 'NR > 1 && NF != 3 { exit 1 }' "$software_manifest" || error_exit 'installed software manifest is malformed.'
+
+: > "$expected_map"
+: > "$observed_map"
+while IFS= read -r inventory_line; do
+  [[ -n $inventory_line ]] || continue
+  inventory_line=${inventory_line//$'\t'/$'\x1f'}
+  IFS=$'\x1f' read -r stable_id member_class source_authority source_reference bundle_path \
+    disposition installed_path mode required <<< "$inventory_line"
+  [[ $disposition == installed ]] || continue
+  if [[ $stable_id == runtime_tree ]]; then
+    while IFS=$'\t' read -r runtime_path runtime_role runtime_sha; do
+      [[ -n $runtime_path ]] || continue
+      expected_installed=".local/share/SOP-GEO-001/releases/$release_name/$runtime_path"
+      printf '%s\t%s\t0644\n' "$expected_installed" "engine/$runtime_path" >> "$expected_map"
+    done < <(tail -n +2 "$software_manifest")
+  else
+    safe_relative_path "$installed_path" || error_exit 'release inventory contains an unsafe installed path.'
+    printf '%s\t%s\t%s\n' "$installed_path" "$bundle_path" "$mode" >> "$expected_map"
   fi
-  printf '%s\n' "$value"
-}
+done < <(tail -n +2 "$release_inventory")
+LC_ALL=C sort -u -o "$expected_map" "$expected_map"
 
-require_manifest_value() {
-  local key=$1
-  local expected=$2
-  local observed
-  observed=$(manifest_value "$key") || \
-    error_exit 'installation manifest is invalid or unsupported.'
-  if [[ $observed != "$expected" ]]; then
-    error_exit 'installation manifest is invalid or unsupported.'
+expected_launcher_path=$(awk -F '\t' '$2 == "bin/SOP-GEO-001" { print $1; exit }' "$expected_map")
+expected_engine_path=$(awk -F '\t' -v bundle="engine/SOP_GEO_001_v${release_name}.R" '$2 == bundle { print $1; exit }' "$expected_map")
+expected_uninstaller_path=$(awk -F '\t' '$2 == "uninstall.sh" { print $1; exit }' "$expected_map")
+[[ -n $expected_launcher_path && -n $expected_engine_path && -n $expected_uninstaller_path ]] ||
+  error_exit 'installation manifest is invalid or unsupported.'
+for manifest_key in launcher_path engine_path uninstaller_path; do
+  manifest_count=$(grep -Ec "^  \"$manifest_key\": \"" "$installed_manifest")
+  [[ $manifest_count -eq 1 ]] || error_exit 'installation manifest is invalid or unsupported.'
+done
+grep -Fqx "  \"launcher_path\": \"$expected_launcher_path\"," "$installed_manifest" || error_exit 'installation manifest is invalid or unsupported.'
+grep -Fqx "  \"engine_path\": \"$expected_engine_path\"," "$installed_manifest" || error_exit 'installation manifest is invalid or unsupported.'
+grep -Fqx "  \"uninstaller_path\": \"$expected_uninstaller_path\"," "$installed_manifest" || error_exit 'installation manifest is invalid or unsupported.'
+for manifest_key in launcher_sha256 engine_sha256 uninstaller_sha256; do
+  manifest_count=$(grep -Ec "^  \"$manifest_key\": \"[0-9a-f]{64}\"," "$installed_manifest")
+  [[ $manifest_count -eq 1 ]] || error_exit 'installation manifest is invalid or unsupported.'
+done
+
+# Every managed record must use the generated record shape. The self-record is
+# intentionally excluded from the map because it cannot carry its own digest.
+awk -F '"' '/^    \{"path":"/ && /"sha256":"[0-9a-f]{64}"/ {
+  print $4 "\t" $8 "\t" $12 "\t" $16
+}' "$installed_manifest" > "$observed_map"
+[[ -s $observed_map ]] || error_exit 'installed manifest has no managed-file records.'
+while IFS=$'\t' read -r installed_path bundle_path digest mode; do
+  safe_relative_path "$installed_path" || error_exit 'installed manifest contains an unsafe path.'
+  safe_relative_path "$bundle_path" || error_exit 'installed manifest contains an unsafe bundle path.'
+  [[ $digest =~ ^[0-9a-f]{64}$ ]] || error_exit 'installed manifest contains an invalid digest.'
+  [[ $mode == 0644 || $mode == 0755 ]] || error_exit 'installed manifest contains an invalid mode.'
+done < "$observed_map"
+
+LC_ALL=C sort -u -o "$observed_map" "$observed_map"
+cmp -s "$expected_map" <(awk -F '\t' '{ print $1 "\t" $2 "\t" $4 }' "$observed_map") ||
+  error_exit 'installed manifest does not match the installed release inventory.'
+
+while IFS=$'\t' read -r installed_path bundle_path digest mode; do
+  validate_installed_parents "$installed_path"
+  target="$HOME/$installed_path"
+  if [[ -e $target || -L $target ]]; then
+    [[ -f $target && ! -L $target ]] || error_exit "installed file is not a regular non-symlink file: $installed_path"
+    observed_digest=$(sha256_file "$target") || error_exit "could not hash installed managed path: $installed_path"
+    [[ $observed_digest == "$digest" ]] || error_exit 'installed file identity does not match the installation manifest.'
   fi
-}
+done < "$observed_map"
 
-verify_installed_file() {
-  local path=$1
-  local expected_sha=$2
-  local actual_sha
-  if [[ ! -e $path && ! -L $path ]]; then
-    return 0
-  fi
-  if [[ ! -f $path || -L $path || ! -r $path ]]; then
-    error_exit "installed file is not a regular non-symlink file: $path"
-  fi
-  actual_sha=$(sha256_file "$path") || error_exit "could not hash installed file: $path"
-  if [[ $actual_sha != "$expected_sha" ]]; then
-    error_exit "installed file identity does not match the installation manifest: $path"
-  fi
-}
-
-verify_installation_state() {
-  local launcher_sha engine_sha uninstaller_sha expected_sha
-
-  if [[ ! -f $manifest || -L $manifest || ! -r $manifest ]]; then
-    error_exit "installed manifest is missing, unreadable or unsafe: $manifest"
-  fi
-
-  require_manifest_value schema_version 'sop-geo-001-install-manifest-v1'
-  require_manifest_value product 'SOP-GEO-001'
-  require_manifest_value version '0.8.1'
-  require_manifest_value install_scope 'user'
-  require_manifest_value launcher_path '.local/bin/SOP-GEO-001'
-  require_manifest_value engine_path '.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R'
-  require_manifest_value uninstaller_path '.local/share/SOP-GEO-001/uninstall.sh'
-
-  launcher_sha=$(manifest_value launcher_sha256) || \
-    error_exit 'installation manifest is invalid or unsupported.'
-  engine_sha=$(manifest_value engine_sha256) || \
-    error_exit 'installation manifest is invalid or unsupported.'
-  uninstaller_sha=$(manifest_value uninstaller_sha256) || \
-    error_exit 'installation manifest is invalid or unsupported.'
-
-  for expected_sha in "$launcher_sha" "$engine_sha" "$uninstaller_sha"; do
-    if [[ ! $expected_sha =~ ^[0-9a-f]{64}$ ]]; then
-      error_exit 'installation manifest is invalid or unsupported.'
-    fi
-  done
-
-  verify_installed_file "$launcher" "$launcher_sha"
-  verify_installed_file "$engine" "$engine_sha"
-  verify_installed_file "$installed_uninstaller" "$uninstaller_sha"
-}
-
-# Verify every existing program file before prompting or deleting anything. A
-# missing managed file is treated as already removed so the matching bundle
-# copy can recover a partially damaged installation.
-verify_installation_state
-
-printf 'This will uninstall SOP-GEO-001 v0.8.1.\n' >&2
+printf 'This will uninstall SOP-GEO-001 %s.\n' "$release_name" >&2
 printf 'Analysis data under ~/Lab_Project will not be removed.\n' >&2
 printf 'Continue? [y/N] ' >&2
 answer=''
 IFS= read -r answer || answer=''
 case $answer in
   y|Y|yes|YES) ;;
-  *)
-    printf 'Uninstall cancelled.\n'
-    exit 0
-    ;;
+  *) printf 'Uninstall cancelled.\n'; exit 0 ;;
 esac
 
-# Recheck fixed path components, manifest identity and all remaining managed
-# files after confirmation and immediately before the first deletion.
-validate_installation_paths
-verify_installation_state
+# Revalidate immediately before deletion.
+while IFS=$'\t' read -r installed_path bundle_path digest mode; do
+  validate_installed_parents "$installed_path"
+  target="$HOME/$installed_path"
+  if [[ -e $target || -L $target ]]; then
+    [[ -f $target && ! -L $target ]] || error_exit "installed file is not a regular non-symlink file: $installed_path"
+    [[ $(sha256_file "$target") == "$digest" ]] || error_exit 'installed file identity does not match the installation manifest.'
+  fi
+done < "$observed_map"
 
-remove_known_file() {
-  local path=$1
-  validate_installation_paths
-  if [[ ! -e $path && ! -L $path ]]; then
-    return 0
+remove_managed_file() {
+  local installed_path=$1
+  local target="$HOME/$installed_path"
+  safe_relative_path "$installed_path" || error_exit 'unsafe deletion path.'
+  validate_installed_parents "$installed_path"
+  if [[ ! -e $target && ! -L $target ]]; then return 0; fi
+  [[ -f $target && ! -L $target ]] || error_exit "installed file is not a regular non-symlink file: $installed_path"
+  if ! rm -f "$target"; then
+    trap - EXIT
+    printf 'ERROR: uninstall incomplete; could not remove installed file: %s\n' "$installed_path" >&2
+    printf 'ERROR: Earlier managed files may already have been removed.\n' >&2
+    exit 1
   fi
-  if [[ ! -f $path || -L $path ]]; then
-    incomplete_exit "installed file became unsafe: $path"
-  fi
-  rm -f "$path" || incomplete_exit "could not remove installed file: $path"
 }
 
-cleanup_known_directory() {
-  local path=$1
-  local directory_entries
-  local ls_status
-  validate_installation_paths
-  if [[ ! -e $path && ! -L $path ]]; then
-    return 0
-  fi
-  if [[ -L $path || ! -d $path ]]; then
-    incomplete_exit "installed directory became unsafe: $path"
-  fi
-  if rmdir "$path" 2>/dev/null; then
-    return 0
-  fi
-  if [[ ! -e $path && ! -L $path ]]; then
-    return 0
-  fi
-  if [[ -L $path || ! -d $path ]]; then
-    incomplete_exit "installed directory became unsafe: $path"
-  fi
-  directory_entries=$(ls -A "$path" 2>/dev/null)
-  ls_status=$?
-  if [[ $ls_status -ne 0 ]]; then
-    incomplete_exit "could not inspect retained installed directory: $path"
-  fi
-  if [[ -n $directory_entries ]]; then
-    printf 'NOTICE: retained non-empty directory: %s\n' "$path" >&2
-    return 0
-  fi
-  incomplete_exit "could not remove empty installed directory: $path"
-}
+LC_ALL=C sort -r -t $'\t' -k1,1 "$observed_map" > "$removal_map" || error_exit 'could not order managed files for removal.'
+while IFS=$'\t' read -r installed_path bundle_path digest mode; do
+  [[ $installed_path == ".local/share/SOP-GEO-001/INSTALL_MANIFEST.json" ]] && continue
+  [[ $installed_path == '.local/share/SOP-GEO-001/uninstall.sh' ]] && continue
+  remove_managed_file "$installed_path"
+done < "$removal_map"
+remove_managed_file '.local/share/SOP-GEO-001/INSTALL_MANIFEST.json'
+remove_managed_file '.local/share/SOP-GEO-001/uninstall.sh'
 
-# Keep this fixed order. A failed file removal stops immediately without
-# deleting later files and without attempting a misleading rollback.
-for managed_file in "$launcher" "$engine" "$installed_uninstaller" "$manifest"; do
-  # The manifest remains until last; before each removal, revalidate every
-  # remaining managed identity and every fixed parent path.
-  validate_installation_paths
-  verify_installation_state
-  remove_known_file "$managed_file"
+: > "$cleanup_dirs"
+while IFS=$'\t' read -r installed_path bundle_path digest mode; do
+  directory_path=$(dirname "$HOME/$installed_path")
+  while [[ $directory_path == "$release_dir"/* ]]; do
+    printf '%s\n' "$directory_path" >> "$cleanup_dirs"
+    next_directory=$(dirname "$directory_path")
+    [[ $next_directory != "$directory_path" ]] || break
+    directory_path=$next_directory
+  done
+done < "$observed_map"
+LC_ALL=C sort -r -u "$cleanup_dirs" > "$cleanup_map" || error_exit 'could not order installed directories for cleanup.'
+while IFS= read -r directory_path; do
+  [[ -d $directory_path && ! -L $directory_path ]] || error_exit "installed directory became unsafe: $directory_path"
+  if rmdir "$directory_path" 2>/dev/null; then
+    :
+  elif [[ -n $(ls -A "$directory_path" 2>/dev/null) ]]; then
+    printf 'NOTICE: retained non-empty directory: %s\n' "$directory_path" >&2
+  else
+    trap - EXIT
+    printf 'ERROR: uninstall incomplete; could not remove empty installed directory: %s\n' "$directory_path" >&2
+    printf 'ERROR: Earlier managed files may already have been removed.\n' >&2
+    exit 1
+  fi
+done < "$cleanup_map"
+for directory_path in "$release_dir" "$releases_root" "$product_root"; do
+  [[ -e $directory_path || -L $directory_path ]] || continue
+  [[ -d $directory_path && ! -L $directory_path ]] || error_exit "installed directory became unsafe: $directory_path"
+  if rmdir "$directory_path" 2>/dev/null; then
+    :
+  elif [[ -n $(ls -A "$directory_path" 2>/dev/null) ]]; then
+    printf 'NOTICE: retained non-empty directory: %s\n' "$directory_path" >&2
+  else
+    trap - EXIT
+    printf 'ERROR: uninstall incomplete; could not remove empty installed directory: %s\n' "$directory_path" >&2
+    printf 'ERROR: Earlier managed files may already have been removed.\n' >&2
+    exit 1
+  fi
 done
-
-# Only exact known SOP directories are considered. Empty directories are
-# removed; non-empty directories are retained with an explicit notice.
-cleanup_known_directory "$release_dir"
-cleanup_known_directory "$releases_dir"
-cleanup_known_directory "$product_root"
-
-printf 'SUCCESS: SOP-GEO-001 0.8.1 uninstalled.\n'
+printf 'SUCCESS: SOP-GEO-001 %s uninstalled.\n' "$release_name"

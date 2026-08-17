@@ -22,6 +22,22 @@ annotated tags.
 ## Machine interface
 
 - [Machine-record schema v1](machine_record_schema_v1.md)
+- [Expression-units schema v1](expression_units_schema_v1.md)
+- [Software-tree identity v1](software_tree_identity_v1.md)
+
+The current non-scientific contract substrate is split into unique owners for
+immutable machine constants, terminal semantics, pure machine-record builders,
+and machine-record I/O/validation. The formal entry remains the sole runtime
+bootstrap and orchestration owner; scientific responsibilities remain in the
+accepted engine.
+
+## Architecture conformance evidence
+
+<!-- REGISTER:DOCS_EVIDENCE_INDEX:BEGIN -->
+The deterministic historical Stage 2 evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `S3R-20260817-16374bc63aef`.
+
+It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Current `ART-DEV-V100-PRERC` source evidence remains a direct identity record; WSL archive evidence and the six-domain RC audit are exact-artifact scoped. Accepted Stage 3 evidence remains artifact-specific.
+<!-- REGISTER:DOCS_EVIDENCE_INDEX:END -->
 
 ## Installation and deployment
 

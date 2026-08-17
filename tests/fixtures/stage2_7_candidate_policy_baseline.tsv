@@ -1,0 +1,10 @@
+case_id	route	mode	n_features	n_samples	finite_complete	mapping_valid	scale_type	scale_confidence	coverage_required	coverage_valid	expected_outcome	expected_reason
+PR01_SCALE_ACCEPT	PR-01	scale_minimum	20	3	TRUE	TRUE	microarray_processed_log_like	high	FALSE	TRUE	accepted	
+PR01_SCALE_REVIEW	PR-01	scale_minimum	20	3	TRUE	TRUE	transformed_unknown	low	FALSE	TRUE	unresolved	Expression scale could not be classified with adequate confidence: transformed_unknown. GSM VALUE-description fallback status: incomplete_consensus. No final expression files were written.
+PR02_ACCEPT	PR-02	raw_counts_minimum	20	3	TRUE	TRUE	rnaseq_raw_counts	high	FALSE	TRUE	accepted	
+PR02_SMALL	PR-02	raw_counts_minimum	9	1	TRUE	TRUE	rnaseq_raw_counts	high	FALSE	TRUE	rejected	fewer than 10 features | fewer than two samples
+PR02_SCALE	PR-02	raw_counts_minimum	20	3	TRUE	TRUE	count_like_unknown	low	FALSE	TRUE	rejected	matrix is not validated high-confidence raw counts
+PR03_ACCEPT	PR-03	supplementary_minimum	20	3	TRUE	TRUE	rnaseq_raw_counts	high	FALSE	TRUE	accepted	
+PR03_SMALL	PR-03	supplementary_minimum	9	1	TRUE	TRUE	rnaseq_raw_counts	high	FALSE	TRUE	rejected	fewer than 10 expression features | fewer than two sample columns
+PR03_LOW	PR-03	supplementary_minimum	20	3	TRUE	TRUE	count_like_unknown	low	FALSE	TRUE	rejected	expression scale has low confidence
+PR03_COVERAGE	PR-03	supplementary_minimum	20	3	TRUE	TRUE	rnaseq_raw_counts	high	TRUE	FALSE	rejected	authoritative Series SOFT coverage failed: expected=3, observed=2, matched=2, missing=1, unexpected=0, duplicate_observed=0, unparseable_observed=0

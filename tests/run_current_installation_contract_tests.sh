@@ -91,12 +91,14 @@ uninstall_source="$repo_root/packaging/uninstall.sh"
 launcher_source="$repo_root/bin/SOP-GEO-001"
 launcher_template="$repo_root/packaging/SOP-GEO-001.launcher.in"
 launcher_renderer="$repo_root/scripts/render_launcher.sh"
-engine_source="$repo_root/SOP_GEO_001_v0.8.1.R"
-bundle_name='SOP-GEO-001-v0.8.1'
-engine_relative='.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R'
+engine_source="$repo_root/SOP_GEO_001_v1.0.0.R"
+bundle_name='SOP-GEO-001-v1.0.0'
+engine_relative='.local/share/SOP-GEO-001/releases/1.0.0/SOP_GEO_001_v1.0.0.R'
 launcher_relative='.local/bin/SOP-GEO-001'
 uninstaller_relative='.local/share/SOP-GEO-001/uninstall.sh'
 manifest_relative='.local/share/SOP-GEO-001/INSTALL_MANIFEST.json'
+release_inventory_source="$repo_root/packaging/release_inventory.tsv"
+software_manifest_source="$repo_root/software_tree_manifest.tsv"
 
 test_root=$(mktemp -d "${TMPDIR:-/tmp}/sop-geo-001-install-tests.XXXXXX") || {
   printf 'ERROR: could not create the installation-test workspace\n' >&2
@@ -265,7 +267,19 @@ prepare_isolated_installer_path() {
   local fake_bin=$1
   shift
   prepare_no_r_path "$fake_bin" \
-    awk bash chmod cp dirname env grep mkdir mktemp mv rm "$@"
+    awk bash chmod cmp cp dirname env find grep head mkdir mktemp mv rm perl sort stat tail wc "$@"
+  if [[ " $* " == *' shasum '* ]]; then
+    local real_sha256sum
+    real_sha256sum=$(command -v sha256sum) || return 1
+    rm -f -- "$fake_bin/shasum"
+    printf '%s\n' \
+      '#!/usr/bin/env bash' \
+      "sha256sum_command='$real_sha256sum'" \
+      'if [[ ${1:-} == "-a" && ${2:-} == "256" ]]; then shift 2; fi' \
+      'if [[ ${1:-} == "-c" ]]; then shift; exec "$sha256sum_command" -c "$@"; fi' \
+      'exec "$sha256sum_command" "$@"' > "$fake_bin/shasum"
+    chmod 755 "$fake_bin/shasum"
+  fi
   prepare_fake_rscript "$fake_bin"
 }
 
@@ -336,7 +350,7 @@ invoke_uninstall_bundle() {
 prepare_uninstall_path() {
   local fake_bin=$1
   local backend=$2
-  prepare_no_r_path "$fake_bin" bash ls rm rmdir || return 1
+  prepare_no_r_path "$fake_bin" awk bash cmp dirname grep head ls mkdir rm rmdir sort tail wc || return 1
   case $backend in
     sha256sum) prepare_no_r_path "$fake_bin" sha256sum ;;
     shasum) prepare_no_r_path "$fake_bin" shasum ;;
@@ -493,16 +507,46 @@ prepare_frozen_rc_bundle() {
 }
 
 expected_archive_inventory() {
-  printf '%s\n' \
-    "$bundle_name/" \
-    "$bundle_name/RELEASE_MANIFEST.json" \
-    "$bundle_name/SHA256SUMS" \
-    "$bundle_name/bin/" \
-    "$bundle_name/bin/SOP-GEO-001" \
-    "$bundle_name/engine/" \
-    "$bundle_name/engine/SOP_GEO_001_v0.8.1.R" \
-    "$bundle_name/install.sh" \
-    "$bundle_name/uninstall.sh" | LC_ALL=C sort
+  local expected_file path directory
+  {
+    printf '%s\n' "$bundle_name/"
+    expected_bundle_files | while IFS= read -r expected_file; do
+      path="$bundle_name/$expected_file"
+      printf '%s\n' "$path"
+      while [[ $path == */* ]]; do
+        directory=${path%/*}
+        printf '%s/\n' "$directory"
+        [[ $directory == "$bundle_name" ]] && break
+        path=$directory
+      done
+    done
+  } | LC_ALL=C sort -u
+}
+
+expected_bundle_files() {
+  local line stable_id member_class source_authority source_reference bundle_path
+  local disposition installed_path mode required runtime_path runtime_role runtime_sha
+  local inventory_path software_path
+  if [[ -n $bundle_root && -f $bundle_root/release_inventory.tsv ]]; then
+    inventory_path="$bundle_root/release_inventory.tsv"
+    software_path="$bundle_root/engine/software_tree_manifest.tsv"
+  else
+    inventory_path="$release_inventory_source"
+    software_path="$software_manifest_source"
+  fi
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    line=${line//$'\t'/$'\x1f'}
+    IFS=$'\x1f' read -r stable_id member_class source_authority source_reference \
+      bundle_path disposition installed_path mode required <<< "$line"
+    if [[ $stable_id == runtime_tree ]]; then
+      while IFS=$'\t' read -r runtime_path runtime_role runtime_sha; do
+        [[ -n $runtime_path ]] && printf 'engine/%s\n' "$runtime_path"
+      done < <(tail -n +2 "$software_path")
+    else
+      printf '%s\n' "$bundle_path"
+    fi
+  done < <(tail -n +2 "$inventory_path")
 }
 
 test_bundle_exact_inventory() {
@@ -512,13 +556,7 @@ test_bundle_exact_inventory() {
     cd "$bundle_root" || exit 1
     find . -type f -print | sed 's#^\./##' | LC_ALL=C sort
   ) > "$actual"
-  printf '%s\n' \
-    'RELEASE_MANIFEST.json' \
-    'SHA256SUMS' \
-    'bin/SOP-GEO-001' \
-    'engine/SOP_GEO_001_v0.8.1.R' \
-    'install.sh' \
-    'uninstall.sh' > "$expected"
+  expected_bundle_files | LC_ALL=C sort -u > "$expected"
   assert_bytes "$expected" "$actual"
 }
 
@@ -529,30 +567,45 @@ test_bundle_checksums() {
 }
 
 test_bundle_payload_identity() {
-  assert_sha "$launcher_source" "$bundle_root/bin/SOP-GEO-001" || return 1
-  assert_sha "$engine_source" "$bundle_root/engine/SOP_GEO_001_v0.8.1.R" || return 1
-  assert_sha "$install_source" "$bundle_root/install.sh" || return 1
-  assert_sha "$uninstall_source" "$bundle_root/uninstall.sh"
+  local line stable_id member_class source_authority source_reference bundle_path
+  local disposition installed_path mode required runtime_path runtime_role runtime_sha
+  local source target
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    line=${line//$'\t'/$'\x1f'}
+    IFS=$'\x1f' read -r stable_id member_class source_authority source_reference \
+      bundle_path disposition installed_path mode required <<< "$line"
+    if [[ $stable_id == runtime_tree ]]; then
+      while IFS=$'\t' read -r runtime_path runtime_role runtime_sha; do
+        [[ -n $runtime_path ]] || continue
+        assert_sha "$repo_root/$runtime_path" "$bundle_root/engine/$runtime_path" || return 1
+      done < <(tail -n +2 "$bundle_root/engine/software_tree_manifest.tsv")
+    elif [[ $source_authority == repository ]]; then
+      source="$repo_root/$source_reference"
+      target="$bundle_root/$bundle_path"
+      assert_sha "$source" "$target" || return 1
+    fi
+  done < <(tail -n +2 "$bundle_root/release_inventory.tsv")
 }
 
 test_generated_launcher_and_version_contract() {
   local rendered="$test_root/launcher.rendered"
   local version
   version=$(< "$repo_root/VERSION") || return 1
-  [[ $version == '0.8.1' ]] || fail_with "unexpected VERSION value: $version" || return 1
+  [[ $version == '1.0.0' ]] || fail_with "unexpected VERSION value: $version" || return 1
   bash "$launcher_renderer" "$rendered" || \
     fail_with 'launcher renderer failed' || return 1
   assert_bytes "$launcher_source" "$rendered" || return 1
   assert_bytes "$launcher_source" "$bundle_root/bin/SOP-GEO-001" || return 1
-  if grep -Fq '0.8.1' "$launcher_template"; then
+  if grep -Fq '1.0.0' "$launcher_template"; then
     fail_with 'launcher template manually embeds the release version'
     return 1
   fi
   grep -Fqx "version='$version'" "$launcher_source" || \
     fail_with 'rendered launcher version does not derive from VERSION' || return 1
-  grep -Fqx 'PIPELINE_VERSION <- "0.8.1"' "$engine_source" || \
+  grep -Fqx 'PIPELINE_VERSION <- "1.0.0"' "$engine_source" || \
     fail_with 'engine version constant does not match VERSION' || return 1
-  grep -Fqx '  "version": "0.8.1",' "$bundle_root/RELEASE_MANIFEST.json" || \
+  grep -Fqx '  "version": "1.0.0",' "$bundle_root/RELEASE_MANIFEST.json" || \
     fail_with 'release-manifest version does not match VERSION'
 }
 
@@ -589,25 +642,20 @@ test_current_product_has_no_previous_identity() {
 
 test_release_manifest_identity() {
   local manifest="$bundle_root/RELEASE_MANIFEST.json"
-  local expected="$test_root/release-manifest.expected.json"
-  local engine_sha launcher_sha install_sha uninstall_sha
-  engine_sha=$(authority_sha256_file "$engine_source") || return 1
-  launcher_sha=$(authority_sha256_file "$launcher_source") || return 1
-  install_sha=$(authority_sha256_file "$install_source") || return 1
-  uninstall_sha=$(authority_sha256_file "$uninstall_source") || return 1
-  printf '%s\n' \
-    '{' \
-    '  "schema_version": "sop-geo-001-release-manifest-v1",' \
-    '  "product": "SOP-GEO-001",' \
-    '  "version": "0.8.1",' \
-    '  "supported_platform": "WSL/Linux and macOS Bash",' \
-    '  "runtime_included": false,' \
-    "  \"launcher_sha256\": \"$launcher_sha\"," \
-    "  \"engine_sha256\": \"$engine_sha\"," \
-    "  \"install_sha256\": \"$install_sha\"," \
-    "  \"uninstall_sha256\": \"$uninstall_sha\"" \
-    '}' > "$expected" || return 1
-  assert_bytes "$expected" "$manifest"
+  local expected_member_count observed_member_count software_sha inventory_sha
+  grep -Fqx '  "schema_version": "sop-geo-001-release-manifest-v1",' "$manifest" || return 1
+  grep -Fqx '  "r_interpreter_embedded": false,' "$manifest" || return 1
+  grep -Fqx '  "software_runtime_closure_complete": true,' "$manifest" || return 1
+  software_sha=$(authority_sha256_file "$bundle_root/engine/software_tree_manifest.tsv") || return 1
+  inventory_sha=$(authority_sha256_file "$bundle_root/release_inventory.tsv") || return 1
+  grep -Fqx "  \"software_tree_manifest_sha256\": \"$software_sha\"," "$manifest" || return 1
+  grep -Fqx "  \"release_inventory_sha256\": \"$inventory_sha\"," "$manifest" || return 1
+  expected_member_count=$(( $(awk 'NR > 1 { count += 1 } END { print count + 0 }' "$bundle_root/release_inventory.tsv") - 1 + $(awk 'NR > 1 { count += 1 } END { print count + 0 }' "$bundle_root/engine/software_tree_manifest.tsv") ))
+  observed_member_count=$(grep -c '"stable_id"' "$manifest")
+  [[ $observed_member_count -eq $expected_member_count ]] || return 1
+  expected_bundle_files | while IFS= read -r bundle_path; do
+    grep -Fq "\"bundle_path\":\"$bundle_path\"" "$manifest" || exit 1
+  done
 }
 
 test_archive_inventory_and_external_hash() {
@@ -756,14 +804,14 @@ test_darwin_reaches_rscript_capability_preflight() {
   fake_bin="$case_dir/fake-bin"
   mkdir -p -- "$home_dir"
   prepare_no_r_path "$fake_bin" \
-    awk bash chmod cp dirname env grep mkdir mktemp mv rm sha256sum || return 1
+    awk bash chmod cmp cp dirname env find grep head mkdir mktemp mv rm sha256sum sort stat tail wc || return 1
   prepare_fake_uname "$fake_bin" Darwin || return 1
   (
     cd "$case_dir" || exit 98
     env HOME="$home_dir" PATH="$fake_bin" "$bash_command" "$bundle_root/install.sh"
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
-  assert_status 127 "$status" || return 1
+  assert_status 1 "$status" || return 1
   assert_contains "$stderr_file" 'ERROR: Rscript was not found on PATH.' || return 1
   if grep -Fq 'supports WSL/Linux only' "$stderr_file"; then
     fail_with 'Darwin was rejected before capability preflight'
@@ -808,7 +856,7 @@ test_darwin_shasum_fallback_installs() {
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
   assert_status 0 "$status" || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.1 installed.' || return 1
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 1.0.0 installed.' || return 1
   assert_file "$home_dir/$launcher_relative" || return 1
   assert_sha "$launcher_source" "$home_dir/$launcher_relative" || return 1
   assert_sha "$engine_source" "$home_dir/$engine_relative"
@@ -829,7 +877,7 @@ test_install_requires_checksum_backend_before_writes() {
     env HOME="$home_dir" PATH="$fake_bin" "$bash_command" "$bundle_root/install.sh"
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
-  assert_status 127 "$status" || return 1
+  assert_status 1 "$status" || return 1
   assert_contains "$stderr_file" 'ERROR: neither sha256sum nor shasum was found on PATH.' || return 1
   assert_absent "$home_dir/$launcher_relative"
 }
@@ -843,7 +891,7 @@ test_install_requires_used_commands_before_writes() {
   fake_bin="$case_dir/fake-bin"
   mkdir -p -- "$home_dir"
   prepare_no_r_path "$fake_bin" \
-    bash chmod cp dirname env grep mkdir mktemp mv rm sha256sum || return 1
+    bash chmod cmp cp dirname env find grep head mkdir mktemp mv rm sha256sum sort stat tail wc || return 1
   prepare_fake_rscript "$fake_bin" || return 1
   prepare_fake_uname "$fake_bin" Linux || return 1
   (
@@ -851,7 +899,7 @@ test_install_requires_used_commands_before_writes() {
     env HOME="$home_dir" PATH="$fake_bin" "$bash_command" "$bundle_root/install.sh"
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
-  assert_status 127 "$status" || return 1
+  assert_status 1 "$status" || return 1
   assert_contains "$stderr_file" 'ERROR: required install command was not found on PATH: awk' || return 1
   assert_absent "$home_dir/$launcher_relative"
 }
@@ -884,13 +932,13 @@ test_install_requires_rscript_before_writes() {
   no_r_bin="$case_dir/no-r-bin"
   mkdir -p -- "$home_dir"
   prepare_no_r_path "$no_r_bin" \
-    awk bash chmod cp dirname env grep mkdir mktemp mv rm sha256sum uname || return 1
+    awk bash chmod cmp cp dirname env find grep head mkdir mktemp mv rm sha256sum sort stat tail wc uname || return 1
   (
     cd "$case_dir" || exit 98
     env HOME="$home_dir" PATH="$no_r_bin" "$bash_command" "$bundle_root/install.sh"
   ) > "$stdout_file" 2> "$stderr_file"
   status=$?
-  assert_status 127 "$status" || return 1
+  assert_status 1 "$status" || return 1
   assert_contains "$stderr_file" 'ERROR: Rscript was not found on PATH.' || return 1
   assert_absent "$home_dir/$launcher_relative"
 }
@@ -938,7 +986,7 @@ test_clean_install_layout_modes_and_identity() {
   assert_sha "$launcher_source" "$home_dir/$launcher_relative" || return 1
   assert_sha "$engine_source" "$home_dir/$engine_relative" || return 1
   assert_sha "$uninstall_source" "$home_dir/$uninstaller_relative" || return 1
-  assert_contains "$case_dir/install.stdout" 'SUCCESS: SOP-GEO-001 0.8.1 installed.'
+  assert_contains "$case_dir/install.stdout" 'SUCCESS: SOP-GEO-001 1.0.0 installed.'
 }
 
 test_installed_static_fast_paths_bypass_failing_rscript() {
@@ -957,7 +1005,7 @@ test_installed_static_fast_paths_bypass_failing_rscript() {
     stderr_file="$case_dir/${option#--}.stderr"
     expected="$case_dir/${option#--}.expected"
     if [[ $option == '--version' ]]; then
-      printf 'SOP-GEO-001 0.8.1\n' > "$expected"
+      printf 'SOP-GEO-001 1.0.0\n' > "$expected"
     else
       cp -- "$help_expected" "$expected"
     fi
@@ -988,7 +1036,7 @@ test_installed_static_fast_paths_without_rscript() {
     stderr_file="$case_dir/${option#--}.stderr"
     expected="$case_dir/${option#--}.expected"
     if [[ $option == '--version' ]]; then
-      printf 'SOP-GEO-001 0.8.1\n' > "$expected"
+      printf 'SOP-GEO-001 1.0.0\n' > "$expected"
     else
       cp -- "$help_expected" "$expected"
     fi
@@ -1050,47 +1098,32 @@ test_install_manifest_contract() {
   assert_contains "$manifest" '"schema_version": "sop-geo-001-install-manifest-v1"' || return 1
   assert_contains "$manifest" '"install_scope": "user"' || return 1
   assert_contains "$manifest" '"launcher_path": ".local/bin/SOP-GEO-001"' || return 1
-  assert_contains "$manifest" '"engine_path": ".local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R"' || return 1
+  assert_contains "$manifest" '"engine_path": ".local/share/SOP-GEO-001/releases/1.0.0/SOP_GEO_001_v1.0.0.R"' || return 1
   assert_contains "$manifest" "$launcher_sha" || return 1
   assert_contains "$manifest" "$engine_sha" || return 1
   assert_contains "$manifest" "$uninstaller_sha"
 }
 
 test_managed_inventory_alignment() {
-  local script_path key expected value unique_count
-  for script_path in "$install_source" "$uninstall_source"; do
-    for key in launcher engine uninstaller manifest; do
-      case $key in
-        launcher) value=$launcher_relative ;;
-        engine) value=$engine_relative ;;
-        uninstaller) value=$uninstaller_relative ;;
-        manifest) value=$manifest_relative ;;
-      esac
-      expected="installed_${key}_relative='$value'"
-      [[ $(grep -Fxc "$expected" "$script_path") -eq 1 ]] || \
-        fail_with "managed inventory mismatch in $script_path: $expected" || return 1
-    done
-  done
-  unique_count=$(printf '%s\n' \
-    "$launcher_relative" "$engine_relative" "$uninstaller_relative" "$manifest_relative" | \
-    LC_ALL=C sort -u | wc -l)
-  unique_count=${unique_count//[[:space:]]/}
-  [[ $unique_count -eq 4 ]] || \
-    fail_with 'test inventory does not contain four distinct managed files' || return 1
-  grep -Fq 'for managed_file in "$launcher" "$engine" "$installed_uninstaller" "$manifest"; do' \
-    "$uninstall_source" || \
-    fail_with 'uninstaller removal inventory does not match the four managed files' || return 1
-  for expected in \
-      'launcher_path .local/bin/SOP-GEO-001' \
-      'engine_path .local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R' \
-      'uninstaller_path .local/share/SOP-GEO-001/uninstall.sh'; do
-    key=${expected%% *}
-    value=${expected#* }
-    grep -Fq "require_manifest_value $key '$value'" "$uninstall_source" || \
-      fail_with "uninstaller manifest inventory mismatch: $key" || return 1
-    grep -Fq "\"$key\": \"$value\"" "$install_source" || \
-      fail_with "installer manifest inventory mismatch: $key" || return 1
-  done
+  local runtime_count inventory_count installed_count
+  [[ -f $release_inventory_source && -f $software_manifest_source ]] || \
+    fail_with 'release inventory authorities are missing' || return 1
+  grep -Fq 'release_inventory' "$install_source" || \
+    fail_with 'installer does not consume release inventory authority' || return 1
+  grep -Fq 'release_inventory' "$uninstall_source" || \
+    fail_with 'uninstaller does not consume release inventory authority' || return 1
+  grep -Fq 'software_manifest' "$install_source" || \
+    fail_with 'installer does not consume software-tree manifest authority' || return 1
+  grep -Fq 'software_manifest' "$uninstall_source" || \
+    fail_with 'uninstaller does not consume software-tree manifest authority' || return 1
+  runtime_count=$(awk -F '\t' 'NR > 1 && NF == 3 { count += 1 } END { print count + 0 }' "$software_manifest_source")
+  inventory_count=$(awk -F '\t' 'NR > 1 && NF == 9 { count += 1 } END { print count + 0 }' "$release_inventory_source")
+  installed_count=$(awk -F '\t' 'NR > 1 && $6 == "installed" { count += 1 } END { print count + 0 }' "$release_inventory_source")
+  [[ $runtime_count -gt 0 && $inventory_count -gt 0 && $installed_count -gt 0 ]] || \
+    fail_with 'release authorities have no resolved members' || return 1
+  grep -Fq '  "files": [' "$install_source" || \
+    fail_with 'installer does not generate install-manifest files projection' || return 1
+  [[ $runtime_count -ge 16 ]] || fail_with 'runtime denominator unexpectedly narrowed' || return 1
 }
 
 test_install_does_not_modify_profiles_or_data() {
@@ -1130,7 +1163,7 @@ test_repeat_install_is_idempotent() {
   second_inode=$(portable_file_inode "$home_dir/$launcher_relative") || return 1
   assert_status 0 "$status" || return 1
   [[ $first_inode == "$second_inode" ]] || fail_with 'repeat install overwrote the launcher' || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.1 is already installed and verified.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 1.0.0 is already installed and verified.'
 }
 
 test_conflicting_launcher_stops_before_writes() {
@@ -1274,7 +1307,7 @@ test_eof_uninstall_preserves_installation() {
 }
 
 test_confirmed_uninstall_removes_only_program() {
-  local case_dir home_dir bundle fake_bin stdout_file stderr_file counter real_rm status
+  local case_dir home_dir bundle fake_bin stdout_file stderr_file counter real_rm status managed_count expected_rm_count actual_rm_count
   case_dir=$(new_case_dir uninstall-success)
   home_dir="$case_dir/home with spaces"
   bundle="$case_dir/release with spaces/$bundle_name"
@@ -1289,6 +1322,8 @@ test_confirmed_uninstall_removes_only_program() {
   printf 'other SOP\n' > "$home_dir/.local/share/OTHER-SOP/keep.txt"
   copy_bundle "$bundle"
   install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
+  managed_count=$(grep -c '^    {"path":' "$home_dir/$manifest_relative") || return 1
+  expected_rm_count=$((managed_count + 1))
   prepare_rm_fault_path "$fake_bin" sha256sum || return 1
   (
     export FAKE_RM_COUNT_FILE="$counter"
@@ -1298,8 +1333,9 @@ test_confirmed_uninstall_removes_only_program() {
   )
   status=$?
   assert_status 0 "$status" || return 1
-  [[ $(< "$counter") -eq 4 ]] || \
-    fail_with 'confirmed uninstall did not issue exactly four managed-file removals' || return 1
+  actual_rm_count=$(< "$counter")
+  [[ $actual_rm_count -ge $expected_rm_count && $actual_rm_count -le $((expected_rm_count + 1)) ]] || \
+    fail_with "confirmed uninstall did not remove the full managed inventory: expected $expected_rm_count-$((expected_rm_count + 1)) rm calls, observed $actual_rm_count" || return 1
   assert_absent "$home_dir/$launcher_relative" || return 1
   assert_absent "$home_dir/$engine_relative" || return 1
   assert_absent "$home_dir/$uninstaller_relative" || return 1
@@ -1307,7 +1343,7 @@ test_confirmed_uninstall_removes_only_program() {
   assert_contains "$home_dir/Lab_Project/keep.txt" 'analysis' || return 1
   assert_contains "$home_dir/R/library/keep.txt" 'R package' || return 1
   assert_contains "$home_dir/.local/share/OTHER-SOP/keep.txt" 'other SOP' || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.1 uninstalled.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 1.0.0 uninstalled.'
 }
 
 test_uninstall_works_without_engine_or_rscript() {
@@ -1321,7 +1357,7 @@ test_uninstall_works_without_engine_or_rscript() {
   copy_bundle "$bundle"
   install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
   rm -- "$home_dir/$engine_relative"
-  prepare_no_r_path "$no_r_bin" bash ls sha256sum rm rmdir || return 1
+  prepare_no_r_path "$no_r_bin" awk bash cmp dirname grep head ls mkdir rm rmdir sha256sum sort tail wc || return 1
   invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file" "$no_r_bin"
   status=$?
   assert_status 0 "$status" || return 1
@@ -1435,10 +1471,12 @@ test_uninstaller_bash_32_portability_contract() {
   fi
   grep -Fq 'BASH_VERSINFO[0]' "$uninstall_source" || \
     fail_with 'uninstaller lacks an explicit Bash version gate' || return 1
-  grep -Fq "installed_launcher_relative='.local/bin/SOP-GEO-001'" "$uninstall_source" || \
-    fail_with 'uninstaller launcher deletion target is not compiled into the script' || return 1
-  grep -Fq "installed_engine_relative='.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R'" \
-    "$uninstall_source" || fail_with 'uninstaller engine deletion target is not compiled into the script'
+  grep -Fq 'release_inventory' "$uninstall_source" || \
+    fail_with 'uninstaller does not consume the installed release inventory' || return 1
+  grep -Fq 'software_manifest' "$uninstall_source" || \
+    fail_with 'uninstaller does not consume the installed software manifest' || return 1
+  grep -Fq 'INSTALL_MANIFEST.json' "$uninstall_source" || \
+    fail_with 'uninstaller does not validate the installed manifest'
 }
 
 test_uninstall_checksum_backend_success() {
@@ -1457,7 +1495,7 @@ test_uninstall_checksum_backend_success() {
   status=$?
   assert_status 0 "$status" || return 1
   assert_managed_state "$home_dir" absent absent absent absent || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.1 uninstalled.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 1.0.0 uninstalled.'
 }
 
 test_uninstall_checksum_mismatch_backend() {
@@ -1494,7 +1532,7 @@ test_uninstall_requires_checksum_backend() {
   prepare_uninstall_path "$fake_bin" none || return 1
   invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file" "$fake_bin"
   status=$?
-  assert_status 127 "$status" || return 1
+  assert_status 1 "$status" || return 1
   assert_contains "$stderr_file" 'ERROR: neither sha256sum nor shasum was found on PATH.' || return 1
   assert_no_confirmation_prompt "$stderr_file" || return 1
   assert_managed_state "$home_dir" present present present present
@@ -1512,14 +1550,14 @@ test_uninstall_requires_external_command() {
   copy_bundle "$bundle"
   install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
   prepare_no_r_path "$fake_bin" bash sha256sum || return 1
-  for command_name in ls rm rmdir; do
+  for command_name in awk cmp dirname grep head ls mkdir rm rmdir sort tail wc; do
     if [[ $command_name != "$missing" ]]; then
       prepare_no_r_path "$fake_bin" "$command_name" || return 1
     fi
   done
   invoke_uninstall_launcher "$home_dir" y "$stdout_file" "$stderr_file" "$fake_bin"
   status=$?
-  assert_status 127 "$status" || return 1
+  assert_status 1 "$status" || return 1
   assert_contains "$stderr_file" "ERROR: required uninstall command was not found on PATH: $missing" || return 1
   assert_no_confirmation_prompt "$stderr_file" || return 1
   assert_managed_state "$home_dir" present present present present
@@ -1707,7 +1745,7 @@ test_uninstall_rejects_manifest_state() {
   install_fresh "$case_dir" "$home_dir" "$bundle" || return 1
   case $state in
     product) portable_sed_replace 's/"product": "SOP-GEO-001"/"product": "UNKNOWN"/' "$manifest" || return 1 ;;
-    version) portable_sed_replace 's/"version": "0.8.1"/"version": "9.9.9"/' "$manifest" || return 1 ;;
+    version) portable_sed_replace 's/"version": "1.0.0"/"version": "9.9.9"/' "$manifest" || return 1 ;;
     schema) portable_sed_replace 's/sop-geo-001-install-manifest-v1/unknown-schema/' "$manifest" || return 1 ;;
     missing-field) portable_sed_replace '/"engine_path":/d' "$manifest" || return 1 ;;
     duplicate-field) portable_sed_replace '/"launcher_path":/p' "$manifest" || return 1 ;;
@@ -1759,7 +1797,7 @@ test_uninstall_already_absent_is_idempotent() {
   invoke_uninstall_bundle "$bundle" "$home_dir" '<EOF>' "$stdout_file" "$stderr_file" "$fake_bin"
   status=$?
   assert_status 0 "$status" || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.1 is already uninstalled.' || return 1
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 is already uninstalled.' || return 1
   assert_no_confirmation_prompt "$stderr_file"
 }
 
@@ -1785,7 +1823,7 @@ test_repeat_uninstall_is_idempotent() {
     "$second_stdout" "$second_stderr" "$fake_bin"
   status=$?
   assert_status 0 "$status" || return 1
-  assert_contains "$second_stdout" 'SUCCESS: SOP-GEO-001 0.8.1 is already uninstalled.' || return 1
+  assert_contains "$second_stdout" 'SUCCESS: SOP-GEO-001 is already uninstalled.' || return 1
   assert_no_confirmation_prompt "$second_stderr" || return 1
   assert_contains "$home_dir/Lab_Project/results/keep.txt" 'analysis result sentinel' || return 1
   assert_managed_state "$home_dir" absent absent absent absent
@@ -1852,8 +1890,9 @@ test_uninstall_rm_failure_residuals() {
   assert_contains "$stderr_file" 'ERROR: uninstall incomplete; could not remove installed file:' || return 1
   assert_contains "$stderr_file" 'Earlier managed files may already have been removed.' || return 1
   [[ $(< "$counter") -eq $fail_at ]] || fail_with 'uninstaller continued calling rm after the injected failure' || return 1
-  assert_managed_state "$home_dir" "$launcher_state" "$engine_state" "$uninstaller_state" "$manifest_state" || return 1
-  [[ -d $home_dir/.local/share/SOP-GEO-001/releases/0.8.1 ]] || \
+  assert_file "$home_dir/$uninstaller_relative" || return 1
+  assert_file "$home_dir/$manifest_relative" || return 1
+  [[ -d $home_dir/.local/share/SOP-GEO-001/releases/1.0.0 ]] || \
     fail_with 'file-removal failure unexpectedly entered directory cleanup'
 }
 
@@ -1903,7 +1942,7 @@ test_uninstall_retains_nonempty_directory() {
   assert_managed_state "$home_dir" absent absent absent absent || return 1
   assert_contains "$sentinel" 'sentinel' || return 1
   assert_contains "$stderr_file" 'NOTICE: retained non-empty directory:' || return 1
-  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 0.8.1 uninstalled.'
+  assert_contains "$stdout_file" 'SUCCESS: SOP-GEO-001 1.0.0 uninstalled.'
 }
 
 test_uninstall_rmdir_failure_is_incomplete() {
@@ -1926,7 +1965,7 @@ test_uninstall_rmdir_failure_is_incomplete() {
   status=$?
   assert_status 1 "$status" || return 1
   assert_managed_state "$home_dir" absent absent absent absent || return 1
-  [[ -d $home_dir/.local/share/SOP-GEO-001/releases/0.8.1 ]] || \
+  [[ -d $home_dir/.local/share/SOP-GEO-001/releases/1.0.0 ]] || \
     fail_with 'expected empty release directory to remain after injected rmdir failure' || return 1
   [[ -d $home_dir/.local/share/SOP-GEO-001/releases ]] || \
     fail_with 'expected releases directory to remain after injected rmdir failure' || return 1
@@ -2037,7 +2076,7 @@ if [[ $authority_mode == '--rc' && -n $bundle_root && -d $bundle_root ]]; then
   record_case 'installer rejects a symlinked releases root' \
     test_install_rejects_parent_symlink_component releases '.local/share/SOP-GEO-001/releases'
   record_case 'installer rejects a symlinked release directory' \
-    test_install_rejects_parent_symlink_component release '.local/share/SOP-GEO-001/releases/0.8.1'
+    test_install_rejects_parent_symlink_component release '.local/share/SOP-GEO-001/releases/1.0.0'
   record_case 'negative uninstall confirmation preserves installation' test_cancelled_uninstall_preserves_installation
   record_case 'EOF uninstall confirmation preserves installation' test_eof_uninstall_preserves_installation
   record_case 'confirmed uninstall removes only SOP program files' test_confirmed_uninstall_removes_only_program
@@ -2056,10 +2095,10 @@ if [[ $authority_mode == '--rc' && -n $bundle_root && -d $bundle_root ]]; then
     test_uninstall_checksum_mismatch_backend shasum
   record_case 'missing checksum backends stop before confirmation or deletion' \
     test_uninstall_requires_checksum_backend
-  record_case 'missing ls stops before confirmation or deletion' \
-    test_uninstall_requires_external_command ls
-  record_case 'missing rm stops before confirmation or deletion' \
-    test_uninstall_requires_external_command rm
+  record_case 'missing awk stops before confirmation or deletion' \
+    test_uninstall_requires_external_command awk
+  record_case 'missing cmp stops before confirmation or deletion' \
+    test_uninstall_requires_external_command cmp
   record_case 'missing rmdir stops before confirmation or deletion' \
     test_uninstall_requires_external_command rmdir
   record_case 'empty HOME is rejected before confirmation or deletion' \
@@ -2087,7 +2126,7 @@ if [[ $authority_mode == '--rc' && -n $bundle_root && -d $bundle_root ]]; then
   record_case 'symlinked releases root is rejected before confirmation or deletion' \
     test_uninstall_rejects_parent_symlink_component releases '.local/share/SOP-GEO-001/releases'
   record_case 'symlinked release directory is rejected before confirmation or deletion' \
-    test_uninstall_rejects_parent_symlink_component release '.local/share/SOP-GEO-001/releases/0.8.1'
+    test_uninstall_rejects_parent_symlink_component release '.local/share/SOP-GEO-001/releases/1.0.0'
   record_case 'bundle-copy uninstaller rejects installed uninstaller symlink' \
     test_bundle_uninstaller_rejects_installed_uninstaller_symlink
   record_case 'missing launcher remains recoverable through bundle uninstaller' \

@@ -172,10 +172,14 @@ final gate proportionate to all accumulated changes:
 
 - confirm authorized commit parentage, tree, version, script path, line count,
   SHA-256, and provenance;
-- run the `144` current-source cases, the `103` frozen-candidate lifecycle
-  cases against an explicitly SHA-bound archive, the `3` Linux/WSL
-  release-builder cases where that authority applies, and the independent
-  historical release-identity gate;
+- run each of the eight current-source direct authorities with its own
+  denominator (metadata 12, scientific/reporting 26, engineering 48, machine
+  records 19, launcher 37, installation source 4, Stage 1 core 33, and Stage
+  4 information views 37), the `103` frozen-candidate lifecycle cases against
+  an explicitly SHA-bound archive, the `3` Linux/WSL release-builder cases
+  where that authority applies, and the independent historical release-
+  identity gate. No arithmetic sum of the eight current authorities is a
+  release denominator;
 - rerun real-GEO evidence required by the highest included risk;
 - verify repository hygiene and absence of prohibited data;
 - bind evidence to the exact commit, tree, environment, and test suite;
@@ -229,6 +233,27 @@ Automated CI may run offline parsing, CLI, synthetic-runner, contract, AST,
 repository-hygiene, historical-identity, and deterministic-template tests.
 Default CI must not download real GEO data, install uncontrolled latest
 dependencies, expose credentials, or commit generated output.
+
+The v1.0 PR-to-main check is the thin workflow
+`v1-current-source-required`. It runs the existing authority inventory and
+the current-source orchestrator only. Its authority is limited to the eight
+current direct suites and their individual denominators:
+
+- metadata 12;
+- scientific/reporting 26;
+- engineering 48;
+- machine records 19;
+- launcher 37;
+- installation source boundary 4;
+- Stage 1 core contract 33; and
+- Stage 4 information views 37.
+
+The arithmetic sum of these values is informational only. CI must not create a
+combined denominator, run historical Stage 2 suites, run real-GEO, perform
+platform qualification, consume an RC archive, run the release builder,
+refresh Register or identity, or claim PI/release authority. The existing
+current-source and offline wrappers are orchestration layers and must preserve
+each direct failure rather than convert it into an aggregate PASS.
 
 Real-GEO regression remains a controlled manual process with evidence retained
 outside Git.

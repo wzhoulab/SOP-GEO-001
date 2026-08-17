@@ -63,9 +63,9 @@ repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd) || {
 }
 
 launcher="$repo_root/bin/SOP-GEO-001"
-engine_relative='.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R'
-engine_display='~/.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R'
-engine_source="$repo_root/SOP_GEO_001_v0.8.1.R"
+engine_relative='.local/share/SOP-GEO-001/releases/1.0.0/SOP_GEO_001_v1.0.0.R'
+engine_display='~/.local/share/SOP-GEO-001/releases/1.0.0/SOP_GEO_001_v1.0.0.R'
+engine_source="$repo_root/SOP_GEO_001_v1.0.0.R"
 
 test_root=$(mktemp -d "${TMPDIR:-/tmp}/sop-geo-001-launcher-tests.XXXXXX") || {
   printf 'ERROR: could not create the launcher-test workspace\n' >&2
@@ -301,7 +301,7 @@ test_path_smoke() {
   chmod 755 "$installed_bin/SOP-GEO-001"
   ln -s -- "$fake_bin/Rscript" "$installed_bin/Rscript"
   ln -s -- "$(command -v bash)" "$installed_bin/bash"
-  printf 'SOP-GEO-001 0.8.1\n' > "$expected"
+  printf 'SOP-GEO-001 1.0.0\n' > "$expected"
 
   (
     cd "$case_dir" || exit 98
@@ -330,7 +330,7 @@ test_static_fast_path_bypasses_failing_rscript() {
   expected="$case_dir/expected"
   prepare_home "$home_dir" "$fake_bin"
   if [[ $option == '--version' ]]; then
-    printf 'SOP-GEO-001 0.8.1\n' > "$expected"
+    printf 'SOP-GEO-001 1.0.0\n' > "$expected"
   else
     cp -- "$help_expected" "$expected"
   fi
@@ -363,7 +363,7 @@ test_static_fast_path_without_rscript() {
   mkdir -p -- "$home_dir" "$no_r_bin"
   ln -s -- "$(command -v bash)" "$no_r_bin/bash"
   if [[ $option == '--version' ]]; then
-    printf 'SOP-GEO-001 0.8.1\n' > "$expected"
+    printf 'SOP-GEO-001 1.0.0\n' > "$expected"
   else
     cp -- "$help_expected" "$expected"
   fi

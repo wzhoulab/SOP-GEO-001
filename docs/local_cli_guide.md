@@ -1,41 +1,41 @@
 # Local CLI guide
 
-This guide describes the SOP-GEO-001 v0.8.1 current-source command-line
-distribution for WSL2, ordinary Linux, and macOS Bash. A source-built archive
-has only local validation identity. Formal release identity is established
-separately by the corresponding formal merge, annotated tag, GitHub Release,
-and asset readback. Native Windows CMD/PowerShell remains outside the current
-platform contract.
+<!-- REGISTER:CLI_CURRENT_STATUS:BEGIN -->
+This guide distinguishes formal product `ART-FORMAL-V081` (v0.8.1) from current RC-audit candidate `ART-DEV-V100-PRERC` (v1.0.0).
+
+The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The current candidate is `V100_RC_AUDIT_PASS_PENDING_FORMAL_RELEASE`; the six-domain RC audit PASS is scoped to the exact WSL x86_64 archive and does not imply formal tag/release identity or READY_FOR_V1_0. Current facts are bound to proposed Register snapshot `S3R-20260817-16374bc63aef` (`PENDING_PI_REVIEW`).
+<!-- REGISTER:CLI_CURRENT_STATUS:END -->
+
+Source-versus-release boundary: this repository carries the current v1.0.0
+source identity. A checkout or source-built candidate does not, by itself,
+establish formal release status; user installation must use the exact formal
+artifact and its release record. The formal v0.8.1 identity remains historical
+and unchanged.
 
 ## Current source bundle
 
 The release builder creates this user-facing directory and matching `.tar.gz`
-asset:
+asset for the current v1.0.0 source identity:
 
 ```text
-SOP-GEO-001-v0.8.1/
+SOP-GEO-001-v1.0.0/
 ├── install.sh
 ├── uninstall.sh
 ├── bin/
 │   └── SOP-GEO-001
 ├── engine/
-│   └── SOP_GEO_001_v0.8.1.R
+│   └── SOP_GEO_001_v1.0.0.R
 ├── SHA256SUMS
 └── RELEASE_MANIFEST.json
 ```
-
-The latest established formal distribution is the immutable
-[v0.8.0 GitHub Release](https://github.com/wzhoulab/SOP-GEO-001/releases/tag/v0.8.0).
-It remains the source for its own published assets and must not be relabeled or
-rebuilt as v0.8.1.
 
 Place the archive and its external `.sha256` file in the same directory, then
 verify before extraction:
 
 ```bash
-sha256sum -c SOP-GEO-001-v0.8.1.tar.gz.sha256
-tar -xzf SOP-GEO-001-v0.8.1.tar.gz
-cd SOP-GEO-001-v0.8.1
+sha256sum -c SOP-GEO-001-v1.0.0.tar.gz.sha256
+tar -xzf SOP-GEO-001-v1.0.0.tar.gz
+cd SOP-GEO-001-v1.0.0
 sha256sum -c SHA256SUMS
 ```
 
@@ -50,7 +50,7 @@ bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY
 
 The builder is intentionally a Linux/WSL maintainer authority, not a product
 platform requirement. It refuses non-Linux or non-GNU-tar environments and
-existing outputs, verifies the fixed current v0.8.1
+existing outputs, verifies the fixed current v1.0.0
 engine identity, renders the launcher from `VERSION` and the engine-owned
 `CLI_USAGE`, emits an internally checksummed bundle and writes a separate
 archive SHA-256 file. It does not commit, tag, push or contact GitHub.
@@ -67,30 +67,17 @@ post-release readback gate.
 
 ## Source verification versus release installation
 
-An exported repository source snapshot may contain implementation, docs and
-tests and can run the `144` current-source acceptance cases. A frozen archive
-with an explicit canonical SHA-256 is required for the `103` platform bundle
-lifecycle cases. Linux/WSL release maintainers additionally run the `3`
-builder-authority cases, so the Linux/WSL full local inventory is
-`144 + 103 + 3 = 250`. Product support does not imply that the deterministic
-release builder is supported on every product platform.
+<!-- REGISTER:CLI_PLATFORM:BEGIN -->
+Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Current/formal v1.0.0 support is limited to WSL x86_64, with exact archive qualification recorded in `PLAT-DEV-V100-WSL-USE`.
 
-The planned native macOS arm64 acceptance denominator is
-`144 + 103 = 247`; it remains `NOT_RUN` until the frozen candidate is verified
-on that host. Authority exclusions are printed and are not counted as passes.
-The independent `13/13` historical identity gate requires the authoritative
-repository containing the fixed annotated tags and their Git objects and is
-not part of either platform denominator. Formal merge, annotated tag, GitHub
-Release, asset, sidecar, and download readback remain a separate post-release
-remote identity authority.
+Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Historical v0.8.1 macOS arm64 qualification is not inherited by v1.0.0; native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
+<!-- REGISTER:CLI_PLATFORM:END -->
+
+Current/formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, meaning not currently qualified rather than failed or incompatible. Historical macOS arm64 qualification remains bound only to the formal v0.8.1 artifact; no v1.0.0 qualification is inherited from historical macOS, WSL, or static Darwin tests.
 
 The release bundle contains only the six files above. It does not contain Git
 history or repository tests; verify it with the external archive checksum and
 the internal `SHA256SUMS`.
-
-`RELEASE_MANIFEST.json` `supported_platform` describes where the frozen
-product bundle can be installed and used. It does not claim that the
-Linux/GNU deterministic archive builder runs on those platforms.
 
 ## Prerequisites
 

@@ -2,17 +2,29 @@
 
 ## Purpose and boundary
 
-Schema v1 is the stable machine-readable interface for one SOP-GEO-001 run.
+Schema v1 remains the compatible TSV machine-readable interface for one
+SOP-GEO-001 run.
 It records final run state, QC disposition, effective configuration and
 persisted artifacts without changing source selection, technology or scale
-classification, sample mapping, annotation, collapse, matrices, README
-structure or project publication lifecycle.
+classification, sample mapping, annotation, collapse, matrices or project
+publication lifecycle. README presentation is a projection of the same v1
+facts and does not extend the machine vocabulary.
 
 Detailed scientific evidence remains in `07_reports/`. The chronological
 human-readable log remains in `08_logs/`. Canonical final state and retained
 environment records are in `09_manifest/`. Schema v1 does not define structured
-event logging, a doctor/preflight interface, a maintenance CLI or a new
-scientific QC gate.
+event logging, a doctor/preflight interface or a maintenance CLI. Stage 1 also
+writes logical schema `sop-geo-001/expression-units/1`; see
+[expression-units schema v1](expression_units_schema_v1.md).
+
+The Stage 2.2 responsibility substrate assigns one production owner to each
+non-scientific layer: `R/machine_contract.R` owns immutable schema constants
+and vocabularies; `R/terminal_contract.R` owns status/reason/action/exit
+projection; `R/machine_records.R` owns pure canonical record construction and
+serialization; and `R/machine_records_io.R` owns project-artifact hashing,
+record persistence and the current direct schema validator. The formal entry
+continues to own bootstrap software hashing and orchestration. These ownership
+boundaries do not change this schema or any scientific fact.
 
 ## Canonical files
 
@@ -25,6 +37,25 @@ Every final or retained run for which the staging project was established has:
 09_manifest/<GSE>_artifact_inventory.tsv
 ```
 
+Stage 1 also requires:
+
+```text
+09_manifest/delivery/run_status.json
+09_manifest/delivery/gse_manifest.json
+09_manifest/delivery/gsm_manifest.tsv
+09_manifest/delivery/source_manifest.tsv
+03_expression/units/<unit_id>/  # multi-unit deliveries only
+```
+
+These records carry scientific membership, completeness, source preservation
+and terminal linkage. The compatible TSV records do not authorize an ambiguous
+multi-unit top-level matrix alias.
+
+All schema-v1 JSON artifacts use standards-compliant string escaping for the
+complete U+0000-U+001F control range. A conforming parser recovers the exact
+original decoded bytes; this representation rule does not sanitize TSVs, logs,
+digests or in-memory facts and does not add a field, vocabulary or schema ID.
+
 The following detailed environment records remain:
 
 ```text
@@ -36,6 +67,31 @@ Other existing supporting records may remain, but they are not part of the
 four-file canonical interface. A schema-v1 run does not create
 `<GSE>_failure_manifest.tsv`, `<GSE>_file_checksums.tsv`,
 `warning_summary.tsv` or a structured event log.
+
+The existing detailed `07_reports/<GSE>_source_decision.tsv` has exactly these
+ordered columns:
+
+```text
+priority
+source
+available
+attempted
+status
+selected
+detail
+inventory_source
+supplementary_candidate_count
+inventory_status
+selected_candidate_provenance
+```
+
+Its grain is one row per Owner C `route_decisions` row in policy-priority
+order. Columns 1–7 are exact Owner C projections; the historical `source`
+column contains the exact route ID. Columns 8–11 are non-decisional context.
+Multiple selected-source provenance values are never concatenated: the scalar
+is present only when all native selections share one non-missing value.
+Per-unit selected-source identity remains in Owner C native selections,
+`unit_manifest.json` and `source_manifest.tsv`.
 
 ## Common serialization contract
 
@@ -170,6 +226,27 @@ platform accession or basename, never an absolute path or URL.
 
 Counts are non-negative base-10 integers or `NA`. `script_filename` is a
 basename and `script_sha256` identifies the exact copied executable.
+
+### Multi-unit success projection
+
+The canonical record is a GSE/run summary; expression-unit detail remains in
+logical schema `sop-geo-001/expression-units/1`. A multi-unit `SUCCESS` is
+valid only after every delivered unit gate passes, the unit GSM rosters are
+disjoint and their union exactly equals the confirmed in-scope roster.
+
+For more than one unit, `sample_count` is that canonical unique GSM union and
+`sample_mapping_status` is `COMPLETE`. Technology, expression scale, selected
+source type/name, annotation-reference fields and gene-level status are
+reported only when the unit values are identical; otherwise the existing
+missing representation `NA` is used. `feature_row_count` and `gene_row_count`
+are always `NA`, because no single GSE-wide matrix exists. Unit row counts are
+never summed to manufacture a GSE-wide dimension. The existing success/QC and
+action vocabularies are unchanged.
+
+Multi-unit status is derived from the validated GSE manifest cardinality, not
+from recursive `unit_manifest.json` counts. Expected unit IDs, unit-directory
+IDs, unit-manifest IDs and corresponding artifact-inventory paths must be
+unique and equal as exact sets.
 
 The five record pointers are project-relative. `readme_path`,
 `qc_summary_path`, `configuration_snapshot_path` and
@@ -309,6 +386,10 @@ package_update_mode
 compatibility. From v0.6.4 onward it records an unconditional scientific
 invariant rather than a maintainer switch; no permissive override exists.
 
+`keep_source_files` likewise remains literal `TRUE`. It is a fixed retention
+invariant, not a user switch; false or invalid internal input is rejected by
+configuration validation before acquisition or publication.
+
 The snapshot contains only values that affected the run. An unresolved or
 inapplicable derived reference filename/checksum is `NA`. Reference identity is
 represented by logical ID, release, basename, checksum and resolution method;
@@ -371,6 +452,12 @@ counts, `data_level` (`feature` or `gene`) and the existing expression-scale
 value whenever applicable. Non-matrix values are `NA`. The inventory never
 reads, lists or checksums a file outside the project root.
 
+The inventory also records the captured formal entry script, runtime modules
+and `software_tree_manifest.tsv`. These additive provenance artifacts do not
+change schema v1 or the meaning of `script_filename`/`script_sha256`; the
+latter remain entry-script-only fields. See
+[software-tree identity v1](software_tree_identity_v1.md).
+
 ## Validation contract
 
 The schema-v1 validator rejects a project unless:
@@ -392,6 +479,26 @@ The schema-v1 validator rejects a project unless:
 - serializing the same record again produces identical bytes.
 
 Validation occurs inside the existing staged project before its atomic
-directory publication. Schema v1 creates no additional publication or
-migration mechanism and does not modify historical tagged code or old run
-directories.
+directory publication. The same validator and atomic publication owner apply
+to ordinary and multi-unit success. Schema v1 creates no additional
+publication or migration mechanism and does not modify historical tagged code
+or old run directories.
+
+### Recorded validator-governance discrepancy
+
+The validation list above is the existing documented combined validation
+surface; it is not a statement that every check is performed inside the one
+`validate_machine_record_schema` call. At the accepted Stage 2.1 checkpoint,
+the direct validator rejects missing canonical files; canonical column drift;
+invalid controlled values; missing, duplicated or reordered QC identities;
+inconsistent overall QC; unsafe paths; missing referenced artifacts; malformed
+SHA-256 text; formal-entry identity inconsistency; and duplicate artifact
+paths. It preserves acceptance for a same-length non-entry artifact tamper with
+a still well-formed recorded hash and for a same-length README prose tamper.
+Independent checksum-integrity, README/contract and deterministic
+serialization tests own those separate checks.
+
+Stage 2.2 preserves those direct enforcement and non-enforcement boundaries
+exactly. The broader documentation-to-direct-validator allocation remains a
+deferred governance item; this stage neither expands the validator nor removes
+any separately enforced authority surface.

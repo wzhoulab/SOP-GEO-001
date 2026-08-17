@@ -1,0 +1,10 @@
+field_order	field_name	required	constraint
+1	observation_id	YES	unique append-only ID
+2	time	YES	ISO-8601 timestamp with offset
+3	reporter	YES	nonempty reporter identity
+4	exact_artifact_id	YES	Formal Register artifact ID
+5	environment_reference	YES	stable environment or platform reference
+6	dataset_accession	NO	dataset or accession; NA permitted
+7	local_result	YES	observation only; not a support state
+8	run_artifact_reference	NO	local retained-run reference; NA permitted
+9	triage_state	YES	NEW DUPLICATE NEEDS_INFORMATION UNDER_REVIEW CLOSED_NO_PROMOTION PROMOTION_PROPOSED

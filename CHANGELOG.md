@@ -2,6 +2,18 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 1.0.0 - Current source identity
+
+- Established the current v1.0.0 source identity and its pre-RC Register
+  candidate binding without changing scientific or runtime behavior.
+- Limited current/formal v1.0.0 platform support to directly qualified WSL
+  x86_64 on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64
+  qualification is post-v1.0.0 work; deferred scope is not a failure or
+  incompatibility. Historical macOS arm64 qualification remains specific to
+  the formal v0.8.1 artifact and is not inherited by v1.0.0.
+- Formal release status remains established only by the separately authorized
+  annotated tag, GitHub Release, release assets, and formal Register promotion.
+
 ## 0.8.1 - Metadata and governance correction
 
 - Corrected post-v0.8.0 current-product metadata and synchronized `VERSION`,

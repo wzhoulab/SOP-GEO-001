@@ -11,14 +11,13 @@ test_script <- normalizePath(sub("^--file=", "", script_arg), mustWork = TRUE)
 repo_root <- normalizePath(file.path(dirname(test_script), ".."), mustWork = TRUE)
 old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
+Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root)
 Sys.setenv(TZ = "UTC")
+source("tests/lib/stage2_5_contract_helpers.R", local = TRUE)
 
-CANDIDATE_NAME <- "SOP_GEO_001_v0.8.1.R"
+CANDIDATE_NAME <- "SOP_GEO_001_v1.0.0.R"
 CANDIDATE <- normalizePath(CANDIDATE_NAME, mustWork = TRUE)
-EXPECTED_VERSION <- "0.8.1"
-EXPECTED_LINE_COUNT <- 14775L
-EXPECTED_SHA256 <-
-  "0bba986918ddff00100c08952442a42f4de2340b82d3c7132805a1adcc9d68be"
+EXPECTED_VERSION <- "1.0.0"
 
 tests_run <- 0L
 tests_passed <- 0L
@@ -144,6 +143,10 @@ reference_api$log_message <- function(...) invisible(NULL)
 
 selection_api <- new.env(parent = environment(api$main))
 extract_selection_local <- function(name) {
+  if (exists(name, envir = api, inherits = FALSE)) {
+    assign(name, get(name, envir = api, inherits = FALSE), envir = selection_api)
+    return(invisible(NULL))
+  }
   hits <- Filter(
     function(expr) {
       is.call(expr) && identical(expr[[1L]], as.name("<-")) &&
@@ -160,15 +163,17 @@ extract_selection_local <- function(name) {
   eval(hits[[1L]], envir = selection_api)
 }
 for (name in c(
-  "%||%", "normalize_name", "find_column", "safe_character", "extract_gsm",
+  "%||%", "normalize_name", "find_column", "safe_character",
   "is_geo_expression_object", "geo_platform_id", "extract_geo_payload",
   "classify_geo_object_assay_eligibility", "choose_geo_object",
   "build_series_matrix_screening_source_decisions",
   "metadata_identity_field_columns", "audit_metadata_field_bijections",
   "project_metadata_title_prefix",
   "audit_metadata_title_prefix_bijection", "build_sample_mapping",
-  "profile_matrix", "log2_metadata_pattern",
-  "explicit_log_transformation_pattern", "classify_expression_scale",
+  "derive_validated_gsm_mapping_fact", "derive_matrix_integrity_fact",
+  "validate_matrix_integrity_fact",
+  "assemble_expression_scale_evidence_bundle",
+  "derive_expression_scale_fact",
   "rank_supplementary_files", "bind_supplementary_candidate_evidence",
   "build_ncbi_rnaseq_data_from_local_files"
 )) {
@@ -180,6 +185,28 @@ selection_api$is_geo_expression_object <- function(x) {
 selection_api$geo_platform_id <- function(x) x$payload$platform_id
 selection_api$extract_geo_payload <- function(x) x$payload
 selection_api$log_message <- function(...) invisible(NULL)
+selection_api$classify_expression_scale <- function(
+    expr, context_text = "", authoritative_text = "",
+    source_type = "", technology = "unknown",
+    candidate_specific_authoritative = FALSE) {
+  integrity <- stage2_5_test_integrity_bundle(
+    selection_api, expr, "TEST-engineering-scale-owner"
+  )
+  evidence <- selection_api$assemble_expression_scale_evidence_bundle(
+    scope_id = "TEST:engineering-scale-owner",
+    source_type = source_type,
+    source_identity = integrity$integrity_fact$source_identity,
+    technology = technology,
+    context_text = context_text,
+    authoritative_text = authoritative_text,
+    candidate_specific_authoritative = candidate_specific_authoritative,
+    sample_description_evidence = NULL,
+    gsm_value_evidence = NULL
+  )
+  selection_api$derive_expression_scale_fact(
+    integrity$integrity_fact, evidence
+  )
+}
 
 sha256_path <- function(path) {
   backend <- if (nzchar(Sys.which("sha256sum"))) {
@@ -441,13 +468,33 @@ run_test("current candidate parses and sources without side effects", function()
     api$CURRENT_SCRIPT_FILENAME, CANDIDATE_NAME,
     "Current script filename changed."
   )
+  manifest <- read.delim(
+    "software_tree_manifest.tsv", sep = "\t", header = TRUE,
+    quote = "", comment.char = "", stringsAsFactors = FALSE,
+    check.names = FALSE, colClasses = "character"
+  )
+  engine_rows <- which(manifest$relative_posix_path == CANDIDATE_NAME)
   expect_identical(
-    length(readLines(CANDIDATE, warn = FALSE)), EXPECTED_LINE_COUNT,
-    "Current candidate line count changed."
+    length(engine_rows), 1L,
+    "Software-tree manifest must contain exactly one current engine row."
   )
   expect_identical(
-    sha256_path(CANDIDATE), EXPECTED_SHA256,
-    "Current candidate SHA-256 changed."
+    manifest$role[[engine_rows[[1L]]]], "R_ENTRYPOINT",
+    "Current engine manifest role changed."
+  )
+  manifest_hash <- manifest$sha256[[engine_rows[[1L]]]]
+  expect_true(
+    grepl("^[0-9a-f]{64}$", manifest_hash),
+    "Current engine manifest SHA-256 is malformed."
+  )
+  expect_identical(
+    sha256_path(CANDIDATE), manifest_hash,
+    "Current engine bytes do not match the software-tree manifest."
+  )
+  current_line_count <- length(readLines(CANDIDATE, warn = FALSE))
+  cat(
+    "CURRENT_ENGINE_LINE_COUNT=", current_line_count, "\n",
+    sep = ""
   )
   repository_version <- readLines("VERSION", warn = FALSE)
   expect_identical(
@@ -480,45 +527,41 @@ run_test("current candidate parses and sources without side effects", function()
   boundary_message <- paste0_values[
     !is.na(paste0_values) & startsWith(
       paste0_values,
-      "RNA-seq study detected, but no validated expression matrix was found."
+      "No validated PR-02 or PR-03 expression source covers"
     )
   ]
   expect_identical(
     boundary_message,
     paste0(
-      "RNA-seq study detected, but no validated expression matrix was found. ",
-      "Raw-read processing is outside this SOP, and processed files with ",
-      "unresolved source or expression-scale identity are not accepted automatically."
+      "No validated PR-02 or PR-03 expression source covers the complete ",
+      "RNA-seq unit. GEO Series Matrix expression was rejected by Stage 1."
     ),
-    "RNA-seq no-matrix support-boundary message changed."
+    "RNA-seq source-closure boundary message changed."
   )
   expect_true(
     grepl(
-      "no validated expression matrix was found",
+      "No validated PR-02 or PR-03 expression source",
       boundary_message, fixed = TRUE
     ),
-    "RNA-seq no-matrix message omitted the validated-matrix boundary."
+    "RNA-seq source-closure message omitted the validated-route boundary."
   )
   expect_true(
     grepl(
-      "Raw-read processing is outside this SOP",
+      "complete RNA-seq unit",
       boundary_message, fixed = TRUE
     ),
-    "RNA-seq no-matrix message omitted the raw-read boundary."
+    "RNA-seq source-closure message omitted per-unit completeness."
   )
   expect_true(
     grepl(
-      paste0(
-        "processed files with unresolved source or expression-scale identity ",
-        "are not accepted automatically"
-      ),
+      "GEO Series Matrix expression was rejected by Stage 1",
       boundary_message, fixed = TRUE
     ),
-    "RNA-seq no-matrix message omitted the unresolved processed-file boundary."
+    "RNA-seq source-closure message omitted PR-04 rejection."
   )
   expect_true(
-    !grepl("FASTQ/SRA-only studies", boundary_message, fixed = TRUE),
-    "RNA-seq no-matrix message still claims the study is FASTQ/SRA-only."
+    !grepl("fallback", boundary_message, ignore.case = TRUE),
+    "RNA-seq source-closure message still presents Series Matrix as fallback."
   )
 })
 
@@ -798,7 +841,7 @@ run_test("stage output is readable before a redirected delayed process exits", f
 
   launcher_home <- file.path(probe_root, "launcher-home")
   installed_engine <- file.path(
-    launcher_home, ".local", "share", "SOP-GEO-001", "releases", "0.8.1",
+    launcher_home, ".local", "share", "SOP-GEO-001", "releases", "1.0.0",
     CANDIDATE_NAME
   )
   dir.create(dirname(installed_engine), recursive = TRUE)
@@ -868,7 +911,7 @@ run_test("coarse stage call sites follow the real successful control flow", func
       'if (anyDuplicated(colnames(expr))) stop("Expression matrix contains duplicate sample column names.")'
     ) &&
       stage_lines[["mapping"]] <
-        line_of("sample_mapping <- build_sample_mapping("),
+        line_of("sample_mapping <- sample_mapping_fact$mapping"),
     "Mapping stage is outside the final selected-matrix mapping boundary."
   )
   expect_true(
@@ -879,7 +922,7 @@ run_test("coarse stage call sites follow the real successful control flow", func
     "Annotation stage is not gated by a complete sample mapping."
   )
   scale_class_lines <- grep(
-    "scale_class <- classify_expression_scale(",
+    "selected_scale_fact <- derive_expression_scale_fact(",
     candidate_lines, fixed = TRUE
   )
   expect_true(
@@ -1006,10 +1049,10 @@ run_test("current CLI help/version and invalid argument statuses are stable", fu
     "      ~/Lab_Project/Public_GEO/<GSE_ACCESSION>/",
     "      1. Confirm that the project root contains SUCCESS.",
     "      2. Open README.md.",
-    "      3. Read Run Summary.",
-    "      4. Read Review Notes.",
-    "      5. Locate the files listed under Primary Outputs.",
-    "      6. Read Applicable Limitations.",
+    "      3. Read Overview and Per-unit facts.",
+    "      4. Read Methods and Limitations.",
+    "      5. Confirm Terminal status.",
+    "      6. Follow Next action.",
     "  STOPPED_FOR_REVIEW",
     "    No final project was published.",
     "    Next step: SOP-GEO-001 --doctor",
@@ -1339,7 +1382,7 @@ make_doctor_fixture <- function(
     create_script = TRUE,
     technology = "rnaseq",
     expression_scale = "NOT_EVALUATED",
-    selected_source_type = "ncbi_uniform_counts",
+    selected_source_type = "ncbi_geo_uniform_counts",
     sample_count = NA_integer_,
     sample_mapping_status = "NOT_APPLICABLE",
     annotation_reference_status = "MISSING_REQUIRED",
@@ -1610,12 +1653,17 @@ run_test("doctor displays canonical failure handoff and is strictly read-only", 
   )
   report_start <- which(result$output == "FAILURE REPORT")
   handoff_start <- which(result$output == "TECHNICAL HANDOFF")
-  displayed_readme <- result$output[
-    (report_start + 2L):(handoff_start - 2L)
-  ]
+  displayed_readme <- result$output[(report_start + 2L):(handoff_start - 2L)]
   expect_identical(
-    displayed_readme, fixture$readme,
-    "Doctor did not print the retained failure README verbatim."
+    displayed_readme,
+    c(
+      "README.md is retained at the project root.",
+      paste0(
+        "Canonical status, reason and action below come from the run manifest, ",
+        "not README prose."
+      )
+    ),
+    "Doctor did not preserve the README/non-authority boundary."
   )
   required <- c(
     "Run status: FAILED",
@@ -1625,7 +1673,7 @@ run_test("doctor displays canonical failure handoff and is strictly read-only", 
     "Action required code: CONTACT_MAINTAINER",
     paste0("Actual error: ", fixture$actual_error),
     "- Technology: rnaseq",
-    "- Selected source: ncbi_uniform_counts",
+    "- Selected source: ncbi_geo_uniform_counts",
     "- Expression scale: Not reached before failure",
     "- Sample count: Not recorded",
     "- Sample mapping: Not applicable",
@@ -1908,8 +1956,17 @@ run_test("snapshot text is LF-only and snapshot hygiene rejects risky content", 
     paste0("/", "Users", "/[^/[:space:]]+/"),
     "(password|passwd|api[_-]?key|access[_-]?token)[[:space:]]*="
   )
+  # Accepted stage reports intentionally record exact local Git/evidence handoff
+  # paths; they are evidence documents rather than delivered runtime snapshots.
+  grep_files <- files[!grepl(
+    paste0(
+      "^(validation/stage[0-9_].*_report[.]md|",
+      "tests/evidence/stage[0-9_]+/.*[.]md)$"
+    ),
+    files, perl = TRUE
+  )]
   for (pattern in grep_patterns) {
-    matches <- vapply(files, function(path) {
+    matches <- vapply(grep_files, function(path) {
       raw <- readBin(path, "raw", n = file.info(path)$size)
       if (any(raw == as.raw(0L))) return(FALSE)
       text <- readLines(path, warn = FALSE)
@@ -1919,7 +1976,7 @@ run_test("snapshot text is LF-only and snapshot hygiene rejects risky content", 
       !any(matches),
       paste0(
         "Risky snapshot content was found for pattern ", pattern, ": ",
-        paste(files[matches], collapse = ", ")
+        paste(grep_files[matches], collapse = ", ")
       )
     )
   }
@@ -2728,7 +2785,13 @@ run_test("multi-platform screening is order-independent and preserves the source
     screening,
     selected_platform_id = "SYNTH_EXPR_ALPHA",
     selected_object_type = "ExpressionSet",
-    selected_assay_name = "exprs"
+    selected_assay_name = "exprs",
+    aggregate_consistency_fact = attr(
+      forward, "sop_geo_object_owner_b_fact", exact = TRUE
+    ),
+    route_source_resolution_fact = attr(
+      forward, "sop_geo_object_owner_c_fact", exact = TRUE
+    )
   )
   expect_identical(
     colnames(decisions),
@@ -3045,26 +3108,56 @@ run_test(
       "Candidate-specific scale evidence leaked between file roles."
     )
 
+    synthetic_selection_result <- function(identity, offset) {
+      expression <- matrix(
+        seq_len(20L) + offset, nrow = 10L,
+        dimnames = list(paste0("g", seq_len(10L)), c("GSM1", "GSM2"))
+      )
+      assessment <- api$derive_candidate_local_assessment(
+        identity, "PR-03:synthetic-selection", "PR-03",
+        route_evidence = list(
+          mode = "supplementary_minimum",
+          dimensions = c(n_features = 10L, n_samples = 2L),
+          finite_complete = TRUE, mapping_valid = TRUE,
+          mapping_reasons = character(), scale_type = "rnaseq_tpm",
+          scale_confidence = "high", coverage_required = FALSE,
+          coverage_valid = TRUE, coverage_reason = ""
+        )
+      )
+      list(
+        valid = TRUE, parsed = list(expr = expression),
+        report = data.frame(
+          expression_scale = "rnaseq_tpm",
+          metadata_mapping_status = "exact",
+          metadata_mapping_field = "geo_accession",
+          metadata_mapping_projection = "direct",
+          stringsAsFactors = FALSE
+        ),
+        candidate_assessment = assessment,
+        source_url = paste0("https://example.invalid/", identity)
+      )
+    }
+    platform_z <- synthetic_selection_result("platform_z", 0L)
+    platform_a <- synthetic_selection_result("platform_a", 100L)
     first <- api$select_unique_validated_supplementary(
-      list(platform_z = list(valid = TRUE), platform_a = list(valid = TRUE)),
+      list(platform_z = platform_z, platform_a = platform_a),
       candidate_scores = c(platform_z = 20, platform_a = 35)
     )
     reversed <- api$select_unique_validated_supplementary(
-      list(platform_a = list(valid = TRUE), platform_z = list(valid = TRUE)),
+      list(platform_a = platform_a, platform_z = platform_z),
       candidate_scores = c(platform_z = 20, platform_a = 35)
     )
     tied <- api$select_unique_validated_supplementary(
-      list(platform_z = list(valid = TRUE), platform_a = list(valid = TRUE)),
+      list(platform_z = platform_z, platform_a = platform_a),
       candidate_scores = c(platform_z = 35, platform_a = 35)
     )
     expect_true(
-      first$selected_candidate == "platform_a" &&
-        reversed$selected_candidate == "platform_a",
-      "Highest-ranked valid selection depended on candidate order or identity."
-    )
-    expect_identical(
-      tied$status, "ambiguous",
-      "Equal-ranked valid candidates no longer stop."
+      first$status == "ambiguous" && reversed$status == "ambiguous" &&
+        tied$status == "ambiguous",
+      paste0(
+        "Filename score selected one scientifically unproven source or ",
+        "candidate order changed ambiguity."
+      )
     )
   }
 )
@@ -3158,7 +3251,7 @@ run_test("accepted NCBI count and annotation source files remain nonempty in sou
 })
 
 run_test(
-  "failure retention is registered before current-script capture",
+  "failure unwind is registered before capture and retention is Owner-D-authorized",
   function() {
     candidate_lines <- trimws(readLines(CANDIDATE, warn = FALSE))
     context_line <- which(
@@ -3168,9 +3261,15 @@ run_test(
       candidate_lines ==
         "script_identity <- capture_current_script(project_dir)"
     )
-    handler_line <- grep(
-      "prepare_failed_run(failure_context, close_logging)",
+    handler_line <- which(
+      candidate_lines == "if (!isTRUE(failure_context$run_success)) {"
+    )
+    owner_d_line <- grep(
+      "fact <- owner_d_complete_failure_protocol(run_context, e)",
       candidate_lines, fixed = TRUE
+    )
+    prepared_line <- grep(
+      "retained <- prepare_failed_run(", candidate_lines, fixed = TRUE
     )
     expect_identical(
       length(context_line), 1L,
@@ -3182,15 +3281,27 @@ run_test(
     )
     expect_identical(
       length(handler_line), 1L,
-      "Expected one main failure-retention handler registration."
+      "Expected one main failure-unwind handler registration."
+    )
+    expect_identical(
+      length(owner_d_line), 1L,
+      "Expected one outer Owner D failure-protocol invocation."
+    )
+    expect_identical(
+      length(prepared_line), 1L,
+      "Expected one Owner-D-authorized failure disposition call site."
     )
     expect_true(
       context_line < handler_line && handler_line < capture_line,
       paste0(
-        "Failure retention is not registered before current-script capture: ",
+        "Failure unwind is not registered before current-script capture: ",
         "context=", context_line, ", handler=", handler_line,
         ", capture=", capture_line, "."
       )
+    )
+    expect_true(
+      capture_line < prepared_line && prepared_line < owner_d_line,
+      "Owner D failure orchestration is not ordered after main capture."
     )
   }
 )
@@ -3352,8 +3463,8 @@ make_failure_fixture <- function(accession = "GSE900301") {
   context$failure_prepared <- FALSE
   context$failure_log_fn <- function() invisible(NULL)
   context$technology <- "rnaseq"
-  context$selected_source_type <- "ncbi_uniform_counts"
-  context$selected_source_name <- "GEOquery::getRNASeqData"
+  context$selected_source_type <- "ncbi_geo_uniform_counts"
+  context$selected_source_name <- "NCBI GEO uniformly computed RNA-seq counts"
   context$expression_scale <- "rnaseq_raw_counts"
   context$sample_count <- 3L
   context$sample_mapping_status <- "COMPLETE"
@@ -3416,10 +3527,17 @@ run_test(
       "methods", "parallel", "splines", "stats", "stats4", "tcltk",
       "tools", "utils"
     )
-    mandatory <- unique(c(
-      main_binding("cran_packages"), main_binding("bioc_packages")
-    ))
-    optional <- main_binding("bootstrap_packages", required = FALSE)
+    dependency_authority <- utils::read.delim(
+      file.path(repo_root, "dependency_manifest.tsv"), sep = "\t",
+      quote = "", comment.char = "", stringsAsFactors = FALSE,
+      check.names = FALSE, colClasses = "character"
+    )
+    mandatory <- dependency_authority$name[
+      dependency_authority$dependency_class == "R_REQUIRED_RUNTIME"
+    ]
+    optional <- dependency_authority$name[
+      dependency_authority$dependency_class == "R_BOOTSTRAP"
+    ]
     uncovered <- setdiff(
       direct_packages, c(base_and_recommended, mandatory, optional)
     )
@@ -4659,7 +4777,7 @@ run_test("authoritative external-count failure remains blocking", function() {
   )
   expected <- api$extract_expected_gsm_set(parsed$membership)
   error <- api$new_network_access_condition(
-    "ncbi_uniform_counts",
+    "ncbi_geo_uniform_counts",
     list(
       resource_absent = FALSE, hostname = "ftp.ncbi.nlm.nih.gov",
       category = "http_503", http_status = 503L, retryable = TRUE,
@@ -5123,20 +5241,20 @@ run_test("dependency condition classification is total and preserves originals",
     inherits(retained_error, "error"),
     "Fail-safe outer handling swallowed the original pipeline failure."
   )
-  retained_log <- readLines(fixture$log_path, warn = FALSE)
+  retained_root <- fixture$context$project_dir
+  retained_log <- readLines(file.path(
+    retained_root, "08_logs", paste0(fixture$context$gse_id, "_run.log")
+  ), warn = FALSE)
   original_line <- grep(
     "Actual error: vec_is_vector() is defunct.", retained_log, fixed = TRUE
   )
-  classifier_line <- grep(
-    "Failure classifier diagnostic: Synthetic classifier implementation failure.",
-    retained_log, fixed = TRUE
-  )
   expect_true(
-    length(original_line) == 1L && length(classifier_line) == 1L &&
-      original_line < classifier_line,
-    "Retained log did not preserve the original condition before diagnostics."
+    length(original_line) == 1L,
+    "Retained log did not preserve the original condition exactly once."
   )
-  failed_record <- readLines(fixture$paths$failed, warn = FALSE)
+  failed_record <- readLines(
+    fixture$context$evidence_paths$failed, warn = FALSE
+  )
   expect_true(
     any(grepl(
       "error_message: vec_is_vector() is defunct.",
@@ -5157,7 +5275,7 @@ run_test("dependency condition classification is total and preserves originals",
     )
   )
   retained_manifest <- api$validate_machine_record_schema(
-    fixture$root, fixture$context$gse_id
+    retained_root, fixture$context$gse_id
   )$run_manifest
   expect_identical(
     retained_manifest$failure_reason_code, "PIPELINE_ERROR",
@@ -5168,6 +5286,12 @@ run_test("dependency condition classification is total and preserves originals",
       "Failed run retained", retained_messages, fixed = TRUE
     )),
     "Fail-safe retained failure omitted its user-facing location."
+  )
+  expect_true(
+    !any(grepl(
+      "Failure classifier diagnostic", retained_log, fixed = TRUE
+    )),
+    "A deprecated duplicate terminal classifier remained authoritative."
   )
   source_text <- paste(readLines(CANDIDATE, warn = FALSE), collapse = "\n")
   expect_true(

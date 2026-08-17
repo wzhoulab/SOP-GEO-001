@@ -6,7 +6,9 @@
 
 set -u
 
-version='0.8.1'
+version='1.0.0'
+engine_relative='.local/share/SOP-GEO-001/releases/1.0.0/SOP_GEO_001_v1.0.0.R'
+uninstaller_relative='.local/share/SOP-GEO-001/uninstall.sh'
 
 print_help() {
   while IFS= read -r line; do
@@ -40,10 +42,10 @@ Run outcomes:
     In the final project:
       1. Confirm that the project root contains SUCCESS.
       2. Open README.md.
-      3. Read Run Summary.
-      4. Read Review Notes.
-      5. Locate the files listed under Primary Outputs.
-      6. Read Applicable Limitations.
+      3. Read Overview and Per-unit facts.
+      4. Read Methods and Limitations.
+      5. Confirm Terminal status.
+      6. Follow Next action.
 
   STOPPED_FOR_REVIEW
     The run stopped safely because scientific review is required.
@@ -74,8 +76,8 @@ if [[ $# -eq 1 && $1 == '--help' ]]; then
   exit 0
 fi
 
-engine_display="~/.local/share/SOP-GEO-001/releases/${version}/SOP_GEO_001_v${version}.R"
-uninstaller_display='~/.local/share/SOP-GEO-001/uninstall.sh'
+engine_display="~/${engine_relative}"
+uninstaller_display="~/${uninstaller_relative}"
 
 if [[ -z ${HOME:-} ]]; then
   printf '%s\n' \
@@ -84,8 +86,8 @@ if [[ -z ${HOME:-} ]]; then
   exit 2
 fi
 
-engine="$HOME/.local/share/SOP-GEO-001/releases/${version}/SOP_GEO_001_v${version}.R"
-uninstaller="$HOME/.local/share/SOP-GEO-001/uninstall.sh"
+engine="$HOME/$engine_relative"
+uninstaller="$HOME/$uninstaller_relative"
 
 # The installer publishes the uninstaller at this fixed path. This exact single
 # management argument remains usable without the R engine or Rscript.

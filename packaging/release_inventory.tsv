@@ -1,0 +1,11 @@
+stable_id	member_class	source_authority	source_reference	bundle_path	install_disposition	installed_relative_path	mode	required
+checksums	GENERATED_STRUCTURAL	builder	SHA256SUMS	SHA256SUMS	bundle_only		0644	TRUE
+dependency_preflight	DEPENDENCY_VALIDATOR	repository	packaging/dependency_preflight.sh	dependency_preflight.sh	installed	.local/share/SOP-GEO-001/dependency_preflight.sh	0755	TRUE
+entrypoint_launcher	LAUNCHER	repository	bin/SOP-GEO-001	bin/SOP-GEO-001	installed	.local/bin/SOP-GEO-001	0755	TRUE
+installer	INSTALLER	repository	packaging/install.sh	install.sh	bundle_only		0755	TRUE
+release_inventory	RELEASE_METADATA	repository	packaging/release_inventory.tsv	release_inventory.tsv	installed	.local/share/SOP-GEO-001/releases/1.0.0/release_inventory.tsv	0644	TRUE
+release_manifest	GENERATED_STRUCTURAL	builder	RELEASE_MANIFEST.json	RELEASE_MANIFEST.json	installed	.local/share/SOP-GEO-001/releases/1.0.0/RELEASE_MANIFEST.json	0644	TRUE
+runtime_manifest	RUNTIME_MANIFEST	software_tree_manifest	software_tree_manifest.tsv	engine/software_tree_manifest.tsv	installed	.local/share/SOP-GEO-001/releases/1.0.0/software_tree_manifest.tsv	0644	TRUE
+runtime_tree	R_RUNTIME_TREE	software_tree_manifest	software_tree_manifest.tsv	engine/{relative_posix_path}	installed	.local/share/SOP-GEO-001/releases/1.0.0/{relative_posix_path}	0644	TRUE
+uninstaller	UNINSTALLER	repository	packaging/uninstall.sh	uninstall.sh	installed	.local/share/SOP-GEO-001/uninstall.sh	0755	TRUE
+version	VERSION	repository	VERSION	VERSION	installed	.local/share/SOP-GEO-001/releases/1.0.0/VERSION	0644	TRUE

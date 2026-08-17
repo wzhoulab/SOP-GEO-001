@@ -13,9 +13,10 @@ test_script <- normalizePath(sub("^--file=", "", script_arg), mustWork = TRUE)
 repo_root <- normalizePath(file.path(dirname(test_script), ".."), mustWork = TRUE)
 old_wd <- setwd(repo_root)
 on.exit(setwd(old_wd), add = TRUE)
+Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE <- "SOP_GEO_001_v0.8.1.R"
+CANDIDATE <- "SOP_GEO_001_v1.0.0.R"
 pipeline <- new.env(parent = baseenv())
 sys.source(CANDIDATE, envir = pipeline)
 
@@ -111,8 +112,8 @@ success_cases <- list(
   list(
     name = "normal success with generated gene-level matrix",
     accession = "GSE910001", technology = "rnaseq",
-    source_type = "ncbi_uniform_counts",
-    source_name = "GEOquery::getRNASeqData",
+    source_type = "ncbi_geo_uniform_counts",
+    source_name = "NCBI GEO uniformly computed RNA-seq counts",
     expression_scale = "rnaseq_raw_counts",
     samples = 3L, feature_rows = 20L, gene_rows = 10L,
     annotation_status = "AVAILABLE", gene_status = "GENERATED",
@@ -132,8 +133,8 @@ success_cases <- list(
   list(
     name = "missing required annotation reference requires manual review",
     accession = "GSE910003", technology = "rnaseq",
-    source_type = "ncbi_uniform_counts",
-    source_name = "GEOquery::getRNASeqData",
+    source_type = "ncbi_geo_uniform_counts",
+    source_name = "NCBI GEO uniformly computed RNA-seq counts",
     expression_scale = "rnaseq_raw_counts",
     samples = 3L, feature_rows = 20L, gene_rows = NA_integer_,
     annotation_status = "MISSING_REQUIRED",
@@ -380,8 +381,8 @@ make_failure_project <- function(accession, reason, requested_status = NULL,
   context$failure_log_fn <- function() invisible(NULL)
   # Facts established before failure must survive finalization.
   context$technology <- "rnaseq"
-  context$selected_source_type <- "ncbi_uniform_counts"
-  context$selected_source_name <- "GEOquery::getRNASeqData"
+  context$selected_source_type <- "ncbi_geo_uniform_counts"
+  context$selected_source_name <- "NCBI GEO uniformly computed RNA-seq counts"
   context$expression_scale <- "rnaseq_raw_counts"
   context$sample_count <- 3L
   context$sample_mapping_status <- "COMPLETE"
@@ -598,7 +599,7 @@ for (case in failure_cases) {
       "Partial scientific technology fact was not retained."
     )
     expect_identical(
-      project$manifest$selected_source_type, "ncbi_uniform_counts",
+      project$manifest$selected_source_type, "ncbi_geo_uniform_counts",
       "Partial source fact was not retained."
     )
     readme <- paste(readLines(file.path(project$root, "README.md")), collapse = "\n")
@@ -821,6 +822,18 @@ run_test("canonical TSV serialization is deterministic", function() {
       "Repeated canonical serialization changed bytes."
     )
   }
+  signature <- paste(c("GSM6205700", "GSM6205701"),
+                     collapse = intToUtf8(28L))
+  encoded <- pipeline$stage1_json_encode(list(mapping_signature = signature))
+  decoded <- jsonlite::fromJSON(
+    encoded, simplifyVector = FALSE
+  )$mapping_signature
+  expect_true(!any(charToRaw(encoded) == as.raw(28L)),
+              "Schema-v1 JSON retained a literal U+001C byte.")
+  expect_identical(
+    charToRaw(decoded), charToRaw(signature),
+    "Schema-v1 JSON control-character round-trip changed decoded bytes."
+  )
 })
 
 run_test("each final project persists exactly one canonical record of each type", function() {

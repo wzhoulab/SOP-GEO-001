@@ -1,23 +1,19 @@
 # Scientific contracts
 
-These are the current scientific capability and stopping boundaries retained
-by the SOP-GEO-001 v0.8.1 source from formal v0.8.0. A scientific change
-requires explicit PI authorization, updated targeted contracts, the complete
-set of applicable validation authorities with explicit denominators, and
-PI-selected real-GEO validation.
+These are the scientific boundaries of the unreleased Stage 1 modification to
+formal SOP-GEO-001 v0.8.1. Stage 1 is a capability closure, not a version, RC
+or Release.
 
 ## Platform and source selection
 
-- A multi-platform study must identify one unique supported expression
-  platform from platform-specific assay evidence.
-- Explicitly unsupported assays may be excluded only with an audit record.
-  Unresolved samples, multiple supported expression cohorts, or conflicting
-  platform evidence must stop.
-- Microarray processing requires one scientifically unambiguous usable Series
-  Matrix; incompatible expression platforms are not silently merged.
-- Bulk RNA-seq priority is NCBI uniformly computed counts, then one uniquely
-  validated author supplementary expression table, then a usable RNA-seq
-  Series Matrix.
+- Series SOFT defines authoritative roster `T`. Every GSM is classified as
+  in-scope `A` or excluded `X`, with a machine-readable reason for every `X`.
+- Final expression units are nonempty and disjoint, and their GSM union equals
+  `A`. Different organisms and GPLs are separate; complete author-declared
+  experiment or processing semantics may separate experiments on one GPL.
+- Microarray units use PR-01 GEO Series Matrix. RNA-seq units use PR-02 NCBI
+  GEO uniformly computed RNA-seq counts, then PR-03 validated author source.
+  RNA-seq Series Matrix expression is forbidden.
 - The NCBI route may be recorded as
   `rejected_incomplete_authoritative_coverage` and continue to the author route
   only when the authoritative Series SOFT roster proves that the header schema
@@ -25,23 +21,39 @@ PI-selected real-GEO validation.
   duplicate, and unparseable counts are all zero.
 - Network, retrieval, object parsing, post-retrieval coverage, scale conflict,
   and identity ambiguity are blocking; they do not authorize fallback.
-- Every lower-priority source is validated independently. A preferred-route
-  rejection does not make an author table acceptable, and more than one valid
-  author candidate stops as ambiguous.
+- Priority is applied independently per unit and sources are never mixed
+  within a unit. One physical source may serve multiple units only through
+  explicit exact column projections while the original file is retained.
+- Every reasonable Series supplementary candidate is inspected. Filename score
+  affects bounded inspection order only. Non-equivalent complete sources or
+  assemblies stop; byte/numeric-equivalent duplicates are selected stably and
+  recorded.
 
 ## Eligible roster and sample identity
 
-- Coverage is measured against the GSM-specific eligible-expression roster,
-  not every assay in a mixed study.
+- Coverage is measured per unit and at GSE level against `A`, not every assay
+  in a mixed study.
 - Explicitly unsupported assay samples remain audited but are not required in
   the expression matrix. Any unresolved sample prevents roster narrowing.
 - Every expression column maps to exactly one eligible GEO metadata row, and
   every expected eligible row appears exactly once.
-- An author matrix may use the prefix before one literal `: ` in sample titles
-  only when every title has a non-empty unique prefix and the complete prefix
-  set equals the matrix-column set exactly.
+- Canonical identity is uppercase `^GSM[0-9]+$`. A direct unambiguous GSM token
+  has priority. Otherwise one metadata field and one normalization recipe must
+  form a strict GSE-wide bijection. Basic recipes are trim, whitespace
+  collapse, case folding, and the complete prefix before one literal `: `.
+- `GLOBAL_EXACT_BOUNDARY_AFFIX_BIJECTION` is the only boundary-affix recipe.
+  It may remove one terminal whitespace-delimited scale token from author
+  headers only when the scale was independently established and is common to
+  every participating source. It may also remove one nonempty literal prefix,
+  ending in `-`, `_`, `:` or whitespace, that is shared by every relevant
+  value of the single selected metadata field. Each affix is removed at most
+  once from the appropriate boundary and absence leaves a value unchanged.
+  All fields and recipes are enumerated; fewer transformations win, equivalent
+  mappings are recorded, and conflicting valid mappings stop.
 - Fuzzy, substring, mixed-field, positional, partial, duplicate, or ambiguous
-  matching is prohibited. Readable labels may be assigned only after exact
+  matching is prohibited. Internal-string deletion, per-sample or per-unit
+  prefixes, scale inference from headers, and identity-driven unit membership
+  are also prohibited. Readable labels may be assigned only after exact
   identity is established.
 
 ## Technology and expression scale
@@ -58,6 +70,28 @@ PI-selected real-GEO validation.
   sufficient scale evidence.
 - Low-confidence or conflicting technology or scale evidence must stop rather
   than be published as a valid result.
+- Controlled scale identity and a precise user label are both required. Known
+  TPM, FPKM, RPKM, CPM, VST and rlog values are never relabeled as generic
+  processed expression.
+
+## Source preservation and delivery
+
+- Every downloaded candidate used or rejected is retained byte-for-byte with
+  URL, byte size and SHA-256. Archive members also bind the parent checksum and
+  member path.
+- Source feature/sample identities, row/column order, numeric values and scale
+  wording remain traceable. Canonical matrices may reorder deterministically
+  but must link every derived row and column to its source.
+- Each run writes `09_manifest/delivery/run_status.json`,
+  `09_manifest/delivery/gse_manifest.json`,
+  `09_manifest/delivery/gsm_manifest.tsv` and
+  `09_manifest/delivery/source_manifest.tsv` under schema
+  `sop-geo-001/expression-units/1`. Multi-unit expression-unit bundles are
+  delivered under `03_expression/units/<unit_id>/`; single-unit matrix paths
+  remain unchanged.
+- A legacy top-level matrix view exists only for a complete successful
+  single-unit GSE. Multi-unit runs expose explicit source-wide preservation and
+  require unit access through the GSE manifest.
 
 ## Annotation and stable gene identity
 
@@ -113,6 +147,5 @@ submission. These limitations are not permission to infer missing annotation
 or reinterpret author biology.
 
 This evidence does not establish universal GEO support, automatic acceptance
-of every RSEM/Salmon output, support for raw-read processing, or support for
-every RNA-seq Series Matrix. No qualifying positive real-data case has yet
-validated the RNA-seq Series Matrix route.
+of every RSEM/Salmon output, raw-read processing, spatial support, ordinary
+native Linux qualification, or rat/zebrafish gene-level support.

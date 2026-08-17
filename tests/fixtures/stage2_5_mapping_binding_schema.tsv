@@ -1,0 +1,5 @@
+position	field	contract
+1	mapping_fact_digest	sha256_serialized_mapping_fact
+2	mapping_variant	exact_mapping_variant
+3	mapping_expression_header_digest	sha256_serialized_ordered_headers
+4	mapping_provenance_digest	sha256_serialized_mapping_provenance
