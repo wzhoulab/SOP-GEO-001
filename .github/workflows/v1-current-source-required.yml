@@ -13,8 +13,6 @@ jobs:
   current-source:
     name: v1-current-source-required
     runs-on: ubuntu-latest
-    env:
-      R_LIBS_USER: ${{ runner.temp }}/sop-geo-r-library
     steps:
       - name: Check out candidate
         uses: actions/checkout@v4
@@ -27,6 +25,8 @@ jobs:
       - name: Install declared current-source R dependencies
         shell: bash
         run: |
+          export R_LIBS_USER="$RUNNER_TEMP/sop-geo-r-library"
+          echo "R_LIBS_USER=$R_LIBS_USER" >> "$GITHUB_ENV"
           mkdir -p "$R_LIBS_USER"
           Rscript --vanilla - <<'RS'
           manifest <- read.delim(
