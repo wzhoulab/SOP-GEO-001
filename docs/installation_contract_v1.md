@@ -1,7 +1,7 @@
 # SOP-GEO-001 installation contract v1
 
 <!-- REGISTER:INSTALL_CURRENT_STATUS:BEGIN -->
-This contract is interpreted through Register revision `S3R-REV-20260816-07` and proposed snapshot `S3R-20260816-e59cf3ca091c` (`PENDING_PI_REVIEW`). Formal `ART-FORMAL-V081` is `RELEASE_PUBLISHED_AND_VERIFIED`; `ART-DEV-V100-PRERC` is the separate proposed v1.0.0 pre-RC candidate.
+This contract is interpreted through Register revision `S3R-REV-20260817-08` and proposed snapshot `S3R-20260817-9dcd7f55c888` (`PENDING_PI_REVIEW`). Formal `ART-FORMAL-V081` is `RELEASE_PUBLISHED_AND_VERIFIED`; `ART-DEV-V100-PRERC` is the separate proposed v1.0.0 pre-RC candidate.
 
 Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence.
 <!-- REGISTER:INSTALL_CURRENT_STATUS:END -->
@@ -96,7 +96,7 @@ The fixed v0.8.1 launcher target remains exactly:
 <!-- REGISTER:INSTALL_PLATFORM:BEGIN -->
 For formal `ART-FORMAL-V081`, WSL x86_64 and native macOS arm64 user installation/use are qualified only under their exact evidence records. The macOS lineage uses artifact-only verified equivalence and preserves exact OS, architecture, and runtime role. The formal Linux/GNU builder record is maintainer-only and formal-artifact-only.
 
-For current proposed candidate `ART-DEV-V100-PRERC`, WSL current-source evidence is `PENDING_REVIEW` and no installation, native Linux, native macOS arm64, builder, formal-release, or RC qualification is claimed. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
+For current proposed candidate `ART-DEV-V100-PRERC`, exact archive artifact `ART-DEV-V100-WSL-ARCHIVE` records WSL x86_64 user installation/use on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities; the formal v0.8.1 macOS qualification remains artifact-specific. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
 <!-- REGISTER:INSTALL_PLATFORM:END -->
 
 Current/formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work; this means not currently qualified, not failed or incompatible. The formal v0.8.1 macOS arm64 qualification remains bound only to its exact historical artifact and is not inherited by v1.0.0.

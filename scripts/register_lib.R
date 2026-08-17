@@ -363,13 +363,13 @@ register_reconciliation_contract <- function(data, root) {
   entrypoint <- file.path(root, "SOP_GEO_001_v1.0.0.R")
   candidate_ok <- nrow(candidate) == 1L && nrow(decision) == 1L &&
     candidate$artifact_kind == "DEVELOPMENT_CANDIDATE" && candidate$role == "CANDIDATE" &&
-    control$register_revision_id == "S3R-REV-20260816-07" &&
-    control$review_cutoff == "2026-08-16" &&
-    control$pi_decision_id == "AUTH-PI-V100-PRERC" &&
+    control$register_revision_id == "S3R-REV-20260817-08" &&
+    control$review_cutoff == "2026-08-17" &&
+    control$pi_decision_id == "AUTH-PI-V100-WSL-SCOPE" &&
     control$candidate_state == "V100_PRE_RC_CANDIDATE" &&
     candidate$artifact_id == "ART-DEV-V100-PRERC" && candidate$version == "1.0.0" &&
-    candidate$git_commit == "485bf94bb670e9bed5cc469d0b86c4efe91a32bf" &&
-    candidate$git_tree == "4f53f9391fb1c51cb10ffd7bc19a20c161affc41" &&
+    candidate$git_commit == "ef68dad98993ab58ccdba126f48a59656f15f2d2" &&
+    candidate$git_tree == "656490e4428966b356869b1924cf4f85281d553e" &&
     candidate$runtime_manifest_sha256 == "639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266" &&
     candidate$reference == "SOP_GEO_001_v1.0.0.R" && file.exists(entrypoint) &&
     candidate$file_sha256 == register_sha256_file(entrypoint) &&
@@ -377,8 +377,8 @@ register_reconciliation_contract <- function(data, root) {
     candidate$version == trimws(readLines(file.path(root, "VERSION"), warn = FALSE)[1L]) &&
     candidate$runtime_manifest_sha256 == register_sha256_file(file.path(root, "software_tree_manifest.tsv")) &&
     pi_authority$authority_kind == "PI_DECISION" && pi_authority$authority_status == "AUTHORIZED" &&
-    pi_authority$canonical_fact_key == "V100_PRE_RC_CANDIDATE_AUTHORIZATION" &&
-    pi_authority$artifact_id == "ART-PI-DECISION-20260816-V100" &&
+    pi_authority$canonical_fact_key == "V100_WSL_ONLY_PLATFORM_SCOPE" &&
+    pi_authority$artifact_id == "ART-PI-DECISION-20260817-V100-WSL-SCOPE" &&
     decision$artifact_kind == "PI_DECISION" && decision$role == "DECISION"
   accepted_by <- data$relations[
     data$relations$relation_type == "ARTIFACT_ACCEPTED_BY_AUTHORITY" &
@@ -390,8 +390,31 @@ register_reconciliation_contract <- function(data, root) {
     data$relations$relation_type == "DEVELOPMENT_DESCENDS_FROM" &
       data$relations$from_id == control$candidate_artifact_id & data$relations$required == "YES", , drop = FALSE]
   candidate_ok <- candidate_ok && nrow(accepted_by) == 0L && nrow(authorized_by) == 1L &&
-    authorized_by$to_id[[1L]] == "AUTH-PI-V100-PRERC" && nrow(descends) == 1L &&
+    authorized_by$to_id[[1L]] == "AUTH-PI-V100-WSL-SCOPE" && nrow(descends) == 1L &&
     descends$to_id[[1L]] == "ART-STAGE3-SEAM-ACCEPTED"
+
+  archive <- data$artifact_refs[
+    data$artifact_refs$artifact_id == "ART-DEV-V100-WSL-ARCHIVE", , drop = FALSE]
+  archive_authorized <- data$relations[
+    data$relations$relation_type == "ARTIFACT_AUTHORIZED_BY_AUTHORITY" &
+      data$relations$from_id == "ART-DEV-V100-WSL-ARCHIVE" &
+      data$relations$required == "YES", , drop = FALSE]
+  archive_equivalence <- data$relations[
+    data$relations$relation_type == "VERIFIED_EQUIVALENCE" &
+      data$relations$from_id == control$candidate_artifact_id &
+      data$relations$to_id == "ART-DEV-V100-WSL-ARCHIVE" &
+      data$relations$required == "YES", , drop = FALSE]
+  archive_ok <- nrow(archive) == 1L && archive$artifact_kind == "DEVELOPMENT_CANDIDATE" &&
+    archive$version == "1.0.0" &&
+    archive$git_commit == "ef68dad98993ab58ccdba126f48a59656f15f2d2" &&
+    archive$git_tree == "656490e4428966b356869b1924cf4f85281d553e" &&
+    archive$runtime_manifest_sha256 == "639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266" &&
+    archive$file_sha256 == "670495ac8137c1b2e44f9b994023565ba9de6951f262af07fb4f337dda6a614c" &&
+    archive$size_bytes == "227079" && archive$reference == "SOP-GEO-001-v1.0.0.tar.gz" &&
+    archive$role == "CANDIDATE" && nrow(archive_authorized) == 1L &&
+    archive_authorized$to_id[[1L]] == "AUTH-PI-V100-WSL-SCOPE" &&
+    nrow(archive_equivalence) == 1L
+  candidate_ok <- candidate_ok && archive_ok
 
   stage3 <- data$artifact_refs[
     data$artifact_refs$artifact_id == "ART-STAGE3-SEAM-ACCEPTED", , drop = FALSE]
@@ -918,12 +941,12 @@ register_expected_blocks <- function(root) {
              "`, tree `", candidate$git_tree, "`."),
       "- Accepted Stage 3 checkpoint `ART-STAGE3-SEAM-ACCEPTED` remains immutable and is the exact ancestor of this development line.",
       "- Formal product `v0.8.1`, accepted Stage 3 checkpoint, and proposed `v1.0.0` pre-RC candidate are distinct artifacts.",
-      "- Existing bounded development authorization does not imply candidate acceptance, formal release, RC, platform qualification, v1 readiness, or Stage 4 authority.",
+      "- Existing bounded development authorization and scoped WSL qualification do not imply candidate acceptance, formal release, RC, v1 readiness, or Stage 4 authority.",
       "- `SOP_GEO_001_v1.0.0.R` is the only current production entrypoint; Register tooling is outside the runtime closure."
     )),
     ROOT_PLATFORM = register_block("ROOT_PLATFORM", c(
-      paste0("Formal v0.8.1 WSL x86_64 user use is `", state("PLAT-FORMAL-WSL"), "`; formal native macOS arm64 user use is `", state("PLAT-FORMAL-MAC"), "` under its exact artifact-only lineage."), "",
-      paste0("Current v1.0.0 pre-RC candidate `", control$candidate_artifact_id, "` has WSL x86_64 current-source evidence in `", state("PLAT-DEV-V100-WSL"), "` state. It has no accepted native Linux, macOS, builder, formal-release, or wider platform qualification. Accepted Stage 3 evidence remains bound only to `ART-STAGE3-SEAM-ACCEPTED`; no status is inherited across artifacts.")
+      paste0("Formal v0.8.1 WSL x86_64 user use is `", state("PLAT-FORMAL-WSL"), "`; formal native macOS arm64 user use is `", state("PLAT-FORMAL-MAC"), "` only under its exact historical artifact lineage."), "",
+      paste0("Current/formal v1.0.0 support is limited to WSL x86_64: exact archive artifact `ART-DEV-V100-WSL-ARCHIVE` has WSL user-install qualification `", state("PLAT-DEV-V100-WSL-USE"), "` for Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. No platform status is inherited from historical macOS, WSL, or static Darwin tests; accepted Stage 3 evidence remains bound only to `ART-STAGE3-SEAM-ACCEPTED`.")
     )),
     ROOT_SCIENCE = register_block("ROOT_SCIENCE", c(
       paste0("The canonical denominator is 29/29 unique capability cells plus 7/7 excluded axes (`AUTH-STAGE1-SCIENCE`). Current dispositions are ", paste(paste0(names(counts), "=", as.integer(counts)), collapse = ", "), "."), "",
@@ -931,11 +954,11 @@ register_expected_blocks <- function(root) {
     )),
     ROOT_EVIDENCE = register_block("ROOT_EVIDENCE", c(
       "Accepted WSL evidence remains bound to exact Stage 3 artifact `ART-STAGE3-SEAM-ACCEPTED`: `EVD-S3-SEAM-TARGETED`, `EVD-S3-OWNER-CLOSURE`, and `EVD-S3-REAL-EXACT`. It is not silently rebound to the v1.0.0 candidate.", "",
-      paste0("`EVD-DEV-V100-CURRENT-SOURCE` records direct current-source checks for `", control$candidate_artifact_id, "` as `PENDING_REVIEW`; it is not accepted evidence or platform qualification. Stage 2 evidence remains historical foundation, and `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`.")
+      paste0("`EVD-DEV-V100-CURRENT-SOURCE` records direct current-source checks for `", control$candidate_artifact_id, "` as `PENDING_REVIEW`. Exact archive evidence `EVD-DEV-V100-BUILDER`, `EVD-DEV-V100-CONSUMPTION`, and `EVD-DEV-V100-WSL-USE` is bound to `ART-DEV-V100-WSL-ARCHIVE` and the WSL-only scope authority. Stage 2 evidence remains historical foundation, and `EVD-LEGACY-COMPARATOR-GAP` remains `EVIDENCE_GAP`.")
     )),
     DOCS_EVIDENCE_INDEX = register_block("DOCS_EVIDENCE_INDEX", c(
       paste0("The deterministic historical Stage 2 evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `", snapshot_id, "`."), "",
-      paste0("It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Current `", control$candidate_artifact_id, "` evidence is explicitly pending review; accepted Stage 3 evidence remains artifact-specific.")
+      paste0("It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Current `", control$candidate_artifact_id, "` source evidence remains pending review; WSL archive evidence is exact-artifact scoped and accepted only for the proposed WSL qualification record. Accepted Stage 3 evidence remains artifact-specific.")
     )),
     SOFTWARE_IDENTITY = register_block("SOFTWARE_IDENTITY", c(
       "The sole canonical runtime member list is the repository-root [`software_tree_manifest.tsv`](../software_tree_manifest.tsv). This document does not duplicate its rows.", "",
@@ -944,11 +967,11 @@ register_expected_blocks <- function(root) {
     )),
     CLI_CURRENT_STATUS = register_block("CLI_CURRENT_STATUS", c(
       paste0("This guide distinguishes formal product `ART-FORMAL-V081` (v0.8.1) from current proposed pre-RC candidate `", control$candidate_artifact_id, "` (v1.0.0)."), "",
-      paste0("The formal product is `", control$formal_product_state, "`. The current candidate is `", control$candidate_state, "` and is not accepted, a release asset, RC, platform qualification, or READY_FOR_V1_0 statement. Current facts are bound to proposed Register snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`).")
+      paste0("The formal product is `", control$formal_product_state, "`. The current candidate is `", control$candidate_state, "`; exact WSL x86_64 archive qualification is scoped and does not imply candidate acceptance, a formal release asset, RC, or READY_FOR_V1_0 statement. Current facts are bound to proposed Register snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`).")
     )),
     CLI_PLATFORM = register_block("CLI_PLATFORM", c(
-      paste0("Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Current candidate `", control$candidate_artifact_id, "` has only pending WSL x86_64 current-source evidence (`PLAT-DEV-V100-WSL`)."), "",
-      "No v1.0.0 native Linux, macOS, builder, formal-release, RC, or wider platform qualification is claimed."
+      paste0("Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Current/formal v1.0.0 support is limited to WSL x86_64, with exact archive qualification recorded in `PLAT-DEV-V100-WSL-USE`."), "",
+      "Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Historical v0.8.1 macOS arm64 qualification is not inherited by v1.0.0; native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract."
     )),
     INSTALL_CURRENT_STATUS = register_block("INSTALL_CURRENT_STATUS", c(
       paste0("This contract is interpreted through Register revision `", control$register_revision_id,
@@ -958,12 +981,12 @@ register_expected_blocks <- function(root) {
     )),
     INSTALL_PLATFORM = register_block("INSTALL_PLATFORM", c(
       "For formal `ART-FORMAL-V081`, WSL x86_64 and native macOS arm64 user installation/use are qualified only under their exact evidence records. The macOS lineage uses artifact-only verified equivalence and preserves exact OS, architecture, and runtime role. The formal Linux/GNU builder record is maintainer-only and formal-artifact-only.", "",
-      paste0("For current proposed candidate `", control$candidate_artifact_id, "`, WSL current-source evidence is `PENDING_REVIEW` and no installation, native Linux, native macOS arm64, builder, formal-release, or RC qualification is claimed. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.")
+      paste0("For current proposed candidate `", control$candidate_artifact_id, "`, exact archive artifact `ART-DEV-V100-WSL-ARCHIVE` records WSL x86_64 user installation/use on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities; the formal v0.8.1 macOS qualification remains artifact-specific. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.")
     )),
     TESTS_CURRENT_STATUS = register_block("TESTS_CURRENT_STATUS", c(
       paste0("The current proposed development artifact is `", control$candidate_artifact_id, "` (`", control$candidate_state,
              "`), bound to Register revision `", control$register_revision_id, "` and proposed snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`)."), "",
-      "Accepted Stage 3 seam evidence remains bound to its accepted v0.8.1 checkpoint. v1.0.0 pre-RC current-source checks are pending review and do not qualify native Linux, native macOS, builder, formal release, RC, or wider scientific/platform claims."
+      "The exact v1.0.0 archive has WSL x86_64 qualification on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Accepted Stage 3 seam evidence and historical v0.8.1 macOS qualification remain bound to their exact artifacts."
     )),
     TESTS_STAGE2_INDEX = register_block("TESTS_STAGE2_INDEX", c(
       "Accepted Stage 2 checkpoints are 2.1 (30/30), 2.2 (27/27), 2.3 (40/40 plus 52/52 controlled), 2.4 (71/71; 172 assertions), 2.5 (100/100; 229 assertions), 2.6 (78/78; 228 assertions), 2.7 Owner A (16/16; 48 assertions), 2.8 Owner B (18/18; 72 assertions), 2.9 Owner C (50/50; 200 assertions), and 2.10 Owner D (89/89; 523 assertions).", "",

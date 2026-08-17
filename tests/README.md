@@ -6,9 +6,9 @@ outputs. Real-GEO acceptance is outside offline-test authority and requires
 separate PI execution and approval.
 
 <!-- REGISTER:TESTS_CURRENT_STATUS:BEGIN -->
-The current proposed development artifact is `ART-DEV-V100-PRERC` (`V100_PRE_RC_CANDIDATE`), bound to Register revision `S3R-REV-20260816-07` and proposed snapshot `S3R-20260816-e59cf3ca091c` (`PENDING_PI_REVIEW`).
+The current proposed development artifact is `ART-DEV-V100-PRERC` (`V100_PRE_RC_CANDIDATE`), bound to Register revision `S3R-REV-20260817-08` and proposed snapshot `S3R-20260817-9dcd7f55c888` (`PENDING_PI_REVIEW`).
 
-Accepted Stage 3 seam evidence remains bound to its accepted v0.8.1 checkpoint. v1.0.0 pre-RC current-source checks are pending review and do not qualify native Linux, native macOS, builder, formal release, RC, or wider scientific/platform claims.
+The exact v1.0.0 archive has WSL x86_64 qualification on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Accepted Stage 3 seam evidence and historical v0.8.1 macOS qualification remain bound to their exact artifacts.
 <!-- REGISTER:TESTS_CURRENT_STATUS:END -->
 
 Current/formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Historical v0.8.1 macOS arm64 qualification remains bound to its exact artifact; no v1.0.0 platform qualification is inherited from historical macOS, WSL, or static Darwin tests.

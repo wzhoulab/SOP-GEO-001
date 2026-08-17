@@ -3,7 +3,7 @@
 <!-- REGISTER:CLI_CURRENT_STATUS:BEGIN -->
 This guide distinguishes formal product `ART-FORMAL-V081` (v0.8.1) from current proposed pre-RC candidate `ART-DEV-V100-PRERC` (v1.0.0).
 
-The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The current candidate is `V100_PRE_RC_CANDIDATE` and is not accepted, a release asset, RC, platform qualification, or READY_FOR_V1_0 statement. Current facts are bound to proposed Register snapshot `S3R-20260816-e59cf3ca091c` (`PENDING_PI_REVIEW`).
+The formal product is `RELEASE_PUBLISHED_AND_VERIFIED`. The current candidate is `V100_PRE_RC_CANDIDATE`; exact WSL x86_64 archive qualification is scoped and does not imply candidate acceptance, a formal release asset, RC, or READY_FOR_V1_0 statement. Current facts are bound to proposed Register snapshot `S3R-20260817-9dcd7f55c888` (`PENDING_PI_REVIEW`).
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
 Source-versus-release boundary: this repository carries the current v1.0.0
@@ -68,9 +68,9 @@ post-release readback gate.
 ## Source verification versus release installation
 
 <!-- REGISTER:CLI_PLATFORM:BEGIN -->
-Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Current candidate `ART-DEV-V100-PRERC` has only pending WSL x86_64 current-source evidence (`PLAT-DEV-V100-WSL`).
+Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Current/formal v1.0.0 support is limited to WSL x86_64, with exact archive qualification recorded in `PLAT-DEV-V100-WSL-USE`.
 
-No v1.0.0 native Linux, macOS, builder, formal-release, RC, or wider platform qualification is claimed.
+Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Historical v0.8.1 macOS arm64 qualification is not inherited by v1.0.0; native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
 <!-- REGISTER:CLI_PLATFORM:END -->
 
 Current/formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, meaning not currently qualified rather than failed or incompatible. Historical macOS arm64 qualification remains bound only to the formal v0.8.1 artifact; no v1.0.0 qualification is inherited from historical macOS, WSL, or static Darwin tests.

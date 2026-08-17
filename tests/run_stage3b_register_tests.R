@@ -137,6 +137,11 @@ negative_cases <- list(
       x$runtime_manifest_sha256[x$artifact_id == "ART-DEV-V100-PRERC"] <- strrep("1", 64L); x
     })
   }),
+  case("NEG_CURRENT_ARCHIVE_IDENTITY", "CURRENT_CANDIDATE_BINDING", function(r) {
+    mutate_tsv(r, "register/records/artifact_refs.tsv", function(x) {
+      x$file_sha256[x$artifact_id == "ART-DEV-V100-WSL-ARCHIVE"] <- strrep("2", 64L); x
+    })
+  }),
   case("NEG_DEV_CANDIDATE_FALSE_ACCEPTANCE", "CURRENT_CANDIDATE_BINDING", function(r) {
     mutate_tsv(r, "register/records/relations.tsv", function(x) {
       row <- data.frame(
@@ -430,19 +435,27 @@ stage3_evidence <- canonical$evidence[
   canonical$evidence$artifact_id == "ART-STAGE3-SEAM-ACCEPTED", , drop = FALSE]
 binding_assertions <- c(
   control$candidate_artifact_id == "ART-DEV-V100-PRERC",
-  control$register_revision_id == "S3R-REV-20260816-07",
-  control$review_cutoff == "2026-08-16",
-  control$schema_version == "1.2.1",
-  control$generator_version == "1.4.0",
-  control$validator_version == "1.6.0",
-  control$pi_decision_id == "AUTH-PI-V100-PRERC",
+  control$register_revision_id == "S3R-REV-20260817-08",
+  control$review_cutoff == "2026-08-17",
+  control$schema_version == "1.2.2",
+  control$generator_version == "1.5.0",
+  control$validator_version == "1.7.0",
+  control$pi_decision_id == "AUTH-PI-V100-WSL-SCOPE",
   canonical$authority_refs$canonical_fact_key[canonical$authority_refs$authority_id ==
-    "AUTH-PI-V100-PRERC"] == "V100_PRE_RC_CANDIDATE_AUTHORIZATION",
+    "AUTH-PI-V100-WSL-SCOPE"] == "V100_WSL_ONLY_PLATFORM_SCOPE",
   canonical$authority_refs$artifact_id[canonical$authority_refs$authority_id ==
-    "AUTH-PI-V100-PRERC"] == "ART-PI-DECISION-20260816-V100",
-  candidate$git_commit == "485bf94bb670e9bed5cc469d0b86c4efe91a32bf",
-  candidate$git_tree == "4f53f9391fb1c51cb10ffd7bc19a20c161affc41",
+    "AUTH-PI-V100-WSL-SCOPE"] == "ART-PI-DECISION-20260817-V100-WSL-SCOPE",
+  candidate$git_commit == "ef68dad98993ab58ccdba126f48a59656f15f2d2",
+  candidate$git_tree == "656490e4428966b356869b1924cf4f85281d553e",
   candidate$runtime_manifest_sha256 == "639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266",
+  canonical$artifact_refs$file_sha256[canonical$artifact_refs$artifact_id ==
+    "ART-DEV-V100-WSL-ARCHIVE"] == "670495ac8137c1b2e44f9b994023565ba9de6951f262af07fb4f337dda6a614c",
+  canonical$artifact_refs$size_bytes[canonical$artifact_refs$artifact_id ==
+    "ART-DEV-V100-WSL-ARCHIVE"] == "227079",
+  canonical$platform_qualification$qualification_state[canonical$platform_qualification$platform_id ==
+    "PLAT-DEV-V100-WSL-USE"] == "QUALIFIED_WITH_SCOPE",
+  canonical$gaps$v1_blocking[canonical$gaps$gap_id %in% c("GAP-002", "GAP-003", "GAP-004")] ==
+    c("NO", "NO", "NO"),
   stage3$git_commit == "557de72976b27443a1ca1247cf471b5c9db63118",
   stage3$git_tree == "fe3c89e0990d46f2eb5fd78895f92f13d2d23991",
   stage3$runtime_manifest_sha256 == "49d3bcc2e60a1933cb477e9bb3b6c8904e162a34674cbcfb54a63e7544ae3f2b",

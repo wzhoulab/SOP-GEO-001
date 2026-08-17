@@ -62,8 +62,10 @@ GAP_CLASSIFICATION	REFERENCE_LIMITATION	Known external reference limitation
 GAP_CLASSIFICATION	VIEW_DRIFT	Current view differs from accepted facts
 GAP_DISPOSITION	ACCEPTED_LIMITATION	Retained as an explicit accepted limitation
 GAP_DISPOSITION	DEFERRED_FOR_SEPARATE_AUTHORIZATION_AFTER_STAGE_3B	Remediation requires separate post-Stage-3B authorization
+GAP_DISPOSITION	DEFERRED_POST_V1_PLATFORM_QUALIFICATION	Qualification is explicitly deferred to post-v1.0 platform work
 GAP_DISPOSITION	RECORD_ONLY	Record without remediation in this stage
 GAP_DISPOSITION	RESOLVED_BY_ACCEPTED_STAGE3_SEAM_REMEDIATION	Resolved by the PI-accepted behavior-preserving Owner C authority repair
+GAP_DISPOSITION	RESOLVED_BY_V100_ARTIFACT_CLOSURE	Resolved for v1.0 by exact artifact closure evidence
 GAP_DISPOSITION	RESOLVED_IN_STAGE_3B	Resolved by the bounded Stage 3B implementation
 GAP_IMPACT	ARTIFACT_IDENTITY	Exact artifact identity impact
 GAP_IMPACT	AUTHORITY	Canonical owner authority impact
