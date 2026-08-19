@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-# Linux/WSL composition orchestrator for separate authorities.
+# Default current offline portfolio. Specialized candidate/platform checks
+# remain explicit runners and are intentionally not part of this command.
 
 set -uo pipefail
 
@@ -19,29 +20,16 @@ cd "$repo_root" || {
   exit 1
 }
 
-if [[ $# -ne 2 ]]; then
-  printf 'Usage: bash tests/run_all_offline_tests.sh ARCHIVE EXPECTED_SHA256\n' >&2
+if [[ $# -ne 0 ]]; then
+  printf '%s\n' 'Usage: bash tests/run_all_offline_tests.sh' >&2
+  printf '%s\n' 'Candidate validation is explicit: run_frozen_rc_platform_acceptance_tests.sh ARCHIVE EXPECTED_SHA256' >&2
   exit 2
 fi
 
-observed_sha=$(authority_sha256_file "$1") || {
-  printf 'STATUS: UNKNOWN\nERROR: could not hash frozen archive.\n' >&2
-  exit 1
-}
-authority_print_environment linux-full-local-inventory \
-  'current-source direct portfolio + frozen-RC authority + Linux release-builder authority' \
-  'repository identity: NOT_RUN; separate Git-aware authority' \
-  'post-release remote identity: NOT_RUN'
-printf '%s\n' \
-  'COMPOSITION: current-source direct portfolio; frozen-RC authority; Linux release-builder authority' \
-  'POST_RELEASE_REMOTE_IDENTITY_STATUS: NOT_RUN' \
-  "RC_FILENAME: ${1##*/}" \
-  "RC_EXPECTED_SHA256: $2" \
-  "RC_OBSERVED_SHA256: $observed_sha"
-
 bash tests/run_authority_inventory_tests.sh || exit $?
 bash tests/run_current_source_acceptance_tests.sh || exit $?
-bash tests/run_frozen_rc_platform_acceptance_tests.sh "$1" "$2" || exit $?
-bash tests/run_linux_release_builder_tests.sh || exit $?
-
-printf '%s\n' 'STATUS: PASS' 'LINUX_FULL_LOCAL_INVENTORY: PASS'
+printf '%s\n' \
+  'SPECIALIZED: candidate archive, platform qualification, real GEO, characterization and remote Release checks are not run.' \
+  'POST_RELEASE_REMOTE_IDENTITY_STATUS: NOT_RUN' \
+  'STATUS: PASS' \
+  'CURRENT_OFFLINE_PORTFOLIO: PASS'

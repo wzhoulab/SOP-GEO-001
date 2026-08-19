@@ -19,6 +19,19 @@ These rules apply to the entire repository.
 - A development candidate must never be presented as a historical formal
   release or as the approved v0.4.15 development baseline.
 
+## Current, candidate and formal identity
+
+- The current development source is VERSION-derived. `VERSION`, the matching
+  `SOP_GEO_001_v<version>.R`, and the root `software_tree_manifest.tsv` prove
+  only current runtime-tree consistency.
+- A frozen candidate exists only when an explicit archive path and exact
+  SHA-256 are supplied to its specialized acceptance runner. Daily current
+  development does not create or require candidate identity.
+- Formal v1.0.0 identity is historical and independent: its annotated tag,
+  tagged commit/tree, formal archive/sidecar, Register record and release
+  evidence must be checked from those historical authorities, never by
+  substituting current root files.
+
 ## Scientific change control
 
 Do not change source selection, technology classification, expression-scale

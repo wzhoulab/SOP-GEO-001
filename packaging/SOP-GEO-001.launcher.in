@@ -82,4 +82,12 @@ if ! command -v Rscript >/dev/null 2>&1; then
   exit 127
 fi
 
-exec Rscript --vanilla "$engine" "$@"
+exec Rscript --vanilla -e '
+args <- commandArgs(trailingOnly = TRUE)
+engine <- args[[1L]]
+runtime <- new.env(parent = globalenv())
+Sys.setenv(SOP_GEO_RUNTIME_ROOT = dirname(normalizePath(engine, winslash = "/", mustWork = TRUE)))
+sys.source(engine, envir = runtime)
+status <- runtime$cli_entry(args[-1L], runner = runtime$execute_pipeline)
+quit(save = "no", status = as.integer(status), runLast = FALSE)
+' "$engine" "$@"

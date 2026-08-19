@@ -351,7 +351,7 @@ register_claim_intersection <- function(data) {
   ok
 }
 
-register_reconciliation_contract <- function(data, root) {
+register_formal_record_contract <- function(data, formal_root) {
   control <- data$register_control[1L, , drop = FALSE]
   candidate <- data$artifact_refs[
     data$artifact_refs$artifact_id == control$candidate_artifact_id, , drop = FALSE]
@@ -362,7 +362,7 @@ register_reconciliation_contract <- function(data, root) {
   decision <- if (nrow(pi_authority) == 1L) data$artifact_refs[
     data$artifact_refs$artifact_id == pi_authority$artifact_id, , drop = FALSE] else
     data$artifact_refs[FALSE, , drop = FALSE]
-  entrypoint <- file.path(root, "SOP_GEO_001_v1.0.0.R")
+  entrypoint <- file.path(formal_root, "SOP_GEO_001_v1.0.0.R")
   candidate_ok <- nrow(candidate) == 1L && nrow(decision) == 1L &&
     candidate$artifact_kind == "DEVELOPMENT_CANDIDATE" && candidate$role == "CANDIDATE" &&
     control$register_revision_id == "S3R-REV-20260817-10" &&
@@ -376,8 +376,8 @@ register_reconciliation_contract <- function(data, root) {
     candidate$reference == "SOP_GEO_001_v1.0.0.R" && file.exists(entrypoint) &&
     candidate$file_sha256 == register_sha256_file(entrypoint) &&
     candidate$size_bytes == as.character(file.info(entrypoint)$size) &&
-    candidate$version == trimws(readLines(file.path(root, "VERSION"), warn = FALSE)[1L]) &&
-    candidate$runtime_manifest_sha256 == register_sha256_file(file.path(root, "software_tree_manifest.tsv")) &&
+    candidate$version == trimws(readLines(file.path(formal_root, "VERSION"), warn = FALSE)[1L]) &&
+    candidate$runtime_manifest_sha256 == register_sha256_file(file.path(formal_root, "software_tree_manifest.tsv")) &&
     pi_authority$authority_kind == "PI_DECISION" && pi_authority$authority_status == "AUTHORIZED" &&
     pi_authority$canonical_fact_key == "V100_FORMAL_RELEASE_AUTHORIZATION_AND_ACCEPTANCE" &&
     pi_authority$artifact_id == "ART-PI-DECISION-20260817-V100-FORMAL-RELEASE" &&
@@ -438,8 +438,8 @@ register_reconciliation_contract <- function(data, root) {
     audit_report$git_commit == "ef68dad98993ab58ccdba126f48a59656f15f2d2" &&
     audit_report$git_tree == "656490e4428966b356869b1924cf4f85281d553e" &&
     audit_report$runtime_manifest_sha256 == "639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266" &&
-    audit_report$file_sha256 == register_sha256_file(file.path(root, "validation/v1.0.0_stage8_6_six_domain_rc_audit.md")) &&
-    audit_report$size_bytes == as.character(file.info(file.path(root, "validation/v1.0.0_stage8_6_six_domain_rc_audit.md"))$size) &&
+    audit_report$file_sha256 == register_sha256_file(file.path(formal_root, "validation/v1.0.0_stage8_6_six_domain_rc_audit.md")) &&
+    audit_report$size_bytes == as.character(file.info(file.path(formal_root, "validation/v1.0.0_stage8_6_six_domain_rc_audit.md"))$size) &&
     audit_report$reference == "validation/v1.0.0_stage8_6_six_domain_rc_audit.md" &&
     nrow(audit_pi) == 1L && audit_pi$authority_kind == "PI_DECISION" &&
     audit_pi$authority_status == "AUTHORIZED" &&
@@ -478,7 +478,7 @@ register_reconciliation_contract <- function(data, root) {
     data$evidence$evidence_id == "EVD-FORMAL-V100-WSL-USE", , drop = FALSE]
   formal_platform <- data$platform_qualification[
     data$platform_qualification$platform_id == "PLAT-FORMAL-V100-WSL", , drop = FALSE]
-  formal_report_path <- file.path(root, "validation/v1.0.0_stage8_7_formal_release_identity.md")
+  formal_report_path <- file.path(formal_root, "validation/v1.0.0_stage8_7_formal_release_identity.md")
   formal_report_lines <- if (file.exists(formal_report_path))
     readLines(formal_report_path, warn = FALSE, encoding = "UTF-8") else character()
   formal_ok <- nrow(formal) == 1L && formal$artifact_kind == "FORMAL_RELEASE" &&
@@ -647,12 +647,141 @@ register_reconciliation_contract <- function(data, root) {
        evidence_oracle = oracle_ok, gap = gap_ok, prior = prior_ok)
 }
 
+register_current_identity_contract <- function(data, root) {
+  control <- data$register_control[1L, , drop = FALSE]
+  formal <- data$artifact_refs[
+    data$artifact_refs$artifact_id == "ART-FORMAL-V100", , drop = FALSE]
+  version_path <- file.path(root, "VERSION")
+  version_lines <- if (file.exists(version_path)) {
+    readLines(version_path, warn = FALSE, encoding = "UTF-8")
+  } else character()
+  current_version_ok <- length(version_lines) == 1L &&
+    grepl("^[0-9]+\\.[0-9]+\\.[0-9]+$", version_lines[[1L]])
+  current_entry_name <- if (current_version_ok) {
+    paste0("SOP_GEO_001_v", version_lines[[1L]], ".R")
+  } else ""
+  current_entry_path <- file.path(root, current_entry_name)
+  manifest_path <- file.path(root, "software_tree_manifest.tsv")
+  manifest <- tryCatch(register_read_tsv(manifest_path), error = function(e) NULL)
+  manifest_ok <- is.data.frame(manifest) &&
+    identical(names(manifest), c("relative_posix_path", "role", "sha256")) &&
+    nrow(manifest) > 0L && sum(manifest$role == "R_ENTRYPOINT") == 1L &&
+    identical(manifest$relative_posix_path[manifest$role == "R_ENTRYPOINT"], current_entry_name) &&
+    file.exists(current_entry_path) &&
+    identical(manifest$sha256[manifest$relative_posix_path == current_entry_name],
+              register_sha256_file(current_entry_path))
+  current_manifest_sha <- if (file.exists(manifest_path)) {
+    register_sha256_file(manifest_path)
+  } else NA_character_
+  formal_identity_ok <- nrow(formal) == 1L &&
+    formal$artifact_kind == "FORMAL_RELEASE" && formal$version == "1.0.0" &&
+    formal$git_commit == "ef68dad98993ab58ccdba126f48a59656f15f2d2" &&
+    formal$git_tree == "656490e4428966b356869b1924cf4f85281d553e" &&
+    formal$runtime_manifest_sha256 == "639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266" &&
+    formal$file_sha256 == "670495ac8137c1b2e44f9b994023565ba9de6951f262af07fb4f337dda6a614c"
+  separation_ok <- isTRUE(manifest_ok) && isTRUE(formal_identity_ok) &&
+    !identical(current_version_ok && version_lines[[1L]] == "1.0.0", TRUE) &&
+    !identical(current_manifest_sha, formal$runtime_manifest_sha256) &&
+    !identical(current_entry_name, "SOP_GEO_001_v1.0.0.R")
+  projection <- file.path(root, "register/generated/runtime_identity.tsv")
+  historical_projection_ok <- if (file.exists(projection)) {
+    projected <- tryCatch(register_read_tsv(projection), error = function(e) NULL)
+    is.data.frame(projected) && nrow(projected) > 0L &&
+      all(projected$artifact_id == "ART-FORMAL-V100") &&
+      all(projected$runtime_manifest_sha256 == formal$runtime_manifest_sha256)
+  } else FALSE
+  list(
+    schema = current_version_ok && manifest_ok,
+    separation = separation_ok,
+    formal_history = formal_identity_ok && historical_projection_ok
+  )
+}
+
+register_current_generated_drift <- function(root) {
+  generated <- register_generated_lines(root)
+  paths <- setdiff(names(generated), "register/generated/runtime_identity.tsv")
+  all(vapply(paths, function(path) {
+    expected <- paste0(paste(generated[[path]], collapse = "\n"), "\n")
+    actual_path <- file.path(root, path)
+    file.exists(actual_path) && identical(rawToChar(register_read_raw(actual_path)), expected)
+  }, logical(1L)))
+}
+
+register_current_snapshot_contract <- function(root) {
+  snapshot_id <- register_snapshot_id(root)
+  snapshot_dir <- file.path(root, "register/snapshots", snapshot_id)
+  digest_path <- file.path(snapshot_dir, "canonical_member_digests.tsv")
+  manifest_path <- file.path(snapshot_dir, "snapshot_manifest.tsv")
+  if (!file.exists(digest_path) || !file.exists(manifest_path)) return(FALSE)
+  expected_digest <- paste0(paste(register_digest_lines(root), collapse = "\n"), "\n")
+  actual_digest <- rawToChar(register_read_raw(digest_path))
+  manifest <- tryCatch(register_read_tsv(manifest_path), error = function(e) NULL)
+  is.data.frame(manifest) && nrow(manifest) == 1L &&
+    identical(actual_digest, expected_digest) &&
+    identical(as.character(manifest$snapshot_id[[1L]]), snapshot_id) &&
+    identical(as.character(manifest$canonical_content_hash[[1L]]), register_content_hash(root))
+}
+
+register_current_contract <- function(root = ".") {
+  result <- register_empty_checks()
+  all_checks <- tryCatch(
+    register_validate(root, check_snapshot = FALSE, check_drift = FALSE,
+                      include_reproducibility = FALSE),
+    error = function(e) e
+  )
+  if (inherits(all_checks, "error")) {
+    return(register_add_check(result, "CURRENT_REGISTER_CORE", FALSE,
+                              conditionMessage(all_checks)))
+  }
+  core_ids <- c(
+    "CANONICAL_MEMBERS_PRESENT", "RAW_UTF8", "RAW_BOM", "RAW_CR", "RAW_NUL",
+    "RAW_C0_CONTROL", "RAW_DEL", "FINAL_LF", "TSV_PARSE", "HEADERS", "SORT_ORDER",
+    "REQUIRED_FIELDS", "VOCABULARY", "DUPLICATE_ID", "ID_FORMAT", "DUPLICATE_OWNER",
+    "DUPLICATE_CELL", "DUPLICATE_EXCLUSION_AXIS", "DENOMINATOR_29", "EXCLUSIONS_7",
+    "REFERENCES", "ILLEGAL_STATUS_COMBINATION", "CAPABILITY_MINIMALITY", "EVIDENCE_BINDING",
+    "INHERITED_EQUIVALENCE_ARTIFACT_ONLY", "PLATFORM_ARTIFACT_BINDING", "PLATFORM_OS_BINDING",
+    "PLATFORM_ARCHITECTURE_BINDING", "PLATFORM_RUNTIME_ROLE_BINDING", "PLATFORM_STATE_BINDING",
+    "CAPABILITY_AUTHORITY_CARDINALITY", "CAPABILITY_EVIDENCE_CARDINALITY", "EXCLUSION_CONTRACT",
+    "PLATFORM_EVIDENCE_CARDINALITY", "GAP_CONTRACT", "CLAIM_PARTICIPATION", "EVIDENCE_PARTICIPATION",
+    "REQUIRED_RELATIONS", "OWNER_DAG", "OWNER_EDGE_A_B_REQUIRED", "OWNER_EDGE_B_C_REQUIRED",
+    "OWNER_EDGE_C_D_REQUIRED", "CLAIM_INTERSECTION", "V1_READY_PROHIBITED", "CANONICAL_CONTENT_HASH"
+  )
+  for (id in core_ids) {
+    row <- all_checks[all_checks$check_id == id, , drop = FALSE]
+    result <- register_add_check(result, id, nrow(row) == 1L && row$status == "PASS",
+                                 if (nrow(row) == 1L) row$detail else "core Register check was not produced")
+  }
+  data <- register_load(root)
+  identity <- register_current_identity_contract(data, root)
+  result <- register_add_check(result, "CURRENT_SOURCE_IDENTITY", identity$schema,
+                               "VERSION and root runtime manifest agree on the current entrypoint")
+  result <- register_add_check(result, "FORMAL_HISTORY_SEPARATION", identity$separation,
+                               "current root identity is not the frozen formal v1.0.0 identity")
+  result <- register_add_check(result, "FORMAL_PROJECTION_PRESERVED", identity$formal_history,
+                               "formal Register artifact and historical runtime projection remain exact")
+  generated_ok <- tryCatch(register_current_generated_drift(root), error = function(e) FALSE)
+  result <- register_add_check(result, "CURRENT_GENERATED_DRIFT", generated_ok,
+                               "current Register projections are deterministic and drift-free")
+  snapshot_ok <- tryCatch(register_current_snapshot_contract(root), error = function(e) FALSE)
+  result <- register_add_check(result, "CURRENT_SNAPSHOT_DRIFT", snapshot_ok,
+                               "current canonical Register snapshot reproduces canonical members")
+  deterministic <- tryCatch({
+    first <- register_generated_lines(root)
+    second <- register_generated_lines(root)
+    identical(first, second)
+  }, error = function(e) FALSE)
+  result <- register_add_check(result, "CURRENT_DETERMINISTIC_GENERATION", deterministic,
+                               "two current Register projections are byte-identical")
+  result
+}
+
 register_snapshot_candidate_reproducible <- function(root) {
   isTRUE(register_prove_snapshot_reproducible(root)$ok)
 }
 
 register_validate <- function(root = ".", check_snapshot = TRUE, check_drift = TRUE,
-                              snapshot_dir = NULL, include_reproducibility = TRUE) {
+                              snapshot_dir = NULL, include_reproducibility = TRUE,
+                              formal_root = NULL) {
   checks <- register_empty_checks()
   paths <- register_canonical_paths()
   full <- file.path(root, paths)
@@ -859,26 +988,28 @@ register_validate <- function(root = ".", check_snapshot = TRUE, check_drift = T
 
   checks <- register_add_check(checks, "CLAIM_INTERSECTION", register_claim_intersection(data),
                                "claims equal capability evidence platform and blocking-gap intersection")
-  reconciliation <- register_reconciliation_contract(data, root)
-  checks <- register_add_check(checks, "CURRENT_CANDIDATE_BINDING", reconciliation$candidate,
-                               "current v1.0.0 source candidate and formal product bind exact source tree runtime archive tag Release and remote-readback identity")
-  checks <- register_add_check(checks, "STAGE3_ACCEPTED_CHECKPOINT_INVARIANT", reconciliation$stage3,
-                               "accepted Stage 3 artifact identity and PI acceptance relation remain exact")
-  checks <- register_add_check(checks, "CURRENT_CLAIM_ARTIFACT_BINDING", reconciliation$claims,
-                               "current claim relation set binds only the control-selected candidate")
-  checks <- register_add_check(checks, "SEAM_ACCEPTANCE_AUTHORITY_BINDING",
-                               reconciliation$acceptance_authority,
-                               "seam acceptance authority is the exact accepted PI decision artifact")
-  checks <- register_add_check(checks, "SEAM_EVIDENCE_ACCEPTANCE_BINDING",
-                               reconciliation$evidence_acceptance,
-                               "all seven current evidence records are accepted only by the seam PI authority")
-  checks <- register_add_check(checks, "SEAM_EVIDENCE_ORACLE_BINDING",
-                               reconciliation$evidence_oracle,
-                               "real evidence uses Stage 1 oracle and six report facts use the exact report authority")
-  checks <- register_add_check(checks, "GAP_001_RECONCILIATION", reconciliation$gap,
-                               "GAP-001 retains history and binds accepted remediation evidence and authority")
-  checks <- register_add_check(checks, "PRIOR_SNAPSHOT_IMMUTABILITY", reconciliation$prior,
-                               "five frozen prior snapshot directories match the canonical inventory hash")
+  if (!is.null(formal_root)) {
+    reconciliation <- register_formal_record_contract(data, formal_root)
+    checks <- register_add_check(checks, "CURRENT_CANDIDATE_BINDING", reconciliation$candidate,
+                                 "historical candidate and formal product bind exact tagged source, archive and evidence identities")
+    checks <- register_add_check(checks, "STAGE3_ACCEPTED_CHECKPOINT_INVARIANT", reconciliation$stage3,
+                                 "accepted Stage 3 artifact identity and PI acceptance relation remain exact")
+    checks <- register_add_check(checks, "CURRENT_CLAIM_ARTIFACT_BINDING", reconciliation$claims,
+                                 "historical claim relation set binds only the control-selected candidate")
+    checks <- register_add_check(checks, "SEAM_ACCEPTANCE_AUTHORITY_BINDING",
+                                 reconciliation$acceptance_authority,
+                                 "seam acceptance authority is the exact accepted PI decision artifact")
+    checks <- register_add_check(checks, "SEAM_EVIDENCE_ACCEPTANCE_BINDING",
+                                 reconciliation$evidence_acceptance,
+                                 "historical evidence records are accepted only by the seam PI authority")
+    checks <- register_add_check(checks, "SEAM_EVIDENCE_ORACLE_BINDING",
+                                 reconciliation$evidence_oracle,
+                                 "historical evidence uses the exact report authority")
+    checks <- register_add_check(checks, "GAP_001_RECONCILIATION", reconciliation$gap,
+                                 "GAP-001 retains history and binds accepted remediation evidence and authority")
+    checks <- register_add_check(checks, "PRIOR_SNAPSHOT_IMMUTABILITY", reconciliation$prior,
+                                 "frozen prior snapshot directories match the canonical inventory hash")
+  }
   open_v1 <- data$gaps$v1_blocking == "YES" & data$gaps$gap_state != "RESOLVED"
   bad_ready <- any(grepl("(?<!NOT_)READY_FOR_V1_0", data$claims$statement, perl = TRUE) &
                      data$claims$claim_state %in% c("ALLOWED", "ALLOWED_WITH_QUALIFIER"))
@@ -973,6 +1104,37 @@ register_publish_final_validation_report <- function(root = ".",
   invisible(report)
 }
 
+register_formal_runtime_manifest <- function(root) {
+  data <- register_load(root)
+  formal <- data$artifact_refs[data$artifact_refs$artifact_id == "ART-FORMAL-V100", , drop = FALSE]
+  if (nrow(formal) != 1L) stop("formal v1.0.0 artifact record is missing")
+  object <- paste0(formal$git_commit, ":software_tree_manifest.tsv")
+  lines <- suppressWarnings(system2("git", c("-C", root, "cat-file", "blob", object), stdout = TRUE, stderr = TRUE))
+  status <- attr(lines, "status")
+  if (!is.null(status) && status != 0L) lines <- character()
+  if (!length(lines)) {
+    projection_path <- file.path(root, "register/generated/runtime_identity.tsv")
+    if (!file.exists(projection_path)) stop("formal v1.0.0 software manifest cannot be read")
+    projection <- register_read_tsv(projection_path)
+    if (!is.data.frame(projection) || !nrow(projection) ||
+        any(projection$artifact_id != "ART-FORMAL-V100")) {
+      stop("formal v1.0.0 runtime projection is invalid")
+    }
+    return(data.frame(
+      relative_posix_path = projection$relative_posix_path,
+      role = projection$role, sha256 = projection$sha256,
+      stringsAsFactors = FALSE
+    ))
+  }
+  path <- tempfile("formal-runtime-manifest-")
+  on.exit(unlink(path), add = TRUE)
+  register_write_lines(lines, path)
+  if (!identical(register_sha256_file(path), formal$runtime_manifest_sha256)) {
+    stop("formal v1.0.0 software manifest hash does not match Register")
+  }
+  register_read_tsv(path)
+}
+
 register_generated_lines <- function(root) {
   data <- register_load(root)
   control <- data$register_control[1L, ]
@@ -996,10 +1158,11 @@ register_generated_lines <- function(root) {
     vapply(seq_len(nrow(allowed)), function(i) paste0("- `", allowed$claim_id[i], "` (`",
       allowed$claim_state[i], "`, `", allowed$artifact_id[i], "`): ", allowed$statement[i]), character(1L))
   )
-  runtime <- register_read_tsv(file.path(root, "software_tree_manifest.tsv"))
+  runtime <- register_formal_runtime_manifest(root)
   runtime_identity <- c(
     "artifact_id\truntime_manifest_sha256\trelative_posix_path\trole\tsha256",
-    paste(formal_id, register_sha256_file(file.path(root, "software_tree_manifest.tsv")),
+    paste(formal_id, data$artifact_refs$runtime_manifest_sha256[
+            match(formal_id, data$artifact_refs$artifact_id)],
           runtime$relative_posix_path, runtime$role, runtime$sha256, sep = "\t")
   )
   s2 <- data$artifact_refs[grepl("^ART-DOC-S2-", data$artifact_refs$artifact_id), , drop = FALSE]
@@ -1028,7 +1191,7 @@ register_expected_blocks <- function(root) {
   data <- register_load(root)
   control <- data$register_control[1L, ]
   snapshot_id <- register_snapshot_id(root)
-  runtime <- register_read_tsv(file.path(root, "software_tree_manifest.tsv"))
+  runtime <- register_formal_runtime_manifest(root)
   formal_id <- control$formal_product_artifact_id
   formal <- data$artifact_refs[data$artifact_refs$artifact_id == formal_id, , drop = FALSE]
   candidate <- data$artifact_refs[data$artifact_refs$artifact_id == control$candidate_artifact_id, , drop = FALSE]
@@ -1050,7 +1213,7 @@ register_expected_blocks <- function(root) {
       "- Formal v0.8.1 remains a historical artifact; the exact `v1.0.0` candidate/archive is promoted to the formal release identity through verified equivalence.",
       "- Six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are PASS for the exact WSL x86_64 formal product.",
       "- Formal release support is WSL x86_64 only; native Linux and macOS arm64 remain post-v1 deferred qualification work.",
-      "- `SOP_GEO_001_v1.0.0.R` is the only current production entrypoint; Register tooling is outside the runtime closure."
+      "- The current production entrypoint is derived from `VERSION` and the root manifest; it is a development-source identity and is not `ART-FORMAL-V100`. Register tooling is outside the runtime closure."
     )),
     ROOT_PLATFORM = register_block("ROOT_PLATFORM", c(
       paste0("Formal v0.8.1 WSL x86_64 user use is `", state("PLAT-FORMAL-WSL"), "`; formal native macOS arm64 user use is `", state("PLAT-FORMAL-MAC"), "` only under its exact historical artifact lineage."), "",
@@ -1070,7 +1233,7 @@ register_expected_blocks <- function(root) {
     )),
     SOFTWARE_IDENTITY = register_block("SOFTWARE_IDENTITY", c(
       "The sole canonical runtime member list is the repository-root [`software_tree_manifest.tsv`](../software_tree_manifest.tsv). This document does not duplicate its rows.", "",
-      paste0("For exact formal product `", formal_id, "`, the manifest has ", nrow(runtime), " runtime components and SHA-256 `", register_sha256_file(file.path(root, "software_tree_manifest.tsv")), "`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `", snapshot_id, "`."), "",
+      paste0("For exact formal product `", formal_id, "`, the historical tagged manifest has ", nrow(runtime), " runtime components and SHA-256 `", formal$runtime_manifest_sha256, "`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `", snapshot_id, "`. The current root manifest is checked separately and never substitutes for this formal object."), "",
       "Register tools, generated views, validation output, snapshots, docs, and tests are outside `SOP_GEO_SOFTWARE_TREE_SHA256_V1`."
     )),
     CLI_CURRENT_STATUS = register_block("CLI_CURRENT_STATUS", c(
