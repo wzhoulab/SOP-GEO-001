@@ -106,34 +106,6 @@ build_qc_summary <- function(status, observed_value, action_required_code,
 }
 
 
-build_failure_qc_summary <- function(classification, failed_record_path) {
-  if (!is.list(classification) ||
-      !all(c(
-        "run_status", "action_required_code", "note"
-      ) %in% names(classification))) {
-    stop("Failure QC requires a complete failure classification.")
-  }
-  first_status <- if (
-    identical(classification$run_status, "STOPPED_FOR_REVIEW")
-  ) {
-    "REVIEW_REQUIRED"
-  } else {
-    "FAIL"
-  }
-  build_qc_summary(
-    status = c(first_status, rep("NOT_EVALUATED", 7L)),
-    observed_value = c(classification$run_status, rep(NA_character_, 7L)),
-    action_required_code = c(
-      classification$action_required_code, rep("NONE", 7L)
-    ),
-    evidence_path = c(failed_record_path, rep(NA_character_, 7L)),
-    note = c(
-      classification$note,
-      rep("The run stopped before this check was completed.", 7L)
-    )
-  )
-}
-
 build_run_manifest_record <- function(
     accession, run_id, run_status, overall_qc_status, action_required_code,
     pipeline_name, pipeline_version, script_filename, script_sha256,

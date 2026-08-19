@@ -340,8 +340,7 @@ make_success_project <- function(case) {
   )
 }
 
-make_failure_project <- function(accession, reason, requested_status = NULL,
-                                 error = NULL) {
+make_failure_project <- function(accession, reason, error = NULL) {
   root <- tempfile(paste0("current_machine_failure_", accession, "_"))
   retained <- paste0(root, "_retained")
   final <- paste0(root, "_final")
@@ -399,8 +398,17 @@ make_failure_project <- function(accession, reason, requested_status = NULL,
   )
   expect_identical(retained_observed, retained, "Failed staging was not retained.")
   context$run_completed_at <- as.POSIXct("2026-07-27 12:01:00", tz = "UTC")
-  classification <- pipeline$classify_failure_record(
-    reason, requested_status = requested_status, error = error
+  owner_d_session <- pipeline$new_owner_d_session(
+    paste0(accession, ":", context$run_id),
+    pipeline$owner_d_execution_context(context),
+    pipeline$owner_d_scientific_bindings(),
+    pipeline$owner_d_reason_evidence_from_condition(
+      error, paste0(accession, ":", context$run_id)
+    ),
+    pipeline$owner_d_operational_evidence(error)
+  )
+  classification <- pipeline$owner_d_failure_classification_projection(
+    owner_d_session$directive$terminal_projection
   )
   pipeline$write_failure_machine_records(
     context, retained, classification, reason
@@ -541,14 +549,12 @@ failure_cases <- list(
   list(
     accession = "GSE910011",
     reason = "Synthetic structured Review boundary.",
-    requested = NULL,
     error = "structured_review", status = "STOPPED_FOR_REVIEW",
     code = "SCIENTIFIC_REVIEW_REQUIRED"
   ),
   list(
     accession = "GSE910012",
     reason = "Could not resolve host during external access.",
-    requested = NULL,
     error = structure(
       list(message = "Could not resolve host during external access.", call = NULL),
       class = c("sop_geo_external_access_failure", "error", "condition")
@@ -558,19 +564,19 @@ failure_cases <- list(
   list(
     accession = "GSE910013",
     reason = "Required package namespace is unavailable.",
-    requested = NULL, error = NULL,
+    error = NULL,
     status = "FAILED", code = "ENVIRONMENT_FAILURE"
   ),
   list(
     accession = "GSE910014",
     reason = "Required output artifact validation failed.",
-    requested = NULL, error = NULL,
+    error = NULL,
     status = "FAILED", code = "REQUIRED_OUTPUT_VALIDATION_FAILED"
   ),
   list(
     accession = "GSE910015",
     reason = "Synthetic arithmetic pipeline defect.",
-    requested = NULL, error = NULL,
+    error = NULL,
     status = "FAILED", code = "PIPELINE_ERROR"
   )
 )
@@ -580,12 +586,12 @@ for (case in failure_cases) {
   run_test(paste("failure machine record:", case$code), function() {
     case_error <- if (identical(case$error, "structured_review")) {
       pipeline$new_scientific_review_condition(case$reason)
+    } else if (is.null(case$error)) {
+      simpleError(case$reason)
     } else {
       case$error
     }
-    project <- make_failure_project(
-      case$accession, case$reason, case$requested, case_error
-    )
+    project <- make_failure_project(case$accession, case$reason, case_error)
     failure_projects[[case$accession]] <<- project
     expect_identical(
       project$manifest$run_status, case$status,

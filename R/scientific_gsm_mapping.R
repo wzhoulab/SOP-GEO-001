@@ -1078,8 +1078,3 @@ validate_validated_gsm_mapping_fact <- function(fact) {
   }
   list(valid = !length(reasons), reasons = unique(reasons))
 }
-
-derive_pr02_canonical_mapping_fact <- function(metadata, authoritative_roster, count_columns, provenance = list()) {
-  ordered <- order_series_soft_metadata_for_count_columns(metadata, authoritative_roster, count_columns)
-  derive_validated_gsm_mapping_fact(count_columns, ordered, "PR-02", count_columns, provenance = provenance, final_strict = TRUE)
-}

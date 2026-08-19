@@ -46,18 +46,6 @@ STAGE2_9_HISTORY_FIELDS <- c(
   "finalization_authorized", "directive_digest", "input_digest",
   "policy_digest"
 )
-STAGE2_9_ROUTE_DECISION_FIELDS <- c(
-  "priority", "route", "source_type", "availability",
-  "evaluation_authorized", "evaluated", "decision_status", "selected",
-  "reason_code", "reason"
-)
-STAGE2_9_SELECTED_SOURCE_FIELDS <- c(
-  "selection_ordinal", "selection_scope_id", "unit_id",
-  "owner_b_binding_id", "member_identity", "source_type", "source_name",
-  "source_url", "archive_member_path", "source_sha256",
-  "inventory_provenance", "representative_key", "publication_source_label"
-)
-
 stage2_9_digest <- function(object) {
   raw <- serialize(object, connection = NULL, ascii = FALSE, version = 3)
   paste0(openssl::sha256(raw))
