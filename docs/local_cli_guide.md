@@ -3,7 +3,7 @@
 <!-- REGISTER:CLI_CURRENT_STATUS:BEGIN -->
 This guide distinguishes historical formal product `ART-FORMAL-V081` (v0.8.1) from published formal product `ART-FORMAL-V100` (v1.0.0).
 
-The formal product is `RELEASE_PUBLISHED_AND_VERIFIED` and the promoted source candidate is `ART-DEV-V100-PRERC`. The six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are complete for the WSL x86_64 scope; native Linux and macOS arm64 remain post-v1 deferred. Current facts are bound to Register snapshot `S3R-20260817-7f2a7c900207` (`PENDING_PI_REVIEW`).
+The formal product is `RELEASE_PUBLISHED_AND_VERIFIED` and the promoted source candidate is `ART-DEV-V100-PRERC`. The six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are complete for the WSL x86_64 scope; native Linux and macOS arm64 remain post-v1 deferred. Current facts are bound to Register snapshot `S3R-20260817-0be695129e31` (`PENDING_PI_REVIEW`).
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
 Source-versus-release boundary: this repository carries the current v1.2.0
