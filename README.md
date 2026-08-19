@@ -14,14 +14,14 @@ Canonical current facts: Register revision `S3R-REV-20260817-10`, proposed snaps
 - Formal v0.8.1 remains a historical artifact; the exact `v1.0.0` candidate/archive is promoted to the formal release identity through verified equivalence.
 - Six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are PASS for the exact WSL x86_64 formal product.
 - Formal release support is WSL x86_64 only; native Linux and macOS arm64 remain post-v1 deferred qualification work.
-- `SOP_GEO_001_v1.0.0.R` is the only current production entrypoint; Register tooling is outside the runtime closure.
+- `SOP_GEO_001_v1.1.0.R` is the current VERSION-derived development entrypoint; Register tooling is outside the runtime closure.
 <!-- REGISTER:ROOT_CURRENT_STATUS:END -->
 
-Source-versus-release boundary: this repository carries the current v1.0.0
-source identity. A checkout or source-built candidate is not, by itself, a
-formal published release; user installation must use the exact formal artifact
-and its release record. The formal v0.8.1 identity documented below remains
-historical and unchanged.
+Source-versus-release boundary: this repository carries the current v1.1.0
+development source. A checkout or source-built candidate is not, by itself, a
+formal published release; candidate and formal installation require their
+explicit archive identity and release record. The formal v1.0.0 identity
+documented above remains historical and unchanged.
 
 The frozen v0.7.0 executable header still contains the pre-publication status
 string `Local formal release candidate; not yet published`. This is a preserved
@@ -86,7 +86,7 @@ Formal v0.8.1 WSL x86_64 user use is `QUALIFIED`; formal native macOS arm64 user
 Formal v1.0.0 support is limited to WSL x86_64: `PLAT-FORMAL-V100-WSL` is `QUALIFIED_WITH_SCOPE` for Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. No platform status is inherited from historical macOS, WSL, or static Darwin tests; accepted Stage 3 evidence remains bound only to `ART-STAGE3-SEAM-ACCEPTED`.
 <!-- REGISTER:ROOT_PLATFORM:END -->
 
-Current/formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are post-v1.0.0 qualification work: `POST_V1_DEFERRED` means not currently qualified, not failed or incompatible. The formal v0.8.1 macOS arm64 qualification remains bound only to `ART-FORMAL-V081`; no v1.0.0 platform qualification is inherited from historical macOS, WSL, or static Darwin tests.
+Formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. The current v1.1.0 source does not expand that qualification. Ordinary native Linux and macOS arm64 remain post-v1 deferred work: `POST_V1_DEFERRED` means not currently qualified, not failed or incompatible. The formal v0.8.1 macOS arm64 qualification remains bound only to `ART-FORMAL-V081`.
 
 ## Scientific boundary
 

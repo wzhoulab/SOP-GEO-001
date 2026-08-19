@@ -6,25 +6,25 @@ This guide distinguishes historical formal product `ART-FORMAL-V081` (v0.8.1) fr
 The formal product is `RELEASE_PUBLISHED_AND_VERIFIED` and the promoted source candidate is `ART-DEV-V100-PRERC`. The six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are complete for the WSL x86_64 scope; native Linux and macOS arm64 remain post-v1 deferred. Current facts are bound to Register snapshot `S3R-20260817-a32f094807a2` (`PENDING_PI_REVIEW`).
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
-Source-versus-release boundary: this repository carries the current v1.0.0
-source identity. A checkout or source-built candidate does not, by itself,
-establish formal release status; user installation must use the exact formal
-artifact and its release record. The formal v0.8.1 identity remains historical
-and unchanged.
+Source-versus-release boundary: this repository carries the current v1.1.0
+development source. A checkout or source-built candidate does not, by itself,
+establish formal release status. Formal v1.0.0 installation and historical
+verification must use the exact formal artifact and its release record; that
+identity remains historical and unchanged.
 
 ## Current source bundle
 
 The release builder creates this user-facing directory and matching `.tar.gz`
-asset for the current v1.0.0 source identity:
+asset for the current VERSION-derived source identity:
 
 ```text
-SOP-GEO-001-v1.0.0/
+SOP-GEO-001-v1.1.0/
 ├── install.sh
 ├── uninstall.sh
 ├── bin/
 │   └── SOP-GEO-001
 ├── engine/
-│   └── SOP_GEO_001_v1.0.0.R
+│   └── SOP_GEO_001_v1.1.0.R
 ├── SHA256SUMS
 └── RELEASE_MANIFEST.json
 ```
@@ -33,9 +33,9 @@ Place the archive and its external `.sha256` file in the same directory, then
 verify before extraction:
 
 ```bash
-sha256sum -c SOP-GEO-001-v1.0.0.tar.gz.sha256
-tar -xzf SOP-GEO-001-v1.0.0.tar.gz
-cd SOP-GEO-001-v1.0.0
+sha256sum -c SOP-GEO-001-v1.1.0.tar.gz.sha256
+tar -xzf SOP-GEO-001-v1.1.0.tar.gz
+cd SOP-GEO-001-v1.1.0
 sha256sum -c SHA256SUMS
 ```
 
@@ -50,20 +50,21 @@ bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY
 
 The builder is intentionally a Linux/WSL maintainer authority, not a product
 platform requirement. It refuses non-Linux or non-GNU-tar environments and
-existing outputs, verifies the fixed current v1.0.0
-engine identity, renders the launcher from `VERSION` and the engine-owned
+existing outputs, verifies the VERSION-derived current engine identity, renders
+the launcher from `VERSION` and the engine-owned
 `CLI_USAGE`, emits an internally checksummed bundle and writes a separate
 archive SHA-256 file. It does not commit, tag, push or contact GitHub.
 
-Run the local formal-release metadata consistency gate with:
+Run the current Register consistency contract with:
 
 ```bash
-bash tests/run_current_metadata_consistency_tests.sh --source
+bash tests/run_current_register_contract_tests.sh
 ```
 
-This gate proves internal source, packaging, documentation, test, and
-historical-manifest consistency. It does not prove an annotated tag, GitHub Release, or published Release asset; those identities belong to a separate
-post-release readback gate.
+This current gate proves current internal consistency and preserves the
+independent formal v1.0.0 projection. It does not prove an annotated tag,
+GitHub Release, or published Release asset; the v1.0.0 formal gate is a
+separate explicit historical-object check.
 
 ## Source verification versus release installation
 
@@ -73,7 +74,7 @@ Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Form
 Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Historical v0.8.1 macOS arm64 qualification is not inherited by v1.0.0; native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
 <!-- REGISTER:CLI_PLATFORM:END -->
 
-Current/formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, meaning not currently qualified rather than failed or incompatible. Historical macOS arm64 qualification remains bound only to the formal v0.8.1 artifact; no v1.0.0 qualification is inherited from historical macOS, WSL, or static Darwin tests.
+Formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. The current v1.1.0 source does not expand that platform qualification. Ordinary native Linux and macOS arm64 remain `POST_V1_DEFERRED` work, not failed or incompatible; historical macOS arm64 qualification remains bound only to its formal v0.8.1 artifact.
 
 The release bundle contains only the six files above. It does not contain Git
 history or repository tests; verify it with the external archive checksum and

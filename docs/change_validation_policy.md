@@ -152,7 +152,8 @@ L3 includes changes to:
 ### Minimum evidence
 
 - Run every applicable repository-defined current-source, frozen-candidate,
-  and release-builder authority, with explicit denominators and exclusions.
+  and release-builder authority, with explicit scope and exclusions. Test case
+  counts are reports, never identity or authority.
 - Run targeted scientific and synthetic contracts for the changed risk.
 - Perform code, AST, protected-setting, and scientific-contract review.
 - Run one or more PI-approved real-GEO regressions selected for the affected
@@ -172,14 +173,11 @@ final gate proportionate to all accumulated changes:
 
 - confirm authorized commit parentage, tree, version, script path, line count,
   SHA-256, and provenance;
-- run each of the eight current-source direct authorities with its own
-  denominator (metadata 12, scientific/reporting 26, engineering 48, machine
-  records 19, launcher 37, installation source 4, Stage 1 core 33, and Stage
-  4 information views 37), the `103` frozen-candidate lifecycle cases against
-  an explicitly SHA-bound archive, the `3` Linux/WSL release-builder cases
-  where that authority applies, and the independent historical release-
-  identity gate. No arithmetic sum of the eight current authorities is a
-  release denominator;
+- run the six current responsibility domains (scientific contract; workflow
+  and terminal state; output and machine records; CLI and Doctor; release,
+  bundle and installation; Register current consistency), the explicit
+  frozen-candidate archive authority where requested, the Linux/WSL builder
+  authority where requested, and the independent v1.0.0 formal identity gate;
 - rerun real-GEO evidence required by the highest included risk;
 - verify repository hygiene and absence of prohibited data;
 - bind evidence to the exact commit, tree, environment, and test suite;
@@ -234,26 +232,14 @@ repository-hygiene, historical-identity, and deterministic-template tests.
 Default CI must not download real GEO data, install uncontrolled latest
 dependencies, expose credentials, or commit generated output.
 
-The v1.0 PR-to-main check is the thin workflow
+The current PR-to-main check is the thin workflow
 `v1-current-source-required`. It runs the existing authority inventory and
-the current-source orchestrator only. Its authority is limited to the eight
-current direct suites and their individual denominators:
-
-- metadata 12;
-- scientific/reporting 26;
-- engineering 48;
-- machine records 19;
-- launcher 37;
-- installation source boundary 4;
-- Stage 1 core contract 33; and
-- Stage 4 information views 37.
-
-The arithmetic sum of these values is informational only. CI must not create a
-combined denominator, run historical Stage 2 suites, run real-GEO, perform
-platform qualification, consume an RC archive, run the release builder,
-refresh Register or identity, or claim PI/release authority. The existing
-current-source and offline wrappers are orchestration layers and must preserve
-each direct failure rather than convert it into an aggregate PASS.
+the current-source orchestrator only. Its authority is the six-domain
+portfolio. CI must not create a combined denominator, run characterization,
+historical Stage suites, real-GEO, platform qualification, consume a frozen
+candidate archive, query a remote Release, or claim PI/release authority.
+Current-source orchestration selects domains from the authority portfolio and
+preserves each runner failure.
 
 Real-GEO regression remains a controlled manual process with evidence retained
 outside Git.

@@ -1,7 +1,0 @@
-field	type	position
-expression_column	character	1
-geo_accession	character	2
-sample_title	character	3
-match_method	character	4
-match_field	character	5
-metadata_row	integer	6

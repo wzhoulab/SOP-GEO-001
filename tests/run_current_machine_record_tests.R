@@ -16,7 +16,8 @@ on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root)
 Sys.setenv(TZ = "UTC")
 
-CANDIDATE <- "SOP_GEO_001_v1.0.0.R"
+CURRENT_VERSION <- trimws(readLines("VERSION", warn = FALSE)[[1L]])
+CANDIDATE <- paste0("SOP_GEO_001_v", CURRENT_VERSION, ".R")
 pipeline <- new.env(parent = baseenv())
 sys.source(CANDIDATE, envir = pipeline)
 

@@ -27,7 +27,7 @@ observed_sha=$(authority_sha256_file "$archive") || {
   exit 1
 }
 
-authority_print_environment frozen-rc-platform 103 \
+authority_print_environment frozen-rc-platform explicit-archive-and-sha \
   'current-source cases: NOT_RUN in this authority' \
   'Linux/WSL release-builder cases: NOT_RUN; archive must already exist' \
   'repository identity: NOT_RUN; separate Git-aware authority' \
@@ -42,6 +42,5 @@ printf '%s\n' \
 }
 authority_require_rscript || exit $?
 
-bash tests/run_current_installation_contract_tests.sh \
-  --rc "$archive" "$expected_sha" || exit $?
-printf '%s\n' 'STATUS: PASS' 'FROZEN_RC_PLATFORM_ACCEPTANCE: 103/103'
+bash tests/run_frozen_rc_archive_contract_tests.sh "$archive" "$expected_sha" || exit $?
+printf '%s\n' 'STATUS: PASS' 'FROZEN_RC_PLATFORM_ACCEPTANCE: PASS'
