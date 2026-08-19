@@ -51,8 +51,26 @@ run_test("scientific review is an explicit STOPPED_FOR_REVIEW contract", functio
   review <- api$new_stage1_review_condition("SCALE_UNRESOLVED", "synthetic")
   expect(inherits(review, "sop_geo_scientific_review_stop"),
          "review condition lost its terminal class")
-  classification <- api$classify_failure_record(
-    "scale is unresolved", error = review
+  failure_context <- new.env(parent = emptyenv())
+  failure_context$gse_id <- "GSE900001"
+  failure_context$run_id <- "synthetic_GSE900001"
+  failure_context$project_dir <- tempfile("workflow_terminal_staging_")
+  failure_context$final_project_dir <- tempfile("workflow_terminal_final_")
+  failure_context$failed_dir <- tempfile("workflow_terminal_failed_")
+  failure_context$preserve_failed_runs <- TRUE
+  failure_context$replace_existing_project <- FALSE
+  dir.create(failure_context$project_dir, recursive = TRUE)
+  owner_d_session <- api$new_owner_d_session(
+    paste0(failure_context$gse_id, ":", failure_context$run_id),
+    api$owner_d_execution_context(failure_context),
+    api$owner_d_scientific_bindings(),
+    api$owner_d_reason_evidence_from_condition(
+      review, paste0(failure_context$gse_id, ":", failure_context$run_id)
+    ),
+    api$owner_d_operational_evidence(review)
+  )
+  classification <- api$owner_d_failure_classification_projection(
+    owner_d_session$directive$terminal_projection
   )
   expect(identical(classification$run_status, "STOPPED_FOR_REVIEW"),
          "review condition was classified as a technical failure")

@@ -6,7 +6,7 @@ This guide distinguishes historical formal product `ART-FORMAL-V081` (v0.8.1) fr
 The formal product is `RELEASE_PUBLISHED_AND_VERIFIED` and the promoted source candidate is `ART-DEV-V100-PRERC`. The six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are complete for the WSL x86_64 scope; native Linux and macOS arm64 remain post-v1 deferred. Current facts are bound to Register snapshot `S3R-20260817-7f2a7c900207` (`PENDING_PI_REVIEW`).
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
-Source-versus-release boundary: this repository carries the current v1.1.0
+Source-versus-release boundary: this repository carries the current v1.2.0
 development source. A checkout or source-built candidate does not, by itself,
 establish formal release status. Formal v1.0.0 installation and historical
 verification must use the exact formal artifact and its release record; that
@@ -18,13 +18,13 @@ The release builder creates this user-facing directory and matching `.tar.gz`
 asset for the current VERSION-derived source identity:
 
 ```text
-SOP-GEO-001-v1.1.0/
+SOP-GEO-001-v1.2.0/
 ├── install.sh
 ├── uninstall.sh
 ├── bin/
 │   └── SOP-GEO-001
 ├── engine/
-│   └── SOP_GEO_001_v1.1.0.R
+│   └── SOP_GEO_001_v1.2.0.R
 ├── SHA256SUMS
 └── RELEASE_MANIFEST.json
 ```
@@ -33,9 +33,9 @@ Place the archive and its external `.sha256` file in the same directory, then
 verify before extraction:
 
 ```bash
-sha256sum -c SOP-GEO-001-v1.1.0.tar.gz.sha256
-tar -xzf SOP-GEO-001-v1.1.0.tar.gz
-cd SOP-GEO-001-v1.1.0
+sha256sum -c SOP-GEO-001-v1.2.0.tar.gz.sha256
+tar -xzf SOP-GEO-001-v1.2.0.tar.gz
+cd SOP-GEO-001-v1.2.0
 sha256sum -c SHA256SUMS
 ```
 
@@ -74,7 +74,7 @@ Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Form
 Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Historical v0.8.1 macOS arm64 qualification is not inherited by v1.0.0; native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
 <!-- REGISTER:CLI_PLATFORM:END -->
 
-Formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. The current v1.1.0 source does not expand that platform qualification. Ordinary native Linux and macOS arm64 remain `POST_V1_DEFERRED` work, not failed or incompatible; historical macOS arm64 qualification remains bound only to its formal v0.8.1 artifact.
+Formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. The current v1.2.0 source does not expand that platform qualification. Ordinary native Linux and macOS arm64 remain `POST_V1_DEFERRED` work, not failed or incompatible; historical macOS arm64 qualification remains bound only to its formal v0.8.1 artifact.
 
 The release bundle contains only the six files above. It does not contain Git
 history or repository tests; verify it with the external archive checksum and

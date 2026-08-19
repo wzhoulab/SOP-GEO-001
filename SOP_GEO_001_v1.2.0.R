@@ -1,7 +1,7 @@
 ###############################################################################
 # SOP-GEO-001: GEO Expression Acquisition and Harmonization Workflow
 #
-# Version: 1.1.0
+# Version: 1.2.0
 # Status: Current source identity; release status is established by its formal release record
 # Intended use: Internal laboratory research under the accepted SOP contract.
 #
@@ -4265,40 +4265,6 @@ run_ncbi_expected_sample_gates <- function(expected_gsm, raw_count_url,
   )
 }
 
-build_blocked_source_decision <- function(status, detail,
-                                          ncbi_available = TRUE,
-                                          ncbi_attempted = TRUE,
-                                          supplementary_available = NA,
-                                          series_matrix_available = NA) {
-  format_flag <- function(x) {
-    if (length(x) != 1L || is.na(x)) "unknown" else as.character(isTRUE(x))
-  }
-  data.frame(
-    priority = 1:3,
-    source = c(
-      "NCBI uniformly computed raw counts",
-      "Author supplementary expression table",
-      "GEO Series Matrix"
-    ),
-    available = vapply(
-      list(ncbi_available, supplementary_available, series_matrix_available),
-      format_flag, character(1)
-    ),
-    attempted = as.character(c(ncbi_attempted, FALSE, FALSE)),
-    status = c(
-      status, "blocked_by_higher_priority_failure",
-      "blocked_by_higher_priority_failure"
-    ),
-    selected = as.character(c(FALSE, FALSE, FALSE)),
-    detail = c(
-      detail,
-      paste0("Blocked because priority-1 NCBI route status was ", status, "."),
-      paste0("Blocked because priority-1 NCBI route status was ", status, ".")
-    ),
-    stringsAsFactors = FALSE
-  )
-}
-
 write_blocked_rnaseq_failure <- function(status, detail, evidence_paths,
                                          coverage_audits = list(),
                                          additional_coverage_reports = list(),
@@ -4559,7 +4525,6 @@ build_multi_supplementary_owner_c_bindings <- function(
 # ============================================================================
 
 STAGE1_SCHEMA_ID <- "sop-geo-001/expression-units/1"
-STAGE1_NCBI_SOURCE_ID <- "ncbi_geo_uniform_counts"
 STAGE1_NCBI_SOURCE_NAME <-
   "NCBI GEO uniformly computed RNA-seq counts"
 
@@ -4584,42 +4549,6 @@ stage1_source_instance_identity <- function(file_sha256) {
 
 
 
-
-stage1_candidate_key <- function(candidate) {
-  paste(
-    as.character(candidate$source_url %||% ""),
-    as.character(candidate$member_path %||% ""),
-    as.character(candidate$file_sha256 %||% ""), sep = "\034"
-  )
-}
-
-stage1_candidate_compatible <- function(a, b) {
-  fields <- c(
-    "scale_id", "transform_state", "feature_identity_type",
-    "reference_identity", "processing_semantics"
-  )
-  scalar_equal <- all(vapply(fields, function(field) {
-    identical(as.character(a[[field]]), as.character(b[[field]]))
-  }, logical(1)))
-  scalar_equal && identical(sort(rownames(a$matrix)), sort(rownames(b$matrix))) &&
-    !anyDuplicated(rownames(a$matrix)) && !anyDuplicated(rownames(b$matrix))
-}
-
-stage1_align_candidate_matrix <- function(candidate, feature_order, sample_order) {
-  candidate$matrix[match(feature_order, rownames(candidate$matrix)),
-                   match(sample_order, colnames(candidate$matrix)), drop = FALSE]
-}
-
-stage1_scientific_matrix_equivalent <- function(a, b) {
-  if (!stage1_candidate_compatible(a, b) ||
-      !setequal(colnames(a$matrix), colnames(b$matrix))) return(FALSE)
-  features <- sort(rownames(a$matrix))
-  samples <- sort(colnames(a$matrix))
-  identical(
-    unname(stage1_align_candidate_matrix(a, features, samples)),
-    unname(stage1_align_candidate_matrix(b, features, samples))
-  )
-}
 
 stage1_species_support <- function(taxid) {
   taxid <- as.integer(taxid)
@@ -5880,7 +5809,7 @@ build_failure_readme <- function(
   )
   if (!is.list(classification) || !all(c(
     "run_status", "failure_stage", "failure_reason_code",
-    "action_required_code", "note"
+    "action_required_code", "action_required_text", "note"
   ) %in% names(classification))) {
     stop("Failure README requires one complete failure classification.")
   }
@@ -5901,8 +5830,9 @@ build_failure_readme <- function(
     scalar_text(action_required_code, "action-required code")
   }
   project_dir <- scalar_text(project_dir, "failed project directory")
-  action_required <- classification$action_required_text %||%
-    action_required_text(action_required_code)
+  action_required <- scalar_text(
+    classification$action_required_text, "action-required text"
+  )
   candidates <- c(
     "Source-decision report" = file.path(
       "07_reports", paste0(gse_id, "_source_decision.tsv")
@@ -6001,7 +5931,7 @@ write_failure_machine_records <- function(
   }
   if (!is.list(classification) || !all(c(
     "run_status", "failure_stage", "failure_reason_code",
-    "action_required_code", "note"
+    "action_required_code", "action_required_text", "note", "qc_summary"
   ) %in% names(classification))) {
     stop("Failure records require one complete failure classification.")
   }
@@ -6065,10 +5995,21 @@ write_failure_machine_records <- function(
     useBytes = TRUE
   )
 
-  qc <- build_failure_qc_summary(classification, "FAILED")
+  qc <- classification$qc_summary
+  if (!is.data.frame(qc) || !all(c(
+    "check_id", "evidence_path", "note"
+  ) %in% names(qc))) {
+    stop("Failure records require the validated Owner D QC projection.")
+  }
+  completion_row <- which(qc$check_id == "RUN_COMPLETION")
+  if (length(completion_row) != 1L) {
+    stop("Failure records require one Owner D RUN_COMPLETION QC row.")
+  }
+  qc$evidence_path[[completion_row]] <- "FAILED"
   write_canonical_tsv(qc, paths$qc_summary)
-  overall <- classification$overall_qc_status %||%
-    derive_overall_qc_status(classification$run_status, qc$status)
+  overall <- machine_scalar(
+    classification$overall_qc_status, "overall QC status"
+  )
   run_log_relative <- file.path(
     "08_logs", paste0(gse_id, "_run.log")
   )
@@ -9589,88 +9530,6 @@ choose_geo_object <- function(gse_objects, standardized_counts_available = FALSE
   chosen_object
 }
 
-build_series_matrix_screening_source_decisions <- function(
-    screening, selected_platform_id, selected_object_type,
-    selected_assay_name, aggregate_consistency_fact,
-    route_source_resolution_fact) {
-  if (is.null(screening) || !length(screening)) {
-    return(data.frame(
-      priority = integer(), source = character(), available = logical(),
-      attempted = logical(), status = character(), selected = logical(),
-      detail = character(), stringsAsFactors = FALSE
-    ))
-  }
-  if (!is.list(aggregate_consistency_fact) ||
-      !is.list(route_source_resolution_fact) ||
-      nrow(route_source_resolution_fact$selected_sources) != 1L) {
-    stop("Series Matrix report projection requires exact Owner B and Owner C facts.")
-  }
-  selected_source <- route_source_resolution_fact$selected_sources[1L, , drop = FALSE]
-  if (!identical(selected_source$source_name[[1L]], selected_platform_id)) {
-    stop("Series Matrix report projection received a stale selected identity.")
-  }
-  admissible <- unique(unlist(
-    aggregate_consistency_fact$admissible_member_sets, use.names = FALSE
-  ))
-  if (!selected_source$member_identity[[1L]] %in% admissible) {
-    stop("Series Matrix report projection received an inadmissible Owner C identity.")
-  }
-  pr01_decision <- route_source_resolution_fact$route_decisions[
-    route_source_resolution_fact$route_decisions$route == "PR-01",
-    , drop = FALSE
-  ]
-  if (nrow(pr01_decision) != 1L || !isTRUE(pr01_decision$selected[[1L]])) {
-    stop("Series Matrix report projection requires one selected PR-01 decision.")
-  }
-  rows <- lapply(screening, function(result) {
-    selected <- identical(
-      result$platform_id, selected_source$source_name[[1L]]
-    )
-    status <- if (selected) {
-      "accepted"
-    } else if (identical(
-      result$status, "explicitly_unsupported_nonexpression"
-    )) {
-      "excluded_unsupported_assay"
-    } else {
-      stop(
-        "Successful Series Matrix routing retained an unresolved platform: ",
-        result$platform_id
-      )
-    }
-    detail <- if (selected) {
-      paste0(
-        "Selected as the eligible expression platform; object=",
-        selected_object_type,
-        ", assay=", selected_assay_name,
-        "; platform=", result$platform_id,
-        "; eligibility=eligible_expression; technology_hint=",
-        result$technology_hint, "; ", result$detail
-      )
-    } else {
-      paste0(
-        "platform=", result$platform_id,
-        "; eligibility=explicitly_unsupported_nonexpression; ",
-        result$detail
-      )
-    }
-    data.frame(
-      priority = pr01_decision$priority[[1L]],
-      source = "GEO Series Matrix",
-      available = pr01_decision$availability[[1L]] %in%
-        c("available", "accepted", "rejected", "blocked", "ambiguous"),
-      attempted = pr01_decision$evaluated[[1L]],
-      status = status,
-      selected = selected,
-      detail = detail,
-      stringsAsFactors = FALSE
-    )
-  })
-  out <- do.call(rbind, rows)
-  rownames(out) <- NULL
-  out
-}
-
 stage1_preclassified_metadata_platforms <- character()
 stage1_preclassified_roster <- NULL
 stage1_preclassification_error <- NULL
@@ -10894,26 +10753,6 @@ if (study_class$technology == "microarray") {
       primary_geo_object, "sop_geo_object_owner_c_fact", exact = TRUE
     )
   )
-  screening_decisions <- build_series_matrix_screening_source_decisions(
-    attr(
-      primary_geo_object, "sop_geo_object_screening", exact = TRUE
-    ),
-    selected_platform_id = payload$platform_id,
-    selected_object_type = payload$object_type,
-    selected_assay_name = payload$assay_name,
-    aggregate_consistency_fact = attr(
-      primary_geo_object, "sop_geo_object_owner_b_fact", exact = TRUE
-    ),
-    route_source_resolution_fact = attr(
-      primary_geo_object, "sop_geo_object_owner_c_fact", exact = TRUE
-    )
-  )
-  if (nrow(screening_decisions)) {
-    for (i in seq_len(nrow(screening_decisions))) {
-      decision <- screening_decisions[i, , drop = FALSE]
-    }
-  } else {
-  }
 } else if (study_class$technology == "rnaseq") {
   # Priority 1: NCBI uniformly computed raw counts.
   # Lower-priority ranking/payload preparation is lazy. A blocked priority-1
@@ -12344,12 +12183,6 @@ matrix_integrity_fact <- route_result$integrity_fact
 route_candidate_assessment <- route_result$candidate_assessment
 route_aggregate_consistency <- route_result$aggregate_consistency_fact
 route_source_resolution_fact <- route_result$route_source_resolution_fact
-selected_identity_projection_mapping <-
-  route_result$identity_projection_mapping %||% data.frame()
-selected_identity_projection_candidates <-
-  route_result$identity_projection_candidates %||% data.frame()
-selected_identity_equivalent_alternatives <-
-  route_result$identity_equivalent_alternatives %||% data.frame()
 stage1_multi_unit_payload <- route_result$multi_unit_payload %||% list()
 if (!is.null(route_result$study_class)) {
   study_class <- route_result$study_class
@@ -14580,12 +14413,6 @@ annotation_manifest_release <- if (
 } else {
   ANNOTATION_REFERENCE_RELEASE
 }
-source_fallback_from_incomplete_ncbi <- isTRUE(
-  exists("fallback_from_incomplete_ncbi", inherits = FALSE) &&
-    isTRUE(fallback_from_incomplete_ncbi) &&
-    identical(selected_source, "validated_supplementary_table")
-)
-
 gene_machine_status <- if (isTRUE(gene_level_generated)) {
   "GENERATED"
 } else if (identical(annotation_machine_status, "MISSING_REQUIRED")) {
@@ -14871,80 +14698,12 @@ format_reporting_count <- function(value) {
   )
 }
 
-human_readable_technology <- function(technology) {
-  technology <- tolower(reporting_scalar_text(technology, "technology"))
-  switch(
-    technology,
-    rnaseq = "RNA-seq",
-    microarray = "Microarray",
-    stop("Project reporting received an unsupported technology: ", technology)
-  )
-}
-
-human_readable_expression_scale <- function(expression_scale) {
-  expression_scale <- reporting_scalar_text(
-    expression_scale, "expression scale"
-  )
-  switch(
-    expression_scale,
-    rnaseq_raw_counts = "Raw counts",
-    rnaseq_estimated_counts = "Estimated counts",
-    microarray_processed_log_like =
-      "Processed microarray values on a log-like scale",
-    processed_log_like = "Processed values on a log-like scale",
-    rnaseq_tpm = "TPM abundance values",
-    rnaseq_fpkm_rpkm = "FPKM/RPKM abundance values",
-    rnaseq_fpkm = "FPKM abundance values",
-    rnaseq_rpkm = "RPKM abundance values",
-    rnaseq_cpm = "CPM abundance values",
-    rnaseq_vst = "Variance-stabilized abundance values",
-    rnaseq_rlog = "Regularized-log abundance values",
-    "Deposited processed expression values"
-  )
-}
-
-human_readable_selected_source <- function(
-    selected_source, selected_source_name, expression_scale) {
-  selected_source <- reporting_scalar_text(
-    selected_source, "selected source"
-  )
-  selected_source_name <- basename(gsub(
-    "\\\\", "/",
-    reporting_scalar_text(selected_source_name, "selected source name")
-  ))
-  source_name <- gsub("\\|", "/", selected_source_name)
-  switch(
-    selected_source,
-    ncbi_geo_uniform_counts =
-      "NCBI GEO uniformly computed RNA-seq counts",
-    validated_supplementary_table = paste0(
-      if (identical(expression_scale, "rnaseq_raw_counts")) {
-        "Author-supplied raw gene-count matrix"
-      } else if (identical(
-        expression_scale, "rnaseq_estimated_counts"
-      )) {
-        "Author-supplied estimated gene-count matrix"
-      } else {
-        "Author-supplied expression matrix"
-      },
-      " (", source_name, ")"
-    ),
-    series_matrix = paste0(
-      "Processed GEO Series Matrix (", source_name, ")"
-    ),
-    stop(
-      "Project reporting received an unsupported selected source: ",
-      selected_source
-    )
-  )
-}
-
 build_review_notes <- function(
     technology, gene_level_generated, gene_level_features_excluded,
     annotation_conflict_count, annotation_ambiguous_count,
     annotation_unmapped_count, gene_level_duplicate_groups,
     collapse_methods = character(),
-    source_fallback_from_incomplete_ncbi = FALSE,
+    source_fallback_activated = FALSE,
     approved_annotation_reference_missing = FALSE) {
   technology <- tolower(reporting_scalar_text(technology, "technology"))
   if (!technology %in% c("rnaseq", "microarray")) {
@@ -14955,9 +14714,9 @@ build_review_notes <- function(
       is.na(gene_level_generated)) {
     stop("Review Notes gene-level status must be one logical value.")
   }
-  if (!is.logical(source_fallback_from_incomplete_ncbi) ||
-      length(source_fallback_from_incomplete_ncbi) != 1L ||
-      is.na(source_fallback_from_incomplete_ncbi)) {
+  if (!is.logical(source_fallback_activated) ||
+      length(source_fallback_activated) != 1L ||
+      is.na(source_fallback_activated)) {
     stop("Review Notes fallback status must be one logical value.")
   }
   if (!is.logical(approved_annotation_reference_missing) ||
@@ -14989,7 +14748,7 @@ build_review_notes <- function(
   missing_reference_prevented_gene_level <-
     isTRUE(approved_annotation_reference_missing) &&
     !isTRUE(gene_level_generated)
-  if (isTRUE(source_fallback_from_incomplete_ncbi)) {
+  if (isTRUE(source_fallback_activated)) {
     notes <- c(
       notes,
       paste0(
@@ -15108,146 +14867,6 @@ build_review_notes <- function(
       } else {
         "No review notes were generated for this run."
       }
-    )
-  )
-}
-
-build_run_summary <- function(
-    pipeline_version, run_id, technology, selected_source,
-    selected_source_name, expression_scale, sample_mapping_complete,
-    feature_dimensions, gene_dimensions = NULL,
-    annotation_reference_status, annotation_reference_release,
-    action_required) {
-  if (!is.logical(sample_mapping_complete) ||
-      length(sample_mapping_complete) != 1L ||
-      !isTRUE(sample_mapping_complete)) {
-    stop("Successful Run Summary requires complete sample mapping.")
-  }
-  dimensions_text <- function(value, level) {
-    value <- suppressWarnings(as.integer(value))
-    if (length(value) != 2L || anyNA(value) || any(value < 0L)) {
-      stop(level, " dimensions must contain non-negative rows and columns.")
-    }
-    paste0(
-      "Generated (", format_reporting_count(value[[1L]]),
-      " features × ", format_reporting_count(value[[2L]]), " samples)"
-    )
-  }
-  feature_text <- dimensions_text(feature_dimensions, "Feature-level")
-  gene_text <- if (is.null(gene_dimensions)) {
-    "Not generated"
-  } else {
-    dimensions_text(gene_dimensions, "Gene-level")
-  }
-  annotation_text <- if (
-    identical(annotation_reference_status, "available") &&
-    identical(as.character(annotation_reference_release), "110")
-  ) {
-    "Ensembl release 110 fixed reference"
-  } else if (identical(annotation_reference_status, "available")) {
-    "Fixed annotation reference"
-  } else {
-    "No fixed annotation reference used"
-  }
-  values <- c(
-    reporting_scalar_text(pipeline_version, "pipeline version"),
-    reporting_scalar_text(run_id, "run ID"),
-    "SUCCESS",
-    human_readable_technology(technology),
-    human_readable_selected_source(
-      selected_source, selected_source_name, expression_scale
-    ),
-    human_readable_expression_scale(expression_scale),
-    "Complete one-to-one match to GEO metadata",
-    feature_text,
-    gene_text,
-    annotation_text,
-    reporting_scalar_text(action_required, "action required")
-  )
-  values <- gsub("\\|", "/", values)
-  fields <- c(
-    "Pipeline version", "Run ID", "Run status", "Technology",
-    "Selected source", "Expression scale", "Sample mapping",
-    "Feature-level matrix", "Gene-level matrix", "Annotation reference",
-    "Action required"
-  )
-  list(
-    row_count = length(fields),
-    readme_lines = c(
-      "## Run Summary",
-      "",
-      "| Item | Result |",
-      "|---|---|",
-      paste0("| ", fields, " | ", values, " |")
-    )
-  )
-}
-
-build_primary_output_list <- function(primary_output_paths) {
-  if (!is.character(primary_output_paths) || !length(primary_output_paths) ||
-      is.null(names(primary_output_paths))) {
-    stop("Primary Outputs requires a non-empty named character vector.")
-  }
-  output_names <- names(primary_output_paths)
-  invalid_names <- is.na(output_names) | !nzchar(trimws(output_names))
-  invalid_paths <- is.na(primary_output_paths) |
-    !nzchar(trimws(primary_output_paths))
-  if (any(invalid_names) || any(invalid_paths) ||
-      anyDuplicated(output_names) || anyDuplicated(primary_output_paths)) {
-    stop("Primary Outputs requires unique non-empty names and paths.")
-  }
-  if (!all(vapply(
-    primary_output_paths, is_relative_posix_path, logical(1)
-  ))) {
-    stop("Primary Outputs requires safe project-relative paths.")
-  }
-  if (length(primary_output_paths) > 7L) {
-    stop("Primary Outputs exceeded the seven-file reporting limit.")
-  }
-  list(
-    paths = unname(primary_output_paths),
-    readme_lines = c(
-      "## Primary Outputs",
-      "",
-      paste0(
-        "- ", names(primary_output_paths), ": `",
-        primary_output_paths, "`"
-      )
-    )
-  )
-}
-
-build_detailed_records <- function() {
-  records <- data.frame(
-    location = c("07_reports/", "08_logs/", "09_manifest/"),
-    contents = c(
-      "Detailed scientific decision evidence",
-      "Execution history and technical messages",
-      "Final run identity, provenance and file records"
-    ),
-    use = c(
-      "Review source, scale, mapping and annotation decisions",
-      "Troubleshoot the run",
-      "Audit or reproduce the run"
-    ),
-    stringsAsFactors = FALSE
-  )
-  list(
-    locations = records$location,
-    readme_lines = c(
-      "## Detailed Records",
-      "",
-      "| Location | Contents | Use |",
-      "|---|---|---|",
-      paste0(
-        "| `", records$location, "` | ", records$contents,
-        " | ", records$use, " |"
-      ),
-      "",
-      paste0(
-        "Complete package versions and session information are retained in ",
-        "`09_manifest/`."
-      )
     )
   )
 }
@@ -16402,24 +16021,10 @@ review_notes <- build_review_notes(
   annotation_unmapped_count = annotation_unmapped_count,
   gene_level_duplicate_groups = gene_level_duplicate_groups,
   collapse_methods = actual_collapse_methods,
-  source_fallback_from_incomplete_ncbi =
-    source_fallback_from_incomplete_ncbi,
+  source_fallback_activated =
+    isTRUE(route_source_resolution_fact$fallback$activated),
   approved_annotation_reference_missing =
     approved_annotation_reference_missing
-)
-run_summary <- build_run_summary(
-  pipeline_version = PIPELINE_VERSION,
-  run_id = run_id,
-  technology = study_class$technology,
-  selected_source = selected_source,
-  selected_source_name = selected_source_name,
-  expression_scale = selected_scale_fact$type,
-  sample_mapping_complete = sample_bijection$valid,
-  feature_dimensions = feature_dimensions,
-  gene_dimensions = gene_dimensions,
-  annotation_reference_status = annotation_snapshot_status,
-  annotation_reference_release = ANNOTATION_REFERENCE_RELEASE,
-  action_required = review_notes$action_required
 )
 scope_report_relative_path <- file.path(
   "07_reports", "SOP_GEO_001_scope_and_limitations.md"
@@ -16428,8 +16033,6 @@ scope_report_path <- file.path(project_dir, scope_report_relative_path)
 write_scope_and_limitations_report(
   PIPELINE_VERSION, scope_report_path
 )
-primary_outputs <- build_primary_output_list(primary_output_paths)
-detailed_records <- build_detailed_records()
 applicable_limitations <- build_applicable_limitations(
   technology = study_class$technology,
   selected_source = selected_source,
@@ -16699,7 +16302,7 @@ qc_summary <- build_success_qc_summary(
   gene_level_status = gene_machine_status,
   feature_row_count = feature_row_count,
   gene_row_count = gene_row_count,
-  source_fallback = source_fallback_from_incomplete_ncbi,
+  source_fallback = isTRUE(route_source_resolution_fact$fallback$activated),
   annotation_excluded_count = gene_level_features_excluded,
   duplicate_group_count = gene_level_duplicate_groups
 )
@@ -17068,38 +16671,27 @@ owner_d_observe_pending_failure <- function(session, error, failure_context) {
 }
 
 owner_d_failure_classification_projection <- function(projection) {
+  qc <- projection$compatibility_projections$qc_summary
+  if (!is.data.frame(qc) || !all(c(
+    "check_id", "note"
+  ) %in% names(qc))) {
+    stop("Owner D failure projection requires its QC projection.")
+  }
+  completion_row <- which(qc$check_id == "RUN_COMPLETION")
+  if (length(completion_row) != 1L) {
+    stop("Owner D failure projection requires one RUN_COMPLETION row.")
+  }
   list(
     run_status = projection$terminal_status,
     overall_qc_status = projection$overall_qc_status,
     failure_stage = projection$failure_stage,
-    failure_reason_code = tail(
+    failure_reason_code = utils::tail(
       projection$normalized_public_reason_codes, 1L
     ),
     action_required_code = projection$action_required_code,
     action_required_text = projection$action_required_text,
-    note = switch(
-      projection$failure_stage,
-      SCIENTIFIC_REVIEW = paste0(
-        "The run stopped at an existing scientific-review boundary. ",
-        "Review the detailed reports and run log."
-      ),
-      EXTERNAL_ACCESS = paste0(
-        "The run failed because required external access was unavailable. ",
-        "Review the run log and rerun after access recovers."
-      ),
-      ENVIRONMENT_SETUP = paste0(
-        "The run failed during environment setup. Review package and session ",
-        "records, correct the environment and rerun."
-      ),
-      OUTPUT_VALIDATION = paste0(
-        "The run failed final required-output validation. Review the retained ",
-        "records and contact the SOP maintainer."
-      ),
-      paste0(
-        "The run failed during pipeline execution. Review the run log and ",
-        "contact the SOP maintainer."
-      )
-    )
+    note = qc$note[[completion_row]],
+    qc_summary = qc
   )
 }
 

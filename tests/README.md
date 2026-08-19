@@ -54,7 +54,7 @@ Frozen candidate validation is similarly explicit and archive-bound:
 
 ```sh
 bash tests/run_frozen_rc_platform_acceptance_tests.sh \
-  /absolute/path/SOP-GEO-001-v1.1.0.tar.gz EXPECTED_SHA256
+  /absolute/path/SOP-GEO-001-v1.2.0.tar.gz EXPECTED_SHA256
 ```
 
 The candidate runner rejects relative paths and noncanonical SHA values. A
