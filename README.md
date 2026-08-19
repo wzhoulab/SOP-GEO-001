@@ -6,7 +6,7 @@ harmonizing processed bulk gene-expression data from NCBI GEO.
 ## Current status
 
 <!-- REGISTER:ROOT_CURRENT_STATUS:BEGIN -->
-Canonical current facts: Register revision `S3R-REV-20260817-10`, proposed snapshot `S3R-20260817-a32f094807a2` (`PENDING_PI_REVIEW`).
+Canonical current facts: Register revision `S3R-REV-20260817-10`, proposed snapshot `S3R-20260817-7f2a7c900207` (`PENDING_PI_REVIEW`).
 
 - Formal product `ART-FORMAL-V100`: v1.0.0, `RELEASE_PUBLISHED_AND_VERIFIED`, source commit `ef68dad98993ab58ccdba126f48a59656f15f2d2`, tree `656490e4428966b356869b1924cf4f85281d553e`.
 - Promoted source candidate `ART-DEV-V100-PRERC`: v1.0.0, `RELEASE_PUBLISHED_AND_VERIFIED`, commit `ef68dad98993ab58ccdba126f48a59656f15f2d2`, tree `656490e4428966b356869b1924cf4f85281d553e`.
@@ -14,7 +14,7 @@ Canonical current facts: Register revision `S3R-REV-20260817-10`, proposed snaps
 - Formal v0.8.1 remains a historical artifact; the exact `v1.0.0` candidate/archive is promoted to the formal release identity through verified equivalence.
 - Six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are PASS for the exact WSL x86_64 formal product.
 - Formal release support is WSL x86_64 only; native Linux and macOS arm64 remain post-v1 deferred qualification work.
-- `SOP_GEO_001_v1.1.0.R` is the current VERSION-derived development entrypoint; Register tooling is outside the runtime closure.
+- The current production entrypoint is derived from `VERSION` and the root manifest; it is a development-source identity and is not `ART-FORMAL-V100`. Register tooling is outside the runtime closure.
 <!-- REGISTER:ROOT_CURRENT_STATUS:END -->
 
 Source-versus-release boundary: this repository carries the current v1.1.0
