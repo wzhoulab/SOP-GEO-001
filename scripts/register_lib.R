@@ -1272,8 +1272,7 @@ register_block_locations <- function() {
     "docs/README.md" = "DOCS_EVIDENCE_INDEX",
     "docs/software_tree_identity_v1.md" = "SOFTWARE_IDENTITY",
     "docs/local_cli_guide.md" = c("CLI_CURRENT_STATUS", "CLI_PLATFORM"),
-    "docs/installation_contract_v1.md" = c("INSTALL_CURRENT_STATUS", "INSTALL_PLATFORM"),
-    "tests/README.md" = c("TESTS_CURRENT_STATUS", "TESTS_STAGE2_INDEX")
+    "docs/installation_contract_v1.md" = c("INSTALL_CURRENT_STATUS", "INSTALL_PLATFORM")
   )
 }
 
@@ -1417,6 +1416,18 @@ register_assert_report_contract <- function(checks) {
   register_stop(code, checks$detail[match(code, checks$check_id)])
 }
 
+register_current_validation_report_pass <- function(root, report_bytes) {
+  report <- tryCatch(register_read_tsv_bytes(report_bytes), error = function(e) NULL)
+  current <- tryCatch(register_current_contract(root), error = function(e) NULL)
+  if (!is.data.frame(report) || !is.data.frame(current) ||
+      !identical(names(report), c("check_id", "status", "detail"))) return(FALSE)
+  functional <- report[report$check_id != "OVERALL", , drop = FALSE]
+  overall <- report[report$check_id == "OVERALL", , drop = FALSE]
+  identical(functional$check_id, current$check_id) &&
+    nrow(overall) == 1L && all(functional$status == "PASS") &&
+    identical(overall$status[[1L]], "PASS")
+}
+
 register_snapshot_manifest <- function(root,
   validation_report = "register/validation/register_validation.tsv",
   validation_report_bytes) {
@@ -1425,8 +1436,16 @@ register_snapshot_manifest <- function(root,
   snapshot_id <- register_snapshot_id(root)
   digest_lines <- register_digest_lines(root)
   digest_size <- nchar(paste0(paste(digest_lines, collapse = "\n"), "\n"), type = "bytes")
-  report_checks <- register_report_contract_checks(root, validation_report_bytes)
-  validation_result <- if (register_report_contract_pass(report_checks)) "PASS" else "FAIL"
+  current_report <- tryCatch(register_read_tsv_bytes(validation_report_bytes), error = function(e) NULL)
+  current_report_shape <- is.data.frame(current_report) &&
+    "CURRENT_SOURCE_IDENTITY" %in% current_report$check_id &&
+    !"SNAPSHOT_REPRODUCIBLE" %in% current_report$check_id
+  validation_result <- if (current_report_shape) {
+    if (register_current_validation_report_pass(root, validation_report_bytes)) "PASS" else "FAIL"
+  } else {
+    report_checks <- register_report_contract_checks(root, validation_report_bytes)
+    if (register_report_contract_pass(report_checks)) "PASS" else "FAIL"
+  }
   data.frame(
     snapshot_id = snapshot_id,
     snapshot_date = register_review_date(root),
