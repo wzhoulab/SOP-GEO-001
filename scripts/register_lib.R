@@ -1194,39 +1194,7 @@ register_expected_blocks <- function(root) {
   runtime <- register_formal_runtime_manifest(root)
   formal_id <- control$formal_product_artifact_id
   formal <- data$artifact_refs[data$artifact_refs$artifact_id == formal_id, , drop = FALSE]
-  candidate <- data$artifact_refs[data$artifact_refs$artifact_id == control$candidate_artifact_id, , drop = FALSE]
-  gap1 <- data$gaps[data$gaps$gap_id == "GAP-001", , drop = FALSE]
-  remaining_v1 <- data$gaps$gap_id[data$gaps$v1_blocking == "YES" & data$gaps$gap_state != "RESOLVED"]
-  counts <- table(data$capabilities$support_disposition)
-  state <- function(id) data$platform_qualification$qualification_state[
-    match(id, data$platform_qualification$platform_id)]
   list(
-    ROOT_CURRENT_STATUS = register_block("ROOT_CURRENT_STATUS", c(
-      paste0("Canonical current facts: Register revision `", control$register_revision_id,
-             "`, proposed snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`)."), "",
-      paste0("- Formal product `", formal_id, "`: v", formal$version, ", `", control$formal_product_state, "`, source commit `", formal$git_commit,
-             "`, tree `", formal$git_tree, "`."),
-      paste0("- Promoted source candidate `", control$candidate_artifact_id, "`: v",
-             candidate$version, ", `", control$candidate_state, "`, commit `", candidate$git_commit,
-             "`, tree `", candidate$git_tree, "`."),
-      "- Accepted Stage 3 checkpoint `ART-STAGE3-SEAM-ACCEPTED` remains immutable and is the exact ancestor of this development line.",
-      "- Formal v0.8.1 remains a historical artifact; the exact `v1.0.0` candidate/archive is promoted to the formal release identity through verified equivalence.",
-      "- Six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are PASS for the exact WSL x86_64 formal product.",
-      "- Formal release support is WSL x86_64 only; native Linux and macOS arm64 remain post-v1 deferred qualification work.",
-      "- The current production entrypoint is derived from `VERSION` and the root manifest; it is a development-source identity and is not `ART-FORMAL-V100`. Register tooling is outside the runtime closure."
-    )),
-    ROOT_PLATFORM = register_block("ROOT_PLATFORM", c(
-      paste0("Formal v0.8.1 WSL x86_64 user use is `", state("PLAT-FORMAL-WSL"), "`; formal native macOS arm64 user use is `", state("PLAT-FORMAL-MAC"), "` only under its exact historical artifact lineage."), "",
-      paste0("Formal v1.0.0 support is limited to WSL x86_64: `PLAT-FORMAL-V100-WSL` is `", state("PLAT-FORMAL-V100-WSL"), "` for Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. No platform status is inherited from historical macOS, WSL, or static Darwin tests; accepted Stage 3 evidence remains bound only to `ART-STAGE3-SEAM-ACCEPTED`.")
-    )),
-    ROOT_SCIENCE = register_block("ROOT_SCIENCE", c(
-      paste0("The canonical denominator is 29/29 unique capability cells plus 7/7 excluded axes (`AUTH-STAGE1-SCIENCE`). Current dispositions are ", paste(paste0(names(counts), "=", as.integer(counts)), collapse = ", "), "."), "",
-      paste0("The Register records applicability and support only; Stage 1 owns scientific definitions and the Owner A→B→C→D DAG owns runtime decisions. `GAP-001` retains `MIXED_RESPONSIBILITY` / `OWNER_AUTHORITY_CONTRADICTION` history and is now `", gap1$gap_state, "` with `", gap1$stage3_impact, "`. Formal v1.0.0 closure has no remaining v1 blockers; post-v1 platform work remains explicitly deferred.")
-    )),
-    ROOT_EVIDENCE = register_block("ROOT_EVIDENCE", c(
-      "Accepted WSL evidence remains bound to exact Stage 3 artifact `ART-STAGE3-SEAM-ACCEPTED`: `EVD-S3-SEAM-TARGETED`, `EVD-S3-OWNER-CLOSURE`, and `EVD-S3-REAL-EXACT`. It is not silently rebound to the v1.0.0 candidate.", "",
-      paste0("`EVD-FORMAL-V100-RELEASE-IDENTITY` records the exact annotated tag, GitHub Release, archive, checksum assets, and remote readback for `", formal_id, "`; `EVD-FORMAL-V100-WSL-USE` inherits only the exact candidate/archive WSL qualification through artifact-only verified equivalence. The Stage 8.6 audit remains accepted evidence, and `GAP-009` is an accepted nonblocking limitation while `GAP-012` is resolved by the formal identity closure.")
-    )),
     DOCS_EVIDENCE_INDEX = register_block("DOCS_EVIDENCE_INDEX", c(
       paste0("The deterministic historical Stage 2 evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `", snapshot_id, "`."), "",
       paste0("It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Formal `", formal_id, "` is the published v1.0.0 identity; source, archive, WSL qualification, and six-domain RC evidence remain bound through exact artifact relations. Accepted Stage 3 evidence remains artifact-specific.")
@@ -1268,7 +1236,6 @@ register_expected_blocks <- function(root) {
 
 register_block_locations <- function() {
   list(
-    "README.md" = c("ROOT_CURRENT_STATUS", "ROOT_PLATFORM", "ROOT_SCIENCE", "ROOT_EVIDENCE"),
     "docs/README.md" = "DOCS_EVIDENCE_INDEX",
     "docs/software_tree_identity_v1.md" = "SOFTWARE_IDENTITY",
     "docs/local_cli_guide.md" = c("CLI_CURRENT_STATUS", "CLI_PLATFORM"),

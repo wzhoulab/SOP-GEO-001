@@ -50,9 +50,10 @@ Before dependency, GEO, network or analysis effects, runtime initialization:
 Missing, duplicated, unlisted or hash-mismatched runtime artifacts are
 technical failures and cannot silently continue.
 
-Every final or retained run captures the entry, all listed modules and the
-manifest below `04_scripts/`. The captured bytes are verified again and the
-manifest digest must independently reproduce the recorded composite identity.
+Every final or retained run records the entry filename, entry SHA-256 and
+composite runtime identity from the already verified installed runtime. The
+entry, modules and software manifest are not copied into the result directory;
+the manifest digest continues to reproduce the recorded composite identity.
 `script_filename` and `script_sha256` retain their historical entry-only
 semantics; `gse_manifest.json` carries the composite identity without a schema
 version change.

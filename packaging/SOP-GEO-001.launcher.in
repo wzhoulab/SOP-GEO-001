@@ -28,6 +28,13 @@ if [[ $# -eq 1 && $1 == '--help' ]]; then
   print_help
   exit 0
 fi
+if [[ $# -eq 1 && $1 == '--upgrade' ]]; then
+  printf '%s\n' \
+    'ERROR: --upgrade is driven by a new release bundle.' \
+    'Download, verify and extract the new bundle, then run ./SOP-GEO-001 --upgrade from its top directory.' \
+    'The installed launcher does not search for archives or contact the network.' >&2
+  exit 2
+fi
 
 engine_display="~/${engine_relative}"
 uninstaller_display="~/${uninstaller_relative}"

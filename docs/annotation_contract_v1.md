@@ -31,9 +31,11 @@ Production annotation is snapshot-only. Production must not call live
 release may change only during a laboratory maintenance window after regression
 validation and PI approval.
 
-## 1. Feature annotation schema
+## 1. Feature annotation runtime fact and persisted projection
 
-The exact column order of `*_feature_annotation.tsv` is:
+The annotation engine continues to use the complete internal feature fact with
+the following fields; this object is a runtime input to the existing scientific
+resolution and collapse rules and is not persisted as a large output table:
 
 ```text
 feature_row_id
@@ -115,9 +117,10 @@ source_only_unverified
 missing
 ```
 
-## 2. Gene annotation schema
+## 2. Gene annotation runtime fact
 
-The exact column order of `*_gene_annotation.tsv` is:
+The existing gene annotation fact used to write a gene matrix has the following
+internal fields and is not persisted as a separate sidecar:
 
 ```text
 gene_key
@@ -145,46 +148,39 @@ Requirements:
   the selected representative feature.
 - Conflicting or ambiguous feature rows are not contributors to a gene row.
 
-## 3. Field-level provenance schema
+## 3. Persisted unit mapping projection
 
-`*_annotation_field_provenance.tsv` uses this exact column order:
+Each expression unit persists exactly one transparent gzip TSV at
+`02_annotation/resolved_annotation_mapping.tsv.gz` for a single unit or
+`02_annotation/<unit_id>/resolved_annotation_mapping.tsv.gz` for a multi-unit
+run. Its exact column order is:
 
 ```text
-record_type
-record_id
-field_name
-field_value
-source_kind
-source_locator
-source_column_or_attribute
-reference_id
-transformation
-resolution_status
+feature_row_id
+source_feature_id
+gene_key
+gene_symbol
+mapping_status
+mapping_basis
+collapse_disposition
+reason_code
 ```
 
 Contract:
 
-- `record_type` is `feature` or `gene`.
-- `record_id` is a `feature_row_id` or `gene_key`.
-- `field_name` names one field in the corresponding annotation schema.
-- `source_kind` is one of
-  `NCBI_rowData`, `author_table`, `GEO_GPL`, `GEO_SeriesMatrix`,
-  `gene_assignment`, `reference_snapshot` or `derived_contract_field`.
-- `source_locator` is a stable relative source identity. Machine-local absolute
-  paths are prohibited.
-- `source_column_or_attribute` records the exact source column or Ensembl 110
-  attribute.
-- `reference_id` is empty for source-only values and
-  `ensembl-r110-gene-crosswalk-v1` for reference-derived values.
-- `transformation` records operations such as `trim`,
-  `strip_ensembl_version`, `strict_gene_assignment_parse`,
-  `reference_crosswalk`, `display_selection` or `none`.
-- `resolution_status` is `selected`, `candidate_not_selected`, `ambiguous`,
-  `conflict` or `unmapped`.
-- Every nonempty resolved annotation field has exactly one selected provenance
-  record.
-- Candidate rows are retained for ambiguity/conflict audit; they are not
-  concatenated into a scalar annotation field.
+- `feature_row_id` exactly identifies one feature-matrix row and occurs once.
+- `source_feature_id`, `gene_key`, and `gene_symbol` are projections of the
+  already resolved internal facts; the latter two are empty when unresolved.
+- `mapping_status` uses the short controlled values `resolved`, `unresolved`,
+  `ambiguous`, or `excluded`.
+- `mapping_basis` and `reason_code` are short existing fact codes, not long
+  source text or machine-local paths.
+- `collapse_disposition` is `contributed`, `excluded`, or `not_applicable`.
+- When a gene matrix exists, contributed `gene_key` values correspond exactly
+  to its rows. When it does not exist, no empty gene matrix or collapse sidecar
+  is created.
+- Full GPL rows, descriptions, aliases, chromosome/GO fields, field-level
+  provenance rows and independent collapse reports remain in memory only.
 
 ## 4. `stable_gene_key_v1`
 
@@ -330,7 +326,8 @@ Aggregation:
 
 ### Source-level expression
 
-The exact column order of `*_expression_as_downloaded.tsv` is:
+The exact column order of `feature_expression_matrix.tsv` (or its
+`<unit_id>__feature_expression_matrix.tsv` multi-unit form) is:
 
 ```text
 feature_row_id
@@ -343,7 +340,8 @@ in the same order.
 
 ### Gene-level expression
 
-The exact column order of `*_expression_gene_level.tsv` is:
+The exact column order of `gene_expression_matrix.tsv` (or its
+`<unit_id>__gene_expression_matrix.tsv` multi-unit form) is:
 
 ```text
 official_gene_symbol
@@ -360,7 +358,7 @@ Requirements:
 
 - `gene_key` is complete and unique.
 - The four annotation columns and all sample columns have the same row order as
-  `gene_annotation.tsv`.
+  the corresponding `gene_key` rows in `resolved_annotation_mapping.tsv.gz`.
 - `official_gene_symbol`, `entrez_gene_id` or `ensembl_gene_id` may be empty
   when the approved key contract permits it; `gene_key` may not be empty.
 - No sample numeric value is stored in the first four columns.
@@ -443,11 +441,11 @@ Annotation evidence is distributed by responsibility:
 | Record | Responsibility |
 |---|---|
 | `README.md` | Human-readable annotation status, limitations, exclusions, collapse facts and conditional outputs. |
-| `09_manifest/<GSE>_run_manifest.tsv` | Schema-v1 summary fields: annotation-reference status, logical ID/release and gene-level status. |
-| `09_manifest/<GSE>_qc_summary.tsv` | Annotation and gene-level QC disposition, action code and evidence pointers. |
-| `09_manifest/<GSE>_configuration_snapshot.tsv` | Effective fixed-reference mode, logical ID/release, resolved reference basename/SHA-256 and resolution method. |
-| `09_manifest/<GSE>_artifact_inventory.tsv` | Identity, size and SHA-256 of persisted annotation, provenance, collapse and expression artifacts. |
-| Annotation, provenance and collapse reports | Detailed species, snapshot identity, mapping completeness, date-like counts, conflicts, ambiguity, unmapped features, key namespaces, exclusions, contributors and aggregation method. |
+| `08_manifest/<GSE>_run_manifest.tsv` | Schema-v1 summary fields: annotation-reference status, logical ID/release and gene-level status. |
+| `08_manifest/<GSE>_qc_summary.tsv` | Annotation and gene-level QC disposition, action code and evidence pointers. |
+| `08_manifest/<GSE>_configuration_snapshot.tsv` | Effective fixed-reference mode, logical ID/release, resolved reference basename/SHA-256 and resolution method. |
+| `08_manifest/<GSE>_artifact_inventory.tsv` | Identity, size and SHA-256 of the persisted unit mapping and expression artifacts. |
+| Unit mapping TSV | One compact mapping/collapse/provenance projection per expression unit; detailed internal facts are not persisted as duplicate sidecars. |
 
 The snapshot's own manifest remains the integrity record defined in Section 11;
 it is not a run manifest. Paths in README and canonical machine records are
@@ -468,12 +466,12 @@ Every accession must pass:
 4. No run-time remote annotation call occurs.
 5. Feature expression and feature annotation have an exact ordered
    `feature_row_id` bijection.
-6. Feature annotation, gene annotation and field provenance conform to their
-   exact schemas.
+6. The compact unit mapping conforms to its exact fixed columns and has one row
+   for every feature-matrix row.
 7. Snapshot manifest fields, row count and SHA-256 verify before resolution.
-8. Gene expression and gene annotation have an exact ordered `gene_key`
-   bijection.
-9. Every gene-level row is explained by the collapse audit and contains no
+8. Gene expression has an exact ordered `gene_key` correspondence to
+   `collapse_disposition=contributed` mapping facts.
+9. Every gene-level row is explained by the existing collapse facts and contains no
    ambiguous, conflicting, unmapped or missing-snapshot contributor.
 10. Same-symbol/different-stable-ID cases remain separate.
 11. Different-alias/same-stable-ID cases resolve to one entity.
@@ -481,8 +479,8 @@ Every accession must pass:
     reverse-guessed.
 13. Microarray representative annotation matches the selected representative
     probe.
-14. README, canonical machine records, annotation/provenance reports,
-    collapse evidence and the artifact SHA-256 inventory collectively describe
+14. README, canonical machine records, compact unit mapping and the artifact
+    SHA-256 inventory collectively describe
     reference identity, field provenance, completeness, exclusions and
     conditional outputs.
 

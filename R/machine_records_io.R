@@ -145,35 +145,37 @@ validate_stage4_manifest_closure <- function(
   layout <- stage1_delivery_paths(project_root)
   relative_layout <- stage1_delivery_paths()
   is_multi_unit_delivery <- length(expected_ids) >= 2L
-  units_root <- if (is_multi_unit_delivery) {
-    layout$multi_units_root
-  } else {
-    file.path(project_root, "units")
-  }
-  unit_relative_root <- if (is_multi_unit_delivery) {
-    relative_layout$multi_units_root
-  } else {
-    "units"
-  }
-  actual_directories <- if (dir.exists(units_root)) {
-    paths <- list.dirs(units_root, recursive = FALSE, full.names = TRUE)
+  annotation_root <- layout$unit_annotation_root
+  unit_relative_root <- relative_layout$unit_annotation_root
+  actual_directories <- if (is_multi_unit_delivery && dir.exists(annotation_root)) {
+    paths <- list.dirs(annotation_root, recursive = FALSE, full.names = TRUE)
     basename(paths[nzchar(paths)])
   } else {
     character()
   }
   actual_directories <- sort(actual_directories, method = "radix")
-  if (anyDuplicated(actual_directories) ||
-      !setequal(actual_directories, expected_ids)) {
+  if (is_multi_unit_delivery && (anyDuplicated(actual_directories) ||
+      !setequal(actual_directories, expected_ids))) {
     stop("Stage 4 unit-directory set does not equal the expected unit set.")
   }
+  if (!is_multi_unit_delivery && length(actual_directories)) {
+    stop("Single-unit annotation evidence cannot contain unit directories.")
+  }
 
-  expected_manifest_paths <- file.path(
-    unit_relative_root, expected_ids, "unit_manifest.json"
-  )
-  observed_manifest_paths <- list.files(
-    project_root, pattern = "^unit_manifest\\.json$", recursive = TRUE,
-    full.names = TRUE, all.files = TRUE, no.. = TRUE
-  )
+  expected_manifest_paths <- if (is_multi_unit_delivery) {
+    file.path(unit_relative_root, expected_ids, "unit_manifest.json")
+  } else {
+    file.path(unit_relative_root, "unit_manifest.json")
+  }
+  observed_manifest_paths <- if (is_multi_unit_delivery) {
+    list.files(
+      annotation_root, pattern = "^unit_manifest\\.json$", recursive = TRUE,
+      full.names = TRUE, all.files = TRUE, no.. = TRUE
+    )
+  } else {
+    file.path(annotation_root, "unit_manifest.json")
+  }
+  observed_manifest_paths <- observed_manifest_paths[file.exists(observed_manifest_paths)]
   prefix <- paste0(project_root, "/")
   observed_manifest_paths <- gsub(
     "\\\\", "/",
@@ -244,7 +246,7 @@ validate_stage4_manifest_closure <- function(
       provenance$units_directory
     } else provenance$unit_manifest))
   expected_paths <- c(expected_delivery[c("source_manifest", "gsm_manifest")],
-    if (is_multi_unit_delivery) relative_layout$multi_units_root else if (
+    if (is_multi_unit_delivery) relative_layout$unit_annotation_root else if (
       length(expected_manifest_paths)
     ) expected_manifest_paths[[1L]] else NA_character_)
   if (any(!is.na(observed_paths) & observed_paths != expected_paths)) {
@@ -257,17 +259,20 @@ validate_stage4_manifest_closure <- function(
       stop("Stage 4 artifact inventory paths are missing or duplicated.")
     }
     recorded_unit_manifests <- artifact_relative_paths[grepl(
-      paste0("^", unit_relative_root,
-             "/[^/]+/unit_manifest\\.json$"), artifact_relative_paths
+      if (is_multi_unit_delivery) {
+        paste0("^", unit_relative_root,
+               "/[^/]+/unit_manifest\\.json$")
+      } else {
+        paste0("^", unit_relative_root, "/unit_manifest\\.json$")
+      }, artifact_relative_paths
     )]
     if (!setequal(recorded_unit_manifests, expected_manifest_paths)) {
       stop("Stage 4 artifact inventory unit-manifest set is not exact.")
     }
     required_unit_artifacts <- unlist(lapply(unit_manifests, function(unit) {
-      unit_id <- as.character(unit$unit_id)
       artifacts <- unlist(unit$artifacts, use.names = FALSE)
       artifacts <- as.character(artifacts[!is.na(artifacts) & nzchar(artifacts)])
-      file.path(unit_relative_root, unit_id, artifacts)
+      artifacts
     }), use.names = FALSE)
     required_sources <- unique(unlist(lapply(unit_manifests, function(unit) {
       as.character(unlist(unit$source_files, use.names = FALSE))
@@ -294,7 +299,7 @@ build_artifact_inventory <- function(
     project_root, winslash = "/", mustWork = TRUE
   )
   inventory_relative <- file.path(
-    "09_manifest", paste0(accession, "_artifact_inventory.tsv")
+    "08_manifest", paste0(accession, "_artifact_inventory.tsv")
   )
   expected_inventory_path <- file.path(project_root, inventory_relative)
   if (!identical(
@@ -401,16 +406,16 @@ validate_machine_record_schema <- function(project_root, accession) {
   accession <- toupper(machine_scalar(accession, "accession"))
   canonical_relative <- c(
     run_manifest = file.path(
-      "09_manifest", paste0(accession, "_run_manifest.tsv")
+      "08_manifest", paste0(accession, "_run_manifest.tsv")
     ),
     qc_summary = file.path(
-      "09_manifest", paste0(accession, "_qc_summary.tsv")
+      "08_manifest", paste0(accession, "_qc_summary.tsv")
     ),
     configuration_snapshot = file.path(
-      "09_manifest", paste0(accession, "_configuration_snapshot.tsv")
+      "08_manifest", paste0(accession, "_configuration_snapshot.tsv")
     ),
     artifact_inventory = file.path(
-      "09_manifest", paste0(accession, "_artifact_inventory.tsv")
+      "08_manifest", paste0(accession, "_artifact_inventory.tsv")
     )
   )
   canonical_paths <- stats::setNames(
@@ -442,19 +447,29 @@ validate_machine_record_schema <- function(project_root, accession) {
   if (file.exists(gse_manifest_path)) {
     gse_manifest <- read_stage4_json_record(gse_manifest_path)
     expected_unit_ids <- stage4_expected_unit_ids(gse_manifest)
-    unit_manifest_paths <- file.path(
-      project_root,
-      if (length(expected_unit_ids) >= 2L) relative_layout$multi_units_root else "units",
-      expected_unit_ids, "unit_manifest.json"
-    )
-    unit_manifests <- lapply(unit_manifest_paths, read_stage4_json_record)
-    stage4_closure <- validate_stage4_manifest_closure(
-      project_root, gse_manifest, unit_manifests,
-      artifact_relative_paths = inventory$relative_path
-    )
-    is_multi_unit_delivery <- length(
-      stage4_closure$expected_unit_ids
-    ) >= 2L
+    if (!length(expected_unit_ids)) {
+      is_multi_unit_delivery <- FALSE
+    } else {
+      unit_manifest_paths <- if (length(expected_unit_ids) >= 2L) {
+      file.path(
+        project_root, relative_layout$unit_annotation_root,
+        expected_unit_ids, "unit_manifest.json"
+      )
+      } else {
+        file.path(
+          project_root, relative_layout$unit_annotation_root,
+          "unit_manifest.json"
+        )
+      }
+      unit_manifests <- lapply(unit_manifest_paths, read_stage4_json_record)
+      stage4_closure <- validate_stage4_manifest_closure(
+        project_root, gse_manifest, unit_manifests,
+        artifact_relative_paths = inventory$relative_path
+      )
+      is_multi_unit_delivery <- length(
+        stage4_closure$expected_unit_ids
+      ) >= 2L
+    }
   } else {
     is_multi_unit_delivery <- FALSE
   }
@@ -705,6 +720,18 @@ validate_machine_record_schema <- function(project_root, accession) {
       ))) {
     stop("Artifact-inventory controlled value is invalid.")
   }
+  obsolete_output_pattern <- paste0(
+    "(^|/)(units/|04_scripts/)|",
+    "source_wide_nonunit|source_wide_nonunit_gene|",
+    "_expression_as_downloaded\\.tsv$|_expression_gene_level\\.tsv$|",
+    "_expression_log2_for_visualization\\.tsv$|",
+    "_feature_annotation\\.tsv$|_gene_annotation\\.tsv$|",
+    "_gene_collapse_report\\.tsv$|_annotation_field_provenance\\.tsv$|",
+    "(^|/)provenance\\.tsv$"
+  )
+  if (any(grepl(obsolete_output_pattern, inventory$relative_path))) {
+    stop("Artifact inventory contains an obsolete Stage 2/3 output path.")
+  }
   forbidden_new_records <- c(
     paste0(accession, "_failure_manifest.tsv"),
     paste0(accession, "_file_checksums.tsv"),
@@ -762,15 +789,19 @@ validate_machine_record_schema <- function(project_root, accession) {
   if (!all(required_inventory_paths %in% inventory$relative_path)) {
     stop("Artifact inventory omits a canonical referenced file.")
   }
-  script_rows <- which(
-    basename(inventory$relative_path) == manifest$script_filename
-  )
-  if (length(script_rows) != 1L ||
-      !startsWith(inventory$relative_path[script_rows], "04_scripts/") ||
-      !identical(
-        inventory$sha256[script_rows], manifest$script_sha256
-      )) {
-    stop("Run-manifest script identity does not match the script artifact.")
+  if (length(manifest$script_filename) != 1L ||
+      is.na(manifest$script_filename) || !nzchar(manifest$script_filename) ||
+      grepl("[/\\\\]", manifest$script_filename) ||
+      !grepl("^[0-9a-f]{64}$", manifest$script_sha256)) {
+    stop("Run-manifest script identity is malformed.")
+  }
+  runtime_root <- Sys.getenv("SOP_GEO_RUNTIME_ROOT", unset = "")
+  if (nzchar(runtime_root)) {
+    runtime_script <- file.path(runtime_root, manifest$script_filename)
+    if (!file.exists(runtime_script) || dir.exists(runtime_script) ||
+        !identical(sha256_file_machine(runtime_script), manifest$script_sha256)) {
+      stop("Run-manifest script identity does not match the verified runtime.")
+    }
   }
   invisible(list(
     run_manifest = manifest, qc_summary = qc,

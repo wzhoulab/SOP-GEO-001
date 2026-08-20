@@ -10,9 +10,9 @@ classification, sample mapping, annotation, collapse, matrices or project
 publication lifecycle. README presentation is a projection of the same v1
 facts and does not extend the machine vocabulary.
 
-Detailed scientific evidence remains in `07_reports/`. The chronological
-human-readable log remains in `08_logs/`. Canonical final state and retained
-environment records are in `09_manifest/`. Schema v1 does not define structured
+Detailed scientific evidence remains in `06_reports/`. The chronological
+human-readable log remains in `07_logs/`. Canonical final state and retained
+environment records are in `08_manifest/`. Schema v1 does not define structured
 event logging, a doctor/preflight interface or a maintenance CLI. Stage 1 also
 writes logical schema `sop-geo-001/expression-units/1`; see
 [expression-units schema v1](expression_units_schema_v1.md).
@@ -31,20 +31,20 @@ boundaries do not change this schema or any scientific fact.
 Every final or retained run for which the staging project was established has:
 
 ```text
-09_manifest/<GSE>_run_manifest.tsv
-09_manifest/<GSE>_qc_summary.tsv
-09_manifest/<GSE>_configuration_snapshot.tsv
-09_manifest/<GSE>_artifact_inventory.tsv
+08_manifest/<GSE>_run_manifest.tsv
+08_manifest/<GSE>_qc_summary.tsv
+08_manifest/<GSE>_configuration_snapshot.tsv
+08_manifest/<GSE>_artifact_inventory.tsv
 ```
 
 Stage 1 also requires:
 
 ```text
-09_manifest/delivery/run_status.json
-09_manifest/delivery/gse_manifest.json
-09_manifest/delivery/gsm_manifest.tsv
-09_manifest/delivery/source_manifest.tsv
-03_expression/units/<unit_id>/  # multi-unit deliveries only
+08_manifest/delivery/run_status.json
+08_manifest/delivery/gse_manifest.json
+08_manifest/delivery/gsm_manifest.tsv
+08_manifest/delivery/source_manifest.tsv
+02_annotation/<unit_id>/  # multi-unit deliveries only
 ```
 
 These records carry scientific membership, completeness, source preservation
@@ -59,8 +59,8 @@ digests or in-memory facts and does not add a field, vocabulary or schema ID.
 The following detailed environment records remain:
 
 ```text
-09_manifest/<GSE>_package_versions.tsv
-09_manifest/<GSE>_sessionInfo.txt
+08_manifest/<GSE>_package_versions.tsv
+08_manifest/<GSE>_sessionInfo.txt
 ```
 
 Other existing supporting records may remain, but they are not part of the
@@ -68,7 +68,7 @@ four-file canonical interface. A schema-v1 run does not create
 `<GSE>_failure_manifest.tsv`, `<GSE>_file_checksums.tsv`,
 `warning_summary.tsv` or a structured event log.
 
-The existing detailed `07_reports/<GSE>_source_decision.tsv` has exactly these
+The existing detailed `06_reports/<GSE>_source_decision.tsv` has exactly these
 ordered columns:
 
 ```text

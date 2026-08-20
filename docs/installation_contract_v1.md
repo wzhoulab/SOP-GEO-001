@@ -6,7 +6,7 @@ This contract is interpreted through Register revision `S3R-REV-20260817-10` and
 Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence.
 <!-- REGISTER:INSTALL_CURRENT_STATUS:END -->
 
-Source-versus-release boundary: this repository carries the current v1.2.0
+Source-versus-release boundary: this repository carries the current v1.3.0
 development source. A checkout or source-built candidate does not, by itself,
 establish formal release status; installation must use an explicitly frozen
 candidate or exact formal artifact and its release record. The formal v1.0.0
@@ -14,16 +14,19 @@ identity remains historical and unchanged.
 
 ## Release inventory and fixed identities
 
-The current VERSION-derived source bundle contains exactly six user-facing files:
+The current VERSION-derived source bundle is one top-level directory with a
+root lifecycle entrypoint and the following release members:
 
 ```text
-SOP-GEO-001-v1.2.0/
-├── install.sh
+SOP-GEO-001-v1.3.0/
+├── SOP-GEO-001
+├── README.md
 ├── uninstall.sh
 ├── bin/SOP-GEO-001
-├── engine/SOP_GEO_001_v1.2.0.R
+├── engine/SOP_GEO_001_v1.3.0.R
 ├── SHA256SUMS
-└── RELEASE_MANIFEST.json
+├── RELEASE_MANIFEST.json
+└── release_inventory.tsv
 ```
 
 - The bundle is built from one fixed launcher and the current VERSION-derived R
@@ -33,9 +36,11 @@ SOP-GEO-001-v1.2.0/
 - `INSTALL_MANIFEST.json` records a fixed schema version, product/version,
   home-relative paths, and SHA-256 identities for the installed launcher,
   engine, and uninstaller.
-- Those three payloads plus `INSTALL_MANIFEST.json` itself are the exact four
-  managed installation files. Installer, uninstaller, and regression-test
-  inventories must remain aligned when this set changes.
+- The root `SOP-GEO-001` is the only bundle lifecycle entrypoint. The bundle
+  does not contain `install.sh`; the repository copy under `packaging/` is the
+  builder's implementation source.
+- `INSTALL_MANIFEST.json` records the active release and every managed file.
+  It is replaced only after a staged upgrade has passed local validation.
 - Installed-manifest paths are records, not deletion instructions. The
   uninstaller uses only paths compiled into its approved script.
 - `RELEASE_MANIFEST.json` `supported_platform` records product-bundle
@@ -53,12 +58,23 @@ SOP-GEO-001-v1.2.0/
 | No destination files exist | Install engine, uninstaller, manifest, then launcher; run `--version`. |
 | Every destination has the approved identity | Verify and succeed without overwriting. |
 | Some files are approved and other fixed files are missing | Install only the missing fixed files, then verify the complete installation. |
-| Any destination differs, is a symlink, or has an unsafe type | Stop before any write; do not treat the operation as an upgrade. |
+| Any destination differs, is a symlink, or has an unsafe type | Stop before any write; install does not silently become an upgrade. |
+| A different active release exists | Stop and direct the user to run `./SOP-GEO-001 --upgrade` from the new bundle. |
+
+`./SOP-GEO-001 --upgrade` is driven only by the new, already downloaded and
+verified bundle. It verifies the bundle and active installation, stages the
+new release while the old launcher remains available, prevalidates the new
+manifest and candidate launcher, then switches the launcher last. If final
+publication or validation fails, the old launcher and active release are
+restored and the new staging/release paths are removed. On success only the
+previous active release and this transaction's temporary files are removed.
+No archive scan, network lookup, rollback store, upgrade history, or second
+version mapping is maintained.
 
 Installation remains entirely within `$HOME`. The installer never uses
 `sudo`, edits shell profiles, installs or updates R/packages, contacts GitHub,
 scans versions, or touches `~/Lab_Project`. It requires Bash 3.2 or newer,
-accepts `sha256sum` or `shasum -a 256`, validates all four fixed destinations,
+accepts `sha256sum` or `shasum -a 256`, validates every inventory-controlled destination,
 and rejects symlinks in every installation-controlled parent component.
 
 ## Uninstallation states
@@ -87,7 +103,7 @@ directory. It never removes the shared `~/.local/bin`, `~/.local/share`,
 
 ## Version and platform boundary
 
-The fixed v0.8.1 launcher target remains exactly:
+The fixed historical v0.8.1 launcher target remains exactly:
 
 ```text
 ~/.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R
@@ -99,7 +115,7 @@ For formal `ART-FORMAL-V081`, WSL x86_64 and native macOS arm64 user installatio
 For formal product `ART-FORMAL-V100`, exact artifact relation `ART-DEV-V100-WSL-ARCHIVE` → `ART-FORMAL-V100` records WSL x86_64 user installation/use on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities; the formal v0.8.1 macOS qualification remains artifact-specific. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
 <!-- REGISTER:INSTALL_PLATFORM:END -->
 
-Formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. The current v1.2.0 source does not change that qualification. Ordinary native Linux and macOS arm64 remain `POST_V1_DEFERRED` work; this means not currently qualified, not failed or incompatible. The formal v0.8.1 macOS arm64 qualification remains bound only to its exact historical artifact.
+Formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. The current v1.3.0 source does not change that qualification. Ordinary native Linux and macOS arm64 remain `POST_V1_DEFERRED` work; this means not currently qualified, not failed or incompatible. The formal v0.8.1 macOS arm64 qualification remains bound only to its exact historical artifact.
 
 The installed launcher handles only exact single-argument `--help` and
 `--version` before HOME, engine, and Rscript checks. Those static commands do

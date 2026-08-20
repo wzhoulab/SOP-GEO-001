@@ -6,7 +6,7 @@ This guide distinguishes historical formal product `ART-FORMAL-V081` (v0.8.1) fr
 The formal product is `RELEASE_PUBLISHED_AND_VERIFIED` and the promoted source candidate is `ART-DEV-V100-PRERC`. The six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are complete for the WSL x86_64 scope; native Linux and macOS arm64 remain post-v1 deferred. Current facts are bound to Register snapshot `S3R-20260817-0be695129e31` (`PENDING_PI_REVIEW`).
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
-Source-versus-release boundary: this repository carries the current v1.2.0
+Source-versus-release boundary: this repository carries the current v1.3.0
 development source. A checkout or source-built candidate does not, by itself,
 establish formal release status. Formal v1.0.0 installation and historical
 verification must use the exact formal artifact and its release record; that
@@ -15,28 +15,32 @@ identity remains historical and unchanged.
 ## Current source bundle
 
 The release builder creates this user-facing directory and matching `.tar.gz`
-asset for the current VERSION-derived source identity:
+asset for the current VERSION-derived source identity. Its lifecycle entrypoint
+is the executable `SOP-GEO-001` at the bundle root:
 
 ```text
-SOP-GEO-001-v1.2.0/
-├── install.sh
+SOP-GEO-001-v1.3.0/
+├── SOP-GEO-001
+├── README.md
 ├── uninstall.sh
 ├── bin/
 │   └── SOP-GEO-001
 ├── engine/
-│   └── SOP_GEO_001_v1.2.0.R
+│   └── SOP_GEO_001_v1.3.0.R
 ├── SHA256SUMS
-└── RELEASE_MANIFEST.json
+├── RELEASE_MANIFEST.json
+└── release_inventory.tsv
 ```
 
 Place the archive and its external `.sha256` file in the same directory, then
 verify before extraction:
 
 ```bash
-sha256sum -c SOP-GEO-001-v1.2.0.tar.gz.sha256
-tar -xzf SOP-GEO-001-v1.2.0.tar.gz
-cd SOP-GEO-001-v1.2.0
-sha256sum -c SHA256SUMS
+sha256sum -c SOP-GEO-001-v1.3.0.tar.gz.sha256
+tar -xzf SOP-GEO-001-v1.3.0.tar.gz
+cd SOP-GEO-001-v1.3.0
+./SOP-GEO-001 --install
+SOP-GEO-001 --doctor
 ```
 
 On macOS, use `shasum -a 256 -c` in place of `sha256sum -c`.
@@ -74,11 +78,12 @@ Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Form
 Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Historical v0.8.1 macOS arm64 qualification is not inherited by v1.0.0; native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
 <!-- REGISTER:CLI_PLATFORM:END -->
 
-Formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. The current v1.2.0 source does not expand that platform qualification. Ordinary native Linux and macOS arm64 remain `POST_V1_DEFERRED` work, not failed or incompatible; historical macOS arm64 qualification remains bound only to its formal v0.8.1 artifact.
+Formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. The current v1.3.0 source does not expand that platform qualification. Ordinary native Linux and macOS arm64 remain `POST_V1_DEFERRED` work, not failed or incompatible; historical macOS arm64 qualification remains bound only to its formal v0.8.1 artifact.
 
-The release bundle contains only the six files above. It does not contain Git
-history or repository tests; verify it with the external archive checksum and
-the internal `SHA256SUMS`.
+The release bundle contains the product README, lifecycle entrypoint, analysis
+launcher payload, runtime closure, and release authorities above. It does not
+contain Git history or repository tests; verify it with the external archive
+checksum and the internal `SHA256SUMS`.
 
 ## Prerequisites
 
@@ -112,10 +117,10 @@ retains the original condition class, call and message for `--doctor` review.
 From the extracted release directory:
 
 ```bash
-bash install.sh
+./SOP-GEO-001 --install
 ```
 
-The installer first verifies the fixed release inventory and all payload
+The lifecycle entrypoint first verifies the fixed release inventory and all payload
 hashes. It then preflights every destination before writing anything. Existing
 files with the exact approved identity are reused; any changed file, directory
 in place of a file or symlink destination stops the install. A different or
@@ -134,8 +139,20 @@ The installed layout is:
 
 The engine, uninstaller and deterministic manifest are published before the
 launcher. The launcher is published last and checked through `--version`.
-Repeating `bash install.sh` with the same bundle verifies the existing files
+Repeating `./SOP-GEO-001 --install` with the same bundle verifies the existing files
 and succeeds without overwriting them.
+
+To upgrade, download, verify, and extract the newer formal bundle, then run its
+entrypoint from that new directory:
+
+```bash
+cd ~/SOP-GEO-001-v1.3.0
+./SOP-GEO-001 --upgrade
+```
+
+The installed launcher does not search for archives or contact the network.
+The new release is staged and validated before the launcher is switched; the
+old active release is removed only after final local validation.
 
 If `~/.local/bin` is not on `PATH`, the installer prints an exact `export`
 command for the current shell. It deliberately does not edit `.bashrc`,
