@@ -44,7 +44,12 @@ It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Formal
 - [Annotation reference deployment v1](annotation_reference_deployment_v1.md)
 - [Installation contract v1](installation_contract_v1.md)
 - [Local CLI guide](local_cli_guide.md)
+- [Maintenance window](maintenance_mode_v1.md)
 
 ## Change governance
 
 - [Change and validation policy](change_validation_policy.md)
+
+## Current validation index
+
+- [Validated real-GEO coverage](../validation/validated_real_geo_coverage.tsv)

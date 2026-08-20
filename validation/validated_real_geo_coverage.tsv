@@ -1,0 +1,5 @@
+gse_id	formal_artifact_id	platform	source_set	route_set	scale_set	unit_count	gene_capable_unit_count	feature_only_unit_count	terminal_status	register_record_id
+GSE164073	ART-FORMAL-V130	PLAT-FORMAL-V130-WSL	ncbi_geo_uniform_counts	PR-02	rnaseq_raw_counts	1	1	0	SUCCESS	EVD-S2-REAL-02
+GSE186775	ART-FORMAL-V130	PLAT-FORMAL-V130-WSL	validated_author_source	PR-03	rnaseq_raw_counts	1	1	0	SUCCESS	EVD-S2-REAL-03
+GSE188397	ART-FORMAL-V130	PLAT-FORMAL-V130-WSL	validated_author_source	PR-03	tpm	2	1	1	SUCCESS	EVD-S2-REAL-04
+GSE325374	ART-FORMAL-V130	PLAT-FORMAL-V130-WSL	series_matrix	PR-01	microarray_processed_log_like	1	1	0	SUCCESS	EVD-S2-REAL-01
