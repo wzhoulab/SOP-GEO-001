@@ -7,7 +7,12 @@ on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root, TZ = "UTC")
 isolated_library <- tempfile("maintenance-r-library-")
 dir.create(isolated_library)
-Sys.setenv(SOP_GEO_ISOLATED_R_LIBRARY = isolated_library, R_LIBS_USER = isolated_library)
+declared_distribution <- .libPaths()
+Sys.setenv(
+  SOP_GEO_ISOLATED_R_LIBRARY = isolated_library,
+  SOP_GEO_ISOLATED_DISTRIBUTION_LIBRARY = paste(declared_distribution, collapse = .Platform$path.sep),
+  R_LIBS_USER = isolated_library
+)
 
 version <- trimws(readLines("VERSION", warn = FALSE)[[1L]])
 pipeline <- new.env(parent = globalenv())
