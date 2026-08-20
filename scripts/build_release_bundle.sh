@@ -154,7 +154,8 @@ validate_release_inventory() {
     if [[ $install_disposition == installed ]]; then
       safe_relative_path "$installed_relative_path" ||
         error_exit "unsafe installed path: $stable_id"
-    [[ $installed_relative_path == *"$version"* ||
+    [[ $installed_relative_path == *'{version}'* ||
+        $installed_relative_path == *"$version"* ||
         $installed_relative_path == '.local/bin/SOP-GEO-001' ||
         $installed_relative_path == '.local/share/SOP-GEO-001/dependency_preflight.sh' ||
         $installed_relative_path == '.local/share/SOP-GEO-001/uninstall.sh' ]] ||
@@ -191,6 +192,14 @@ sha256_file() {
   printf '%s\n' "${result%% *}"
 }
 
+expand_version_template() {
+  local path=$1
+  path=${path//\{version\}/$version}
+  [[ $path != *'{'* && $path != *'}'* ]] ||
+    error_exit "release inventory contains an unresolved installed-path template: $1"
+  printf '%s\n' "$path"
+}
+
 file_link_count() {
   stat -c '%h' -- "$1"
 }
@@ -207,7 +216,11 @@ copy_payload() {
   chmod "$mode" "$destination" || error_exit "could not set release member mode: $destination"
   observed_sha=$(sha256_file "$destination") || error_exit "could not hash staged release member: $destination"
   [[ $source_sha == "$observed_sha" ]] || error_exit "source/staging digest mismatch: $source"
-  resolved_installed_path=${installed_path_current:-'-'}
+  if [[ -n ${installed_path_current:-} ]]; then
+    resolved_installed_path=$(expand_version_template "$installed_path_current") || exit 1
+  else
+    resolved_installed_path='-'
+  fi
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
     "$stable_id_current" "$class_current" "$authority_current" "$reference_current" \
     "$bundle_path_current" "$disposition_current" "$resolved_installed_path" \
@@ -249,7 +262,11 @@ while IFS= read -r inventory_line; do
     continue
   fi
   if [[ $authority_current == builder ]]; then
-    resolved_installed_path=${installed_path_current:-'-'}
+    if [[ -n ${installed_path_current:-} ]]; then
+      resolved_installed_path=$(expand_version_template "$installed_path_current") || exit 1
+    else
+      resolved_installed_path='-'
+    fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t-\t-\n' \
       "$stable_id_current" "$class_current" "$authority_current" "$reference_current" \
       "$bundle_path_current" "$disposition_current" "$resolved_installed_path" \

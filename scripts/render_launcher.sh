@@ -78,8 +78,9 @@ if [[ -z $uninstaller_relative || $uninstaller_relative == /* || $uninstaller_re
   exit 1
 fi
 engine_relative=${runtime_template//\{relative_posix_path\}/$entrypoint_relative}
+engine_relative=${engine_relative//\{version\}/$version}
 case $engine_relative in
-  /*|*//*|*/../*|*/./*|*$'\t'*|*$'\r'*|*$'\n'*)
+  /*|*//*|*/../*|*/./*|*$'\t'*|*$'\r'*|*$'\n'*|*'{'*|*'}'*)
     printf 'ERROR: release inventory produced an unsafe launcher engine path.\n' >&2
     exit 1
     ;;

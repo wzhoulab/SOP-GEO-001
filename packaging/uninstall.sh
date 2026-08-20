@@ -43,6 +43,13 @@ safe_relative_path() {
     $path != */. && $path != */.. ]] || return 1
 }
 
+expand_version_template() {
+  local path=$1 version_value=$2
+  path=${path//\{version\}/$version_value}
+  [[ $path != *'{'* && $path != *'}'* ]] || return 1
+  printf '%s\n' "$path"
+}
+
 validate_installed_parents() {
   local relative_path=$1 parent component current
   safe_relative_path "$relative_path" || error_exit 'installed manifest contains an unsafe path.'
@@ -158,6 +165,8 @@ while IFS= read -r inventory_line; do
     done < <(tail -n +2 "$software_manifest")
   else
     safe_relative_path "$installed_path" || error_exit 'release inventory contains an unsafe installed path.'
+    installed_path=$(expand_version_template "$installed_path" "$release_name") ||
+      error_exit 'release inventory contains an unresolved installed path.'
     printf '%s\t%s\t%s\n' "$installed_path" "$bundle_path" "$mode" >> "$expected_map"
   fi
 done < <(tail -n +2 "$release_inventory")
