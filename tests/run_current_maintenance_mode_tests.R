@@ -1,0 +1,163 @@
+#!/usr/bin/env Rscript
+script_arg <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+if (length(script_arg) != 1L) stop("Could not resolve maintenance test path.", call. = FALSE)
+repo_root <- normalizePath(file.path(dirname(normalizePath(sub("^--file=", "", script_arg), mustWork = TRUE)), ".."), mustWork = TRUE)
+old_wd <- setwd(repo_root)
+on.exit(setwd(old_wd), add = TRUE)
+Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root, TZ = "UTC")
+isolated_library <- tempfile("maintenance-r-library-")
+dir.create(isolated_library)
+Sys.setenv(SOP_GEO_ISOLATED_R_LIBRARY = isolated_library, R_LIBS_USER = isolated_library)
+
+version <- trimws(readLines("VERSION", warn = FALSE)[[1L]])
+pipeline <- new.env(parent = globalenv())
+sys.source(paste0("SOP_GEO_001_v", version, ".R"), pipeline)
+
+fail <- function(...) stop(paste0(..., collapse = ""), call. = FALSE)
+expect_true <- function(value, message) if (!isTRUE(value)) fail(message)
+expect_identical <- function(actual, expected, message) if (!identical(actual, expected)) fail(message)
+run_test <- function(description, fn) {
+  tryCatch({ fn(); cat("[PASS] ", description, "\n", sep = "") },
+    error = function(error) {
+      cat("[FAIL] ", description, ": ", conditionMessage(error), "\n", sep = "")
+      stop(error)
+    })
+}
+
+run_test("coverage schema, stable sets, unique key and count closure", function() {
+  coverage <- pipeline$maintenance_read_coverage("validation/validated_real_geo_coverage.tsv")
+  expect_identical(colnames(coverage), pipeline$MAINTENANCE_COVERAGE_COLUMNS, "Coverage columns changed.")
+  pipeline$maintenance_validate_coverage(coverage)
+  expect_true(!anyDuplicated(paste(coverage$gse_id, coverage$formal_artifact_id, coverage$platform, sep = "\t")),
+              "Coverage key is duplicated.")
+  expect_true(identical(pipeline$maintenance_sorted_set(c("PR-03", "PR-01", "PR-03")), "PR-01;PR-03"),
+              "Set sorting is unstable.")
+  expect_true(all(as.integer(coverage$unit_count) ==
+    as.integer(coverage$gene_capable_unit_count) + as.integer(coverage$feature_only_unit_count)),
+    "Coverage counts do not close.")
+})
+
+run_test("coverage merge is idempotent and rejects conflicting facts", function() {
+  empty <- data.frame(matrix(nrow = 0L, ncol = length(pipeline$MAINTENANCE_COVERAGE_COLUMNS),
+    dimnames = list(NULL, pipeline$MAINTENANCE_COVERAGE_COLUMNS)))
+  fact <- list(kind = "SUCCESS", gse_id = "GSE990001",
+    formal_artifact_id = "ART-FORMAL-V140", platform = "PLAT-FORMAL-V140-WSL",
+    source_set = "validated_author_source", route_set = "PR-03", scale_set = "TPM",
+    unit_count = "2", gene_capable_unit_count = "1", feature_only_unit_count = "1",
+    terminal_status = "SUCCESS", register_record_id = "EVD-S2-REAL-04")
+  once <- pipeline$maintenance_merge_coverage(empty, list(fact))
+  twice <- pipeline$maintenance_merge_coverage(once, list(fact))
+  expect_identical(nrow(once), 1L, "Fact was not added.")
+  expect_identical(once, twice, "Repeated fact changed coverage.")
+  conflict <- fact; conflict$scale_set <- "counts"
+  rejected <- tryCatch({ pipeline$maintenance_merge_coverage(once, list(conflict)); FALSE },
+    error = function(error) TRUE)
+  expect_true(rejected, "Conflicting repeated fact was not rejected.")
+})
+
+make_probe <- function(packages) {
+  records <- data.frame(
+    package = packages, available = TRUE,
+    condition_class = NA_character_, condition_message = NA_character_,
+    condition_call = NA_character_, condition_package = NA_character_,
+    loaded_before = FALSE, loaded_version = rep("test", length(packages)),
+    loaded_path = rep("/isolated", length(packages)),
+    disk_version = rep("test", length(packages)), disk_path = rep("/isolated", length(packages)),
+    stringsAsFactors = FALSE
+  )
+  list(records = records)
+}
+mock_backend <- list(run = function(cran, bioc, bootstrap, packages, ...) {
+  state <- list(
+    initial = make_probe(packages), final = make_probe(packages),
+    final_functional = list(records = data.frame(passed = rep(TRUE, length(packages))))
+  )
+  state
+})
+
+make_fact <- function(kind, gse) {
+  if (kind != "SUCCESS") return(list(kind = kind, gse_id = gse, project_root = NULL,
+    project_path = paste0("~/Lab_Project/Public_GEO/", gse),
+    canonical_terminal = kind, reason = "fixture_reason", evidence = "08_manifest"))
+  list(kind = "SUCCESS", gse_id = gse, formal_artifact_id = "ART-FORMAL-V140",
+    platform = "PLAT-FORMAL-V140-WSL", source_set = "series_matrix",
+    route_set = "PR-01", scale_set = "microarray_processed_log_like",
+    unit_count = "1", gene_capable_unit_count = "1", feature_only_unit_count = "0",
+    terminal_status = "SUCCESS", register_record_id = "EVD-S2-REAL-01",
+    project_root = NULL, project_path = paste0("~/Lab_Project/Public_GEO/", gse),
+    canonical_terminal = "SUCCESS", record_relative_paths = character())
+}
+
+run_test("installed-role collection creates one self-checked zero/three fixture bundle", function() {
+  output <- tempfile("maintenance-output-"); geo <- tempfile("maintenance-geo-")
+  dir.create(output); dir.create(geo)
+  dir.create(file.path(geo, "GSE990001")); dir.create(file.path(geo, "GSE990002"))
+  dir.create(file.path(geo, "GSE990003"))
+  before <- pipeline$maintenance_sha256("validation/validated_real_geo_coverage.tsv")
+  reader <- function(path, public_root) {
+    switch(basename(path), GSE990001 = make_fact("SUCCESS", "GSE990001"),
+      GSE990002 = make_fact("FAILED", "GSE990002"),
+      GSE990003 = make_fact("STOPPED_FOR_REVIEW", "GSE990003"))
+  }
+  status <- pipeline$maintain_run(public_root = output, public_geo_root = geo,
+    package_backend = mock_backend, project_reader = reader,
+    timestamp_fn = function() "20260820T010203Z")
+  expect_identical(status, 0L, "Fixture maintenance did not pass.")
+  archives <- list.files(output, pattern = "[.]tar[.]gz$", full.names = TRUE)
+  expect_identical(length(archives), 1L, "Maintenance did not create one archive.")
+  expect_true(identical(before, pipeline$maintenance_sha256("validation/validated_real_geo_coverage.tsv")),
+              "Maintenance modified source coverage.")
+  extracted <- tempfile("maintenance-check-"); dir.create(extracted)
+  system2("tar", c("-xzf", archives[[1L]], "-C", extracted, "--no-same-owner", "--no-same-permissions"))
+  roots <- list.dirs(extracted, recursive = FALSE, full.names = TRUE)
+  expect_identical(length(roots), 1L, "Archive did not have one top-level directory.")
+  members <- list.files(roots[[1L]], all.files = TRUE, no.. = TRUE)
+  expect_true(all(c("maintenance_manifest.json", "coverage_candidates.tsv",
+    "package_maintenance.tsv", "review_summary.tsv", "files.sha256", "records") %in% members),
+    "Archive minimum member set is incomplete.")
+  expect_true(dir.exists(file.path(roots[[1L]], "records")), "Archive records directory is missing.")
+  candidates <- pipeline$maintenance_read_coverage(file.path(roots[[1L]], "coverage_candidates.tsv"))
+  expect_identical(nrow(candidates), 1L, "SUCCESS fixture was not collected.")
+  review <- utils::read.delim(file.path(roots[[1L]], "review_summary.tsv"),
+    sep = "\t", header = TRUE, quote = "", comment.char = "", stringsAsFactors = FALSE)
+  expect_identical(nrow(review), 2L, "FAILED/STOPPED fixtures were not isolated to review.")
+  pipeline$maintenance_validate_bundle_directory(roots[[1L]])
+  unlink(extracted, recursive = TRUE, force = TRUE)
+})
+
+run_test("empty Public_GEO is a valid zero-candidate result", function() {
+  output <- tempfile("maintenance-empty-"); geo <- tempfile("maintenance-empty-geo-")
+  dir.create(output); dir.create(geo)
+  status <- pipeline$maintain_run(public_root = output, public_geo_root = geo,
+    package_backend = mock_backend, timestamp_fn = function() "20260820T010204Z")
+  expect_identical(status, 0L, "Empty Public_GEO maintenance did not pass.")
+  archive <- list.files(output, pattern = "[.]tar[.]gz$", full.names = TRUE)
+  expect_identical(length(archive), 1L, "Empty scan did not create an archive.")
+  extracted <- tempfile("maintenance-empty-check-"); dir.create(extracted)
+  system2("tar", c("-xzf", archive, "-C", extracted, "--no-same-owner", "--no-same-permissions"))
+  manifest <- pipeline$read_stage4_json_record(file.path(list.dirs(extracted, recursive = FALSE, full.names = TRUE)[[1L]], "maintenance_manifest.json"))
+  expect_identical(as.integer(manifest$counts$coverage_candidates), 0L, "Empty scan claimed coverage.")
+  unlink(extracted, recursive = TRUE, force = TRUE)
+})
+
+run_test("package target scope contains only declared runtime dependencies", function() {
+  targets <- pipeline$maintenance_dependency_targets()
+  expect_true(nrow(targets) > 0L, "No declared package targets.")
+  expect_true(all(targets$name %in% pipeline$DEPENDENCY_MANIFEST$name), "Undeclared package selected.")
+  expect_true(!any(targets$dependency_class %in% c("R_BASE", "TEST_ONLY")), "Non-runtime package selected.")
+})
+
+run_test("source-role --maintain provides installed-launcher guidance only", function() {
+  previous <- Sys.getenv("SOP_GEO_RUNTIME_ROOT", unset = "")
+  on.exit(Sys.setenv(SOP_GEO_RUNTIME_ROOT = previous), add = TRUE)
+  Sys.unsetenv("SOP_GEO_RUNTIME_ROOT")
+  output <- capture.output(status <- pipeline$cli_entry(c("--maintain")))
+  expect_identical(as.integer(status), 2L, "Source-role maintenance was not rejected.")
+  expect_true(any(grepl("installed launcher", output, fixed = TRUE)) ||
+                any(grepl("installed launcher", capture.output(
+                  pipeline$cli_entry(c("--maintain")), type = "message"), fixed = TRUE)),
+              "Source-role maintenance guidance was not emitted.")
+})
+
+cat("Maintenance-mode contract: installed Home role, evidence bundle, coverage boundary and idempotency PASS\n")
+cat("CURRENT_MAINTENANCE_MODE_TESTS_PASS\n")

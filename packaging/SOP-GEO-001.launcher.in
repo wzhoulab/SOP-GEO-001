@@ -35,7 +35,6 @@ if [[ $# -eq 1 && $1 == '--upgrade' ]]; then
     'The installed launcher does not search for archives or contact the network.' >&2
   exit 2
 fi
-
 engine_display="~/${engine_relative}"
 uninstaller_display="~/${uninstaller_relative}"
 

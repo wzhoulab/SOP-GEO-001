@@ -6,7 +6,7 @@ This guide distinguishes historical formal product `ART-FORMAL-V081` (v0.8.1) fr
 The formal product is `RELEASE_PUBLISHED_AND_VERIFIED` and the promoted source candidate is `ART-DEV-V100-PRERC`. The six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are complete for the WSL x86_64 scope; native Linux and macOS arm64 remain post-v1 deferred. Current facts are bound to Register snapshot `S3R-20260817-c5024cd26bf4` (`PENDING_PI_REVIEW`).
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
-Source-versus-release boundary: this repository carries the current v1.3.0
+Source-versus-release boundary: this repository carries the current v1.4.0
 development source. A checkout or source-built candidate does not, by itself,
 establish formal release status. Formal v1.0.0 installation and historical
 verification must use the exact formal artifact and its release record; that
@@ -19,14 +19,14 @@ asset for the current VERSION-derived source identity. Its lifecycle entrypoint
 is the executable `SOP-GEO-001` at the bundle root:
 
 ```text
-SOP-GEO-001-v1.3.0/
+SOP-GEO-001-v1.4.0/
 ├── SOP-GEO-001
 ├── README.md
 ├── uninstall.sh
 ├── bin/
 │   └── SOP-GEO-001
 ├── engine/
-│   └── SOP_GEO_001_v1.3.0.R
+│   └── SOP_GEO_001_v1.4.0.R
 ├── SHA256SUMS
 ├── RELEASE_MANIFEST.json
 └── release_inventory.tsv
@@ -36,9 +36,9 @@ Place the archive and its external `.sha256` file in the same directory, then
 verify before extraction:
 
 ```bash
-sha256sum -c SOP-GEO-001-v1.3.0.tar.gz.sha256
-tar -xzf SOP-GEO-001-v1.3.0.tar.gz
-cd SOP-GEO-001-v1.3.0
+sha256sum -c SOP-GEO-001-v1.4.0.tar.gz.sha256
+tar -xzf SOP-GEO-001-v1.4.0.tar.gz
+cd SOP-GEO-001-v1.4.0
 ./SOP-GEO-001 --install
 SOP-GEO-001 --doctor
 ```
@@ -78,7 +78,7 @@ Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Form
 Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Historical v0.8.1 macOS arm64 qualification is not inherited by v1.0.0; native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
 <!-- REGISTER:CLI_PLATFORM:END -->
 
-Formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. The current v1.3.0 source does not expand that platform qualification. Ordinary native Linux and macOS arm64 remain `POST_V1_DEFERRED` work, not failed or incompatible; historical macOS arm64 qualification remains bound only to its formal v0.8.1 artifact.
+Formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. The current v1.4.0 source does not expand that platform qualification. Ordinary native Linux and macOS arm64 remain `POST_V1_DEFERRED` work, not failed or incompatible; historical macOS arm64 qualification remains bound only to its formal v0.8.1 artifact.
 
 The release bundle contains the product README, lifecycle entrypoint, analysis
 launcher payload, runtime closure, and release authorities above. It does not
@@ -92,9 +92,10 @@ checksum and the internal `SHA256SUMS`.
 - either `sha256sum` or `shasum` with SHA-256 support;
 - a writable user home directory.
 
-The bundle does not contain an R runtime. No installation or uninstallation
-step uses `sudo`, installs R or R packages, changes a shell profile or accesses
-the network. Analysis runs still require external access to GEO/NCBI. The fixed
+The bundle does not contain an R runtime. Shell installation and uninstallation
+do not use `sudo`, install R or R packages, change a shell profile or access the
+network. The installed maintainer-only `--maintain` command may update only the
+declared R dependency set using the configured repositories. Analysis runs still require external access to GEO/NCBI. The fixed
 annotation bundle may also be acquired when controlled reference installation
 is required.
 
@@ -146,9 +147,20 @@ To upgrade, download, verify, and extract the newer formal bundle, then run its
 entrypoint from that new directory:
 
 ```bash
-cd ~/SOP-GEO-001-v1.3.0
+cd ~/SOP-GEO-001-v1.4.0
 ./SOP-GEO-001 --upgrade
 ```
+
+For maintenance, use the installed launcher from Home:
+
+```bash
+cd ~
+SOP-GEO-001 --maintain
+```
+
+This writes one self-validating evidence archive under
+`~/Lab_Project/SOP_GEO_001_Maintenance/`; it does not modify repository
+coverage/Register or project results. See [the maintenance-window note](maintenance_mode_v1.md).
 
 The installed launcher does not search for archives or contact the network.
 The new release is staged and validated before the launcher is switched; the

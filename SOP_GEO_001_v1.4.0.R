@@ -1,7 +1,7 @@
 ###############################################################################
 # SOP-GEO-001: GEO Expression Acquisition and Harmonization Workflow
 #
-# Version: 1.3.0
+# Version: 1.4.0
 # Status: Current source identity; release status is established by its formal release record
 # Intended use: Internal laboratory research under the accepted SOP contract.
 #
@@ -324,6 +324,7 @@ CLI_USAGE <- c(
   "  SOP-GEO-001 --help",
   "  SOP-GEO-001 --version",
   "  SOP-GEO-001 --doctor",
+  "  SOP-GEO-001 --maintain",
   "  SOP-GEO-001 --uninstall",
   "",
   "Run one dataset:",
@@ -363,7 +364,9 @@ CLI_USAGE <- c(
   "Options:",
   "  --help         Show this help and exit.",
   "  --version      Show the pipeline version and exit.",
-  "  --doctor       Show the latest retained failure report and technical handoff."
+  "  --doctor       Show the latest retained failure report and technical handoff.",
+  "  --maintain     Maintainer-only Home maintenance window; emits one evidence archive.",
+  "                 Run it from Home through the installed SOP-GEO-001 launcher."
 )
 
 # Explicit first-party runtime inventory. The manifest is verified before any
@@ -659,7 +662,7 @@ for (module_relative_path in c(
     "R/machine_contract.R", "R/terminal_contract.R", "R/machine_records.R",
     "R/machine_records_io.R", "R/canonical_gsm_identity.R",
     "R/scientific_population_units.R", "R/scientific_gsm_mapping.R",
-    "R/cli_contract.R")) {
+    "R/cli_contract.R", "R/maintenance_mode.R")) {
   sys.source(
     file.path(SOFTWARE_RUNTIME_ROOT, module_relative_path),
     envir = environment()
@@ -1585,16 +1588,29 @@ dependency_worker_entry <- function(input_path, output_path) {
       bioc <- bioc[!is.na(bioc) & nzchar(bioc)]
       bootstrap <- unique(as.character(input$bootstrap))
       bootstrap <- bootstrap[!is.na(bootstrap) & nzchar(bootstrap)]
+      cran_repos <- input$cran_repos
+      if (is.null(cran_repos) || !length(cran_repos)) {
+        cran_repos <- c(CRAN = "https://cloud.r-project.org")
+      }
+      repo_names <- names(cran_repos)
+      cran_repos <- as.character(cran_repos)
+      if (is.null(names(cran_repos)) && !is.null(repo_names)) {
+        names(cran_repos) <- repo_names
+      }
+      if (is.null(names(cran_repos)) || any(!nzchar(names(cran_repos))) ||
+          any(!grepl("^https?://", cran_repos))) {
+        stop("Dependency worker received an invalid configured CRAN repository.")
+      }
       if (length(cran)) {
         utils::install.packages(
           cran, lib = install_library, dependencies = NA,
-          repos = "https://cloud.r-project.org"
+          repos = cran_repos
         )
       }
       if (isTRUE(input$bootstrap_needed)) {
         utils::install.packages(
           bootstrap, lib = install_library,
-          repos = "https://cloud.r-project.org"
+          repos = cran_repos
         )
       }
       if (length(bioc)) {
@@ -1937,13 +1953,23 @@ install_dependencies_fresh <- function(
     engine_path, rscript_path = current_rscript_path(),
     library_paths = .libPaths(), logger_fn = NULL,
     system2_fn = system2) {
+  configured_repos <- getOption("repos")
+  configured_cran <- if (is.null(configured_repos) ||
+                         is.null(names(configured_repos))) {
+    ""
+  } else as.character(configured_repos[["CRAN"]])
+  if (length(configured_cran) != 1L || is.na(configured_cran) ||
+      !grepl("^https?://", configured_cran) || configured_cran == "@CRAN@") {
+    configured_cran <- "https://cloud.r-project.org"
+  }
+  cran_repos <- c(CRAN = configured_cran)
   worker <- run_dependency_worker(
     "install",
     list(
       cran = cran, bioc = bioc, bootstrap = bootstrap,
       bootstrap_needed = isTRUE(bootstrap_needed),
       install_library = install_library,
-      library_paths = library_paths
+      library_paths = library_paths, cran_repos = cran_repos
     ),
     engine_path = engine_path, rscript_path = rscript_path,
     logger_fn = logger_fn, system2_fn = system2_fn
@@ -17125,6 +17151,16 @@ cli_entry <- function(args, runner = execute_pipeline) {
   }
   if (identical(parsed$action, "doctor")) {
     return(invisible(doctor_run()))
+  }
+  if (identical(parsed$action, "maintain")) {
+    if (!nzchar(Sys.getenv("SOP_GEO_RUNTIME_ROOT", unset = ""))) {
+      writeLines(c(
+        "ERROR: --maintain is available through the installed launcher only.",
+        "Install the release bundle, then run 'cd ~ && SOP-GEO-001 --maintain'."
+      ), con = stderr())
+      return(invisible(2L))
+    }
+    return(invisible(maintain_run()))
   }
   if (identical(parsed$action, "error")) {
     writeLines(paste0("ERROR: ", parsed$message), con = stderr())

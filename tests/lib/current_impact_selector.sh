@@ -63,6 +63,12 @@ current_impact_select() {
         selector_add_domain cli-doctor
         selector_add_domain scientific-contract
         ;;
+      R/maintenance_mode.R|validation/validated_real_geo_coverage.tsv)
+        selector_add_impact package-dependency
+        selector_add_impact register-validation
+        selector_add_domain cli-doctor
+        selector_add_domain register-current-consistency
+        ;;
       R/scientific_*|R/canonical_gsm_identity.R)
         selector_add_impact science
         selector_add_domain scientific-contract

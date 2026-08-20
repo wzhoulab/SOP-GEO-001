@@ -35,3 +35,5 @@ grep -Fq 'No retained failed run was found.' "$tmp_root/doctor.out"
 printf '%s\n' \
   'CLI/Doctor contract: launcher rendering, static commands and read-only Doctor PASS' \
   'CURRENT_CLI_DOCTOR_CONTRACT_TESTS_PASS'
+
+bash tests/run_current_maintenance_mode_tests.sh

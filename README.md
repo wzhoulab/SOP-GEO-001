@@ -28,11 +28,11 @@ is not the Windows path `C:\Users\...`.
 
 ```bash
 cd ~
-curl -fLO https://github.com/wzhoulab/SOP-GEO-001/releases/download/v1.3.0/SOP-GEO-001-v1.3.0.tar.gz
-curl -fLO https://github.com/wzhoulab/SOP-GEO-001/releases/download/v1.3.0/SOP-GEO-001-v1.3.0.tar.gz.sha256
-sha256sum -c SOP-GEO-001-v1.3.0.tar.gz.sha256
-tar -xzf SOP-GEO-001-v1.3.0.tar.gz
-cd SOP-GEO-001-v1.3.0
+curl -fLO https://github.com/wzhoulab/SOP-GEO-001/releases/download/v1.4.0/SOP-GEO-001-v1.4.0.tar.gz
+curl -fLO https://github.com/wzhoulab/SOP-GEO-001/releases/download/v1.4.0/SOP-GEO-001-v1.4.0.tar.gz.sha256
+sha256sum -c SOP-GEO-001-v1.4.0.tar.gz.sha256
+tar -xzf SOP-GEO-001-v1.4.0.tar.gz
+cd SOP-GEO-001-v1.4.0
 ./SOP-GEO-001 --install
 SOP-GEO-001 --doctor
 SOP-GEO-001 GSE325374
@@ -43,9 +43,14 @@ extracts to one top-level directory. For an upgrade, use the newly extracted
 bundle directory and its explicit relative entrypoint:
 
 ```bash
-cd ~/SOP-GEO-001-v1.3.0
+cd ~/SOP-GEO-001-v1.4.0
 ./SOP-GEO-001 --upgrade
 ```
+
+| Location | Commands |
+|---|---|
+| Release bundle root | `./SOP-GEO-001 --install`, `./SOP-GEO-001 --upgrade` |
+| Home / installed launcher | analysis, `--help`, `--version`, `--doctor`, `--maintain`, `--uninstall` |
 
 ## 4. Common commands
 
@@ -56,6 +61,7 @@ cd ~/SOP-GEO-001-v1.3.0
 | `--doctor` | Show the latest retained failure and technical handoff. | `SOP-GEO-001 --doctor` |
 | `--version` | Print the installed runtime version. | `SOP-GEO-001 --version` |
 | `--help` | Print the runtime command and outcome guide. | `SOP-GEO-001 --help` |
+| `--maintain` | Upgrade declared R dependencies, inspect Public_GEO, and write one evidence bundle. | `cd ~ && SOP-GEO-001 --maintain` |
 | normal run | Process one GEO Series accession. | `SOP-GEO-001 GSE325374` |
 | uninstall | Remove the verified user installation after confirmation. | `SOP-GEO-001 --uninstall` |
 
@@ -63,6 +69,12 @@ The installed `~/.local/bin/SOP-GEO-001` is the analysis launcher. If it is
 given `--upgrade`, it only directs you to download, verify, extract, and run
 `./SOP-GEO-001 --upgrade` from the new bundle; it does not search your home or
 contact the network.
+
+Commands have two roles: the release-bundle root accepts `./SOP-GEO-001
+--install` and `./SOP-GEO-001 --upgrade`; Home and the installed launcher accept
+analysis, help, version, Doctor, `--maintain`, and uninstall. Maintenance is
+maintainer-only and does not modify repository coverage, Register, Git, Release,
+scientific code, or GEO results.
 
 ## 5. Where to go after a run
 
@@ -120,3 +132,6 @@ The run README and machine records explain the delivery at the same time:
 - [Installation contract](docs/installation_contract_v1.md)
 - [Scientific contracts](docs/scientific_contracts.md)
 - [Formal evidence](validation/v1.0.0_stage8_6_six_domain_rc_audit.md)
+- Maintainers: from Home, run `SOP-GEO-001 --maintain` through the installed
+  launcher; it creates one transferable maintenance evidence bundle. See
+  [the maintenance-window note](docs/maintenance_mode_v1.md).

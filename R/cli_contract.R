@@ -26,6 +26,9 @@ parse_cli_args <- function(args) {
   if (length(args) == 1L && identical(args[[1L]], "--doctor")) {
     return(list(action = "doctor", status = 0L))
   }
+  if (length(args) == 1L && identical(args[[1L]], "--maintain")) {
+    return(list(action = "maintain", status = 0L))
+  }
   if (length(args) == 0L) {
     return(list(
       action = "error", status = 2L,
