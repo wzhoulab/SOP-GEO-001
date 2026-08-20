@@ -7,10 +7,11 @@ on.exit(setwd(old_wd), add = TRUE)
 Sys.setenv(SOP_GEO_RUNTIME_ROOT = repo_root, TZ = "UTC")
 isolated_library <- tempfile("maintenance-r-library-")
 dir.create(isolated_library)
-declared_distribution <- .libPaths()
+declared_distribution <- .libPaths()[dir.exists(.libPaths())]
+if (!length(declared_distribution)) stop("No declared R distribution library is available.")
 Sys.setenv(
   SOP_GEO_ISOLATED_R_LIBRARY = isolated_library,
-  SOP_GEO_ISOLATED_DISTRIBUTION_LIBRARY = paste(declared_distribution, collapse = .Platform$path.sep),
+  SOP_GEO_ISOLATED_DISTRIBUTION_LIBRARY = declared_distribution[[1L]],
   R_LIBS_USER = isolated_library
 )
 
