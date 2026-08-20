@@ -12,7 +12,7 @@ HEADERS	PASS	headers match schema field order
 SORT_ORDER	PASS	canonical records use deterministic order
 REQUIRED_FIELDS	PASS	required values are present
 VOCABULARY	PASS	controlled values are known
-DUPLICATE_ID	PASS	365 globally unique IDs
+DUPLICATE_ID	PASS	382 globally unique IDs
 ID_FORMAT	PASS	stable uppercase ID syntax
 DUPLICATE_OWNER	PASS	canonical fact keys are unique
 DUPLICATE_CELL	PASS	capability cell keys are unique
@@ -43,7 +43,7 @@ OWNER_EDGE_B_C_REQUIRED	PASS	Owner C requires Owner B
 OWNER_EDGE_C_D_REQUIRED	PASS	Owner D requires Owner C
 CLAIM_INTERSECTION	PASS	claims equal capability evidence platform and blocking-gap intersection
 V1_READY_PROHIBITED	PASS	0 unresolved v1-blocking gaps and no READY claim
-CANONICAL_CONTENT_HASH	PASS	content_hash c5024cd26bf425036b6463e1b4cd0d03ba8d61d58fd89e079c49e32e35762246 snapshot_id S3R-20260817-c5024cd26bf4
+CANONICAL_CONTENT_HASH	PASS	content_hash aa2c7420feefc6c2394225b8a3ec5c6bfd5a394097fb8ef473f4cb49b72a7b9f snapshot_id S3R-20260817-aa2c7420feef
 CURRENT_SOURCE_IDENTITY	PASS	VERSION and root runtime manifest agree on the current entrypoint
 FORMAL_HISTORY_SEPARATION	PASS	current root identity is not the frozen formal v1.0.0 identity
 FORMAL_PROJECTION_PRESERVED	PASS	formal Register artifact and historical runtime projection remain exact

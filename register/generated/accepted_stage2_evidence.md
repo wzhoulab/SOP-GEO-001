@@ -1,6 +1,6 @@
 # Historical accepted Stage 2 evidence foundation
 
-Register revision: `S3R-REV-20260817-10`; proposed snapshot: `S3R-20260817-c5024cd26bf4`.
+Register revision: `S3R-REV-20260817-10`; proposed snapshot: `S3R-20260817-aa2c7420feef`.
 
 The PI decision establishes Stage 2.1-2.10 as COMPLETE / PASS / ACCEPTED historical foundations. They do not define the current candidate artifact identity. Report-local earlier pending wording is time-scoped.
 

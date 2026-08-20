@@ -10,7 +10,7 @@ release archive delivery identity.
 <!-- REGISTER:SOFTWARE_IDENTITY:BEGIN -->
 The sole canonical runtime member list is the repository-root [`software_tree_manifest.tsv`](../software_tree_manifest.tsv). This document does not duplicate its rows.
 
-For exact formal product `ART-FORMAL-V100`, the historical tagged manifest has 16 runtime components and SHA-256 `639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `S3R-20260817-c5024cd26bf4`. The current root manifest is checked separately and never substitutes for this formal object.
+For exact formal product `ART-FORMAL-V100`, the historical tagged manifest has 16 runtime components and SHA-256 `639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `S3R-20260817-aa2c7420feef`. The current root manifest is checked separately and never substitutes for this formal object.
 
 Register tools, generated views, validation output, snapshots, docs, and tests are outside `SOP_GEO_SOFTWARE_TREE_SHA256_V1`.
 <!-- REGISTER:SOFTWARE_IDENTITY:END -->
