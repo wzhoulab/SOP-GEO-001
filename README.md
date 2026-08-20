@@ -92,13 +92,27 @@ The run README and machine records explain the delivery at the same time:
 - A **scale** identifies the source measurement scale, such as raw counts,
   estimated counts, TPM, or microarray intensity, and is not inferred from a
   filename alone.
-- The recommended matrix is the feature-level expression matrix for the
-  selected unit and route. Use the recorded unit, sample, route, and scale
-  facts before combining matrices.
+- A successful result always has the continuous top-level layout
+  `00_source/` through `08_manifest/`; `04_results/` and `05_figures/` are
+  reserved for future result classes and may be empty.
+- For one unit, expression matrices are in `03_expression/` and the evidence
+  is directly in `02_annotation/`. For multiple units, evidence is in
+  `02_annotation/<unit_id>/` and matrices are named
+  `03_expression/<unit_id>__<role>_expression_matrix.tsv` (or the matching
+  log2 auxiliary role).
+- The recommended matrix is `gene_expression_matrix.tsv` when the fixed
+  annotation and collapse rules produced it; otherwise it is the corresponding
+  feature matrix. A multi-unit result must not be automatically combined into
+  a GSE-wide matrix.
+- `log2_visualization_matrix.tsv` is an auxiliary visualization input only; it
+  never replaces the feature or gene matrix.
 - A gene-level matrix is present only when the fixed annotation/reference and
   the route's gene-identity rules permit a complete, non-conflicting derivation.
-  If it is absent, the README and annotation records state the exact reason;
-  absence is not a silent fallback.
+  If it is absent, the dataset README and unit manifest state the reason;
+  absence is not a silent fallback. The unit's direct evidence includes
+  `sample_identity_map.tsv`, `source_file_references.tsv`, and the compressed
+  `resolved_annotation_mapping.tsv.gz` with one row for every feature matrix
+  row.
 
 ## 7. More help
 

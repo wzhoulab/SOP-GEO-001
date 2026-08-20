@@ -56,11 +56,11 @@ stage1_delivery_paths <- function(project_root = "") {
   join <- function(...) {
     if (nzchar(project_root)) file.path(project_root, ...) else file.path(...)
   }
-  list(multi_units_root = join("03_expression", "units"),
-       run_status = join("09_manifest", "delivery", "run_status.json"),
-       gse_manifest = join("09_manifest", "delivery", "gse_manifest.json"),
-       gsm_manifest = join("09_manifest", "delivery", "gsm_manifest.tsv"),
-       source_manifest = join("09_manifest", "delivery", "source_manifest.tsv"))
+  list(unit_annotation_root = join("02_annotation"),
+       run_status = join("08_manifest", "delivery", "run_status.json"),
+       gse_manifest = join("08_manifest", "delivery", "gse_manifest.json"),
+       gsm_manifest = join("08_manifest", "delivery", "gsm_manifest.tsv"),
+       source_manifest = join("08_manifest", "delivery", "source_manifest.tsv"))
 }
 
 machine_values_are_safe <- function(x) {
@@ -199,21 +199,17 @@ build_run_manifest_record <- function(
 }
 
 artifact_role_for_path <- function(relative_path) {
-  if (startsWith(relative_path, "00_source/") ||
-      startsWith(relative_path, "04_scripts/")) {
+  if (startsWith(relative_path, "00_source/")) {
     return("input")
   }
   if (startsWith(relative_path, "01_metadata/")) return("metadata")
   if (startsWith(relative_path, "02_annotation/")) return("annotation")
-  if (startsWith(relative_path, "03_expression/units/")) {
-    name <- basename(relative_path)
-    return(if (grepl("matrix", name)) "expression" else
-      if (grepl("metadata|identity", name)) "metadata" else
-      if (grepl("annotation|provenance", name)) "annotation" else "manifest")
-  }
   if (startsWith(relative_path, "03_expression/")) return("expression")
-  if (startsWith(relative_path, "08_logs/")) return("log")
-  if (startsWith(relative_path, "09_manifest/")) {
+  if (startsWith(relative_path, "04_results/")) return("result")
+  if (startsWith(relative_path, "05_figures/")) return("figure")
+  if (startsWith(relative_path, "06_reports/")) return("report")
+  if (startsWith(relative_path, "07_logs/")) return("log")
+  if (startsWith(relative_path, "08_manifest/")) {
     if (grepl(
       "(package_versions|sessionInfo|GEOquery_API_capabilities)",
       basename(relative_path)
@@ -227,25 +223,22 @@ artifact_role_for_path <- function(relative_path) {
 
 artifact_data_level_for_path <- function(relative_path) {
   name <- basename(relative_path)
-  if (startsWith(relative_path, "03_expression/units/")) {
-    return(switch(name, feature_level_matrix.tsv = "feature",
-      gene_level_matrix.tsv = "gene", sample_metadata.tsv = "sample",
-      sample_identity_map.tsv = "sample", feature_annotation.tsv = "annotation",
-      provenance.tsv = "annotation", unit_manifest.json = "manifest",
-      source_file_references.tsv = "manifest", "project"))
+  if (name %in% c("feature_expression_matrix.tsv") ||
+      grepl("__feature_expression_matrix\\.tsv$", name)) return("feature")
+  if (name %in% c("gene_expression_matrix.tsv") ||
+      grepl("__gene_expression_matrix\\.tsv$", name)) return("gene")
+  if (name %in% c("log2_visualization_matrix.tsv") ||
+      grepl("__log2_visualization_matrix\\.tsv$", name)) return("NA")
+  if (name %in% c("sample_identity_map.tsv")) return("sample")
+  if (name %in% c("source_file_references.tsv", "unit_manifest.json")) {
+    return(if (identical(name, "unit_manifest.json")) "manifest" else "manifest")
   }
-  if (grepl("_expression_as_downloaded\\.tsv$", name)) return("feature")
-  if (grepl("_expression_gene_level\\.tsv$", name)) return("gene")
-  if (grepl("_expression_log2_for_visualization\\.tsv$", name)) {
-    return("NA")
-  }
+  if (identical(name, "resolved_annotation_mapping.tsv.gz")) return("annotation")
   if (grepl("_sample_(metadata|mapping)\\.tsv$", name)) return("sample")
-  if (grepl("_feature_", name)) return("feature")
-  if (grepl("_gene_", name)) return("gene")
   if (startsWith(relative_path, "02_annotation/")) return("annotation")
-  if (startsWith(relative_path, "07_reports/")) return("report")
-  if (startsWith(relative_path, "08_logs/")) return("log")
-  if (startsWith(relative_path, "09_manifest/")) {
+  if (startsWith(relative_path, "06_reports/")) return("report")
+  if (startsWith(relative_path, "07_logs/")) return("log")
+  if (startsWith(relative_path, "08_manifest/")) {
     if (identical(artifact_role_for_path(relative_path), "environment")) {
       return("environment")
     }
@@ -286,7 +279,7 @@ artifact_description_for_path <- function(relative_path, role) {
 
 artifact_is_required <- function(relative_path, accession, run_status) {
   canonical <- file.path(
-    "09_manifest",
+    "08_manifest",
     paste0(
       accession,
       c(
@@ -301,23 +294,20 @@ artifact_is_required <- function(relative_path, accession, run_status) {
     unname(stage1_delivery_paths()[c(
       "run_status", "gse_manifest", "gsm_manifest", "source_manifest"
     )]),
-    file.path("04_scripts", CURRENT_SCRIPT_FILENAME),
-    file.path("08_logs", paste0(accession, "_run.log")),
-    file.path("09_manifest", paste0(accession, "_sessionInfo.txt"))
+    file.path("07_logs", paste0(accession, "_run.log")),
+    file.path("08_manifest", paste0(accession, "_sessionInfo.txt"))
   )
   success_required <- identical(run_status, "SUCCESS") && (
     grepl(
       paste0(
-        "^(01_metadata|02_annotation|03_expression)/", accession,
-        "_(sample_metadata|sample_mapping|feature_annotation|",
-        "expression_as_downloaded|gene_annotation|",
-        "expression_gene_level)\\.tsv$"
+        "^01_metadata/", accession,
+        "_(sample_metadata|sample_mapping)\\.tsv$"
       ),
       relative_path
-    ) ||
-      startsWith(relative_path, "03_expression/units/") ||
+    ) || startsWith(relative_path, "02_annotation/") ||
+      startsWith(relative_path, "03_expression/") ||
       relative_path %in% file.path(
-        "07_reports",
+        "06_reports",
         paste0(
           accession,
           c(
@@ -327,7 +317,7 @@ artifact_is_required <- function(relative_path, accession, run_status) {
         )
       ) ||
       relative_path == file.path(
-        "09_manifest", paste0(accession, "_package_versions.tsv")
+        "08_manifest", paste0(accession, "_package_versions.tsv")
       )
   )
   always_required || success_required

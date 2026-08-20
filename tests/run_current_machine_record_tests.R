@@ -65,19 +65,19 @@ run_test <- function(description, fn) {
 machine_paths <- function(root, accession) {
   list(
     run_manifest = file.path(
-      root, "09_manifest", paste0(accession, "_run_manifest.tsv")
+      root, "08_manifest", paste0(accession, "_run_manifest.tsv")
     ),
     qc_summary = file.path(
-      root, "09_manifest", paste0(accession, "_qc_summary.tsv")
+      root, "08_manifest", paste0(accession, "_qc_summary.tsv")
     ),
     configuration_snapshot = file.path(
-      root, "09_manifest", paste0(accession, "_configuration_snapshot.tsv")
+      root, "08_manifest", paste0(accession, "_configuration_snapshot.tsv")
     ),
     artifact_inventory = file.path(
-      root, "09_manifest", paste0(accession, "_artifact_inventory.tsv")
+      root, "08_manifest", paste0(accession, "_artifact_inventory.tsv")
     ),
     session_info = file.path(
-      root, "09_manifest", paste0(accession, "_sessionInfo.txt")
+      root, "08_manifest", paste0(accession, "_sessionInfo.txt")
     )
   )
 }
@@ -93,7 +93,7 @@ write_minimal_readme <- function(root, accession, status, reason = NULL) {
     "Human wording is owned by the scientific/reporting suite.",
     "", "## Primary Outputs", "", "Synthetic persisted files.",
     "", "## Detailed Records", "",
-    "`07_reports/`, `08_logs/`, and `09_manifest/`.",
+    "`06_reports/`, `07_logs/`, and `08_manifest/`.",
     "", "## Applicable Limitations", "",
     "Synthetic machine-record fixture only."
   )
@@ -101,9 +101,9 @@ write_minimal_readme <- function(root, accession, status, reason = NULL) {
 }
 
 make_directories <- function(root) {
-  for (directory in sprintf("%02d_%s", 0:9, c(
-    "source", "metadata", "annotation", "expression", "scripts",
-    "results", "figures", "reports", "logs", "manifest"
+  for (directory in sprintf("%02d_%s", 0:8, c(
+    "source", "metadata", "annotation", "expression", "results",
+    "figures", "reports", "logs", "manifest"
   ))) {
     dir.create(file.path(root, directory), recursive = TRUE)
   }
@@ -165,32 +165,28 @@ make_success_project <- function(case) {
   writeLines("status: SUCCESS", file.path(root, "SUCCESS"), useBytes = TRUE)
   writeLines(
     "synthetic success log",
-    file.path(root, "08_logs", paste0(case$accession, "_run.log")),
+    file.path(root, "07_logs", paste0(case$accession, "_run.log")),
     useBytes = TRUE
   )
   evidence <- c(
-    file.path("07_reports", paste0(case$accession, "_data_type_report.tsv")),
-    file.path("07_reports", paste0(case$accession, "_source_decision.tsv")),
+    file.path("06_reports", paste0(case$accession, "_data_type_report.tsv")),
+    file.path("06_reports", paste0(case$accession, "_source_decision.tsv")),
     file.path(
-      "07_reports", paste0(case$accession, "_sample_bijection_report.tsv")
+      "06_reports", paste0(case$accession, "_sample_bijection_report.tsv")
     ),
     file.path(
-      "02_annotation", paste0(case$accession, "_feature_annotation.tsv")
+      "02_annotation", "resolved_annotation_mapping.tsv.gz"
     ),
     file.path(
       "03_expression",
-      paste0(case$accession, "_expression_as_downloaded.tsv")
+      "feature_expression_matrix.tsv"
     )
   )
   if (identical(case$gene_status, "GENERATED")) {
     evidence <- c(
       evidence,
       file.path(
-        "02_annotation", paste0(case$accession, "_gene_annotation.tsv")
-      ),
-      file.path(
-        "03_expression",
-        paste0(case$accession, "_expression_gene_level.tsv")
+        "03_expression", "gene_expression_matrix.tsv"
       )
     )
   }
@@ -198,7 +194,7 @@ make_success_project <- function(case) {
     writeLines("synthetic persisted artifact", file.path(root, relative))
   }
   package_path <- file.path(
-    root, "09_manifest", paste0(case$accession, "_package_versions.tsv")
+    root, "08_manifest", paste0(case$accession, "_package_versions.tsv")
   )
   pipeline$write_canonical_tsv(
     data.frame(
@@ -288,22 +284,22 @@ make_success_project <- function(case) {
       pipeline$ANNOTATION_REFERENCE_RELEASE
     },
     gene_level_status = case$gene_status,
-    qc_summary_path = file.path("09_manifest", basename(paths$qc_summary)),
+    qc_summary_path = file.path("08_manifest", basename(paths$qc_summary)),
     configuration_snapshot_path = file.path(
-      "09_manifest", basename(paths$configuration_snapshot)
+      "08_manifest", basename(paths$configuration_snapshot)
     ),
     artifact_inventory_path = file.path(
-      "09_manifest", basename(paths$artifact_inventory)
+      "08_manifest", basename(paths$artifact_inventory)
     ),
     run_log_path = file.path(
-      "08_logs", paste0(case$accession, "_run.log")
+      "07_logs", paste0(case$accession, "_run.log")
     )
   )
   pipeline$write_canonical_tsv(manifest, paths$run_manifest)
   matrix_metadata <- data.frame(
     relative_path = file.path(
       "03_expression",
-      paste0(case$accession, "_expression_as_downloaded.tsv")
+      "feature_expression_matrix.tsv"
     ),
     rows = case$feature_rows, columns = case$samples,
     data_level = "feature", expression_scale = case$expression_scale,
@@ -315,7 +311,7 @@ make_success_project <- function(case) {
       data.frame(
         relative_path = file.path(
           "03_expression",
-          paste0(case$accession, "_expression_gene_level.tsv")
+          "gene_expression_matrix.tsv"
         ),
         rows = case$gene_rows, columns = case$samples,
         data_level = "gene", expression_scale = case$expression_scale,
@@ -344,14 +340,14 @@ make_failure_project <- function(accession, reason, error = NULL) {
   root <- tempfile(paste0("current_machine_failure_", accession, "_"))
   retained <- paste0(root, "_retained")
   final <- paste0(root, "_final")
-  for (directory in c("04_scripts", "08_logs", "09_manifest")) {
+  for (directory in c("07_logs", "08_manifest")) {
     dir.create(file.path(root, directory), recursive = TRUE)
   }
   paths <- machine_paths(root, accession)
   script <- pipeline$capture_current_script(root)
   writeLines("status: RUNNING", file.path(root, "RUNNING"))
   writeLines(
-    reason, file.path(root, "08_logs", paste0(accession, "_run.log"))
+    reason, file.path(root, "07_logs", paste0(accession, "_run.log"))
   )
   context <- new.env(parent = emptyenv())
   context$pipeline_name <- pipeline$PIPELINE_NAME
@@ -667,7 +663,7 @@ run_test("artifact inventory paths, SHA-256, self row and required rules validat
       "Artifact inventory paths are not deterministic."
     )
     self <- inventory$relative_path == file.path(
-      "09_manifest",
+      "08_manifest",
       paste0(project$manifest$accession, "_artifact_inventory.tsv")
     )
     expect_identical(sum(self), 1L, "Artifact inventory self row is not unique.")
@@ -699,13 +695,13 @@ run_test("package versions and sessionInfo remain indexed supporting records", f
     relative <- project$inventory$relative_path
     expect_true(
       file.path(
-        "09_manifest", paste0(accession, "_package_versions.tsv")
+        "08_manifest", paste0(accession, "_package_versions.tsv")
       ) %in% relative,
       "Package versions are not indexed."
     )
     expect_true(
       file.path(
-        "09_manifest", paste0(accession, "_sessionInfo.txt")
+        "08_manifest", paste0(accession, "_sessionInfo.txt")
       ) %in% relative,
       "sessionInfo is not indexed."
     )
@@ -785,7 +781,7 @@ run_test("validator rejects malformed or missing canonical records", function() 
     missing_evidence = function(root) {
       path <- machine_paths(root, accession)$qc_summary
       value <- pipeline$read_canonical_tsv(path)
-      value$evidence_path[[2L]] <- "07_reports/missing.tsv"
+      value$evidence_path[[2L]] <- "06_reports/missing.tsv"
       pipeline$write_canonical_tsv(value, path)
     },
     absolute_path = function(root) {
@@ -853,7 +849,7 @@ run_test("each final project persists exactly one canonical record of each type"
       paste0(accession, "_artifact_inventory.tsv")
     ))
     observed <- sort(basename(list.files(
-      file.path(project$root, "09_manifest"),
+      file.path(project$root, "08_manifest"),
       pattern = paste0(
         "^", accession,
         "_(run_manifest|qc_summary|configuration_snapshot|artifact_inventory)\\.tsv$"

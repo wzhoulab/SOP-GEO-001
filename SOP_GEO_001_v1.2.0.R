@@ -188,15 +188,15 @@
 # Main project contents:
 #
 #   01_metadata/    sample metadata and expression-to-metadata mapping
-#   02_annotation/  feature/gene annotation and applicable parsing audits
+#   02_annotation/  unit identity, source references and compact mapping evidence
 #   03_expression/  source-scale expression and optional derived matrices
-#   07_reports/     source, technology, scale and mapping decisions
-#   08_logs/        chronological run log
-#   09_manifest/    canonical run/QC/config/artifact records and environment
+#   06_reports/     source, technology, scale and mapping decisions
+#   07_logs/        chronological run log
+#   08_manifest/    canonical run/QC/config/artifact records and environment
 #
-# expression_as_downloaded preserves the numeric scale of the selected
+# feature_expression_matrix preserves the numeric scale of the selected
 # processed source; it does not mean assay-level raw data were processed.
-# expression_log2_for_visualization is a convenience copy for inspection or
+# log2_visualization_matrix is a convenience copy for inspection or
 # plotting and must not replace raw counts in methods that require counts.
 #
 # =============================================================================
@@ -877,12 +877,12 @@ doctor_run <- function(
   readme_path <- file.path(target$path, "README.md")
   failed_path <- file.path(target$path, "FAILED")
   manifest_relative <- file.path(
-    "09_manifest", paste0(gse_id, "_run_manifest.tsv")
+    "08_manifest", paste0(gse_id, "_run_manifest.tsv")
   )
   manifest_path <- file.path(target$path, manifest_relative)
-  log_relative <- file.path("08_logs", paste0(gse_id, "_run.log"))
+  log_relative <- file.path("07_logs", paste0(gse_id, "_run.log"))
   inventory_relative <- file.path(
-    "09_manifest", paste0(gse_id, "_artifact_inventory.tsv")
+    "08_manifest", paste0(gse_id, "_artifact_inventory.tsv")
   )
 
   display_value <- function(value) {
@@ -960,14 +960,6 @@ doctor_run <- function(
   add_support_file(manifest_relative)
   add_support_file(log_relative)
   add_support_file(inventory_relative)
-  if (manifest_valid && "script_filename" %in% colnames(manifest)) {
-    script_filename <- display_value(manifest$script_filename)
-    if (!identical(script_filename, "Not recorded") &&
-        !identical(script_filename, "Not reached before failure") &&
-        !identical(script_filename, "Not applicable")) {
-      add_support_file(file.path("04_scripts", basename(script_filename)))
-    }
-  }
   support_files <- unique(support_files)
 
   output <- c(
@@ -3879,7 +3871,11 @@ build_stage4_information_view_model <- function(
     }
     c(
       list(unit_id = as.character(unit$unit_id)), values,
-      list(collapse_method = collapse_method, limitation = unit_limitation)
+      list(
+        collapse_method = collapse_method, limitation = unit_limitation,
+        gsm_roster = as.character(unlist(unit$gsm_roster, use.names = FALSE)),
+        artifacts = unlist(unit$artifacts, use.names = TRUE)
+      )
     )
   })
   names(unit_rows) <- names(unit_manifests)
@@ -4038,6 +4034,42 @@ render_stage4_readme <- function(view_model) {
   } else {
     "No completed expression-unit facts were available."
   }
+  unit_output_lines <- if (length(view_model$units)) {
+    unlist(lapply(view_model$units, function(unit) {
+      artifacts <- unit$artifacts
+      artifacts <- artifacts[!is.na(artifacts) & nzchar(artifacts)]
+      artifact_names <- names(artifacts)
+      feature_path <- artifacts[artifact_names == "feature_expression_matrix"]
+      gene_path <- artifacts[artifact_names == "gene_expression_matrix"]
+      log2_path <- artifacts[artifact_names == "log2_visualization_matrix"]
+      recommended <- if (length(gene_path)) gene_path[[1L]] else feature_path[[1L]]
+      roster <- unit$gsm_roster
+      sample_text <- if (length(roster)) {
+        paste0(
+          length(roster), " samples (", roster[[1L]], " to ",
+          roster[[length(roster)]], ")"
+        )
+      } else "sample roster unavailable"
+      evidence_dir <- if (view_model$unit_count > 1L) {
+        file.path("02_annotation", unit$unit_id)
+      } else {
+        "02_annotation"
+      }
+      c(
+        paste0("### ", sanitize_stage4_text(unit$unit_id)),
+        "",
+        paste0("- Samples: ", sanitize_stage4_text(sample_text)),
+        paste0("- Recommended matrix: `", sanitize_stage4_text(recommended), "`"),
+        if (length(feature_path)) paste0("- Feature matrix: `", feature_path[[1L]], "`") else NULL,
+        if (length(gene_path)) paste0("- Gene matrix: `", gene_path[[1L]], "`") else
+          "- Gene matrix: not generated under the existing mapping/collapse rules.",
+        if (length(log2_path)) paste0("- Auxiliary log2 visualization matrix: `", log2_path[[1L]], "`") else
+          "- Auxiliary log2 visualization matrix: not generated.",
+        paste0("- Unit evidence: `", sanitize_stage4_text(evidence_dir), "`"),
+        ""
+      )
+    }), use.names = FALSE)
+  } else character()
   reason_text <- if (length(view_model$terminal_reason_codes)) {
     paste(sanitize_stage4_text(view_model$terminal_reason_codes), collapse = ", ")
   } else {
@@ -4075,6 +4107,13 @@ render_stage4_readme <- function(view_model) {
       "|---|---|---|---|---|---|---|---|---|---|---|---|"
     ) else NULL,
     unit_lines,
+    "",
+    "## Expression outputs",
+    "",
+    if (view_model$unit_count > 1L) {
+      "Each expression unit is published independently; units must not be automatically combined into a GSE-wide matrix."
+    } else NULL,
+    unit_output_lines,
     "",
     "## Methods",
     "",
@@ -4706,6 +4745,111 @@ stage1_copy_role <- function(source, destination) {
   destination
 }
 
+stage1_write_gzip_tsv <- function(value, path) {
+  if (!is.data.frame(value) || anyDuplicated(colnames(value))) {
+    stop("Compressed Stage 1 TSV requires a data frame with unique columns.")
+  }
+  values <- unlist(value, use.names = FALSE)
+  values <- values[!is.na(values)]
+  if (any(grepl("[\t\r\n]", values))) {
+    stop("Compressed Stage 1 TSV values cannot contain tabs or line breaks.")
+  }
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  connection <- gzfile(path, open = "wt", encoding = "UTF-8")
+  on.exit(close(connection), add = TRUE)
+  utils::write.table(
+    value, file = connection, sep = "\t", quote = FALSE, row.names = FALSE,
+    col.names = TRUE, na = "", eol = "\n"
+  )
+  if (!file.exists(path)) stop("Could not write compressed Stage 1 TSV: ", path)
+  invisible(path)
+}
+
+stage1_resolved_annotation_mapping <- function(annotation, collapsed = NULL) {
+  if (!is.data.frame(annotation) || !"feature_row_id" %in% colnames(annotation)) {
+    stop("Annotation mapping projection requires feature_row_id.")
+  }
+  feature_row_id <- as.character(annotation$feature_row_id)
+  if (!length(feature_row_id) || anyNA(feature_row_id) ||
+      any(!nzchar(feature_row_id)) || anyDuplicated(feature_row_id)) {
+    stop("Annotation mapping feature rows must be unique and non-empty.")
+  }
+  get_field <- function(name, fallback = NA_character_) {
+    if (name %in% colnames(annotation)) {
+      return(as.character(annotation[[name]]))
+    }
+    rep(fallback, nrow(annotation))
+  }
+  source_feature_id <- get_field("original_feature_id")
+  source_feature_id[is.na(source_feature_id) | !nzchar(source_feature_id)] <-
+    feature_row_id[is.na(source_feature_id) | !nzchar(source_feature_id)]
+  gene_key <- get_field("gene_key")
+  gene_symbol <- get_field("official_gene_symbol")
+  fallback_symbol <- get_field("gene_symbol")
+  gene_symbol[is.na(gene_symbol) | !nzchar(gene_symbol)] <-
+    fallback_symbol[is.na(gene_symbol) | !nzchar(gene_symbol)]
+  original_status <- tolower(get_field("mapping_status"))
+  mapping_status <- ifelse(
+    original_status %in% c("concordant", "reference_mapped", "resolved"),
+    "resolved",
+    ifelse(original_status %in% c("ambiguous", "conflict"), "ambiguous",
+           ifelse(original_status %in% c("excluded"), "excluded", "unresolved"))
+  )
+  reference_id <- get_field("annotation_reference_id")
+  mapping_basis <- ifelse(
+    original_status %in% c("concordant", "reference_mapped"),
+    ifelse(!is.na(reference_id) & nzchar(reference_id),
+           "annotation_reference_crosswalk", "stable_gene_key_v1"),
+    ifelse(original_status == "conflict", "source_reference_conflict",
+           ifelse(original_status == "ambiguous", "source_mapping_ambiguous",
+                  ifelse(original_status == "missing_snapshot",
+                         "fixed_reference_missing",
+                         "source_feature_unresolved")))
+  )
+  reason_code <- rep(NA_character_, nrow(annotation))
+  reason_code[original_status == "conflict"] <- "MAPPING_CONFLICT"
+  reason_code[original_status == "ambiguous"] <- "MAPPING_AMBIGUOUS"
+  reason_code[original_status %in% c("unmapped", "missing_snapshot") |
+                is.na(original_status) | !nzchar(original_status)] <-
+    "MAPPING_UNRESOLVED"
+  reason_code[original_status == "excluded"] <- "MAPPING_EXCLUDED"
+  collapse_disposition <- rep("not_applicable", nrow(annotation))
+  if (is.null(collapsed)) {
+    collapse_disposition[mapping_status != "resolved"] <- "excluded"
+  } else if (is.list(collapsed) && is.data.frame(collapsed$contributors)) {
+    contributors <- collapsed$contributors
+    if (!all(c("feature_row_id", "contribution_role") %in%
+             colnames(contributors))) {
+      stop("Collapse contributor facts are incomplete.")
+    }
+    contributor_rows <- match(feature_row_id, as.character(contributors$feature_row_id))
+    available <- !is.na(contributor_rows)
+    collapse_disposition[available] <- ifelse(
+      as.character(contributors$contribution_role[contributor_rows[available]]) ==
+        "not_selected_probe", "excluded", "contributed"
+    )
+    reason_code[available & collapse_disposition == "excluded"] <-
+      "COLLAPSE_NON_SELECTED_PROBE"
+    collapse_disposition[!available & mapping_status != "resolved"] <- "excluded"
+  }
+  mapping <- data.frame(
+    feature_row_id = feature_row_id,
+    source_feature_id = source_feature_id,
+    gene_key = gene_key,
+    gene_symbol = gene_symbol,
+    mapping_status = mapping_status,
+    mapping_basis = mapping_basis,
+    collapse_disposition = collapse_disposition,
+    reason_code = reason_code,
+    stringsAsFactors = FALSE
+  )
+  if (nrow(mapping) != nrow(annotation) ||
+      anyDuplicated(mapping$feature_row_id)) {
+    stop("Annotation mapping does not cover feature rows exactly once.")
+  }
+  mapping
+}
+
 stage1_validate_terminal_projection <- function(terminal_projection) {
   if (!is.list(terminal_projection) || !identical(
     names(terminal_projection),
@@ -4767,29 +4911,33 @@ stage1_publish_single_unit_contract <- function(
     stop("No exact selected source constituent was bound to the unit.")
   }
   source_instance <- stage1_source_instance_identity(constituent)
-  unit_dir <- file.path(project_root, "units", identity$unit_id)
-  dir.create(unit_dir, recursive = TRUE, showWarnings = FALSE)
-  if (!dir.exists(unit_dir)) stop("Could not create expression-unit directory.")
-
-  role_destinations <- c(
-    feature_level_matrix = "feature_level_matrix.tsv",
-    sample_metadata = "sample_metadata.tsv",
-    sample_identity_map = "sample_identity_map.tsv",
-    feature_annotation = "feature_annotation.tsv",
-    provenance = "provenance.tsv",
-    gene_level_matrix = "gene_level_matrix.tsv"
+  annotation_root <- file.path(project_root, "02_annotation")
+  dir.create(annotation_root, recursive = TRUE, showWarnings = FALSE)
+  if (!dir.exists(annotation_root)) {
+    stop("Could not create single-unit annotation directory.")
+  }
+  identity_destination <- file.path(annotation_root, "sample_identity_map.tsv")
+  if (is.na(stage1_copy_role(
+    role_paths$sample_identity_map %||% NA_character_, identity_destination
+  ))) {
+    stop("A required single-unit identity map was not materialized.")
+  }
+  mapping_destination <- file.path(
+    annotation_root, "resolved_annotation_mapping.tsv.gz"
   )
-  copied_roles <- lapply(names(role_destinations), function(role) {
-    source <- role_paths[[role]] %||% NA_character_
-    stage1_copy_role(source, file.path(unit_dir, role_destinations[[role]]))
-  })
-  names(copied_roles) <- names(role_destinations)
-  required_roles <- c(
-    "feature_level_matrix", "sample_metadata", "sample_identity_map",
-    "feature_annotation", "provenance"
+  if (!file.exists(mapping_destination)) {
+    stop("A required single-unit annotation mapping was not materialized.")
+  }
+  expression_roles <- c(
+    role_paths$feature_level_matrix %||% NA_character_,
+    role_paths$gene_level_matrix %||% NA_character_,
+    role_paths$log2_visualization_matrix %||% NA_character_
   )
-  if (anyNA(unlist(copied_roles[required_roles], use.names = FALSE))) {
-    stop("A required expression-unit artifact role was not materialized.")
+  expression_roles <- expression_roles[
+    !is.na(expression_roles) & nzchar(expression_roles)
+  ]
+  if (length(expression_roles) && any(!file.exists(expression_roles))) {
+    stop("A single-unit expression artifact is missing.")
   }
   selected_sources <- source_inventory[
     source_inventory$scientific_state == "SELECTED_CONSTITUENT", , drop = FALSE
@@ -4797,7 +4945,31 @@ stage1_publish_single_unit_contract <- function(
   source_references <- selected_sources[, c(
     "original_filename", "relative_path", "byte_size", "sha256"
   ), drop = FALSE]
-  stage1_write_tsv(source_references, file.path(unit_dir, "source_file_references.tsv"))
+  stage1_write_tsv(
+    source_references, file.path(annotation_root, "source_file_references.tsv")
+  )
+
+  artifacts <- list(
+    feature_expression_matrix = "03_expression/feature_expression_matrix.tsv",
+    sample_identity_map = "02_annotation/sample_identity_map.tsv",
+    source_file_references = "02_annotation/source_file_references.tsv",
+    resolved_annotation_mapping =
+      "02_annotation/resolved_annotation_mapping.tsv.gz"
+  )
+  if (!is.null(role_paths$gene_level_matrix) &&
+      length(role_paths$gene_level_matrix) &&
+      !is.na(role_paths$gene_level_matrix) &&
+      nzchar(role_paths$gene_level_matrix)) {
+    artifacts$gene_expression_matrix <-
+      "03_expression/gene_expression_matrix.tsv"
+  }
+  if (!is.null(role_paths$log2_visualization_matrix) &&
+      length(role_paths$log2_visualization_matrix) &&
+      !is.na(role_paths$log2_visualization_matrix) &&
+      nzchar(role_paths$log2_visualization_matrix)) {
+    artifacts$log2_visualization_matrix <-
+      "03_expression/log2_visualization_matrix.tsv"
+  }
 
   unit_manifest <- list(
     schema_id = STAGE1_SCHEMA_ID, unit_id = identity$unit_id,
@@ -4822,13 +4994,13 @@ stage1_publish_single_unit_contract <- function(
     feature_identity_type = feature_identity_type,
     reference_identity = reference_identity, annotation_level = annotation_level,
     unit_completeness = "COMPLETE", source_preservation_state = "PRESERVED",
-    artifacts = lapply(copied_roles[!is.na(unlist(copied_roles))], basename),
+    artifacts = artifacts,
     provenance = list(
       original_headers_preserved = TRUE, original_feature_order_preserved = TRUE,
       canonical_sample_headers = TRUE, source_digest_sha256 = source_instance$source_digest_sha256
     )
   )
-  stage1_write_json(unit_manifest, file.path(unit_dir, "unit_manifest.json"))
+  stage1_write_json(unit_manifest, file.path(annotation_root, "unit_manifest.json"))
 
   canonical_mapping <- data.frame(
     original_header = as.character(sample_mapping$expression_column),
@@ -4911,9 +5083,10 @@ stage1_publish_single_unit_contract <- function(
     terminal_status = terminal$terminal_status, exit_code = terminal$exit_code,
     reason_codes = terminal$reason_codes,
     source_inventory = stage1_delivery_paths()$source_manifest,
-    provenance = list(gsm_manifest = stage1_delivery_paths()$gsm_manifest, unit_manifest = file.path(
-      "units", identity$unit_id, "unit_manifest.json"
-    )),
+    provenance = list(
+      gsm_manifest = stage1_delivery_paths()$gsm_manifest,
+      unit_manifest = "02_annotation/unit_manifest.json"
+    ),
     reference_snapshot_identity = reference_snapshot_identity,
     run_identity = run_id,
     software_tree_identity = list(
@@ -5027,26 +5200,43 @@ stage1_publish_multi_unit_contract <- function(
     )
     unit_organism <- require_unit_fact(unit, "organism")
     unit_taxid <- as.integer(unit$taxid)
-    unit_dir <- file.path(project_root, stage1_delivery_paths()$multi_units_root, identity$unit_id)
-    dir.create(unit_dir, recursive = TRUE, showWarnings = FALSE)
+    unit_annotation_dir <- file.path(
+      project_root, "02_annotation", identity$unit_id
+    )
+    expression_dir <- file.path(project_root, "03_expression")
+    dir.create(unit_annotation_dir, recursive = TRUE, showWarnings = FALSE)
+    dir.create(expression_dir, recursive = TRUE, showWarnings = FALSE)
+    if (!dir.exists(unit_annotation_dir) || !dir.exists(expression_dir)) {
+      stop("Could not create multi-unit delivery directories.")
+    }
     role_destinations <- c(
-      feature_level_matrix = "feature_level_matrix.tsv",
-      sample_metadata = "sample_metadata.tsv",
-      sample_identity_map = "sample_identity_map.tsv",
-      feature_annotation = "feature_annotation.tsv",
-      provenance = "provenance.tsv",
-      gene_level_matrix = "gene_level_matrix.tsv"
+      feature_level_matrix = file.path(
+        expression_dir,
+        paste0(identity$unit_id, "__feature_expression_matrix.tsv")
+      ),
+      sample_identity_map = file.path(
+        unit_annotation_dir, "sample_identity_map.tsv"
+      ),
+      feature_annotation = file.path(
+        unit_annotation_dir, "resolved_annotation_mapping.tsv.gz"
+      ),
+      gene_level_matrix = file.path(
+        expression_dir,
+        paste0(identity$unit_id, "__gene_expression_matrix.tsv")
+      ),
+      log2_visualization_matrix = file.path(
+        expression_dir,
+        paste0(identity$unit_id, "__log2_visualization_matrix.tsv")
+      )
     )
     copied_roles <- lapply(names(role_destinations), function(role) {
       stage1_copy_role(
-        unit$role_paths[[role]] %||% NA_character_,
-        file.path(unit_dir, role_destinations[[role]])
+        unit$role_paths[[role]] %||% NA_character_, role_destinations[[role]]
       )
     })
     names(copied_roles) <- names(role_destinations)
     required_roles <- c(
-      "feature_level_matrix", "sample_metadata", "sample_identity_map",
-      "feature_annotation", "provenance"
+      "feature_level_matrix", "sample_identity_map", "feature_annotation"
     )
     if (anyNA(unlist(copied_roles[required_roles], use.names = FALSE))) {
       stop("A required multi-unit artifact role was not materialized.")
@@ -5055,8 +5245,37 @@ stage1_publish_multi_unit_contract <- function(
       "original_filename", "relative_path", "byte_size", "sha256"
     ), drop = FALSE]
     stage1_write_tsv(
-      source_references, file.path(unit_dir, "source_file_references.tsv")
+      source_references,
+      file.path(unit_annotation_dir, "source_file_references.tsv")
     )
+    artifacts <- list(
+      feature_expression_matrix = file.path(
+        "03_expression",
+        paste0(identity$unit_id, "__feature_expression_matrix.tsv")
+      ),
+      sample_identity_map = file.path(
+        "02_annotation", identity$unit_id, "sample_identity_map.tsv"
+      ),
+      source_file_references = file.path(
+        "02_annotation", identity$unit_id, "source_file_references.tsv"
+      ),
+      resolved_annotation_mapping = file.path(
+        "02_annotation", identity$unit_id,
+        "resolved_annotation_mapping.tsv.gz"
+      )
+    )
+    if (!is.na(copied_roles$gene_level_matrix)) {
+      artifacts$gene_expression_matrix <- file.path(
+        "03_expression",
+        paste0(identity$unit_id, "__gene_expression_matrix.tsv")
+      )
+    }
+    if (!is.na(copied_roles$log2_visualization_matrix)) {
+      artifacts$log2_visualization_matrix <- file.path(
+        "03_expression",
+        paste0(identity$unit_id, "__log2_visualization_matrix.tsv")
+      )
+    }
     unit_manifest <- list(
       schema_id = STAGE1_SCHEMA_ID, unit_id = identity$unit_id,
       unit_digest_sha256 = identity$unit_digest_sha256,
@@ -5083,7 +5302,7 @@ stage1_publish_multi_unit_contract <- function(
       reference_identity = unit_reference_identity,
       annotation_level = unit_annotation_level,
       unit_completeness = "COMPLETE", source_preservation_state = "PRESERVED",
-      artifacts = lapply(copied_roles[!is.na(unlist(copied_roles))], basename),
+      artifacts = artifacts,
       provenance = list(
         original_source_file_preserved = TRUE,
         original_source_column_order_preserved = TRUE,
@@ -5092,7 +5311,9 @@ stage1_publish_multi_unit_contract <- function(
         identity_projection = unit$identity_projection_provenance %||% list()
       )
     )
-    stage1_write_json(unit_manifest, file.path(unit_dir, "unit_manifest.json"))
+    stage1_write_json(
+      unit_manifest, file.path(unit_annotation_dir, "unit_manifest.json")
+    )
     manifest_units[[i]] <- unit_manifest
     unit_summaries[[i]] <- list(
       unit_id = identity$unit_id, unit_ordinal = as.integer(i),
@@ -5178,8 +5399,10 @@ stage1_publish_multi_unit_contract <- function(
     exit_code = terminal_projection$exit_code,
     reason_codes = as.list(terminal_projection$reason_codes),
     source_inventory = stage1_delivery_paths()$source_manifest,
-    provenance = list(gsm_manifest = stage1_delivery_paths()$gsm_manifest,
-                      units_directory = stage1_delivery_paths()$multi_units_root),
+    provenance = list(
+      gsm_manifest = stage1_delivery_paths()$gsm_manifest,
+      units_directory = "02_annotation"
+    ),
     reference_snapshot_identity = reference_snapshot_identity,
     run_identity = run_id,
     software_tree_identity = list(
@@ -5241,45 +5464,28 @@ stage1_write_non_success_contract <- function(
 
 capture_current_runtime <- function(project_root) {
   project_root <- normalizePath(project_root, winslash = "/", mustWork = TRUE)
-  script_dir <- file.path(project_root, "04_scripts")
-  dir.create(script_dir, recursive = TRUE, showWarnings = FALSE)
-  for (relative_path in SOFTWARE_TREE_MANIFEST$relative_posix_path) {
-    source_path <- file.path(SOFTWARE_RUNTIME_ROOT, relative_path)
-    destination <- file.path(script_dir, relative_path)
-    dir.create(dirname(destination), recursive = TRUE, showWarnings = FALSE)
-    if (!isTRUE(file.copy(source_path, destination, overwrite = TRUE))) {
-      stop("Could not retain runtime artifact: ", relative_path)
-    }
+  if (!dir.exists(SOFTWARE_RUNTIME_ROOT)) {
+    stop("The verified installed runtime root is unavailable.")
   }
-  manifest_destination <- file.path(
-    script_dir, SOFTWARE_TREE_MANIFEST_FILENAME
-  )
-  if (!isTRUE(file.copy(
-    SOFTWARE_RUNTIME$manifest_path, manifest_destination, overwrite = TRUE
-  ))) {
-    stop("Could not retain the software-tree manifest.")
+  runtime_script <- file.path(SOFTWARE_RUNTIME_ROOT, CURRENT_SCRIPT_FILENAME)
+  if (!file.exists(runtime_script) || dir.exists(runtime_script)) {
+    stop("The verified installed runtime entrypoint is unavailable.")
   }
-  verify_software_tree(script_dir, SOFTWARE_TREE_MANIFEST)
+  verify_software_tree(SOFTWARE_RUNTIME_ROOT, SOFTWARE_TREE_MANIFEST)
   retained_identity <- paste0(
     SOFTWARE_TREE_IDENTITY_PREFIX,
-    software_sha256_file(manifest_destination)
+    software_sha256_file(SOFTWARE_RUNTIME$manifest_path)
   )
   if (!identical(retained_identity, SOFTWARE_TREE_IDENTITY)) {
     stop("Captured runtime software-tree identity changed.")
   }
   list(
     filename = CURRENT_SCRIPT_FILENAME,
-    sha256 = software_sha256_file(file.path(
-      script_dir, CURRENT_SCRIPT_FILENAME
-    )),
-    relative_path = file.path("04_scripts", CURRENT_SCRIPT_FILENAME),
+    sha256 = software_sha256_file(runtime_script),
+    relative_path = CURRENT_SCRIPT_FILENAME,
     software_tree_identity = retained_identity,
-    software_tree_manifest_relative_path = file.path(
-      "04_scripts", SOFTWARE_TREE_MANIFEST_FILENAME
-    ),
-    runtime_artifacts = file.path(
-      "04_scripts", SOFTWARE_TREE_MANIFEST$relative_posix_path
-    )
+    software_tree_manifest_relative_path = SOFTWARE_TREE_MANIFEST_FILENAME,
+    runtime_artifacts = SOFTWARE_TREE_MANIFEST$relative_posix_path
   )
 }
 
@@ -5315,26 +5521,24 @@ build_success_qc_summary <- function(
   )
   evidence <- c(
     "SUCCESS",
-    file.path("07_reports", paste0(accession, "_data_type_report.tsv")),
-    file.path("07_reports", paste0(accession, "_source_decision.tsv")),
-    file.path("07_reports", paste0(accession, "_data_type_report.tsv")),
+    file.path("06_reports", paste0(accession, "_data_type_report.tsv")),
+    file.path("06_reports", paste0(accession, "_source_decision.tsv")),
+    file.path("06_reports", paste0(accession, "_data_type_report.tsv")),
     file.path(
-      "07_reports", paste0(accession, "_sample_bijection_report.tsv")
+      "06_reports", paste0(accession, "_sample_bijection_report.tsv")
     ),
-    file.path(
-      "02_annotation", paste0(accession, "_feature_annotation.tsv")
-    ),
+    file.path("02_annotation", "resolved_annotation_mapping.tsv.gz"),
     if (identical(gene_level_status, "GENERATED")) {
       file.path(
-        "03_expression", paste0(accession, "_expression_gene_level.tsv")
+        "03_expression", "gene_expression_matrix.tsv"
       )
     } else {
       file.path(
-        "02_annotation", paste0(accession, "_feature_annotation.tsv")
+        "02_annotation", "resolved_annotation_mapping.tsv.gz"
       )
     },
     file.path(
-      "09_manifest", paste0(accession, "_artifact_inventory.tsv")
+      "08_manifest", paste0(accession, "_artifact_inventory.tsv")
     )
   )
   notes <- c(
@@ -5835,24 +6039,24 @@ build_failure_readme <- function(
   )
   candidates <- c(
     "Source-decision report" = file.path(
-      "07_reports", paste0(gse_id, "_source_decision.tsv")
+      "06_reports", paste0(gse_id, "_source_decision.tsv")
     ),
     "Data-type report" = file.path(
-      "07_reports", paste0(gse_id, "_data_type_report.tsv")
+      "06_reports", paste0(gse_id, "_data_type_report.tsv")
     ),
-    "Run log" = file.path("08_logs", paste0(gse_id, "_run.log")),
+    "Run log" = file.path("07_logs", paste0(gse_id, "_run.log")),
     "Failure record" = "FAILED",
     "Run manifest" = file.path(
-      "09_manifest", paste0(gse_id, "_run_manifest.tsv")
+      "08_manifest", paste0(gse_id, "_run_manifest.tsv")
     ),
     "QC summary" = file.path(
-      "09_manifest", paste0(gse_id, "_qc_summary.tsv")
+      "08_manifest", paste0(gse_id, "_qc_summary.tsv")
     ),
     "Configuration snapshot" = file.path(
-      "09_manifest", paste0(gse_id, "_configuration_snapshot.tsv")
+      "08_manifest", paste0(gse_id, "_configuration_snapshot.tsv")
     ),
     "Artifact inventory" = file.path(
-      "09_manifest", paste0(gse_id, "_artifact_inventory.tsv")
+      "08_manifest", paste0(gse_id, "_artifact_inventory.tsv")
     )
   )
   candidates <- candidates[vapply(
@@ -5880,9 +6084,9 @@ build_failure_readme <- function(
     ),
     navigation = unname(candidates),
     run_log_path = if (file.exists(file.path(
-      project_dir, "08_logs", paste0(gse_id, "_run.log")
+      project_dir, "07_logs", paste0(gse_id, "_run.log")
     ))) {
-      file.path("08_logs", paste0(gse_id, "_run.log"))
+      file.path("07_logs", paste0(gse_id, "_run.log"))
     } else {
       NA_character_
     },
@@ -6011,7 +6215,7 @@ write_failure_machine_records <- function(
     classification$overall_qc_status, "overall QC status"
   )
   run_log_relative <- file.path(
-    "08_logs", paste0(gse_id, "_run.log")
+    "07_logs", paste0(gse_id, "_run.log")
   )
   if (!file.exists(file.path(project_root, run_log_relative))) {
     run_log_relative <- NA_character_
@@ -6067,13 +6271,13 @@ write_failure_machine_records <- function(
     failure_stage = classification$failure_stage,
     failure_reason_code = classification$failure_reason_code,
     qc_summary_path = file.path(
-      "09_manifest", basename(paths$qc_summary)
+      "08_manifest", basename(paths$qc_summary)
     ),
     configuration_snapshot_path = file.path(
-      "09_manifest", basename(paths$configuration_snapshot)
+      "08_manifest", basename(paths$configuration_snapshot)
     ),
     artifact_inventory_path = file.path(
-      "09_manifest", basename(paths$artifact_inventory)
+      "08_manifest", basename(paths$artifact_inventory)
     ),
     run_log_path = run_log_relative
   )
@@ -6205,7 +6409,7 @@ main <- function(gse_id, run_context = NULL) {
 # OUTPUTS
 #   This section creates the run ID, staging/final/archive paths, RUNNING record,
 #   lock-owner record, log connection and standard 00_source through
-#   09_manifest directories.
+#   08_manifest directories.
 #
 # SAFE STOP
 #   The workflow stops before analysis if the accession is invalid, required
@@ -6297,12 +6501,11 @@ dirs <- list(
   metadata = file.path(project_dir, "01_metadata"),
   annotation = file.path(project_dir, "02_annotation"),
   expression = file.path(project_dir, "03_expression"),
-  scripts = file.path(project_dir, "04_scripts"),
-  results = file.path(project_dir, "05_results"),
-  figures = file.path(project_dir, "06_figures"),
-  reports = file.path(project_dir, "07_reports"),
-  logs = file.path(project_dir, "08_logs"),
-  manifest = file.path(project_dir, "09_manifest")
+  results = file.path(project_dir, "04_results"),
+  figures = file.path(project_dir, "05_figures"),
+  reports = file.path(project_dir, "06_reports"),
+  logs = file.path(project_dir, "07_logs"),
+  manifest = file.path(project_dir, "08_manifest")
 )
 evidence_paths <- list(
   running = file.path(project_dir, "RUNNING"),
@@ -6578,7 +6781,7 @@ compatibility_rules <- dependency_compatibility_rules()
 functional_checks <- dependency_functional_checks()
 
 dependency_context <- dependency_library_context()
-dependency_engine_path <- file.path(project_dir, script_identity$relative_path)
+dependency_engine_path <- file.path(SOFTWARE_RUNTIME_ROOT, script_identity$filename)
 dependency_state <- bootstrap_dependencies_clean(
   cran = cran_packages,
   bioc = bioc_packages,
@@ -13356,13 +13559,7 @@ gene_assignment_n_malformed <- if (is.null(gene_assignment_audit)) 0L else
 gene_assignment_n_no_valid_symbol <- if (is.null(gene_assignment_audit)) 0L else
   sum(gene_assignment_audit$parse_status == "no_valid_symbol")
 
-gene_assignment_audit_path <- NA_character_
 if (!is.null(gene_assignment_audit)) {
-  gene_assignment_audit_path <- file.path(
-    dirs$annotation,
-    paste0(gse_id, "_gene_assignment_parsing_audit.tsv")
-  )
-  write_tsv(gene_assignment_audit, gene_assignment_audit_path)
   log_message(
     "INFO", "Affymetrix gene_assignment parsed: ",
     gene_assignment_n_unique, " unique-symbol features; ",
@@ -14364,7 +14561,7 @@ if (!is.null(collapsed$expr)) {
   if (!isTRUE(valid_gene_key_contract)) {
     stop(
       "Gene-level output contract failed: matrix row names must be complete, ",
-      "unique stable gene keys that exactly match gene_annotation.tsv."
+      "unique stable gene keys that exactly match gene_expression_matrix.tsv."
     )
   }
   gene_level_identifier <- "stable_gene_key_v1"
@@ -15260,22 +15457,16 @@ if (length(stage1_multi_unit_payload) > 1L) {
     unit_root <- file.path(stage1_unit_temp_root, payload$unit_id)
     dir.create(unit_root, recursive = TRUE, showWarnings = FALSE)
     unit_feature_path <- file.path(unit_root, "feature_level_matrix.tsv")
-    unit_metadata_path <- file.path(unit_root, "sample_metadata.tsv")
     unit_identity_path <- file.path(unit_root, "sample_identity_map.tsv")
-    unit_annotation_path <- file.path(unit_root, "feature_annotation.tsv")
-    unit_provenance_path <- file.path(unit_root, "provenance.tsv")
+    unit_annotation_path <- file.path(
+      unit_root, "resolved_annotation_mapping.tsv.gz"
+    )
     unit_gene_path <- file.path(unit_root, "gene_level_matrix.tsv")
+    unit_log2_path <- file.path(unit_root, "log2_visualization_matrix.tsv")
     write_feature_expression(
       unit_expr, unit_feature_path, unit_gsm,
       result$integrity_fact, unit_mapping_fact
     )
-    unit_metadata_out <- payload$metadata[
-      unit_mapping$metadata_row, , drop = FALSE
-    ]
-    unit_metadata_out$original_header <-
-      as.character(unit_mapping$expression_column)
-    unit_metadata_out$gsm <- unit_gsm
-    write_tsv(unit_metadata_out, unit_metadata_path)
     gse_mapping_fact <- result$gse_mapping_fact
     if (!isTRUE(validate_validated_gsm_mapping_fact(gse_mapping_fact)$valid)) {
       stop("A multi-unit source lacks the GSE-wide mapping fact.")
@@ -15301,14 +15492,32 @@ if (length(stage1_multi_unit_payload) > 1L) {
     identity_projection$source_bytes <- unname(file.info(result$source_path)$size)
     identity_projection$source_sha256 <- sha256_file_machine(result$source_path)
     write_tsv(identity_projection, unit_identity_path)
-    write_tsv(unit_annotation, unit_annotation_path)
-    write_tsv(unit_provenance, unit_provenance_path)
+    unit_mapping_projection <- stage1_resolved_annotation_mapping(
+      unit_annotation,
+      collapsed = if (!is.null(unit_collapsed$expr)) unit_collapsed else NULL
+    )
+    stage1_write_gzip_tsv(unit_mapping_projection, unit_annotation_path)
     unit_gene_generated <- !is.null(unit_collapsed$expr)
     if (unit_gene_generated) {
       write_gene_expression(
         unit_collapsed$expr, unit_collapsed$annotation,
         unit_gene_path, unit_gsm
       )
+    }
+    unit_log2_generated <- FALSE
+    unit_log_input <- if (unit_gene_generated) unit_collapsed$expr else unit_expr
+    if (CREATE_LOG2_VISUALIZATION_COPY &&
+        !grepl("processed_log|vst|rlog|transformed", result$scale_fact$type) &&
+        !any(unit_log_input < 0, na.rm = TRUE)) {
+      unit_log_expr <- log2(unit_log_input + LOG2_PSEUDOCOUNT)
+      if (unit_gene_generated) {
+        write_gene_expression(
+          unit_log_expr, unit_collapsed$annotation, unit_log2_path, unit_gsm
+        )
+      } else {
+        write_feature_expression(unit_log_expr, unit_log2_path, unit_gsm)
+      }
+      unit_log2_generated <- TRUE
     }
     unit_scale_fact <- result$scale_fact
     unit_scale_validation <- validate_expression_scale_fact(
@@ -15328,11 +15537,10 @@ if (length(stage1_multi_unit_payload) > 1L) {
     ) else NA_integer_
     payload$role_paths <- list(
       feature_level_matrix = unit_feature_path,
-      sample_metadata = unit_metadata_path,
       sample_identity_map = unit_identity_path,
       feature_annotation = unit_annotation_path,
-      provenance = unit_provenance_path,
-      gene_level_matrix = if (unit_gene_generated) unit_gene_path else NA_character_
+      gene_level_matrix = if (unit_gene_generated) unit_gene_path else NA_character_,
+      log2_visualization_matrix = if (unit_log2_generated) unit_log2_path else NA_character_
     )
     payload$route_id <- "PR-03"
     payload$source_id <- "validated_author_source"
@@ -15515,19 +15723,23 @@ if (length(stage1_multi_unit_payload) > 1L) {
     gene_row_count = multi_unit_facts$gene_row_count
   )
   first_unit_id <- resolved_units[[1L]]$unit_id
-  first_unit_root <- file.path("03_expression", "units", first_unit_id)
+  first_unit_root <- file.path("02_annotation", first_unit_id)
   first_unit_manifest <- file.path(first_unit_root, "unit_manifest.json")
   multi_unit_qc$evidence_path[[2L]] <- first_unit_manifest
   multi_unit_qc$evidence_path[[4L]] <- first_unit_manifest
   multi_unit_qc$evidence_path[[5L]] <-
     stage1_delivery_paths()$gsm_manifest
   multi_unit_qc$evidence_path[[6L]] <- file.path(
-    first_unit_root, "feature_annotation.tsv"
+    first_unit_root, "resolved_annotation_mapping.tsv.gz"
   )
-  first_gene_path <- file.path(first_unit_root, "gene_level_matrix.tsv")
+  first_gene_path <- file.path(
+    "03_expression", paste0(first_unit_id, "__gene_expression_matrix.tsv")
+  )
   multi_unit_qc$evidence_path[[7L]] <- if (identical(
     resolved_units[[1L]]$gene_level_status, "GENERATED"
-  )) first_gene_path else file.path(first_unit_root, "feature_annotation.tsv")
+  )) first_gene_path else file.path(
+    first_unit_root, "resolved_annotation_mapping.tsv.gz"
+  )
   owner_d_session <- start_owner_d_success_session(
     failure_context, multi_unit_qc,
     owner_a = route_candidate_assessment,
@@ -15575,13 +15787,34 @@ if (length(stage1_multi_unit_payload) > 1L) {
   )
   multi_matrix_metadata <- do.call(rbind, lapply(resolved_units, function(unit) {
     gene <- identical(unit$gene_level_status, "GENERATED")
+    log2_generated <- "log2_visualization_matrix" %in% names(unit$role_paths) &&
+      !is.na(unit$role_paths$log2_visualization_matrix)
+    paths <- c(
+      file.path("03_expression", paste0(
+        unit$unit_id, "__feature_expression_matrix.tsv"
+      )),
+      if (gene) file.path("03_expression", paste0(
+        unit$unit_id, "__gene_expression_matrix.tsv"
+      )),
+      if (log2_generated) file.path("03_expression", paste0(
+        unit$unit_id, "__log2_visualization_matrix.tsv"
+      ))
+    )
     data.frame(
-      relative_path = file.path("03_expression", "units", unit$unit_id,
-        c("feature_level_matrix.tsv", if (gene) "gene_level_matrix.tsv")),
-      rows = c(unit$feature_row_count, if (gene) unit$gene_row_count),
+      relative_path = paths,
+      rows = c(
+        unit$feature_row_count, if (gene) unit$gene_row_count,
+        if (log2_generated) if (gene) unit$gene_row_count else unit$feature_row_count
+      ),
       columns = length(unit$gsm_roster),
-      data_level = c("feature", if (gene) "gene"),
-      expression_scale = unit$expression_scale, stringsAsFactors = FALSE
+      data_level = c(
+        "feature", if (gene) "gene", if (log2_generated) if (gene) "gene" else "feature"
+      ),
+      expression_scale = c(
+        rep(unit$expression_scale, 1L + as.integer(gene)),
+        if (log2_generated) "log2_visualization_copy"
+      ),
+      stringsAsFactors = FALSE
     )
   }))
   validate_stage4_owner_c_source_bindings(
@@ -15625,9 +15858,9 @@ if (length(stage1_multi_unit_payload) > 1L) {
         "gse_manifest", "gsm_manifest", "source_manifest"
       )], use.names = FALSE)),
       unname(multi_matrix_metadata$relative_path),
-      file.path("09_manifest", basename(evidence_paths$run_manifest))
+      file.path("08_manifest", basename(evidence_paths$run_manifest))
     ),
-    run_log_path = file.path("08_logs", basename(log_file)),
+    run_log_path = file.path("07_logs", basename(log_file)),
     keep_source_files = KEEP_SOURCE_FILES
   )
   writeLines(
@@ -15675,15 +15908,15 @@ if (length(stage1_multi_unit_payload) > 1L) {
       multi_unit_facts$annotation_reference_release,
     gene_level_status = multi_unit_facts$gene_level_status,
     qc_summary_path = file.path(
-      "09_manifest", basename(evidence_paths$qc_summary)
+      "08_manifest", basename(evidence_paths$qc_summary)
     ),
     configuration_snapshot_path = file.path(
-      "09_manifest", basename(evidence_paths$configuration_snapshot)
+      "08_manifest", basename(evidence_paths$configuration_snapshot)
     ),
     artifact_inventory_path = file.path(
-      "09_manifest", basename(evidence_paths$artifact_inventory)
+      "08_manifest", basename(evidence_paths$artifact_inventory)
     ),
-    run_log_path = file.path("08_logs", basename(log_file))
+    run_log_path = file.path("07_logs", basename(log_file))
   )
   write_canonical_tsv(multi_unit_manifest, evidence_paths$run_manifest)
   writeLines(
@@ -15722,29 +15955,13 @@ primary_output_paths <- c(
   "Sample mapping" =
     file.path("01_metadata", paste0(gse_id, "_sample_mapping.tsv")),
   "Expression as downloaded" =
-    file.path(
-      "03_expression", if (isTRUE(stage1_multi_unit)) {
-        paste0(gse_id, "_source_wide_nonunit_projection.tsv")
-      } else {
-        paste0(gse_id, "_expression_as_downloaded.tsv")
-      }
-    ),
+    file.path("03_expression", "feature_expression_matrix.tsv"),
   "Feature annotation" =
-    file.path("02_annotation", paste0(gse_id, "_feature_annotation.tsv"))
+    file.path("02_annotation", "resolved_annotation_mapping.tsv.gz")
 )
 if (isTRUE(gene_level_generated)) {
-  primary_output_paths[c(
-    "Gene-level expression", "Gene annotation"
-  )] <- c(
-    file.path(
-      "03_expression", if (isTRUE(stage1_multi_unit)) {
-        paste0(gse_id, "_source_wide_nonunit_gene_projection.tsv")
-      } else {
-        paste0(gse_id, "_expression_gene_level.tsv")
-      }
-    ),
-    file.path("02_annotation", paste0(gse_id, "_gene_annotation.tsv"))
-  )
+  primary_output_paths["Gene-level expression"] <-
+    file.path("03_expression", "gene_expression_matrix.tsv")
 }
 
 expression_source_path <- file.path(
@@ -15765,13 +15982,6 @@ if (isTRUE(gene_level_generated)) {
     output_expression_columns
   )
 }
-if (!is.null(collapsed$report) && nrow(collapsed$report)) {
-  write_tsv(
-    collapsed$report,
-    file.path(dirs$annotation, paste0(gse_id, "_gene_collapse_report.tsv"))
-  )
-}
-
 create_log2_copy <- function(expr_matrix, scale_type) {
   already_transformed <- grepl("processed_log|vst|rlog|transformed", scale_type)
   if (already_transformed) return(NULL)
@@ -15799,7 +16009,7 @@ if (CREATE_LOG2_VISUALIZATION_COPY) {
   if (!is.null(log_expr)) {
     primary_output_paths[["Visualization matrix"]] <- file.path(
       "03_expression",
-      paste0(gse_id, "_expression_log2_for_visualization.tsv")
+      "log2_visualization_matrix.tsv"
     )
     log_path <- file.path(
       project_dir, primary_output_paths[["Visualization matrix"]]
@@ -15833,27 +16043,12 @@ write_tsv(
 )
 write_tsv(sample_bijection_report,
           file.path(dirs$reports, paste0(gse_id, "_sample_bijection_report.tsv")))
-write_tsv(
-  annotation_std,
-  file.path(project_dir, primary_output_paths[["Feature annotation"]])
+stage1_mapping_projection <- stage1_resolved_annotation_mapping(
+  annotation_std, collapsed = if (isTRUE(gene_level_generated)) collapsed else NULL
 )
-if (isTRUE(gene_level_generated)) {
-  write_tsv(
-    collapsed$annotation,
-    file.path(project_dir, primary_output_paths[["Gene annotation"]])
-  )
-}
-if (!is.null(collapsed$provenance) && nrow(collapsed$provenance)) {
-  annotation_field_provenance <- rbind(
-    annotation_field_provenance, collapsed$provenance
-  )
-}
-write_tsv(
-  annotation_field_provenance,
-  file.path(
-    dirs$annotation,
-    paste0(gse_id, "_annotation_field_provenance.tsv")
-  )
+stage1_write_gzip_tsv(
+  stage1_mapping_projection,
+  file.path(project_dir, primary_output_paths[["Feature annotation"]])
 )
 
 annotation_nonempty <- function(x) {
@@ -15919,11 +16114,6 @@ type_report <- data.frame(
     gene_assignment_n_multiple_excluded,
   gene_assignment_malformed_excluded = gene_assignment_n_malformed,
   gene_assignment_no_valid_symbol = gene_assignment_n_no_valid_symbol,
-  gene_assignment_audit_file = if (!is.na(gene_assignment_audit_path)) {
-    file.path("02_annotation", basename(gene_assignment_audit_path))
-  } else {
-    "Not generated"
-  },
   feature_type = feature_type,
   gene_level_identifier = gene_level_identifier,
   selected_source = selected_source,
@@ -15940,7 +16130,7 @@ type_report <- data.frame(
   ncbi_rnaseq_raw_count_url_count = ncbi_probe$raw_count_url_count,
   ncbi_rnaseq_annotation_url_count = ncbi_probe$annotation_url_count,
   ncbi_rnaseq_link_audit_file = file.path(
-    "07_reports", basename(ncbi_link_audit_path)
+    "06_reports", basename(ncbi_link_audit_path)
   ),
   sample_bijection_complete = sample_bijection$valid,
   metadata_field_mapping_status = metadata_field_mapping_status,
@@ -15948,7 +16138,7 @@ type_report <- data.frame(
   metadata_field_mapping_audit_file = if (!is.na(
     metadata_field_mapping_audit_path
   )) {
-    file.path("07_reports", basename(metadata_field_mapping_audit_path))
+    file.path("06_reports", basename(metadata_field_mapping_audit_path))
   } else {
     "Not generated"
   },
@@ -15956,13 +16146,13 @@ type_report <- data.frame(
     supplementary_metadata_field_audit_path
   )) {
     file.path(
-      "07_reports", basename(supplementary_metadata_field_audit_path)
+      "06_reports", basename(supplementary_metadata_field_audit_path)
     )
   } else {
     "Not generated"
   },
   supplementary_ranking_file = if (!is.na(supplementary_ranking_path)) {
-    file.path("09_manifest", basename(supplementary_ranking_path))
+    file.path("08_manifest", basename(supplementary_ranking_path))
   } else {
     "Not generated"
   },
@@ -16027,7 +16217,7 @@ review_notes <- build_review_notes(
     approved_annotation_reference_missing
 )
 scope_report_relative_path <- file.path(
-  "07_reports", "SOP_GEO_001_scope_and_limitations.md"
+  "06_reports", "SOP_GEO_001_scope_and_limitations.md"
 )
 scope_report_path <- file.path(project_dir, scope_report_relative_path)
 write_scope_and_limitations_report(
@@ -16045,9 +16235,8 @@ applicable_limitations <- build_applicable_limitations(
 # The final README is rendered once from the validated Stage 1/Owner D records
 # after the native expression-unit manifests have been materialized.
 
-# Stage 1 schema records wrap the established single-matrix outputs without
-# changing their compatibility paths. The unit copies use canonical GSM
-# headers; the legacy top-level view retains its established readable labels.
+# The final layout records the established scientific matrices once with
+# canonical GSM headers; unit manifests bind the project-relative artifacts.
 stage1_mapping_gsm <- toupper(as.character(sample_mapping$geo_accession))
 stage1_mapping_gsm_parsed <- stage1_parse_canonical_gsm(stage1_mapping_gsm)
 if (anyNA(stage1_mapping_gsm) || anyDuplicated(stage1_mapping_gsm) ||
@@ -16266,17 +16455,14 @@ validate_authoritative_population_unit_facts(
 )
 stage1_role_paths <- list(
   feature_level_matrix = stage1_feature_role,
-  sample_metadata = file.path(
-    project_dir, primary_output_paths[["Sample metadata"]]
-  ),
   sample_identity_map = stage1_identity_role,
   feature_annotation = file.path(
     project_dir, primary_output_paths[["Feature annotation"]]
   ),
-  provenance = file.path(
-    dirs$annotation, paste0(gse_id, "_annotation_field_provenance.tsv")
-  ),
-  gene_level_matrix = if (isTRUE(gene_level_generated)) stage1_gene_role else NA_character_
+  gene_level_matrix = if (isTRUE(gene_level_generated)) stage1_gene_role else NA_character_,
+  log2_visualization_matrix = if (identical(visualization_output_status, "generated")) {
+    file.path(project_dir, primary_output_paths[["Visualization matrix"]])
+  } else NA_character_
 )
 stage1_reference_identity <- if (identical(
   annotation_snapshot_status, "available"
@@ -16355,8 +16541,9 @@ if (!isTRUE(stage1_multi_unit)) {
     dir.create(unit_root, recursive = TRUE, showWarnings = FALSE)
     unit_feature <- file.path(unit_root, "feature.tsv")
     unit_gene <- file.path(unit_root, "gene.tsv")
-    unit_metadata <- file.path(unit_root, "metadata.tsv")
     unit_identity <- file.path(unit_root, "identity.tsv")
+    unit_mapping <- file.path(unit_root, "resolved_annotation_mapping.tsv.gz")
+    unit_log2 <- file.path(unit_root, "log2_visualization_matrix.tsv")
     write_feature_expression(
       expr[, positions, drop = FALSE], unit_feature, unit$gsm_roster
     )
@@ -16366,15 +16553,36 @@ if (!isTRUE(stage1_multi_unit)) {
         unit_gene, unit$gsm_roster
       )
     }
-    write_tsv(sample_metadata_out[positions, , drop = FALSE], unit_metadata)
     write_tsv(stage1_identity_map[positions, , drop = FALSE], unit_identity)
+    stage1_write_gzip_tsv(
+      stage1_resolved_annotation_mapping(
+        annotation_std[positions, , drop = FALSE],
+        collapsed = if (isTRUE(gene_level_generated)) collapsed else NULL
+      ), unit_mapping
+    )
+    unit_log2_generated <- FALSE
+    if (identical(visualization_output_status, "generated")) {
+      log_input <- if (isTRUE(gene_level_generated)) {
+        collapsed$expr[, positions, drop = FALSE]
+      } else {
+        expr[, positions, drop = FALSE]
+      }
+      log_input <- log2(log_input + LOG2_PSEUDOCOUNT)
+      if (isTRUE(gene_level_generated)) {
+        write_gene_expression(
+          log_input, collapsed$annotation, unit_log2, unit$gsm_roster
+        )
+      } else {
+        write_feature_expression(log_input, unit_log2, unit$gsm_roster)
+      }
+      unit_log2_generated <- TRUE
+    }
     unit$role_paths <- list(
       feature_level_matrix = unit_feature,
-      sample_metadata = unit_metadata,
       sample_identity_map = unit_identity,
-      feature_annotation = stage1_role_paths$feature_annotation,
-      provenance = stage1_role_paths$provenance,
-      gene_level_matrix = if (isTRUE(gene_level_generated)) unit_gene else NA_character_
+      feature_annotation = unit_mapping,
+      gene_level_matrix = if (isTRUE(gene_level_generated)) unit_gene else NA_character_,
+      log2_visualization_matrix = if (unit_log2_generated) unit_log2 else NA_character_
     )
     stage1_delivery_units[[unit_index]] <- unit
   }
@@ -16433,16 +16641,18 @@ stage4_view_model <- build_stage4_information_view_model(
     review_notes$action_required
   },
   methods_sentences = methods_draft$sentences,
-  limitations = c(applicable_limitations$limitations, if (isTRUE(stage1_multi_unit)) paste("This source-wide non-unit projection is retained for provenance and review. It is not a merged GSE-wide expression matrix and must not be used in place of the per-unit matrices for downstream analysis.") else NULL),
+  limitations = c(applicable_limitations$limitations, if (isTRUE(stage1_multi_unit)) paste("Expression units are published independently and cannot be automatically combined into a GSE-wide matrix.") else NULL),
   navigation = unique(c(
     unname(unlist(stage1_delivery_paths()[c(
       "gse_manifest", "gsm_manifest", "source_manifest"
     )], use.names = FALSE)),
-    if (isTRUE(stage1_multi_unit)) unname(unlist(lapply(stage4_unit_views, function(unit) file.path(stage1_delivery_paths()$multi_units_root, unit$unit_id, unlist(unit$artifacts, use.names = FALSE))), use.names = FALSE)) else "units",
-    unname(primary_output_paths),
-    file.path("09_manifest", basename(evidence_paths$run_manifest))
+    if (isTRUE(stage1_multi_unit)) unname(unlist(lapply(stage4_unit_views, function(unit) c(
+      file.path("02_annotation", unit$unit_id, "unit_manifest.json"),
+      unlist(unit$artifacts, use.names = FALSE)
+    )), use.names = FALSE)) else unname(primary_output_paths),
+    file.path("08_manifest", basename(evidence_paths$run_manifest))
   )),
-  run_log_path = file.path("08_logs", basename(log_file)),
+  run_log_path = file.path("07_logs", basename(log_file)),
   keep_source_files = KEEP_SOURCE_FILES
 )
 writeLines(
@@ -16490,15 +16700,15 @@ run_manifest <- build_run_manifest_record(
   annotation_reference_release = annotation_manifest_release,
   gene_level_status = gene_machine_status,
   qc_summary_path = file.path(
-    "09_manifest", basename(evidence_paths$qc_summary)
+    "08_manifest", basename(evidence_paths$qc_summary)
   ),
   configuration_snapshot_path = file.path(
-    "09_manifest", basename(evidence_paths$configuration_snapshot)
+    "08_manifest", basename(evidence_paths$configuration_snapshot)
   ),
   artifact_inventory_path = file.path(
-    "09_manifest", basename(evidence_paths$artifact_inventory)
+    "08_manifest", basename(evidence_paths$artifact_inventory)
   ),
-  run_log_path = file.path("08_logs", basename(log_file))
+  run_log_path = file.path("07_logs", basename(log_file))
 )
 write_canonical_tsv(run_manifest, evidence_paths$run_manifest)
 writeLines(
@@ -16861,7 +17071,7 @@ execute_pipeline <- function(gse_id, include_owner_d_fact = FALSE) {
       retained_context$run_completed_at <- Sys.time()
       retained_context$actual_error <- error_text
       run_log_path <- file.path(
-        retained_context$project_dir, "08_logs",
+        retained_context$project_dir, "07_logs",
         paste0(retained_context$gse_id, "_run.log")
       )
       if (file.exists(run_log_path)) {
