@@ -1,7 +1,7 @@
 ###############################################################################
 # SOP-GEO-001: GEO Expression Acquisition and Harmonization Workflow
 #
-# Version: 1.2.0
+# Version: 1.3.0
 # Status: Current source identity; release status is established by its formal release record
 # Intended use: Internal laboratory research under the accepted SOP contract.
 #

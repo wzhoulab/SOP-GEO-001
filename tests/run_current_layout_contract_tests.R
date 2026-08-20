@@ -312,7 +312,7 @@ make_multi_fixture <- function() {
 
 run_test("verified runtime and clean dependency child use installed runtime", function() {
   captured <- pipeline$capture_current_runtime(tempdir())
-  expect_identical(captured$filename, "SOP_GEO_001_v1.2.0.R",
+  expect_identical(captured$filename, paste0("SOP_GEO_001_v", version, ".R"),
                    "Runtime capture changed the active entrypoint.")
   expect_true(
     !any(grepl("04_scripts", unlist(captured, use.names = FALSE), fixed = TRUE)),
@@ -320,7 +320,7 @@ run_test("verified runtime and clean dependency child use installed runtime", fu
   )
   worker <- pipeline$run_dependency_worker(
     "probe", list(packages = character(), library_paths = character()),
-    file.path(repo_root, "SOP_GEO_001_v1.2.0.R")
+    file.path(repo_root, paste0("SOP_GEO_001_v", version, ".R"))
   )
   expect_true(
     identical(worker$status, 0L) && isTRUE(worker$result$ok),

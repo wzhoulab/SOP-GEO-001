@@ -44,10 +44,12 @@ grep -Fq './SOP-GEO-001 --upgrade' "$tmp_root/installed-upgrade.err"
 # Build a second locally valid bundle fixture with a distinct release version.
 # The installer still validates its complete inventory, runtime manifest,
 # RELEASE_MANIFEST.json and SHA256SUMS; no product-only failure hook is used.
-new_bundle="$tmp_root/SOP-GEO-001-v1.2.1"
+new_version=$(awk -F. '{ print $1 "." $2 "." ($3 + 1) }' <<<"$version")
+new_bundle="$tmp_root/SOP-GEO-001-v$new_version"
 cp -a "$bundle" "$new_bundle"
-mv "$new_bundle/engine/SOP_GEO_001_v1.2.0.R" "$new_bundle/engine/SOP_GEO_001_v1.2.1.R"
-sed -i 's/1.2.0/1.2.1/g' \
+mv "$new_bundle/engine/SOP_GEO_001_v$version.R" "$new_bundle/engine/SOP_GEO_001_v$new_version.R"
+old_version_pattern=${version//./\\.}
+sed -i "s/$old_version_pattern/$new_version/g" \
   "$new_bundle/VERSION" \
   "$new_bundle/bin/SOP-GEO-001" \
   "$new_bundle/engine/software_tree_manifest.tsv" \
@@ -65,9 +67,9 @@ sed -i "s/\"software_tree_manifest_sha256\": \"[0-9a-f]*\"/\"software_tree_manif
 
 HOME="$HOME_ROOT" "$new_bundle/SOP-GEO-001" --upgrade >"$tmp_root/upgrade.out"
 grep -Fq 'SUCCESS: SOP-GEO-001 upgraded from' "$tmp_root/upgrade.out"
-[[ "$(HOME="$HOME_ROOT" "$HOME_ROOT/.local/bin/SOP-GEO-001" --version)" == 'SOP-GEO-001 1.2.1' ]]
-[[ -d "$HOME_ROOT/.local/share/SOP-GEO-001/releases/1.2.1" ]]
-[[ ! -e "$HOME_ROOT/.local/share/SOP-GEO-001/releases/1.2.0" ]]
+[[ "$(HOME="$HOME_ROOT" "$HOME_ROOT/.local/bin/SOP-GEO-001" --version)" == "SOP-GEO-001 $new_version" ]]
+[[ -d "$HOME_ROOT/.local/share/SOP-GEO-001/releases/$new_version" ]]
+[[ ! -e "$HOME_ROOT/.local/share/SOP-GEO-001/releases/$version" ]]
 [[ ! -e "$HOME_ROOT/.local/share/SOP-GEO-001/releases/.sop-geo-001-upgrade."* ]]
 
 # A real permission failure after staging must recover the old active release.
@@ -95,7 +97,7 @@ wait "$watcher_pid"
 grep -Fq 'previous launcher and active release were restored' "$tmp_root/recovery.err"
 [[ "$(HOME="$RECOVERY_HOME" "$RECOVERY_HOME/.local/bin/SOP-GEO-001" --version)" == "SOP-GEO-001 $version" ]]
 [[ -d "$RECOVERY_HOME/.local/share/SOP-GEO-001/releases/$version" ]]
-[[ ! -e "$RECOVERY_HOME/.local/share/SOP-GEO-001/releases/1.2.1" ]]
+[[ ! -e "$RECOVERY_HOME/.local/share/SOP-GEO-001/releases/$new_version" ]]
 recovery_transaction_count=$(find "$RECOVERY_HOME/.local/share/SOP-GEO-001/releases" -mindepth 1 -maxdepth 1 -type d -name '.sop-geo-001-upgrade.*' | wc -l)
 [[ $recovery_transaction_count -eq 0 ]]
 

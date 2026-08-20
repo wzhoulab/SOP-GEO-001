@@ -6,7 +6,7 @@ This contract is interpreted through Register revision `S3R-REV-20260817-10` and
 Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence.
 <!-- REGISTER:INSTALL_CURRENT_STATUS:END -->
 
-Source-versus-release boundary: this repository carries the current v1.2.0
+Source-versus-release boundary: this repository carries the current v1.3.0
 development source. A checkout or source-built candidate does not, by itself,
 establish formal release status; installation must use an explicitly frozen
 candidate or exact formal artifact and its release record. The formal v1.0.0
@@ -18,12 +18,12 @@ The current VERSION-derived source bundle is one top-level directory with a
 root lifecycle entrypoint and the following release members:
 
 ```text
-SOP-GEO-001-v1.2.0/
+SOP-GEO-001-v1.3.0/
 ├── SOP-GEO-001
 ├── README.md
 ├── uninstall.sh
 ├── bin/SOP-GEO-001
-├── engine/SOP_GEO_001_v1.2.0.R
+├── engine/SOP_GEO_001_v1.3.0.R
 ├── SHA256SUMS
 ├── RELEASE_MANIFEST.json
 └── release_inventory.tsv
@@ -115,7 +115,7 @@ For formal `ART-FORMAL-V081`, WSL x86_64 and native macOS arm64 user installatio
 For formal product `ART-FORMAL-V100`, exact artifact relation `ART-DEV-V100-WSL-ARCHIVE` → `ART-FORMAL-V100` records WSL x86_64 user installation/use on Ubuntu 24.04.1 WSL2 x86_64. Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities; the formal v0.8.1 macOS qualification remains artifact-specific. Native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
 <!-- REGISTER:INSTALL_PLATFORM:END -->
 
-Formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. The current v1.2.0 source does not change that qualification. Ordinary native Linux and macOS arm64 remain `POST_V1_DEFERRED` work; this means not currently qualified, not failed or incompatible. The formal v0.8.1 macOS arm64 qualification remains bound only to its exact historical artifact.
+Formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. The current v1.3.0 source does not change that qualification. Ordinary native Linux and macOS arm64 remain `POST_V1_DEFERRED` work; this means not currently qualified, not failed or incompatible. The formal v0.8.1 macOS arm64 qualification remains bound only to its exact historical artifact.
 
 The installed launcher handles only exact single-argument `--help` and
 `--version` before HOME, engine, and Rscript checks. Those static commands do
