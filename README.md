@@ -47,11 +47,6 @@ cd ~/SOP-GEO-001-v1.4.0
 ./SOP-GEO-001 --upgrade
 ```
 
-| Location | Commands |
-|---|---|
-| Release bundle root | `./SOP-GEO-001 --install`, `./SOP-GEO-001 --upgrade` |
-| Home / installed launcher | analysis, `--help`, `--version`, `--doctor`, `--maintain`, `--uninstall` |
-
 ## 4. Common commands
 
 | Command | Purpose | Example |
@@ -61,7 +56,7 @@ cd ~/SOP-GEO-001-v1.4.0
 | `--doctor` | Show the latest retained failure and technical handoff. | `SOP-GEO-001 --doctor` |
 | `--version` | Print the installed runtime version. | `SOP-GEO-001 --version` |
 | `--help` | Print the runtime command and outcome guide. | `SOP-GEO-001 --help` |
-| `--maintain` | Upgrade declared R dependencies, inspect Public_GEO, and write one evidence bundle. | `cd ~ && SOP-GEO-001 --maintain` |
+| `--maintain` | Upgrade declared R dependencies, inspect Public_GEO, and write one evidence bundle. | `SOP-GEO-001 --maintain` |
 | normal run | Process one GEO Series accession. | `SOP-GEO-001 GSE325374` |
 | uninstall | Remove the verified user installation after confirmation. | `SOP-GEO-001 --uninstall` |
 
@@ -75,6 +70,11 @@ Commands have two roles: the release-bundle root accepts `./SOP-GEO-001
 analysis, help, version, Doctor, `--maintain`, and uninstall. Maintenance is
 maintainer-only and does not modify repository coverage, Register, Git, Release,
 scientific code, or GEO results.
+
+| Location | Commands |
+|---|---|
+| Release bundle root | `./SOP-GEO-001 --install`, `./SOP-GEO-001 --upgrade` |
+| Home / installed launcher | analysis, `--help`, `--version`, `--doctor`, `--maintain`, `--uninstall` |
 
 ## 5. Where to go after a run
 
