@@ -30,6 +30,17 @@ run_test <- function(description, fn) {
     })
 }
 
+run_test("maintenance platform facts distinguish native Mac arm64 from WSL x86_64", function() {
+  mac <- pipeline$maintenance_host_platform("1.5.0", "Darwin", "aarch64")
+  expect_identical(mac, list(platform_id = "PLAT-FORMAL-V150-MAC",
+    os_class = "MACOS_NATIVE", architecture = "arm64",
+    runtime_role = "USER_INSTALL_USE"), "Native Mac arm64 facts are not canonical.")
+  wsl <- pipeline$maintenance_host_platform("1.5.0", "Linux", "x86_64")
+  expect_identical(wsl, list(platform_id = "PLAT-FORMAL-V150-WSL",
+    os_class = "WSL", architecture = "x86_64",
+    runtime_role = "USER_INSTALL_USE"), "WSL x86_64 facts changed.")
+})
+
 run_test("coverage schema, stable sets, unique key and count closure", function() {
   coverage <- pipeline$maintenance_read_coverage("validation/validated_real_geo_coverage.tsv")
   expect_identical(colnames(coverage), pipeline$MAINTENANCE_COVERAGE_COLUMNS, "Coverage columns changed.")

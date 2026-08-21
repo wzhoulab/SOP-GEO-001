@@ -33,8 +33,23 @@ maintenance_sorted_set <- function(values) {
 maintenance_artifact_for_version <- function(version) {
   paste0("ART-FORMAL-V", gsub("[^0-9]", "", maintenance_scalar(version, "version")))
 }
+maintenance_host_platform <- function(version, sysname = Sys.info()[["sysname"]],
+                                      architecture = R.version$arch) {
+  sysname <- tolower(maintenance_scalar(sysname, "system name"))
+  architecture <- tolower(maintenance_scalar(architecture, "architecture"))
+  mac_arm64 <- identical(sysname, "darwin") &&
+    architecture %in% c("aarch64", "arm64")
+  list(
+    platform_id = paste0("PLAT-FORMAL-V",
+      gsub("[^0-9]", "", maintenance_scalar(version, "version")),
+      if (mac_arm64) "-MAC" else "-WSL"),
+    os_class = if (mac_arm64) "MACOS_NATIVE" else "WSL",
+    architecture = if (mac_arm64) "arm64" else "x86_64",
+    runtime_role = "USER_INSTALL_USE"
+  )
+}
 maintenance_platform_for_version <- function(version) {
-  paste0("PLAT-FORMAL-V", gsub("[^0-9]", "", maintenance_scalar(version, "version")), "-WSL")
+  maintenance_host_platform(version)$platform_id
 }
 maintenance_current_formal_artifact <- function() maintenance_artifact_for_version(PIPELINE_VERSION)
 
@@ -313,8 +328,7 @@ maintenance_write_manifest <- function(root, generated, checks, facts, candidate
       software_tree_identity = SOFTWARE_TREE_IDENTITY,
       software_manifest_sha256 = maintenance_sha256(SOFTWARE_RUNTIME$manifest_path)),
     formal_artifact_id = maintenance_current_formal_artifact(),
-    platform = list(platform_id = maintenance_platform_for_version(PIPELINE_VERSION),
-      os_class = "WSL", architecture = "x86_64", runtime_role = "USER_INSTALL_USE"),
+    platform = maintenance_host_platform(PIPELINE_VERSION),
     r_environment = list(r_version = R.version.string,
       bioconductor_release = tryCatch(
         if (requireNamespace("BiocManager", quietly = TRUE)) as.character(BiocManager::version())
