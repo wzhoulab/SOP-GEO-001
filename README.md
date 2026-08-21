@@ -135,3 +135,8 @@ The run README and machine records explain the delivery at the same time:
 - Maintainers: from Home, run `SOP-GEO-001 --maintain` through the installed
   launcher; it creates one transferable maintenance evidence bundle. See
   [the maintenance-window note](docs/maintenance_mode_v1.md).
+
+The current formal release is v1.4.0. v1.5.0 development is intended to add
+final Mac ARM support only after the exact candidate bundle is qualified on an
+Apple Silicon host; that qualification and any v1.5.0 formal release are still
+pending and are not claimed by this README.

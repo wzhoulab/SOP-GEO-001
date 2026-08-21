@@ -179,14 +179,14 @@ make_success_project <- function(case) {
     ),
     file.path(
       "03_expression",
-      "feature_expression_matrix.tsv"
+      paste0(case$accession, "_feature_expression_matrix.tsv")
     )
   )
   if (identical(case$gene_status, "GENERATED")) {
     evidence <- c(
       evidence,
       file.path(
-        "03_expression", "gene_expression_matrix.tsv"
+        "03_expression", paste0(case$accession, "_gene_expression_matrix.tsv")
       )
     )
   }
@@ -299,7 +299,7 @@ make_success_project <- function(case) {
   matrix_metadata <- data.frame(
     relative_path = file.path(
       "03_expression",
-      "feature_expression_matrix.tsv"
+      paste0(case$accession, "_feature_expression_matrix.tsv")
     ),
     rows = case$feature_rows, columns = case$samples,
     data_level = "feature", expression_scale = case$expression_scale,
@@ -311,7 +311,7 @@ make_success_project <- function(case) {
       data.frame(
         relative_path = file.path(
           "03_expression",
-          "gene_expression_matrix.tsv"
+          paste0(case$accession, "_gene_expression_matrix.tsv")
         ),
         rows = case$gene_rows, columns = case$samples,
         data_level = "gene", expression_scale = case$expression_scale,

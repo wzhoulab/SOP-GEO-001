@@ -2,6 +2,11 @@
 
 ## Scope
 
+The v1.4.0 formal runtime remains the latest closed product authority while
+v1.5.0 development updates only the current VERSION-derived runtime tree.
+The v1.5.0 tree is a candidate until its exact artifact receives Mac ARM
+qualification and the formal release/Register closure is completed.
+
 `SOP_GEO_SOFTWARE_TREE_SHA256_V1` identifies the exact first-party analysis
 runtime closure used by a run. It is independent of Git identity, third-party
 R packages, annotation snapshots, output data and the launcher/installer/

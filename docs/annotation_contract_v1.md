@@ -3,8 +3,8 @@
 ## Status and scope
 
 This is the current PI-approved annotation scientific contract. It was first
-established for v0.6.0, retained by the formal v0.7.1 release, and carried
-unchanged through formal v0.8.0 and the v0.8.1 source. Its contract identifiers
+established for v0.6.0, retained by the historical formal releases, and carried
+unchanged through the current v1.4.0 formal release and v1.5.0 candidate. Its contract identifiers
 are:
 
 ```text

@@ -1,7 +1,0 @@
-fixture_case	ensembl_gene_id	official_gene_symbol	official_symbol_authority	entrezgene_id	description	test_source_symbol
-known_trp53	ENSMUSG00000059552	Trp53	MGI	22059	transformation related protein 53	Trp53
-known_gapdh	ENSMUSG00000057666	Gapdh	MGI	14433	glyceraldehyde-3-phosphate dehydrogenase	Gapdh
-unique_entrez_lookup	ENSMUSG90000000001	SynEntrezMouse	MGI	990001	synthetic mouse Entrez lookup entity	SynEntrezMouse
-unique_symbol_lookup	ENSMUSG90000000002	SynUniqueMouse	MGI	990002	synthetic mouse symbol lookup entity	SynUniqueMouse
-ambiguous_symbol_a	ENSMUSG90000000003	SynAmbMouse	MGI	990003	synthetic mouse ambiguous symbol entity A	SynAmbMouse
-ambiguous_symbol_b	ENSMUSG90000000004	SynAmbMouse	MGI	990004	synthetic mouse ambiguous symbol entity B	SynAmbMouse

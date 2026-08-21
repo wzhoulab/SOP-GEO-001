@@ -2,6 +2,33 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 1.5.0 - Candidate development (not formally released)
+
+- Corrected single-platform expression publication to use accession-prefixed
+  matrix basenames without changing matrix content or scientific contracts.
+- Closed GNU tar and `sha256sum` capability checks for the installed
+  maintainer evidence archive and connected current Required CI to the existing
+  impact selector. Mac ARM exact-artifact qualification and formal release
+  remain pending.
+
+## 1.4.0 - Formal release
+
+- Added the maintainer-only Home `--maintain` window, transferable maintenance
+  evidence, validated real-GEO coverage and the associated documentation and
+  validation contracts.
+
+## 1.3.0 - Formal release
+
+- Unified the product README and bundle lifecycle, published the final
+  expression/annotation layout, removed `04_scripts`, and retained the frozen
+  scientific, machine-record and terminal contracts.
+
+## 1.2.0 and 1.1.0 - Formal historical releases
+
+- Retained as immutable formal authorities. Their tags, archives, identity
+  gates, scientific evidence and Register records are not rewritten by current
+  development.
+
 ## 1.0.0 - Current source identity
 
 - Established the current v1.0.0 source identity and its pre-RC Register

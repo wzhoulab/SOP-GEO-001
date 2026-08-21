@@ -61,6 +61,38 @@ run_test("coverage merge is idempotent and rejects conflicting facts", function(
   expect_true(rejected, "Conflicting repeated fact was not rejected.")
 })
 
+run_test("maintenance archive tools pass the real GNU tar and sha256sum capability probe", function() {
+  tools <- pipeline$maintenance_tool_capability_preflight()
+  expect_true(nzchar(tools$tar) && nzchar(tools$sha256sum),
+              "Maintenance tool preflight did not return verified tool paths.")
+})
+
+run_test("maintenance archive tool failures are distinguished before package mutation", function() {
+  missing <- tempfile("missing-maintenance-tool-")
+  tar_error <- tryCatch(
+    pipeline$maintenance_tool_capability_preflight(tar_bin = missing),
+    error = identity
+  )
+  expect_true(inherits(tar_error, "error") && grepl("GNU tar", conditionMessage(tar_error), fixed = TRUE),
+              "Missing GNU tar was not diagnosed.")
+  fake_tar <- tempfile("incompatible-tar-")
+  writeLines(c("#!/usr/bin/env bash", "exit 0"), fake_tar, useBytes = TRUE)
+  Sys.chmod(fake_tar, "0755")
+  incompatible <- tryCatch(
+    pipeline$maintenance_tool_capability_preflight(tar_bin = fake_tar),
+    error = identity
+  )
+  expect_true(inherits(incompatible, "error") && grepl("not compatible", conditionMessage(incompatible), fixed = TRUE),
+              "Incompatible GNU tar was not diagnosed.")
+  sha_error <- tryCatch(
+    pipeline$maintenance_tool_capability_preflight(sha256sum_bin = missing),
+    error = identity
+  )
+  expect_true(inherits(sha_error, "error") && grepl("sha256sum", conditionMessage(sha_error), fixed = TRUE),
+              "Missing sha256sum was not diagnosed.")
+  unlink(fake_tar, force = TRUE)
+})
+
 make_probe <- function(packages) {
   records <- data.frame(
     package = packages, available = TRUE,
@@ -129,6 +161,28 @@ run_test("installed-role collection creates one self-checked zero/three fixture 
   expect_identical(nrow(review), 2L, "FAILED/STOPPED fixtures were not isolated to review.")
   pipeline$maintenance_validate_bundle_directory(roots[[1L]])
   unlink(extracted, recursive = TRUE, force = TRUE)
+})
+
+run_test("tool preflight stops maintenance before package mutation", function() {
+  old_path <- Sys.getenv("PATH", unset = "")
+  on.exit(Sys.setenv(PATH = old_path), add = TRUE)
+  called <- FALSE
+  backend <- list(run = function(...) {
+    called <<- TRUE
+    mock_backend$run(...)
+  })
+  output <- tempfile("maintenance-preflight-output-")
+  geo <- tempfile("maintenance-preflight-geo-")
+  dir.create(output); dir.create(geo)
+  Sys.setenv(PATH = tempfile("empty-maintenance-path-"))
+  status <- pipeline$maintain_run(
+    public_root = output, public_geo_root = geo,
+    package_backend = backend, timestamp_fn = function() "20260820T010205Z"
+  )
+  expect_identical(status, 1L, "Missing archive tools did not stop maintenance.")
+  expect_true(!called, "Package mutation started before archive tool preflight.")
+  expect_identical(length(list.files(output, pattern = "[.]tar[.]gz$")), 0L,
+                   "Tool preflight failure left a final evidence archive.")
 })
 
 run_test("empty Public_GEO is a valid zero-candidate result", function() {
