@@ -1,8 +1,8 @@
 # Scientific contracts
 
-These are the scientific boundaries carried by the current v1.4.0 formal
-product and the v1.5.0 candidate. The v1.5.0 work is not a scientific-method
-change, and its candidate status is not a formal release claim.
+These are the scientific boundaries carried by the current v1.5.0 formal
+product. The v1.5.0 release does not change the scientific method or any
+frozen scientific result contract.
 
 ## Platform and source selection
 

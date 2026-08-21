@@ -1188,7 +1188,7 @@ register_expected_blocks <- function(root) {
   list(
     DOCS_EVIDENCE_INDEX = register_block("DOCS_EVIDENCE_INDEX", c(
       paste0("The deterministic historical Stage 2 evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `", snapshot_id, "`."), "",
-      paste0("It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Formal v1.4.0 (`ART-FORMAL-V140`) is the latest closed product layer; v1.5.0 remains a candidate pending exact Mac ARM qualification and later closure. Historical source, archive, WSL qualification and RC evidence remain bound to their exact artifact relations.")
+      paste0("It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Formal v1.5.0 (`ART-FORMAL-V150`) is the latest closed product layer; historical source, archive, WSL qualification and RC evidence remain bound to their exact artifact relations.")
     )),
     SOFTWARE_IDENTITY = register_block("SOFTWARE_IDENTITY", c(
       "The sole canonical runtime member list is the repository-root [`software_tree_manifest.tsv`](../software_tree_manifest.tsv). This document does not duplicate its rows.", "",
@@ -1196,25 +1196,25 @@ register_expected_blocks <- function(root) {
       "Register tools, generated views, validation output, snapshots, docs, and tests are outside `SOP_GEO_SOFTWARE_TREE_SHA256_V1`."
     )),
     CLI_CURRENT_STATUS = register_block("CLI_CURRENT_STATUS", c(
-      "The latest closed formal product is `ART-FORMAL-V140` (v1.4.0), qualified for WSL x86_64 under its exact artifact. The current v1.5.0 source is a candidate only; exact Mac ARM qualification, formal release and Register closure are pending.", "",
-      paste0("Historical current-register facts remain bound to snapshot `", snapshot_id, "`; this candidate does not add formal artifact, platform or closure relations.")
+      "The latest closed formal product is `ART-FORMAL-V150` (v1.5.0), qualified for WSL x86_64 and native macOS arm64 under its exact artifact. Native Linux remains outside formal support.", "",
+      paste0("Historical current-register facts remain bound to snapshot `", snapshot_id, "`; the v1.5.0 formal artifact and platform relations are recorded in the canonical Register.")
     )),
     CLI_PLATFORM = register_block("CLI_PLATFORM", c(
-      "Formal v1.4.0 support is limited to WSL x86_64 under `PLAT-FORMAL-V140-WSL`. v1.5.0 Mac ARM exact-artifact qualification is pending and is not implied by this candidate.", "",
-      "Native Linux, native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract. Historical macOS qualification remains bound to its exact older artifact."
+      "Formal v1.5.0 support is WSL x86_64 under `PLAT-FORMAL-V150-WSL` and native macOS arm64 under `PLAT-FORMAL-V150-MAC`.", "",
+      "Native Linux, native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract."
     )),
     INSTALL_CURRENT_STATUS = register_block("INSTALL_CURRENT_STATUS", c(
       paste0("This contract is interpreted through Register revision `", control$register_revision_id,
-             "` and snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`). Formal v1.4.0 (`ART-FORMAL-V140`) is the latest closed product; v1.5.0 remains an unclosed candidate."), "",
+             "` and snapshot `", snapshot_id, "` (`PENDING_PI_REVIEW`). Formal v1.5.0 (`ART-FORMAL-V150`) is the latest closed product."), "",
       "Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence."
     )),
     INSTALL_PLATFORM = register_block("INSTALL_PLATFORM", c(
-      "Formal v1.4.0 WSL x86_64 installation/use remains bound to its exact artifact and `PLAT-FORMAL-V140-WSL`; the Linux/GNU builder remains maintainer-only.", "",
-      "The v1.5.0 candidate must receive exact Mac ARM artifact qualification before any new platform relation or formal release identity is created. Native Linux, native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract."
+      "Formal v1.5.0 WSL x86_64 installation/use is bound to `PLAT-FORMAL-V150-WSL`, and native macOS arm64 installation/use is bound to `PLAT-FORMAL-V150-MAC`; the Linux/GNU builder remains maintainer-only.", "",
+      "Native Linux, native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract."
     )),
     TESTS_CURRENT_STATUS = register_block("TESTS_CURRENT_STATUS", c(
-      paste0("The latest closed formal product is `ART-FORMAL-V140` (v1.4.0); the v1.5.0 source candidate is bound to Register revision `", control$register_revision_id, "` only as development context, not as a formal artifact or closure relation."), "",
-      "The v1.4.0 exact archive and WSL x86_64 identity remain unchanged. v1.5.0 exact Mac ARM qualification, formal release and Register closure are pending. Historical evidence remains bound to its exact artifacts."
+      paste0("The latest closed formal product is `ART-FORMAL-V150` (v1.5.0), bound to Register revision `", control$register_revision_id, "` and its exact tag, archive, Release and platform evidence."), "",
+      "The v1.5.0 exact archive, WSL x86_64 support and native macOS arm64 qualification are closed. Native Linux remains outside formal support; historical evidence remains bound to its exact artifacts."
     )),
     TESTS_STAGE2_INDEX = register_block("TESTS_STAGE2_INDEX", c(
       "Accepted Stage 2 checkpoints are 2.1 (30/30), 2.2 (27/27), 2.3 (40/40 plus 52/52 controlled), 2.4 (71/71; 172 assertions), 2.5 (100/100; 229 assertions), 2.6 (78/78; 228 assertions), 2.7 Owner A (16/16; 48 assertions), 2.8 Owner B (18/18; 72 assertions), 2.9 Owner C (50/50; 200 assertions), and 2.10 Owner D (89/89; 523 assertions).", "",

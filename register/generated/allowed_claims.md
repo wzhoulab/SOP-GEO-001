@@ -1,7 +1,7 @@
 # Register-derived allowed claims
 
 Register revision: `S3R-REV-20260817-10`
-Proposed snapshot: `S3R-20260817-7e905a51e4b0`
+Proposed snapshot: `S3R-20260817-340dc62644c4`
 Formal product: `ART-FORMAL-V100` (`RELEASE_PUBLISHED_AND_VERIFIED`)
 Promoted source candidate: `ART-DEV-V100-PRERC`
 Formal Register closure state: `RELEASE_PUBLISHED_AND_VERIFIED`
@@ -17,6 +17,8 @@ These are deterministic projections. Formal product claims are bound to the exac
 - `CLM-FORMAL-V120-WSL-SUPPORT` (`ALLOWED_WITH_QUALIFIER`, `ART-FORMAL-V120`): Formal SOP-GEO-001 v1.2.0 is published and verified for user installation and use on WSL x86_64 only, directly qualified on the exact formal archive; native Linux and macOS arm64 remain deferred.
 - `CLM-FORMAL-V130-WSL-SUPPORT` (`ALLOWED_WITH_QUALIFIER`, `ART-FORMAL-V130`): Formal SOP-GEO-001 v1.3.0 is published and verified for user installation and use on WSL x86_64 only, directly qualified on the exact formal archive; native Linux and macOS arm64 remain deferred.
 - `CLM-FORMAL-V140-WSL-SUPPORT` (`ALLOWED_WITH_QUALIFIER`, `ART-FORMAL-V140`): Formal SOP-GEO-001 v1.4.0 is published and verified for user installation and use on WSL x86_64 only, directly qualified on the exact formal archive; native Linux and macOS arm64 remain deferred.
+- `CLM-FORMAL-V150-MAC-SUPPORT` (`ALLOWED_WITH_QUALIFIER`, `ART-FORMAL-V150`): Formal SOP-GEO-001 v1.5.0 is published and verified for user installation and use on native macOS arm64 under the exact formal artifact and Mac qualification evidence; native Linux remains outside formal support.
+- `CLM-FORMAL-V150-WSL-SUPPORT` (`ALLOWED_WITH_QUALIFIER`, `ART-FORMAL-V150`): Formal SOP-GEO-001 v1.5.0 is published and verified for user installation and use on WSL x86_64 under the exact formal archive; native Linux remains outside formal support.
 - `CLM-FORMAL-WSL` (`ALLOWED`, `ART-FORMAL-V081`): Formal SOP-GEO-001 v0.8.1 is qualified for user installation and use on WSL x86_64.
 - `CLM-NATIVE-WINDOWS` (`ALLOWED`, `ART-STAGE3-SEAM-ACCEPTED`): Native Windows shell and runtime support is outside the current SOP-GEO-001 product contract.
 - `CLM-S2-WSL-SCIENCE` (`ALLOWED_WITH_QUALIFIER`, `ART-STAGE2-10`): The accepted Stage 2.10 candidate has accepted current-source scientific and owner-closure evidence on WSL x86_64 for the registered PR-01 PR-02 and conditional PR-03 capability boundary.

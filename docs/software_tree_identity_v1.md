@@ -2,10 +2,9 @@
 
 ## Scope
 
-The v1.4.0 formal runtime remains the latest closed product authority while
-v1.5.0 development updates only the current VERSION-derived runtime tree.
-The v1.5.0 tree is a candidate until its exact artifact receives Mac ARM
-qualification and the formal release/Register closure is completed.
+The v1.5.0 formal runtime is the current product authority. Its exact runtime
+tree is qualified for WSL x86_64 and native macOS arm64; native Linux remains
+outside formal support.
 
 `SOP_GEO_SOFTWARE_TREE_SHA256_V1` identifies the exact first-party analysis
 runtime closure used by a run. It is independent of Git identity, third-party
@@ -15,7 +14,7 @@ release archive delivery identity.
 <!-- REGISTER:SOFTWARE_IDENTITY:BEGIN -->
 The sole canonical runtime member list is the repository-root [`software_tree_manifest.tsv`](../software_tree_manifest.tsv). This document does not duplicate its rows.
 
-For exact formal product `ART-FORMAL-V100`, the historical tagged manifest has 16 runtime components and SHA-256 `639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `S3R-20260817-7e905a51e4b0`. The current root manifest is checked separately and never substitutes for this formal object.
+For exact formal product `ART-FORMAL-V100`, the historical tagged manifest has 16 runtime components and SHA-256 `639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266`. The deterministic non-authoritative projection is [`register/generated/runtime_identity.tsv`](../register/generated/runtime_identity.tsv), bound to proposed snapshot `S3R-20260817-340dc62644c4`. The current root manifest is checked separately and never substitutes for this formal object.
 
 Register tools, generated views, validation output, snapshots, docs, and tests are outside `SOP_GEO_SOFTWARE_TREE_SHA256_V1`.
 <!-- REGISTER:SOFTWARE_IDENTITY:END -->

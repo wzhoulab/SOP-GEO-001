@@ -1,9 +1,8 @@
 # Current documentation
 
-The current formal product authority is v1.4.0. v1.5.0 is an unmerged
-candidate under WSL development; its Mac ARM exact-artifact qualification and
-formal release/Register closure have not occurred. Historical formal reports,
-gates and Register evidence remain immutable audit material.
+The current formal product authority is v1.5.0, qualified for WSL x86_64 and
+native macOS arm64. Native Linux remains outside formal support. Historical
+formal reports, gates and Register evidence remain immutable audit material.
 
 The `docs/` directory contains only current SOP-GEO-001 contracts and guides.
 Historical development sequence and retired plans remain available through Git
@@ -37,9 +36,9 @@ accepted engine.
 ## Architecture conformance evidence
 
 <!-- REGISTER:DOCS_EVIDENCE_INDEX:BEGIN -->
-The deterministic historical Stage 2 evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `S3R-20260817-7e905a51e4b0`.
+The deterministic historical Stage 2 evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `S3R-20260817-340dc62644c4`.
 
-It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Formal v1.4.0 (`ART-FORMAL-V140`) is the latest closed product layer; v1.5.0 remains a candidate pending exact Mac ARM qualification and later closure. Historical source, archive, WSL qualification and RC evidence remain bound to their exact artifact relations.
+It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Formal v1.5.0 (`ART-FORMAL-V150`) is the latest closed product layer; historical source, archive, WSL qualification and RC evidence remain bound to their exact artifact relations.
 <!-- REGISTER:DOCS_EVIDENCE_INDEX:END -->
 
 ## Installation and deployment

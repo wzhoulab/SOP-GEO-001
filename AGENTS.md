@@ -31,10 +31,10 @@ These rules apply to the entire repository.
   tagged commit/tree, formal archive/sidecar, Register record and release
   evidence must be checked from those historical authorities, never by
   substituting current root files.
-- Formal v1.4.0 is the current closed product authority. The v1.5.0 branch is
-  a current candidate only: its product identity is not formal until the
-  exact candidate is qualified on the authorized Mac ARM host and the later
-  release/Register closure is completed.
+- Formal v1.5.0 is the current closed product authority, with WSL x86_64 and
+  native macOS arm64 support. The product tag/archive identity and Register
+  closure are separate from the later closure commit; native Linux remains
+  outside formal support.
 
 ## Scientific change control
 

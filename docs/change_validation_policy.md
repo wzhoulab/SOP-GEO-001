@@ -6,9 +6,9 @@ This policy assigns validation evidence according to the highest risk implied
 by a repository change. It does not replace PI approval, dataset-specific
 scientific review, or controlled real-GEO validation.
 
-The current formal identity is v1.4.0. v1.5.0 candidate changes remain bound
-to the existing impact-selected Required CI and must not be described as a
-formal release before exact Mac ARM artifact qualification and closure.
+The current formal identity is v1.5.0. Its WSL x86_64 and native macOS arm64
+platform evidence is bound to the exact tagged artifact and formal Register
+relations. Native Linux remains outside the formal support scope.
 
 ## Permanent boundaries
 
