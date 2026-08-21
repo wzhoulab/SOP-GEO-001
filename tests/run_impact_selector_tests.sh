@@ -41,4 +41,14 @@ assert_contains "$CURRENT_IMPACT_LABELS" register-validation
 assert_contains "$CURRENT_SELECTED_DOMAINS" scientific-contract
 assert_contains "$CURRENT_SELECTED_DOMAINS" register-current-consistency
 
+current_impact_select validation/v1.4.0_formal_release_identity.md
+assert_contains "$CURRENT_IMPACT_LABELS" register-validation
+assert_contains "$CURRENT_SELECTED_DOMAINS" register-current-consistency
+
+current_impact_select unknown/current_identity.lock
+for domain in scientific-contract workflow-terminal-state output-machine-record \
+  cli-doctor release-bundle-installation register-current-consistency; do
+  assert_contains "$CURRENT_SELECTED_DOMAINS" "$domain"
+done
+
 printf '%s\n' 'IMPACT_SELECTOR_TESTS_PASS'

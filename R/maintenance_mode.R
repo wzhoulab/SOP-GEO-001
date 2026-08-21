@@ -33,8 +33,23 @@ maintenance_sorted_set <- function(values) {
 maintenance_artifact_for_version <- function(version) {
   paste0("ART-FORMAL-V", gsub("[^0-9]", "", maintenance_scalar(version, "version")))
 }
+maintenance_host_platform <- function(version, sysname = Sys.info()[["sysname"]],
+                                      architecture = R.version$arch) {
+  sysname <- tolower(maintenance_scalar(sysname, "system name"))
+  architecture <- tolower(maintenance_scalar(architecture, "architecture"))
+  mac_arm64 <- identical(sysname, "darwin") &&
+    architecture %in% c("aarch64", "arm64")
+  list(
+    platform_id = paste0("PLAT-FORMAL-V",
+      gsub("[^0-9]", "", maintenance_scalar(version, "version")),
+      if (mac_arm64) "-MAC" else "-WSL"),
+    os_class = if (mac_arm64) "MACOS_NATIVE" else "WSL",
+    architecture = if (mac_arm64) "arm64" else "x86_64",
+    runtime_role = "USER_INSTALL_USE"
+  )
+}
 maintenance_platform_for_version <- function(version) {
-  paste0("PLAT-FORMAL-V", gsub("[^0-9]", "", maintenance_scalar(version, "version")), "-WSL")
+  maintenance_host_platform(version)$platform_id
 }
 maintenance_current_formal_artifact <- function() maintenance_artifact_for_version(PIPELINE_VERSION)
 
@@ -313,8 +328,7 @@ maintenance_write_manifest <- function(root, generated, checks, facts, candidate
       software_tree_identity = SOFTWARE_TREE_IDENTITY,
       software_manifest_sha256 = maintenance_sha256(SOFTWARE_RUNTIME$manifest_path)),
     formal_artifact_id = maintenance_current_formal_artifact(),
-    platform = list(platform_id = maintenance_platform_for_version(PIPELINE_VERSION),
-      os_class = "WSL", architecture = "x86_64", runtime_role = "USER_INSTALL_USE"),
+    platform = maintenance_host_platform(PIPELINE_VERSION),
     r_environment = list(r_version = R.version.string,
       bioconductor_release = tryCatch(
         if (requireNamespace("BiocManager", quietly = TRUE)) as.character(BiocManager::version())
@@ -341,7 +355,97 @@ maintenance_update_manifest_inventory <- function(root) {
     paste(maintenance_sha256(file.path(root, path)), path), character(1)),
     file.path(root, "files.sha256"), useBytes = TRUE)
 }
-maintenance_validate_bundle_directory <- function(root) {
+maintenance_tool_capability_preflight <- function(
+    tar_bin = Sys.which("tar"), sha256sum_bin = Sys.which("sha256sum")) {
+  if (!nzchar(tar_bin)) {
+    stop(
+      "GNU tar capability preflight failed: GNU tar is missing. Install the declared system dependency and retry.",
+      call. = FALSE
+    )
+  }
+  tar_version <- tryCatch(
+    system2(tar_bin, "--version", stdout = TRUE, stderr = TRUE),
+    error = function(error) structure(character(), error = error)
+  )
+  tar_status <- attr(tar_version, "status")
+  if (inherits(tar_version, "error") ||
+      (!is.null(tar_status) && as.integer(tar_status) != 0L) ||
+      !any(grepl("GNU tar", tar_version, fixed = TRUE))) {
+    stop(
+      "GNU tar capability preflight failed: the available tar is not compatible with the evidence archive contract.",
+      call. = FALSE
+    )
+  }
+  if (!nzchar(sha256sum_bin)) {
+    stop(
+      "sha256sum capability preflight failed: sha256sum is missing. Install the declared system dependency and retry.",
+      call. = FALSE
+    )
+  }
+  sha_version <- tryCatch(
+    system2(sha256sum_bin, "--version", stdout = TRUE, stderr = TRUE),
+    error = function(error) structure(character(), error = error)
+  )
+  sha_status <- attr(sha_version, "status")
+  if (inherits(sha_version, "error") ||
+      (!is.null(sha_status) && as.integer(sha_status) != 0L) ||
+      !any(grepl("sha256sum", sha_version, fixed = TRUE))) {
+    stop(
+      "sha256sum capability preflight failed: the available checksum tool is not compatible with the evidence contract.",
+      call. = FALSE
+    )
+  }
+  scratch <- tempfile("maintenance-tool-preflight-")
+  dir.create(scratch, recursive = TRUE, showWarnings = FALSE)
+  on.exit(unlink(scratch, recursive = TRUE, force = TRUE), add = TRUE)
+  payload <- file.path(scratch, "payload.txt")
+  archive <- file.path(scratch, "probe.tar.gz")
+  extract <- file.path(scratch, "extract")
+  checksum <- file.path(scratch, "payload.sha256")
+  writeLines("SOP-GEO-001 maintenance capability probe", payload, useBytes = TRUE)
+  created <- system2(
+    tar_bin, c("-czf", archive, "--directory", scratch, "payload.txt"),
+    stdout = TRUE, stderr = TRUE
+  )
+  created_status <- attr(created, "status")
+  if ((!is.null(created_status) && as.integer(created_status) != 0L) ||
+      !file.exists(archive)) {
+    stop("GNU tar capability preflight failed while creating a probe archive.", call. = FALSE)
+  }
+  dir.create(extract)
+  extracted <- system2(
+    tar_bin, c("-xzf", archive, "-C", extract), stdout = TRUE, stderr = TRUE
+  )
+  extracted_status <- attr(extracted, "status")
+  extracted_payload <- file.path(extract, "payload.txt")
+  if ((!is.null(extracted_status) && as.integer(extracted_status) != 0L) ||
+      !file.exists(extracted_payload) ||
+      !identical(readLines(extracted_payload, warn = FALSE), readLines(payload, warn = FALSE))) {
+    stop("GNU tar capability preflight failed while extracting or rereading a probe archive.", call. = FALSE)
+  }
+  digest_output <- system2(
+    sha256sum_bin, c("--", payload), stdout = TRUE, stderr = TRUE
+  )
+  digest_status <- attr(digest_output, "status")
+  digest <- if (length(digest_output)) sub("[[:space:]].*$", "", digest_output[[1L]]) else ""
+  if ((!is.null(digest_status) && as.integer(digest_status) != 0L) ||
+      !grepl("^[0-9a-fA-F]{64}$", digest)) {
+    stop("sha256sum capability preflight failed while generating a probe digest.", call. = FALSE)
+  }
+  writeLines(paste(digest, "payload.txt"), checksum, useBytes = TRUE)
+  old <- setwd(scratch); on.exit(setwd(old), add = TRUE)
+  verified <- system2(
+    sha256sum_bin, c("-c", basename(checksum)), stdout = TRUE, stderr = TRUE
+  )
+  verified_status <- attr(verified, "status")
+  if (!is.null(verified_status) && as.integer(verified_status) != 0L) {
+    stop("sha256sum capability preflight failed while verifying a probe digest.", call. = FALSE)
+  }
+  list(tar = tar_bin, sha256sum = sha256sum_bin)
+}
+
+maintenance_validate_bundle_directory <- function(
+    root, sha256sum_bin = Sys.which("sha256sum")) {
   manifest <- read_stage4_json_record(file.path(root, "maintenance_manifest.json"))
   checksum <- file.path(root, "files.sha256")
   if (!file.exists(checksum)) stop("Maintenance checksum inventory is missing.")
@@ -349,7 +453,7 @@ maintenance_validate_bundle_directory <- function(root) {
   actual <- maintenance_bundle_files(root); actual <- actual[actual != "files.sha256"]
   if (!identical(expected, actual)) stop("Maintenance manifest inventory is not closed.")
   old <- setwd(root); on.exit(setwd(old), add = TRUE)
-  output <- system2("sha256sum", c("-c", basename(checksum)), stdout = TRUE, stderr = TRUE)
+  output <- system2(sha256sum_bin, c("-c", basename(checksum)), stdout = TRUE, stderr = TRUE)
   status <- attr(output, "status")
   if (!is.null(status) && status != 0L) stop("Maintenance checksums failed.")
   candidates <- maintenance_read_coverage(file.path(root, "coverage_candidates.tsv"))
@@ -358,23 +462,26 @@ maintenance_validate_bundle_directory <- function(root) {
   if (length(missing)) stop("Maintenance record reference is missing.")
   invisible(TRUE)
 }
-maintenance_create_bundle <- function(root, output, archive_name) {
+maintenance_create_bundle <- function(root, output, archive_name, tools = NULL) {
+  tools <- tools %||% maintenance_tool_capability_preflight()
   maintenance_update_manifest_inventory(root)
   archive <- file.path(output, archive_name)
   temporary <- file.path(output, paste0(".", archive_name, ".tmp"))
   if (file.exists(archive) || file.exists(temporary)) stop("Maintenance archive already exists: ", archive_name)
-  status_output <- system2("tar", c("--sort=name", "--mtime=@0", "--owner=0", "--group=0",
+  status_output <- system2(tools$tar, c("--sort=name", "--mtime=@0", "--owner=0", "--group=0",
     "--numeric-owner", "--format=ustar", "-czf", temporary, "--directory",
     dirname(root), basename(root)), stdout = TRUE, stderr = TRUE)
   status <- attr(status_output, "status")
   if (!is.null(status) && status != 0L) stop("Could not create maintenance archive.")
   extracted <- tempfile("maintenance-extract-"); dir.create(extracted)
   on.exit(unlink(extracted, recursive = TRUE, force = TRUE), add = TRUE)
-  extract_output <- system2("tar", c("-xzf", temporary, "-C", extracted,
+  extract_output <- system2(tools$tar, c("-xzf", temporary, "-C", extracted,
     "--no-same-owner", "--no-same-permissions"), stdout = TRUE, stderr = TRUE)
   extract_status <- attr(extract_output, "status")
   if (!is.null(extract_status) && extract_status != 0L) stop("Maintenance archive extraction failed.")
-  maintenance_validate_bundle_directory(file.path(extracted, basename(root)))
+  maintenance_validate_bundle_directory(
+    file.path(extracted, basename(root)), tools$sha256sum
+  )
   if (!file.rename(temporary, archive)) stop("Could not publish maintenance archive.")
   list(path = normalizePath(archive, winslash = "/", mustWork = TRUE),
        sha256 = maintenance_sha256(archive))
@@ -395,6 +502,14 @@ maintain_run <- function(
   generated <- timestamp_fn()
   if (!grepl("^[0-9]{8}T[0-9]{6}Z$", generated)) stop("Maintenance timestamp is not canonical.")
   archive_name <- paste0("SOP-GEO-001_maintenance_", generated, "_v", PIPELINE_VERSION, ".tar.gz")
+  tools <- tryCatch(
+    maintenance_tool_capability_preflight(),
+    error = function(error) {
+      writeLines(paste0("ERROR: ", conditionMessage(error)), con = stderr())
+      NULL
+    }
+  )
+  if (is.null(tools)) return(invisible(1L))
   root <- tempfile("maintenance-bundle-", tmpdir = public_root); dir.create(root)
   on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
 
@@ -473,12 +588,13 @@ maintain_run <- function(
   dir.create(file.path(root, "records"), recursive = TRUE, showWarnings = FALSE)
   record_files <- maintenance_write_records(facts, root, geo_root)
   check_record <- list(package_update = if (is.null(package_error)) "PASS" else "FAILED",
+    archive_tools = "PASS",
     package_load = if (environment_pass) "PASS" else "FAILED",
     doctor = if (environment_pass) "PASS" else "NOT_RUN_OR_FAILED",
     impact_selected_tests = if (environment_pass) "PASS" else "NOT_RUN_OR_FAILED",
     error = if (is.null(package_error)) NULL else substr(package_error, 1L, 240L))
   maintenance_write_manifest(root, generated, check_record, facts, candidates, record_files)
-  archive <- tryCatch(maintenance_create_bundle(root, public_root, archive_name),
+  archive <- tryCatch(maintenance_create_bundle(root, public_root, archive_name, tools),
     error = function(error) { package_error <<- conditionMessage(error); NULL })
   if (is.null(archive)) {
     writeLines(paste0("ERROR: maintenance evidence bundle was not created: ", package_error),

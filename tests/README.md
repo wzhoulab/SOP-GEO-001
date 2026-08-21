@@ -5,6 +5,10 @@ responsibility domains. The portfolio is recorded in
 `tests/fixtures/current_test_authority.tsv`; it contains no fixed suite or
 case denominator.
 
+The v1.5.0 candidate also removes the retired characterization and proposal
+entrypoints listed in the current-main exit set. Historical formal gates remain
+available through their explicit immutable runners.
+
 | Responsibility domain | Runner | Default current CI |
 | --- | --- | --- |
 | Scientific contract | `tests/run_current_scientific_contract_tests.sh` | yes |

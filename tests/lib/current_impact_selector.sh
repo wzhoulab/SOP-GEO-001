@@ -30,12 +30,21 @@ current_impact_select() {
     fi
   }
 
+  selector_add_default_domains() {
+    local domain runner context default_ci trigger
+    while IFS=$'\t' read -r domain runner context default_ci trigger; do
+      [[ $domain == responsibility_domain ]] && continue
+      [[ $default_ci == TRUE ]] || continue
+      selector_add_domain "$domain"
+    done < "$authority_file"
+  }
+
   for path in "$@"; do
     case $path in
       tests/run_frozen_rc_platform_acceptance_tests.sh|tests/run_historical_release_identity_tests.*)
         selector_add_impact candidate-or-formal-special
         ;;
-      README.md|docs/*|CHANGELOG.md|maintenance_inbox/*)
+      README.md|docs/*|CHANGELOG.md)
         selector_add_impact documentation
         ;;
       tests/*)
@@ -52,6 +61,7 @@ current_impact_select() {
         selector_add_impact current-identity
         selector_add_domain release-bundle-installation
         selector_add_domain register-current-consistency
+        selector_add_default_domains
         ;;
       bin/*|packaging/*|scripts/render_launcher.sh|scripts/build_release_bundle.sh)
         selector_add_impact installer-launcher
@@ -67,6 +77,10 @@ current_impact_select() {
         selector_add_impact package-dependency
         selector_add_impact register-validation
         selector_add_domain cli-doctor
+        selector_add_domain register-current-consistency
+        ;;
+      validation/*|register/*|scripts/register_*|scripts/generate_register_views.R|scripts/validate_register.R)
+        selector_add_impact register-validation
         selector_add_domain register-current-consistency
         ;;
       R/scientific_*|R/canonical_gsm_identity.R)
@@ -88,8 +102,8 @@ current_impact_select() {
         selector_add_domain output-machine-record
         ;;
       *)
-        selector_add_impact non-science-runtime
-        selector_add_domain workflow-terminal-state
+        selector_add_impact conservative-full-portfolio
+        selector_add_default_domains
         ;;
     esac
   done

@@ -6,11 +6,22 @@ repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
 cd "$repo_root"
 
 version=$(tr -d '\n' < VERSION)
-tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/sop-geo-001-release-contract.XXXXXX")
+! grep -Fq -- '-printf' packaging/install.sh
+! grep -Fq -- '-printf' scripts/build_release_bundle.sh
+! grep -Fq -- 'declare -A' scripts/build_release_bundle.sh
+tmp_parent=${TMPDIR:-/tmp}
+tmp_parent=${tmp_parent%/}
+tmp_root=$(mktemp -d "$tmp_parent/sop-geo-001-release-contract.XXXXXX")
 trap 'rm -rf -- "$tmp_root"' EXIT HUP INT TERM
 
 bash scripts/build_release_bundle.sh "$tmp_root/output" >/dev/null
 bundle="$tmp_root/output/SOP-GEO-001-v$version"
+(
+  cd "$tmp_root"
+  bash "$repo_root/scripts/build_release_bundle.sh" relative-output >/dev/null
+)
+cmp -s "$tmp_root/output/SOP-GEO-001-v$version.tar.gz" \
+  "$tmp_root/relative-output/SOP-GEO-001-v$version.tar.gz"
 [[ -d "$bundle" ]]
 [[ -f "$bundle/README.md" ]]
 [[ -x "$bundle/SOP-GEO-001" ]]
@@ -19,6 +30,7 @@ bundle="$tmp_root/output/SOP-GEO-001-v$version"
 grep -Fq 'engine/SOP_GEO_001_v' "$bundle/SHA256SUMS"
 grep -Fq 'engine/software_tree_manifest.tsv' "$bundle/SHA256SUMS"
 grep -Fq "\"version\": \"$version\"" "$bundle/RELEASE_MANIFEST.json"
+grep -Fq '"supported_platform": "WSL x86_64 + macOS arm64"' "$bundle/RELEASE_MANIFEST.json"
 (cd "$bundle" && sha256sum -c SHA256SUMS >/dev/null)
 
 HOME_ROOT="$tmp_root/home-fresh"
@@ -49,19 +61,25 @@ new_bundle="$tmp_root/SOP-GEO-001-v$new_version"
 cp -a "$bundle" "$new_bundle"
 mv "$new_bundle/engine/SOP_GEO_001_v$version.R" "$new_bundle/engine/SOP_GEO_001_v$new_version.R"
 old_version_pattern=${version//./\\.}
-sed -i "s/$old_version_pattern/$new_version/g" \
+sed -i.bak "s/$old_version_pattern/$new_version/g" \
   "$new_bundle/VERSION" \
   "$new_bundle/bin/SOP-GEO-001" \
   "$new_bundle/engine/software_tree_manifest.tsv" \
   "$new_bundle/RELEASE_MANIFEST.json"
+rm -f -- "$new_bundle/VERSION.bak" "$new_bundle/bin/SOP-GEO-001.bak" \
+  "$new_bundle/engine/software_tree_manifest.tsv.bak" \
+  "$new_bundle/RELEASE_MANIFEST.json.bak"
 new_manifest_sha=$(sha256sum "$new_bundle/engine/software_tree_manifest.tsv" | cut -d ' ' -f1)
-sed -i "s/\"software_tree_manifest_sha256\": \"[0-9a-f]*\"/\"software_tree_manifest_sha256\": \"$new_manifest_sha\"/" \
+sed -i.bak "s/\"software_tree_manifest_sha256\": \"[0-9a-f]*\"/\"software_tree_manifest_sha256\": \"$new_manifest_sha\"/" \
   "$new_bundle/RELEASE_MANIFEST.json"
+rm -f -- "$new_bundle/RELEASE_MANIFEST.json.bak"
 (
   cd "$new_bundle"
   while IFS= read -r payload; do
     sha256sum "$payload"
-  done < <(find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort)
+  done < <(find . -type f ! -name SHA256SUMS -print |
+    while IFS= read -r path; do printf '%s\n' "${path#./}"; done |
+    LC_ALL=C sort)
 ) > "$new_bundle/SHA256SUMS"
 (cd "$new_bundle" && sha256sum -c SHA256SUMS >/dev/null)
 

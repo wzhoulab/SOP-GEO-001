@@ -1,16 +1,19 @@
 # Local CLI guide
 
 <!-- REGISTER:CLI_CURRENT_STATUS:BEGIN -->
-This guide distinguishes historical formal product `ART-FORMAL-V081` (v0.8.1) from published formal product `ART-FORMAL-V100` (v1.0.0).
+The latest closed formal product is `ART-FORMAL-V140` (v1.4.0), qualified for WSL x86_64 under its exact artifact. The current v1.5.0 source is a candidate only; exact Mac ARM qualification, formal release and Register closure are pending.
 
-The formal product is `RELEASE_PUBLISHED_AND_VERIFIED` and the promoted source candidate is `ART-DEV-V100-PRERC`. The six-domain RC audit, annotated tag, GitHub Release, exact assets, and remote readback are complete for the WSL x86_64 scope; native Linux and macOS arm64 remain post-v1 deferred. Current facts are bound to Register snapshot `S3R-20260817-aa2c7420feef` (`PENDING_PI_REVIEW`).
+Historical current-register facts remain bound to snapshot `S3R-20260817-7e905a51e4b0`; this candidate does not add formal artifact, platform or closure relations.
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
-Source-versus-release boundary: this repository carries the current v1.4.0
+Source-versus-release boundary: this repository carries the current v1.5.0
 development source. A checkout or source-built candidate does not, by itself,
 establish formal release status. Formal v1.0.0 installation and historical
 verification must use the exact formal artifact and its release record; that
 identity remains historical and unchanged.
+
+v1.4.0 is the latest closed formal product. v1.5.0 remains a candidate pending
+exact Mac ARM qualification and later formal release/Register closure.
 
 ## Current source bundle
 
@@ -19,14 +22,14 @@ asset for the current VERSION-derived source identity. Its lifecycle entrypoint
 is the executable `SOP-GEO-001` at the bundle root:
 
 ```text
-SOP-GEO-001-v1.4.0/
+SOP-GEO-001-v1.5.0/
 ├── SOP-GEO-001
 ├── README.md
 ├── uninstall.sh
 ├── bin/
 │   └── SOP-GEO-001
 ├── engine/
-│   └── SOP_GEO_001_v1.4.0.R
+│   └── SOP_GEO_001_v1.5.0.R
 ├── SHA256SUMS
 ├── RELEASE_MANIFEST.json
 └── release_inventory.tsv
@@ -36,9 +39,9 @@ Place the archive and its external `.sha256` file in the same directory, then
 verify before extraction:
 
 ```bash
-sha256sum -c SOP-GEO-001-v1.4.0.tar.gz.sha256
-tar -xzf SOP-GEO-001-v1.4.0.tar.gz
-cd SOP-GEO-001-v1.4.0
+sha256sum -c SOP-GEO-001-v1.5.0.tar.gz.sha256
+tar -xzf SOP-GEO-001-v1.5.0.tar.gz
+cd SOP-GEO-001-v1.5.0
 ./SOP-GEO-001 --install
 SOP-GEO-001 --doctor
 ```
@@ -73,12 +76,12 @@ separate explicit historical-object check.
 ## Source verification versus release installation
 
 <!-- REGISTER:CLI_PLATFORM:BEGIN -->
-Formal v0.8.1 and accepted Stage 3 qualifications remain artifact-specific. Formal v1.0.0 support is limited to WSL x86_64, with exact qualification recorded in `PLAT-FORMAL-V100-WSL`.
+Formal v1.4.0 support is limited to WSL x86_64 under `PLAT-FORMAL-V140-WSL`. v1.5.0 Mac ARM exact-artifact qualification is pending and is not implied by this candidate.
 
-Ordinary native Linux and macOS arm64 are `POST_V1_DEFERRED` qualification work, not failures or incompatibilities. Historical v0.8.1 macOS arm64 qualification is not inherited by v1.0.0; native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
+Native Linux, native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract. Historical macOS qualification remains bound to its exact older artifact.
 <!-- REGISTER:CLI_PLATFORM:END -->
 
-Formal v1.0.0 support is limited to WSL x86_64, directly qualified on Ubuntu 24.04.1 WSL2 x86_64. The current v1.4.0 source does not expand that platform qualification. Ordinary native Linux and macOS arm64 remain `POST_V1_DEFERRED` work, not failed or incompatible; historical macOS arm64 qualification remains bound only to its formal v0.8.1 artifact.
+Formal v1.4.0 support is limited to WSL x86_64 under its exact formal artifact. The current v1.5.0 candidate does not claim a formal platform expansion; final Mac ARM exact-artifact qualification is pending. Native Linux remains outside the formal support scope, and historical macOS arm64 qualification remains bound only to its exact artifact.
 
 The release bundle contains the product README, lifecycle entrypoint, analysis
 launcher payload, runtime closure, and release authorities above. It does not
@@ -147,7 +150,7 @@ To upgrade, download, verify, and extract the newer formal bundle, then run its
 entrypoint from that new directory:
 
 ```bash
-cd ~/SOP-GEO-001-v1.4.0
+cd ~/SOP-GEO-001-v1.5.0
 ./SOP-GEO-001 --upgrade
 ```
 

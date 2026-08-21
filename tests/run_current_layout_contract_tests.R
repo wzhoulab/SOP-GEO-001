@@ -148,9 +148,9 @@ unit_manifest <- function(accession, unit_id, ordinal, gsm, artifacts, source) {
 
 make_single_fixture <- function() {
   root <- tempfile("layout_single_")
-  feature <- file.path(root, "03_expression/feature_expression_matrix.tsv")
-  gene <- file.path(root, "03_expression/gene_expression_matrix.tsv")
-  log2 <- file.path(root, "03_expression/log2_visualization_matrix.tsv")
+  feature <- file.path(root, "03_expression/GSE186775_feature_expression_matrix.tsv")
+  gene <- file.path(root, "03_expression/GSE186775_gene_expression_matrix.tsv")
+  log2 <- file.path(root, "03_expression/GSE186775_log2_visualization_matrix.tsv")
   annotation <- file.path(root, "02_annotation/resolved_annotation_mapping.tsv.gz")
   write_matrix(feature, c("f1", "f2", "f3"), c("GSM1001", "GSM1002"))
   write_gene_matrix(gene, c("g1", "g2"), c("GSM1001", "GSM1002"))
@@ -173,19 +173,19 @@ make_single_fixture <- function() {
     rep("concordant", 3L), collapsed
   )
   artifacts <- list(
-    feature_expression_matrix = "03_expression/feature_expression_matrix.tsv",
-    gene_expression_matrix = "03_expression/gene_expression_matrix.tsv",
-    log2_visualization_matrix = "03_expression/log2_visualization_matrix.tsv",
+    feature_expression_matrix = "03_expression/GSE186775_feature_expression_matrix.tsv",
+    gene_expression_matrix = "03_expression/GSE186775_gene_expression_matrix.tsv",
+    log2_visualization_matrix = "03_expression/GSE186775_log2_visualization_matrix.tsv",
     sample_identity_map = "02_annotation/sample_identity_map.tsv",
     source_file_references = "02_annotation/source_file_references.tsv",
     resolved_annotation_mapping = "02_annotation/resolved_annotation_mapping.tsv.gz"
   )
   manifest <- unit_manifest(
-    "GSE990001", "unit_single", 1L, c("GSM1001", "GSM1002"), artifacts,
+    "GSE186775", "unit_single", 1L, c("GSM1001", "GSM1002"), artifacts,
     "00_source/single.tsv"
   )
   gse <- list(
-    gse_id = "GSE990001", schema_id = "sop-geo-001/expression-units/1",
+    gse_id = "GSE186775", schema_id = "sop-geo-001/expression-units/1",
     authoritative_roster = as.list(c("GSM1001", "GSM1002")),
     in_scope_roster = as.list(c("GSM1001", "GSM1002")), excluded_roster = list(),
     expression_units = list(list(
@@ -200,16 +200,16 @@ make_single_fixture <- function() {
       unit_manifest = "02_annotation/unit_manifest.json"
     )
   )
-  write_common_records(root, "GSE990001", "00_source/single.tsv", gse)
+  write_common_records(root, "GSE186775", "00_source/single.tsv", gse)
   pipeline$stage1_write_json(manifest, file.path(root, "02_annotation/unit_manifest.json"))
-  inventory_path <- file.path(root, "08_manifest/GSE990001_artifact_inventory.tsv")
+  inventory_path <- file.path(root, "08_manifest/GSE186775_artifact_inventory.tsv")
   inventory <- pipeline$build_artifact_inventory(
-    root, "GSE990001", "SUCCESS", inventory_path,
+    root, "GSE186775", "SUCCESS", inventory_path,
     data.frame(
       relative_path = c(
-        "03_expression/feature_expression_matrix.tsv",
-        "03_expression/gene_expression_matrix.tsv",
-        "03_expression/log2_visualization_matrix.tsv"
+        "03_expression/GSE186775_feature_expression_matrix.tsv",
+        "03_expression/GSE186775_gene_expression_matrix.tsv",
+        "03_expression/GSE186775_log2_visualization_matrix.tsv"
       ), rows = c(3L, 2L, 2L), columns = c(2L, 2L, 2L),
       data_level = c("feature", "gene", "gene"),
       expression_scale = c("rnaseq_raw_counts", "rnaseq_raw_counts", "log2_visualization_copy"),
@@ -349,7 +349,7 @@ run_test("single-unit final layout and compressed mapping", function() {
     "Contributed gene keys do not match the gene matrix."
   )
   gene_matrix <- utils::read.delim(
-    file.path(fixture$root, "03_expression/gene_expression_matrix.tsv"),
+    file.path(fixture$root, "03_expression/GSE186775_gene_expression_matrix.tsv"),
     stringsAsFactors = FALSE, check.names = FALSE
   )
   expect_identical(
@@ -357,6 +357,31 @@ run_test("single-unit final layout and compressed mapping", function() {
     sort(observed$gene_key[observed$collapse_disposition == "contributed"]),
     "Gene matrix rows do not match contributed mapping keys."
   )
+  expected_basenames <- c(
+    "GSE186775_feature_expression_matrix.tsv",
+    "GSE186775_gene_expression_matrix.tsv",
+    "GSE186775_log2_visualization_matrix.tsv"
+  )
+  observed_matrix_paths <- fixture$inventory$relative_path[
+    fixture$inventory$data_level %in% c("feature", "gene", "NA")
+  ]
+  expect_identical(sort(basename(observed_matrix_paths)), sort(expected_basenames),
+                   "Single-platform matrix basenames are not accession-prefixed.")
+  expect_true(!any(file.exists(file.path(
+    fixture$root, "03_expression",
+    c("feature_expression_matrix.tsv", "gene_expression_matrix.tsv",
+      "log2_visualization_matrix.tsv")
+  ))), "Legacy unprefixed single-platform matrix was published.")
+  expected_sha <- fixture$inventory$sha256[match(
+    observed_matrix_paths, fixture$inventory$relative_path
+  )]
+  actual_sha <- vapply(
+    observed_matrix_paths,
+    function(path) pipeline$sha256_file_machine(file.path(fixture$root, path)),
+    character(1)
+  )
+  expect_identical(unname(actual_sha), unname(expected_sha),
+                   "Single-platform matrix checksums are not closed.")
   expect_true(!dir.exists(file.path(fixture$root, "units")) &&
                 !dir.exists(file.path(fixture$root, "04_scripts")),
               "Legacy unit or runtime directory was persisted.")
@@ -372,7 +397,7 @@ run_test("single-unit final layout and compressed mapping", function() {
     methods_sentences = "Synthetic fixture only.", navigation = fixture$manifest$artifacts
   )
   readme <- paste(pipeline$render_stage4_readme(view), collapse = "\n")
-  expect_true(grepl("03_expression/gene_expression_matrix.tsv", readme, fixed = TRUE),
+  expect_true(grepl("03_expression/GSE186775_gene_expression_matrix.tsv", readme, fixed = TRUE),
               "Single-unit README did not recommend the gene matrix.")
 })
 

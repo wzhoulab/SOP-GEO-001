@@ -224,10 +224,13 @@ artifact_role_for_path <- function(relative_path) {
 artifact_data_level_for_path <- function(relative_path) {
   name <- basename(relative_path)
   if (name %in% c("feature_expression_matrix.tsv") ||
+      grepl("^[A-Z0-9]+_feature_expression_matrix\\.tsv$", name) ||
       grepl("__feature_expression_matrix\\.tsv$", name)) return("feature")
   if (name %in% c("gene_expression_matrix.tsv") ||
+      grepl("^[A-Z0-9]+_gene_expression_matrix\\.tsv$", name) ||
       grepl("__gene_expression_matrix\\.tsv$", name)) return("gene")
   if (name %in% c("log2_visualization_matrix.tsv") ||
+      grepl("^[A-Z0-9]+_log2_visualization_matrix\\.tsv$", name) ||
       grepl("__log2_visualization_matrix\\.tsv$", name)) return("NA")
   if (name %in% c("sample_identity_map.tsv")) return("sample")
   if (name %in% c("source_file_references.tsv", "unit_manifest.json")) {

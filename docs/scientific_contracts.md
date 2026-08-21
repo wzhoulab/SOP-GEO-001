@@ -1,8 +1,8 @@
 # Scientific contracts
 
-These are the scientific boundaries of the unreleased Stage 1 modification to
-formal SOP-GEO-001 v0.8.1. Stage 1 is a capability closure, not a version, RC
-or Release.
+These are the scientific boundaries carried by the current v1.4.0 formal
+product and the v1.5.0 candidate. The v1.5.0 work is not a scientific-method
+change, and its candidate status is not a formal release claim.
 
 ## Platform and source selection
 

@@ -48,9 +48,14 @@ dependency_preflight="$repo_root/packaging/dependency_preflight.sh"
   error_exit 'canonical dependency preflight is missing or unsafe.'
 bash "$dependency_preflight" --require "$dependency_manifest_source" SYSTEM_BUILD packaging.builder ||
   error_exit 'canonical SYSTEM_BUILD dependency preflight failed.'
-if [[ $(uname -s 2>/dev/null) != 'Linux' ]]; then
+builder_os=$(uname -s 2>/dev/null) ||
+  error_exit 'could not resolve the builder operating system.'
+builder_arch=$(uname -m 2>/dev/null) ||
+  error_exit 'could not resolve the builder architecture.'
+if [[ $builder_os != 'Linux' &&
+      ! ( $builder_os == 'Darwin' && $builder_arch == 'arm64' ) ]]; then
   printf '%s\n' \
-    'UNSUPPORTED_BY_AUTHORITY: deterministic release-archive construction is restricted to Linux/WSL maintainers.' >&2
+    'UNSUPPORTED_BY_AUTHORITY: deterministic release-archive construction requires Linux/WSL or native macOS arm64.' >&2
   exit 2
 fi
 if ! tar --version 2>/dev/null | grep -Fq 'GNU tar'; then
@@ -60,6 +65,11 @@ if ! tar --version 2>/dev/null | grep -Fq 'GNU tar'; then
 fi
 
 mkdir -p -- "$output_dir" || error_exit "could not create output directory: $output_dir"
+output_dir=$(CDPATH= cd -- "$output_dir" && pwd -P) ||
+  error_exit "could not resolve output directory: $output_dir"
+bundle_destination="$output_dir/$bundle_name"
+archive_destination="$output_dir/$bundle_name.tar.gz"
+archive_checksum_destination="$output_dir/$bundle_name.tar.gz.sha256"
 for destination in "$bundle_destination" "$archive_destination" "$archive_checksum_destination"; do
   if [[ -e $destination || -L $destination ]]; then
     error_exit "release output already exists: $destination"
@@ -84,12 +94,12 @@ validate_software_manifest() {
     error_exit 'software-tree manifest header is invalid.'
   awk -F '\t' 'NR > 1 && NF != 3 { exit 1 }' "$software_manifest_source" ||
     error_exit 'software-tree manifest contains malformed rows.'
-  declare -A seen_paths
+  local seen_paths=$'\n'
   while IFS=$'\t' read -r relative_path role source_sha; do
     [[ -n $relative_path ]] || continue
-    [[ -z ${seen_paths[$relative_path]+present} ]] ||
+    [[ $seen_paths != *$'\n'"$relative_path"$'\n'* ]] ||
       error_exit "software-tree manifest path is duplicated: $relative_path"
-    seen_paths[$relative_path]=1
+    seen_paths+="$relative_path"$'\n'
     safe_relative_path "$relative_path" ||
       error_exit "software-tree manifest path is unsafe: $relative_path"
     [[ $role == R_ENTRYPOINT || $role == R_MODULE ||
@@ -122,15 +132,15 @@ validate_release_inventory() {
     error_exit 'release inventory contains malformed rows.'
   [[ $(awk -F '\t' 'NR > 1 && $1 == "runtime_tree" { n++ } END { print n + 0 }' "$release_inventory_source") -eq 1 ]] ||
     error_exit 'release inventory must contain one runtime_tree expansion row.'
-  declare -A stable_ids bundle_paths installed_paths
+  local stable_ids=$'\n' bundle_paths=$'\n' installed_paths=$'\n'
   while IFS= read -r inventory_line; do
     [[ -n $inventory_line ]] || continue
     inventory_line=${inventory_line//$'\t'/$'\x1f'}
     IFS=$'\x1f' read -r stable_id member_class source_authority source_reference \
       bundle_path install_disposition installed_relative_path mode required <<< "$inventory_line"
-    [[ -z ${stable_ids[$stable_id]+present} ]] ||
+    [[ $stable_ids != *$'\n'"$stable_id"$'\n'* ]] ||
       error_exit "release inventory stable_id is duplicated: $stable_id"
-    stable_ids[$stable_id]=1
+    stable_ids+="$stable_id"$'\n'
     if [[ -n $previous && "$stable_id" < "$previous" ]]; then
       error_exit 'release inventory rows are not in canonical order.'
     fi
@@ -147,9 +157,9 @@ validate_release_inventory() {
         error_exit "only runtime_tree may use the runtime path template: $stable_id"
     else
       safe_relative_path "$bundle_path" || error_exit "unsafe bundle path: $stable_id"
-      [[ -z ${bundle_paths[$bundle_path]+present} ]] ||
+      [[ $bundle_paths != *$'\n'"$bundle_path"$'\n'* ]] ||
         error_exit "release bundle path is duplicated: $bundle_path"
-      bundle_paths[$bundle_path]=1
+      bundle_paths+="$bundle_path"$'\n'
     fi
     if [[ $install_disposition == installed ]]; then
       safe_relative_path "$installed_relative_path" ||
@@ -160,9 +170,9 @@ validate_release_inventory() {
         $installed_relative_path == '.local/share/SOP-GEO-001/dependency_preflight.sh' ||
         $installed_relative_path == '.local/share/SOP-GEO-001/uninstall.sh' ]] ||
         error_exit "installed path does not identify release version: $stable_id"
-      [[ -z ${installed_paths[$installed_relative_path]+present} ]] ||
+      [[ $installed_paths != *$'\n'"$installed_relative_path"$'\n'* ]] ||
         error_exit "installed path is duplicated: $stable_id"
-      installed_paths[$installed_relative_path]=1
+      installed_paths+="$installed_relative_path"$'\n'
     else
       [[ -z $installed_relative_path ]] || error_exit "bundle-only member has installed path: $stable_id"
     fi
@@ -201,7 +211,26 @@ expand_version_template() {
 }
 
 file_link_count() {
-  stat -c '%h' -- "$1"
+  if [[ $builder_os == 'Darwin' ]]; then
+    stat -f '%l' -- "$1"
+  else
+    stat -c '%h' -- "$1"
+  fi
+}
+
+file_mode() {
+  if [[ $builder_os == 'Darwin' ]]; then
+    stat -f '%Lp' -- "$1"
+  else
+    stat -c '%a' -- "$1"
+  fi
+}
+
+relative_regular_files() {
+  local root=$1 path
+  while IFS= read -r path; do
+    printf '%s\n' "${path#"$root"/}"
+  done < <(find "$root" -type f -print)
 }
 
 copy_payload() {
@@ -285,7 +314,7 @@ printf '%s\n' \
   '  "schema_version": "sop-geo-001-release-manifest-v1",' \
   '  "product": "SOP-GEO-001",' \
   "  \"version\": \"$version\"," \
-  '  "supported_platform": "WSL x86_64",' \
+  '  "supported_platform": "WSL x86_64 + macOS arm64",' \
   '  "r_interpreter_embedded": false,' \
   '  "software_runtime_closure_complete": true,' \
   "  \"software_tree_manifest_sha256\": \"$(sha256_file "$software_manifest_source")\"," \
@@ -334,7 +363,7 @@ awk -F '\t' '{ print $5 }' "$resolved_sorted" | LC_ALL=C sort -u > "$expected_fi
 printf '%s\n' RELEASE_MANIFEST.json SHA256SUMS >> "$expected_files"
 LC_ALL=C sort -u -o "$expected_files" "$expected_files"
 actual_files="$build_root/actual_files.txt"
-find "$bundle_root" -type f -printf '%P\n' | LC_ALL=C sort > "$actual_files"
+relative_regular_files "$bundle_root" | LC_ALL=C sort > "$actual_files"
 cmp -s "$expected_files" "$actual_files" || error_exit 'staging contains missing or unexpected files.'
 staging_unsafe_type=$(find "$bundle_root" ! -type f ! -type d -print -quit)
 [[ -z $staging_unsafe_type ]] || error_exit "staging contains an unauthorized file type: ${staging_unsafe_type#"$bundle_root/"}"
@@ -344,7 +373,7 @@ while IFS=$'\t' read -r stable_id member_class source_authority source_reference
     error_exit "staged member is not a regular file: $bundle_path"
   [[ $(file_link_count "$bundle_root/$bundle_path") == 1 ]] ||
     error_exit "staged member is a hardlink: $bundle_path"
-  actual_mode=$(printf '%04d' "$(stat -c '%a' "$bundle_root/$bundle_path" 2>/dev/null)") ||
+  actual_mode=$(printf '%04d' "$(file_mode "$bundle_root/$bundle_path" 2>/dev/null)") ||
     error_exit "could not inspect staged member mode: $bundle_path"
   [[ $actual_mode == "$mode" ]] || error_exit "staged member mode mismatch: $bundle_path"
 done < "$resolved_sorted"
@@ -367,7 +396,7 @@ archive_symlink=$(find "$extracted_bundle" -type l -print -quit)
 [[ -z $archive_symlink ]] || error_exit 'release archive contains a symlink.'
 archive_unsafe_type=$(find "$extracted_bundle" ! -type f ! -type d -print -quit)
 [[ -z $archive_unsafe_type ]] || error_exit 'release archive contains an unauthorized file type.'
-find "$extracted_bundle" -type f -printf '%P\n' | LC_ALL=C sort > "$build_root/extracted_files.txt"
+relative_regular_files "$extracted_bundle" | LC_ALL=C sort > "$build_root/extracted_files.txt"
 cmp -s "$expected_files" "$build_root/extracted_files.txt" ||
   error_exit 'archive inventory contains missing or unexpected files.'
 if ! (cd "$extracted_bundle" && sha256sum -c SHA256SUMS >/dev/null); then

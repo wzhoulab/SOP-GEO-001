@@ -1,7 +1,7 @@
 ###############################################################################
 # SOP-GEO-001: GEO Expression Acquisition and Harmonization Workflow
 #
-# Version: 1.4.0
+# Version: 1.5.0
 # Status: Current source identity; release status is established by its formal release record
 # Intended use: Internal laboratory research under the accepted SOP contract.
 #
@@ -4975,8 +4975,17 @@ stage1_publish_single_unit_contract <- function(
     source_references, file.path(annotation_root, "source_file_references.tsv")
   )
 
+  single_feature_path <- file.path(
+    "03_expression", paste0(gse_id, "_feature_expression_matrix.tsv")
+  )
+  single_gene_path <- file.path(
+    "03_expression", paste0(gse_id, "_gene_expression_matrix.tsv")
+  )
+  single_log2_path <- file.path(
+    "03_expression", paste0(gse_id, "_log2_visualization_matrix.tsv")
+  )
   artifacts <- list(
-    feature_expression_matrix = "03_expression/feature_expression_matrix.tsv",
+    feature_expression_matrix = single_feature_path,
     sample_identity_map = "02_annotation/sample_identity_map.tsv",
     source_file_references = "02_annotation/source_file_references.tsv",
     resolved_annotation_mapping =
@@ -4986,15 +4995,13 @@ stage1_publish_single_unit_contract <- function(
       length(role_paths$gene_level_matrix) &&
       !is.na(role_paths$gene_level_matrix) &&
       nzchar(role_paths$gene_level_matrix)) {
-    artifacts$gene_expression_matrix <-
-      "03_expression/gene_expression_matrix.tsv"
+    artifacts$gene_expression_matrix <- single_gene_path
   }
   if (!is.null(role_paths$log2_visualization_matrix) &&
       length(role_paths$log2_visualization_matrix) &&
       !is.na(role_paths$log2_visualization_matrix) &&
       nzchar(role_paths$log2_visualization_matrix)) {
-    artifacts$log2_visualization_matrix <-
-      "03_expression/log2_visualization_matrix.tsv"
+    artifacts$log2_visualization_matrix <- single_log2_path
   }
 
   unit_manifest <- list(
@@ -5556,7 +5563,7 @@ build_success_qc_summary <- function(
     file.path("02_annotation", "resolved_annotation_mapping.tsv.gz"),
     if (identical(gene_level_status, "GENERATED")) {
       file.path(
-        "03_expression", "gene_expression_matrix.tsv"
+      "03_expression", paste0(accession, "_gene_expression_matrix.tsv")
       )
     } else {
       file.path(
@@ -15981,13 +15988,13 @@ primary_output_paths <- c(
   "Sample mapping" =
     file.path("01_metadata", paste0(gse_id, "_sample_mapping.tsv")),
   "Expression as downloaded" =
-    file.path("03_expression", "feature_expression_matrix.tsv"),
+    file.path("03_expression", paste0(gse_id, "_feature_expression_matrix.tsv")),
   "Feature annotation" =
     file.path("02_annotation", "resolved_annotation_mapping.tsv.gz")
 )
 if (isTRUE(gene_level_generated)) {
   primary_output_paths["Gene-level expression"] <-
-    file.path("03_expression", "gene_expression_matrix.tsv")
+    file.path("03_expression", paste0(gse_id, "_gene_expression_matrix.tsv"))
 }
 
 expression_source_path <- file.path(
@@ -16035,7 +16042,7 @@ if (CREATE_LOG2_VISUALIZATION_COPY) {
   if (!is.null(log_expr)) {
     primary_output_paths[["Visualization matrix"]] <- file.path(
       "03_expression",
-      "log2_visualization_matrix.tsv"
+      paste0(gse_id, "_log2_visualization_matrix.tsv")
     )
     log_path <- file.path(
       project_dir, primary_output_paths[["Visualization matrix"]]

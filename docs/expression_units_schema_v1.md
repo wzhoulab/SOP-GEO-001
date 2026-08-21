@@ -1,7 +1,7 @@
 # Expression-units schema v1
 
 `sop-geo-001/expression-units/1` is the logical Stage 1 delivery schema. It is
-not a product version and does not replace the formal v0.8.1 release identity.
+not a product version and does not replace any formal product identity.
 
 Every started run retains `08_manifest/delivery/run_status.json`,
 `08_manifest/delivery/gse_manifest.json`,
