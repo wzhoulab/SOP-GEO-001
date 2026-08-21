@@ -240,7 +240,12 @@ bundle_symlink=$(find "$script_dir" -type l -print -quit)
 [[ -z $bundle_symlink ]] || error_exit 1 'release bundle contains a symlink.'
 bundle_unsafe_type=$(find "$script_dir" ! -type f ! -type d -print -quit)
 [[ -z $bundle_unsafe_type ]] || error_exit 1 'release bundle contains an unauthorized file type.'
-find "$script_dir" -type f -printf '%P\n' | LC_ALL=C sort > "$bundle_tmp/actual_bundle_files.txt"
+(
+  cd "$script_dir" || exit 1
+  find . -type f -print
+) | while IFS= read -r bundle_path; do
+  printf '%s\n' "${bundle_path#./}"
+done | LC_ALL=C sort > "$bundle_tmp/actual_bundle_files.txt"
 cmp -s "$expected_bundle_files" "$bundle_tmp/actual_bundle_files.txt" || error_exit 1 'release bundle has missing or unexpected payload files.'
 while IFS= read -r bundle_path; do
   bundle_member="$script_dir/$bundle_path"
