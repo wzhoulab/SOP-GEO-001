@@ -3,7 +3,7 @@
 <!-- REGISTER:CLI_CURRENT_STATUS:BEGIN -->
 The latest closed formal product is `ART-FORMAL-V140` (v1.4.0), qualified for WSL x86_64 under its exact artifact. The current v1.5.0 source is a candidate only; exact Mac ARM qualification, formal release and Register closure are pending.
 
-Historical current-register facts remain bound to snapshot `S3R-20260817-aa2c7420feef`; this candidate does not add formal artifact, platform or closure relations.
+Historical current-register facts remain bound to snapshot `S3R-20260817-7e905a51e4b0`; this candidate does not add formal artifact, platform or closure relations.
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
 Source-versus-release boundary: this repository carries the current v1.5.0

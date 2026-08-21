@@ -1,7 +1,7 @@
 # SOP-GEO-001 installation contract v1
 
 <!-- REGISTER:INSTALL_CURRENT_STATUS:BEGIN -->
-This contract is interpreted through Register revision `S3R-REV-20260817-10` and snapshot `S3R-20260817-aa2c7420feef` (`PENDING_PI_REVIEW`). Formal v1.4.0 (`ART-FORMAL-V140`) is the latest closed product; v1.5.0 remains an unclosed candidate.
+This contract is interpreted through Register revision `S3R-REV-20260817-10` and snapshot `S3R-20260817-7e905a51e4b0` (`PENDING_PI_REVIEW`). Formal v1.4.0 (`ART-FORMAL-V140`) is the latest closed product; v1.5.0 remains an unclosed candidate.
 
 Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence.
 <!-- REGISTER:INSTALL_CURRENT_STATUS:END -->

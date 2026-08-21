@@ -600,24 +600,20 @@ register_formal_record_contract <- function(data, formal_root) {
     nrow(rows) == 1L && identical(rows$to_id[[1L]], "AUTH-STAGE3-SEAM-ACCEPTANCE")
   }, logical(1L)))
 
-  report_authority <- data$authority_refs[
-    data$authority_refs$authority_id == "AUTH-STAGE3-SEAM-REPORT-EVIDENCE", , drop = FALSE]
-  report_artifact <- if (nrow(report_authority) == 1L) data$artifact_refs[
-    data$artifact_refs$artifact_id == report_authority$artifact_id, , drop = FALSE] else
-    data$artifact_refs[FALSE, , drop = FALSE]
+  seam_oracle <- data$authority_refs[
+    data$authority_refs$authority_id == "AUTH-STAGE3-SEAM-ACCEPTANCE", , drop = FALSE]
   non_real_ids <- c("EVD-S3-BUILDER-NOT-RUN", "EVD-S3-LINUX-NOT-RUN",
     "EVD-S3-MAC-NOT-RUN", "EVD-S3-OWNER-CLOSURE", "EVD-S3-SEAM-TARGETED",
     "EVD-S3-WINDOWS-OOS")
   non_real <- current_evidence[match(non_real_ids, current_evidence$evidence_id), , drop = FALSE]
   real <- current_evidence[current_evidence$evidence_id == "EVD-S3-REAL-EXACT", , drop = FALSE]
-  oracle_ok <- nrow(report_authority) == 1L && nrow(report_artifact) == 1L &&
-    report_authority$authority_kind == "ACCEPTED_REPORT" &&
-    report_authority$authority_status == "ACCEPTED" &&
-    report_authority$canonical_fact_key == "TEMPORARY_MICROARRAY_SEAM_VALIDATION_EVIDENCE" &&
-    report_authority$artifact_id == "ART-DOC-STAGE3-SEAM" &&
-    report_artifact$artifact_kind == "AUTHORITY_DOCUMENT" && report_artifact$role == "AUTHORITY" &&
+  oracle_ok <- nrow(seam_oracle) == 1L &&
+    seam_oracle$authority_kind == "PI_DECISION" &&
+    seam_oracle$authority_status == "ACCEPTED" &&
+    seam_oracle$canonical_fact_key == "TEMPORARY_MICROARRAY_SEAM_ACCEPTANCE" &&
+    seam_oracle$artifact_id == "ART-PI-DECISION-20260812-STAGE3" &&
     nrow(non_real) == 6L && !anyNA(non_real$evidence_id) &&
-    all(non_real$oracle_authority_id == "AUTH-STAGE3-SEAM-REPORT-EVIDENCE") &&
+    all(non_real$oracle_authority_id == "AUTH-STAGE3-SEAM-ACCEPTANCE") &&
     nrow(real) == 1L && real$oracle_authority_id == "AUTH-STAGE1-SCIENCE"
 
   dev_evidence <- data$evidence[data$evidence$evidence_id ==
@@ -1004,7 +1000,7 @@ register_validate <- function(root = ".", check_snapshot = TRUE, check_drift = T
                                  "historical evidence records are accepted only by the seam PI authority")
     checks <- register_add_check(checks, "SEAM_EVIDENCE_ORACLE_BINDING",
                                  reconciliation$evidence_oracle,
-                                 "historical evidence uses the exact report authority")
+                                 "historical evidence uses the exact accepted seam authority")
     checks <- register_add_check(checks, "GAP_001_RECONCILIATION", reconciliation$gap,
                                  "GAP-001 retains history and binds accepted remediation evidence and authority")
     checks <- register_add_check(checks, "PRIOR_SNAPSHOT_IMMUTABILITY", reconciliation$prior,
@@ -1165,16 +1161,11 @@ register_generated_lines <- function(root) {
             match(formal_id, data$artifact_refs$artifact_id)],
           runtime$relative_posix_path, runtime$role, runtime$sha256, sep = "\t")
   )
-  s2 <- data$artifact_refs[grepl("^ART-DOC-S2-", data$artifact_refs$artifact_id), , drop = FALSE]
-  s2 <- s2[order(s2$artifact_id, method = "radix"), , drop = FALSE]
   accepted_index <- c(
     "# Historical accepted Stage 2 evidence foundation", "",
     paste0("Register revision: `", control$register_revision_id, "`; proposed snapshot: `", snapshot_id, "`."), "",
-    "The PI decision establishes Stage 2.1-2.10 as COMPLETE / PASS / ACCEPTED historical foundations. They do not define the current candidate artifact identity. Report-local earlier pending wording is time-scoped.", "",
-    vapply(seq_len(nrow(s2)), function(i) {
-      label <- sub("ART-DOC-S2-", "Stage 2.", s2$artifact_id[i], fixed = TRUE)
-      paste0("- `", label, "` — [`", s2$artifact_id[i], "`](../../", s2$reference[i], ")")
-    }, character(1L))
+    "The PI decision establishes Stage 2.1-2.10 as COMPLETE / PASS / ACCEPTED historical foundations. They do not define the current candidate artifact identity.", "",
+    "The superseded Stage 1/2 report files are not current-tree members; their scientific and operational facts remain represented by the current contracts and canonical Register records."
   )
   list(
     "register/generated/capability_support.tsv" = capability_support,

@@ -1,7 +1,7 @@
 # Register-derived allowed claims
 
 Register revision: `S3R-REV-20260817-10`
-Proposed snapshot: `S3R-20260817-aa2c7420feef`
+Proposed snapshot: `S3R-20260817-7e905a51e4b0`
 Formal product: `ART-FORMAL-V100` (`RELEASE_PUBLISHED_AND_VERIFIED`)
 Promoted source candidate: `ART-DEV-V100-PRERC`
 Formal Register closure state: `RELEASE_PUBLISHED_AND_VERIFIED`
