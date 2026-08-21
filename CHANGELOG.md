@@ -2,14 +2,17 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
-## 1.5.0 - Candidate development (not formally released)
+## 1.5.0
 
 - Corrected single-platform expression publication to use accession-prefixed
   matrix basenames without changing matrix content or scientific contracts.
-- Closed GNU tar and `sha256sum` capability checks for the installed
-  maintainer evidence archive and connected current Required CI to the existing
-  impact selector. Mac ARM exact-artifact qualification and formal release
-  remain pending.
+- Closed GNU tar and `sha256sum` dependency capability checks for the installed
+  maintainer evidence archive and connected current Required CI to the existing impact
+  selector.
+- Completed BSD/POSIX installer and deterministic-builder portability work and
+  recorded native macOS arm64 maintenance evidence.
+- Formal support is WSL x86_64 and native macOS arm64. The scientific runtime
+  and frozen scientific contracts are unchanged.
 
 ## 1.4.0 - Formal release
 

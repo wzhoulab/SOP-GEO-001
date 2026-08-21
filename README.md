@@ -11,7 +11,7 @@ downstream statistics, or replace study-specific scientific interpretation.
 
 ## 2. Supported scope
 
-The supported user platform is WSL x86_64. Inputs are GEO Series studies with
+The supported user platforms are WSL x86_64 and native macOS arm64. Inputs are GEO Series studies with
 supported processed bulk-expression organization: NCBI uniformly computed
 RNA-seq counts, validated author-provided count/TPM tables, and the supported
 microarray Series Matrix route. Mixed organisms, platforms, units, and
@@ -28,11 +28,14 @@ is not the Windows path `C:\Users\...`.
 
 ```bash
 cd ~
-curl -fLO https://github.com/wzhoulab/SOP-GEO-001/releases/download/v1.4.0/SOP-GEO-001-v1.4.0.tar.gz
-curl -fLO https://github.com/wzhoulab/SOP-GEO-001/releases/download/v1.4.0/SOP-GEO-001-v1.4.0.tar.gz.sha256
-sha256sum -c SOP-GEO-001-v1.4.0.tar.gz.sha256
-tar -xzf SOP-GEO-001-v1.4.0.tar.gz
-cd SOP-GEO-001-v1.4.0
+curl -fLO https://github.com/wzhoulab/SOP-GEO-001/releases/download/v1.5.0/SOP-GEO-001-v1.5.0.tar.gz
+curl -fLO https://github.com/wzhoulab/SOP-GEO-001/releases/download/v1.5.0/SOP-GEO-001-v1.5.0.tar.gz.sha256
+# WSL or a host with sha256sum
+sha256sum -c SOP-GEO-001-v1.5.0.tar.gz.sha256
+# macOS transport verification when shasum is used
+shasum -a 256 -c SOP-GEO-001-v1.5.0.tar.gz.sha256
+tar -xzf SOP-GEO-001-v1.5.0.tar.gz
+cd SOP-GEO-001-v1.5.0
 ./SOP-GEO-001 --install
 SOP-GEO-001 --doctor
 SOP-GEO-001 GSE325374
@@ -43,7 +46,7 @@ extracts to one top-level directory. For an upgrade, use the newly extracted
 bundle directory and its explicit relative entrypoint:
 
 ```bash
-cd ~/SOP-GEO-001-v1.4.0
+cd ~/SOP-GEO-001-v1.5.0
 ./SOP-GEO-001 --upgrade
 ```
 
@@ -112,6 +115,13 @@ The run README and machine records explain the delivery at the same time:
   `02_annotation/<unit_id>/` and matrices are named
   `03_expression/<unit_id>__<role>_expression_matrix.tsv` (or the matching
   log2 auxiliary role).
+- For a single-platform unit, the published matrix names are
+  `GSEXXXXX_feature_expression_matrix.tsv`,
+  `GSEXXXXX_gene_expression_matrix.tsv`, and
+  `GSEXXXXX_log2_visualization_matrix.tsv`. The log2 file exists only when
+  the frozen conditions require it; already log-transformed input does not
+  produce a redundant copy. Multi-platform and multi-unit outputs retain the
+  `GSEXXXX_EU_<unit-hash>_...` naming.
 - The recommended matrix is `gene_expression_matrix.tsv` when the fixed
   annotation and collapse rules produced it; otherwise it is the corresponding
   feature matrix. A multi-unit result must not be automatically combined into
@@ -136,7 +146,6 @@ The run README and machine records explain the delivery at the same time:
   launcher; it creates one transferable maintenance evidence bundle. See
   [the maintenance-window note](docs/maintenance_mode_v1.md).
 
-The current formal release is v1.4.0. v1.5.0 development is intended to add
-final Mac ARM support only after the exact candidate bundle is qualified on an
-Apple Silicon host; that qualification and any v1.5.0 formal release are still
-pending and are not claimed by this README.
+The v1.5.0 release bundle supports WSL x86_64 and native macOS arm64. Formal
+identity is established only by the annotated v1.5.0 tag and the two exact
+assets published with that GitHub Release.
