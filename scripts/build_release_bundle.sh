@@ -65,6 +65,11 @@ if ! tar --version 2>/dev/null | grep -Fq 'GNU tar'; then
 fi
 
 mkdir -p -- "$output_dir" || error_exit "could not create output directory: $output_dir"
+output_dir=$(CDPATH= cd -- "$output_dir" && pwd -P) ||
+  error_exit "could not resolve output directory: $output_dir"
+bundle_destination="$output_dir/$bundle_name"
+archive_destination="$output_dir/$bundle_name.tar.gz"
+archive_checksum_destination="$output_dir/$bundle_name.tar.gz.sha256"
 for destination in "$bundle_destination" "$archive_destination" "$archive_checksum_destination"; do
   if [[ -e $destination || -L $destination ]]; then
     error_exit "release output already exists: $destination"

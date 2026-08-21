@@ -16,6 +16,12 @@ trap 'rm -rf -- "$tmp_root"' EXIT HUP INT TERM
 
 bash scripts/build_release_bundle.sh "$tmp_root/output" >/dev/null
 bundle="$tmp_root/output/SOP-GEO-001-v$version"
+(
+  cd "$tmp_root"
+  bash "$repo_root/scripts/build_release_bundle.sh" relative-output >/dev/null
+)
+cmp -s "$tmp_root/output/SOP-GEO-001-v$version.tar.gz" \
+  "$tmp_root/relative-output/SOP-GEO-001-v$version.tar.gz"
 [[ -d "$bundle" ]]
 [[ -f "$bundle/README.md" ]]
 [[ -x "$bundle/SOP-GEO-001" ]]
