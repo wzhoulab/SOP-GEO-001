@@ -6,6 +6,7 @@ repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
 cd "$repo_root"
 
 version=$(tr -d '\n' < VERSION)
+! grep -Fq -- '-printf' packaging/install.sh
 tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/sop-geo-001-release-contract.XXXXXX")
 trap 'rm -rf -- "$tmp_root"' EXIT HUP INT TERM
 
@@ -19,6 +20,7 @@ bundle="$tmp_root/output/SOP-GEO-001-v$version"
 grep -Fq 'engine/SOP_GEO_001_v' "$bundle/SHA256SUMS"
 grep -Fq 'engine/software_tree_manifest.tsv' "$bundle/SHA256SUMS"
 grep -Fq "\"version\": \"$version\"" "$bundle/RELEASE_MANIFEST.json"
+grep -Fq '"supported_platform": "WSL x86_64 + macOS arm64"' "$bundle/RELEASE_MANIFEST.json"
 (cd "$bundle" && sha256sum -c SHA256SUMS >/dev/null)
 
 HOME_ROOT="$tmp_root/home-fresh"
