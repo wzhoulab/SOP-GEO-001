@@ -1,7 +1,7 @@
 # SOP-GEO-001 installation contract v1
 
 <!-- REGISTER:INSTALL_CURRENT_STATUS:BEGIN -->
-This contract is interpreted through Register revision `S3R-REV-20260817-10` and snapshot `S3R-20260817-7e905a51e4b0` (`PENDING_PI_REVIEW`). Formal v1.4.0 (`ART-FORMAL-V140`) is the latest closed product; v1.5.0 remains an unclosed candidate.
+This contract is interpreted through Register revision `S3R-REV-20260817-10` and snapshot `S3R-20260817-340dc62644c4` (`PENDING_PI_REVIEW`). Formal v1.5.0 (`ART-FORMAL-V150`) is the latest closed product.
 
 Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence.
 <!-- REGISTER:INSTALL_CURRENT_STATUS:END -->
@@ -12,8 +12,8 @@ establish formal release status; installation must use an explicitly frozen
 candidate or exact formal artifact and its release record. The formal v1.0.0
 identity remains historical and unchanged.
 
-v1.4.0 is the latest closed formal product. v1.5.0 remains a candidate pending
-exact Mac ARM qualification and later formal release/Register closure.
+v1.5.0 is the latest closed formal product, qualified for WSL x86_64 and native
+macOS arm64. Native Linux remains outside the formal support scope.
 
 ## Release inventory and fixed identities
 
@@ -113,12 +113,12 @@ The fixed historical v0.8.1 launcher target remains exactly:
 ```
 
 <!-- REGISTER:INSTALL_PLATFORM:BEGIN -->
-Formal v1.4.0 WSL x86_64 installation/use remains bound to its exact artifact and `PLAT-FORMAL-V140-WSL`; the Linux/GNU builder remains maintainer-only.
+Formal v1.5.0 WSL x86_64 installation/use is bound to `PLAT-FORMAL-V150-WSL`, and native macOS arm64 installation/use is bound to `PLAT-FORMAL-V150-MAC`; the Linux/GNU builder remains maintainer-only.
 
-The v1.5.0 candidate must receive exact Mac ARM artifact qualification before any new platform relation or formal release identity is created. Native Linux, native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
+Native Linux, native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
 <!-- REGISTER:INSTALL_PLATFORM:END -->
 
-Formal v1.4.0 support is limited to WSL x86_64 under its exact formal artifact. The current v1.5.0 candidate does not claim a formal platform expansion; final Mac ARM exact-artifact qualification is pending. Native Linux remains outside the formal support scope, and the historical v0.8.1 macOS arm64 qualification remains bound only to its exact artifact.
+Formal v1.5.0 support is bound to its exact formal artifact on WSL x86_64 and native macOS arm64. Native Linux remains outside the formal support scope, and the historical v0.8.1 macOS arm64 qualification remains bound only to its exact artifact.
 
 The installed launcher handles only exact single-argument `--help` and
 `--version` before HOME, engine, and Rscript checks. Those static commands do

@@ -1,9 +1,9 @@
 # Local CLI guide
 
 <!-- REGISTER:CLI_CURRENT_STATUS:BEGIN -->
-The latest closed formal product is `ART-FORMAL-V140` (v1.4.0), qualified for WSL x86_64 under its exact artifact. The current v1.5.0 source is a candidate only; exact Mac ARM qualification, formal release and Register closure are pending.
+The latest closed formal product is `ART-FORMAL-V150` (v1.5.0), qualified for WSL x86_64 and native macOS arm64 under its exact artifact. Native Linux remains outside formal support.
 
-Historical current-register facts remain bound to snapshot `S3R-20260817-7e905a51e4b0`; this candidate does not add formal artifact, platform or closure relations.
+Historical current-register facts remain bound to snapshot `S3R-20260817-340dc62644c4`; the v1.5.0 formal artifact and platform relations are recorded in the canonical Register.
 <!-- REGISTER:CLI_CURRENT_STATUS:END -->
 
 Source-versus-release boundary: this repository carries the current v1.5.0
@@ -12,8 +12,8 @@ establish formal release status. Formal v1.0.0 installation and historical
 verification must use the exact formal artifact and its release record; that
 identity remains historical and unchanged.
 
-v1.4.0 is the latest closed formal product. v1.5.0 remains a candidate pending
-exact Mac ARM qualification and later formal release/Register closure.
+v1.5.0 is the latest closed formal product, qualified for WSL x86_64 and native
+macOS arm64. Native Linux remains outside the formal support scope.
 
 ## Current source bundle
 
@@ -76,12 +76,12 @@ separate explicit historical-object check.
 ## Source verification versus release installation
 
 <!-- REGISTER:CLI_PLATFORM:BEGIN -->
-Formal v1.4.0 support is limited to WSL x86_64 under `PLAT-FORMAL-V140-WSL`. v1.5.0 Mac ARM exact-artifact qualification is pending and is not implied by this candidate.
+Formal v1.5.0 support is WSL x86_64 under `PLAT-FORMAL-V150-WSL` and native macOS arm64 under `PLAT-FORMAL-V150-MAC`.
 
-Native Linux, native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract. Historical macOS qualification remains bound to its exact older artifact.
+Native Linux, native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
 <!-- REGISTER:CLI_PLATFORM:END -->
 
-Formal v1.4.0 support is limited to WSL x86_64 under its exact formal artifact. The current v1.5.0 candidate does not claim a formal platform expansion; final Mac ARM exact-artifact qualification is pending. Native Linux remains outside the formal support scope, and historical macOS arm64 qualification remains bound only to its exact artifact.
+Formal v1.5.0 support is bound to its exact formal artifact on WSL x86_64 and native macOS arm64. Native Linux remains outside the formal support scope, and historical macOS arm64 qualification remains bound only to its exact artifact.
 
 The release bundle contains the product README, lifecycle entrypoint, analysis
 launcher payload, runtime closure, and release authorities above. It does not
