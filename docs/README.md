@@ -14,7 +14,9 @@ annotated tags.
 
 ## Retained validation evidence
 
+- [GENCODE v36/M25 annotation reference identity](../references/resource_identity.tsv)
 - [Ensembl 110 annotation artifact checksums](../validation/ensembl110_annotation_snapshot_artifacts.sha256)
+  (preserved historical v1.5.0 evidence; no longer the v1.6.0 runtime reference)
 
 ## Scientific contracts
 

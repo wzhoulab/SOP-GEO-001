@@ -232,7 +232,7 @@ make_success_project <- function(case) {
   }
   pipeline$write_canonical_tsv(qc, paths$qc_summary)
   reference_sha <- if (identical(case$annotation_status, "AVAILABLE")) {
-    "5b9de1572db5cfecedbee00295ab7736e2c313ce209a3b0d2ac2ae67017fc788"
+    "ae202ea47fcb72eb926887bb4e52979f5b8650b29d4fe5ae499f20de8b841355"
   } else {
     NA_character_
   }
@@ -243,9 +243,16 @@ make_success_project <- function(case) {
     )) {
       NA_character_
     } else {
-      "ensembl110_human_gene_crosswalk.tsv"
+      "gencode_v36_gene_table.tsv"
     },
-    annotation_reference_sha256 = reference_sha
+    annotation_reference_sha256 = reference_sha,
+    annotation_reference_release = if (identical(
+      case$annotation_status, "NOT_APPLICABLE"
+    )) {
+      NA_character_
+    } else {
+      "36"
+    }
   )
   pipeline$write_canonical_tsv(configuration, paths$configuration_snapshot)
   manifest <- pipeline$build_run_manifest_record(
@@ -281,7 +288,7 @@ make_success_project <- function(case) {
     )) {
       NA_character_
     } else {
-      pipeline$ANNOTATION_REFERENCE_RELEASE
+      "36"
     },
     gene_level_status = case$gene_status,
     qc_summary_path = file.path("08_manifest", basename(paths$qc_summary)),
@@ -476,28 +483,28 @@ run_test(
 )
 
 run_test(
-  "auto-installed reference identity remains schema-v1 without bundle provenance",
+  "product-owned reference identity remains schema-v1 without download provenance",
   function() {
     project <- success_projects[["GSE910001"]]
     expect_true(
       project$manifest$annotation_reference_status == "AVAILABLE" &&
         project$manifest$annotation_reference_id ==
-          "ensembl-r110-gene-crosswalk-v1" &&
-        project$manifest$annotation_reference_release == "110",
-      "Available annotation reference identity changed after installation."
+          "gencode-gene-table-v1" &&
+        project$manifest$annotation_reference_release == "36",
+      "Available annotation reference identity changed."
     )
     configuration_values <- stats::setNames(
       project$configuration$value, project$configuration$key
     )
     expect_identical(
       unname(configuration_values[["annotation_reference_filename"]]),
-      "ensembl110_human_gene_crosswalk.tsv",
-      "Installed annotation snapshot filename changed."
+      "gencode_v36_gene_table.tsv",
+      "Product-owned annotation reference filename changed."
     )
     expect_identical(
       unname(configuration_values[["annotation_reference_sha256"]]),
-      "5b9de1572db5cfecedbee00295ab7736e2c313ce209a3b0d2ac2ae67017fc788",
-      "Installed annotation snapshot SHA-256 changed."
+      "ae202ea47fcb72eb926887bb4e52979f5b8650b29d4fe5ae499f20de8b841355",
+      "Product-owned annotation reference SHA-256 changed."
     )
     records <- list(
       project$manifest, project$qc,
@@ -509,7 +516,7 @@ run_test(
         function(record) all(record$schema_version == "1"),
         logical(1)
       )),
-      "Automatic reference installation changed machine schema version."
+      "Reference identity change altered machine schema version."
     )
     serialized <- paste(
       unlist(records, use.names = FALSE), collapse = "\n"
@@ -518,6 +525,7 @@ run_test(
       "github.com/wzhoulab/annotation-reference-artifacts",
       "annotation-r110-v1",
       "releases/download/annotation-r110-v1",
+      "ensembl110_",
       ".part",
       ".annotation_reference_install_",
       "/home/", "/tmp/"
@@ -858,6 +866,114 @@ run_test("each final project persists exactly one canonical record of each type"
     expect_identical(observed, expected, "Canonical final record set changed.")
   }
 })
+
+# ---------------------------------------------------------------------------
+# Gene-level layout and multi-contributor joining. The production writers live
+# inside the verified main() body; extract their definitions so the actual
+# writer bytes are exercised without running a full pipeline.
+
+writer_env <- new.env(parent = pipeline)
+for (writer_expression in as.list(body(pipeline$main))) {
+  if (is.call(writer_expression) && length(writer_expression) == 3L &&
+      identical(writer_expression[[1L]], as.name("<-")) &&
+      is.symbol(writer_expression[[2L]])) {
+    writer_value <- tryCatch(
+      eval(writer_expression[[3L]], envir = writer_env),
+      error = function(error) NULL
+    )
+    if (is.function(writer_value)) {
+      assign(
+        as.character(writer_expression[[2L]]), writer_value,
+        envir = writer_env
+      )
+    }
+  }
+}
+
+make_gene_writer_annotation <- function() {
+  data.frame(
+    feature_row_id = c("f1", "f2", "f3"),
+    original_feature_id = c("g1", "g1b", "g2"),
+    feature_id_namespace = rep("ensembl_gene", 3L),
+    source_gene_symbol = rep(NA_character_, 3L),
+    source_ensembl_gene_id = c("ENSG1", "ENSG1", "ENSG2"),
+    source_entrez_gene_id = c("1", "1", "2"),
+    source_description = rep(NA_character_, 3L),
+    official_gene_symbol = c("A", "A", "B"),
+    official_symbol_authority = rep("HGNC", 3L),
+    gene_symbol = c("A", "A", "B"),
+    ensembl_gene_id = c("ENSG1", "ENSG1", "ENSG2"),
+    entrez_gene_id = c("1", "1", "2"),
+    gene_type = rep("protein_coding", 3L),
+    description = rep(NA_character_, 3L),
+    gene_key = c(
+      "ensembl_gene:ENSG1", "ensembl_gene:ENSG1", "ensembl_gene:ENSG2"
+    ),
+    gene_key_namespace = rep("ensembl_gene", 3L),
+    gene_key_value = c("ENSG1", "ENSG1", "ENSG2"),
+    mapping_status = rep("reference_mapped", 3L),
+    symbol_status = rep("source_missing_official_available", 3L),
+    excel_date_like = rep(FALSE, 3L),
+    annotation_source = rep("fixed_reference_snapshot", 3L),
+    annotation_reference_id = rep("gencode-gene-table-v1", 3L),
+    annotation_conflict_detail = rep(NA_character_, 3L),
+    stringsAsFactors = FALSE
+  )
+}
+
+run_test(
+  "gene-level collapse joins contributing source IDs and writes the approved layout",
+  function() {
+    annotation <- make_gene_writer_annotation()
+    expression <- matrix(
+      c(1, 2, 3, 4, 5, 6), nrow = 3L,
+      dimnames = list(c("f1", "f2", "f3"), c("S1", "S2"))
+    )
+    collapsed <- writer_env$collapse_expression(
+      expression, annotation, "rnaseq", "rnaseq_raw_counts", "gene"
+    )
+    expect_identical(nrow(collapsed$expr), 2L, "gene group count changed")
+    expect_identical(
+      collapsed$annotation$source_gene_id, c("g1;g1b", "g2"),
+      "contributing source IDs were not joined in source order"
+    )
+    expect_identical(
+      unname(collapsed$expr["ensembl_gene:ENSG1", ]), c(3, 9),
+      "raw-count duplicate collapse did not sum within the gene key"
+    )
+    out <- tempfile(fileext = ".tsv")
+    writer_env$write_gene_expression(
+      collapsed$expr, collapsed$annotation, out, c("S1", "S2")
+    )
+    header <- strsplit(readLines(out, n = 1L), "\t", fixed = TRUE)[[1L]]
+    expect_identical(
+      header,
+      c(
+        "source_gene_id", "official_gene_symbol", "entrez_gene_id",
+        "ensembl_gene_id", "gene_type", "S1", "S2"
+      ),
+      "gene-level layout changed"
+    )
+    unlink(out)
+  }
+)
+
+run_test(
+  "feature-level writer uses source_feature_id",
+  function() {
+    expression <- matrix(
+      c(1, 2), nrow = 2L, dimnames = list(c("p1", "p2"), c("S1"))
+    )
+    out <- tempfile(fileext = ".tsv")
+    writer_env$write_feature_expression(expression, out, c("S1"))
+    header <- strsplit(readLines(out, n = 1L), "\t", fixed = TRUE)[[1L]]
+    expect_identical(
+      header, c("source_feature_id", "S1"),
+      "feature-level layout changed"
+    )
+    unlink(out)
+  }
+)
 
 for (project in c(success_projects, failure_projects)) {
   unlink(project$root, recursive = TRUE, force = TRUE)

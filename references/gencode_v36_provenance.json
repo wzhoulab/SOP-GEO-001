@@ -1,0 +1,32 @@
+{
+  "assembly": "GRCh38.p13",
+  "build_rules": [
+    "Read the official GENCODE v36 comprehensive CHR GTF gene rows in source order.",
+    "Use GTF gene_name as the GENCODE official gene symbol and retain missing values as NA.",
+    "Strip only the numeric version suffix from gene_id for ensembl_gene_id; preserve _PAR_Y.",
+    "Map transcript-level Entrez metadata to gene rows when available; otherwise write NA.",
+    "Preserve multiple authoritative Entrez IDs as sorted semicolon-separated values; never choose one silently.",
+    "Exclude no technical STAR rows because this table contains only GENCODE gene rows."
+  ],
+  "columns": [
+    "gdc_gene_id",
+    "official_gene_symbol",
+    "entrez_gene_id",
+    "ensembl_gene_id",
+    "gene_type"
+  ],
+  "gencode_release": "GENCODE v36",
+  "gene_axis_sha256": "e232d9faba2a4378e45f925fd1f3309cde20972cc1953d30bf0149f1971a6cf1",
+  "regions": "CHR",
+  "resource": "gencode_v36_gene_table.tsv",
+  "row_count": 60660,
+  "table_sha256": "ae202ea47fcb72eb926887bb4e52979f5b8650b29d4fe5ae499f20de8b841355",
+  "upstream": {
+    "entrez_sha256": "2c81a3e91a56e97ce8921b6647efde1a7b606da93292aa41ab2c3c87f73ff6ec",
+    "entrez_url": "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_36/gencode.v36.metadata.EntrezGene.gz",
+    "gtf_sha256": "81359865bab048361cbeaf91c9441aac4c700b63978e6691d579d78bf2322d30",
+    "gtf_url": "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_36/gencode.v36.annotation.gtf.gz",
+    "hgnc_sha256": "457690081684ad9908fca9533ecd0208caa918fdd4ee6563db1791fc1afe4841",
+    "hgnc_url": "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_36/gencode.v36.metadata.HGNC.gz"
+  }
+}

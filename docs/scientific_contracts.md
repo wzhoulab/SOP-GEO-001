@@ -94,9 +94,11 @@ frozen scientific result contract.
 
 ## Annotation and stable gene identity
 
-- Human and mouse resolution uses immutable Ensembl release 110 snapshots with
-  HGNC and MGI as the official-symbol authorities. Production does not use a
-  live biomaRt mapping fallback.
+- Human and mouse resolution uses the immutable GENCODE v36 (GRCh38.p13) and
+  M25 (GRCm38.p6) gene tables with HGNC and MGI as the official-symbol
+  authorities. The tables are product-owned local resources carried in the
+  bundle. Production does not download a reference and does not use a live
+  biomaRt mapping fallback.
 - Original feature identifiers and all source annotation remain preserved.
   Source expression values, feature order, and sample columns do not change
   when annotation or derived outputs are produced.

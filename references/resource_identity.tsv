@@ -1,0 +1,3 @@
+resource_id	species	release	assembly	filename	sha256	rows	benedict_commit	benedict_path
+gencode-v36-gene-table-v1	human	36	GRCh38.p13	gencode_v36_gene_table.tsv	ae202ea47fcb72eb926887bb4e52979f5b8650b29d4fe5ae499f20de8b841355	60660	2146af7b9bb3e46461367c31541cedc63eea6166	references/human/expression/gencode/v36-gene-table/gencode_v36_gene_table.tsv
+gencode-m25-gene-table-v1	mouse	M25	GRCm38.p6	gencode_vM25_gene_table.tsv	f71afe79d8e8eaa369753648080d993fcbc9ee83e2159e05ae01dd33c3fdca9a	55401	2146af7b9bb3e46461367c31541cedc63eea6166	references/mouse/expression/gencode/m25-gene-table/gencode_vM25_gene_table.tsv

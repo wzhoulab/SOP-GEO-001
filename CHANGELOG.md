@@ -2,6 +2,29 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
+## 1.6.0 (development)
+
+- Repaired the maintainer `--maintain` record-copy path and the maintenance
+  manifest self-digest defect, and restored the installed maintenance entry
+  (Stage A).
+- Replaced the Ensembl r110 annotation reference with the frozen GENCODE gene
+  tables: human v36 (GRCh38.p13) and mouse M25 (GRCm38.p6). Both tables and
+  their provenance are carried in the product bundle and read from the installed
+  runtime; production no longer downloads a reference or falls back to another
+  release. The explicit `SOP_GEO_ANNOTATION_REFERENCE_ROOT` override selects only
+  an alternative location for the same frozen set.
+- Changed the common gene-level matrix layout to
+  `source_gene_id`, `official_gene_symbol`, `entrez_gene_id`, `ensembl_gene_id`,
+  `gene_type`, then sample columns. Feature-level matrices now use
+  `source_feature_id`. Contributing source IDs for a derived gene row are
+  retained semicolon-separated in source order; the full relationship remains in
+  the mapping artifact.
+- Preserved source qualification, sample identity, expression scale, values and
+  aggregation methods. The r110 files, published archive and released v1.5.0
+  consumers are preserved unchanged.
+- v1.6.0 remains a development version; v1.5.0 remains the Current Formal
+  product.
+
 ## 1.5.0
 
 - Corrected single-platform expression publication to use accession-prefixed

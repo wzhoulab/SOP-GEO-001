@@ -99,8 +99,8 @@ The bundle does not contain an R runtime. Shell installation and uninstallation
 do not use `sudo`, install R or R packages, change a shell profile or access the
 network. The installed maintainer-only `--maintain` command may update only the
 declared R dependency set using the configured repositories. Analysis runs still require external access to GEO/NCBI. The fixed
-annotation bundle may also be acquired when controlled reference installation
-is required.
+annotation reference is product-owned: it is installed with the bundle and read
+locally, so no reference acquisition or download occurs at run time.
 
 At analysis startup, mandatory package probing, installation and final
 loadability validation run in clean child processes using the same R executable,

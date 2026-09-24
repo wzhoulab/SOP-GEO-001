@@ -262,30 +262,14 @@ KEEP_SOURCE_FILES <- TRUE
 CREATE_LOG2_VISUALIZATION_COPY <- TRUE
 LOG2_PSEUDOCOUNT <- 1
 MICROARRAY_GENE_COLLAPSE <- "max_mean"  # max_mean | mean | none
-ANNOTATION_REFERENCE_ID <- "ensembl-r110-gene-crosswalk-v1"
-ANNOTATION_REFERENCE_RELEASE <- "110"
-ANNOTATION_REFERENCE_SCHEMA_VERSION <- "annotation_reference_snapshot_v1"
-ANNOTATION_REFERENCE_HOST <- "https://jul2023.archive.ensembl.org"
-ANNOTATION_REFERENCE_ROOT <- Sys.getenv(
-  "SOP_GEO_ANNOTATION_REFERENCE_ROOT",
-  unset = file.path(LAB_PROJECT_ROOT, "Reference_Data", "annotation")
-)
-ANNOTATION_REFERENCE_BUNDLE_URL <-
-  paste0(
-    "https://github.com/wzhoulab/annotation-reference-artifacts/",
-    "releases/download/annotation-r110-v1/",
-    "ensembl110_gene_crosswalk_bundle_v1.tar.gz"
-  )
-ANNOTATION_REFERENCE_BUNDLE_FILENAME <-
-  "ensembl110_gene_crosswalk_bundle_v1.tar.gz"
-ANNOTATION_REFERENCE_BUNDLE_SHA256 <-
-  "1ea3f03fc2c92bfaf38f0f9b966c7d438711b35ca69a4cc1fc69c05a3d441763"
-ANNOTATION_REFERENCE_CANONICAL_FILES <- c(
-  "ensembl110_human_gene_crosswalk.tsv",
-  "ensembl110_human_gene_crosswalk.manifest.tsv",
-  "ensembl110_mouse_gene_crosswalk.tsv",
-  "ensembl110_mouse_gene_crosswalk.manifest.tsv"
-)
+# The v1.6.0 annotation reference is the frozen GENCODE gene-table set
+# (human v36 / mouse M25). The logical identity below is shared across species;
+# the species-specific resource identity, upstream release, exact filenames and
+# pinned checksums are declared in annotation_reference_spec(). The selected
+# tables are product-owned local resources read from the installed runtime
+# (or, if explicitly set, SOP_GEO_ANNOTATION_REFERENCE_ROOT). Production never
+# downloads or substitutes a different reference release.
+ANNOTATION_REFERENCE_ID <- "gencode-gene-table-v1"
 MAX_SUPPLEMENTARY_CANDIDATES <- 10L
 
 # Existing finalized results are protected by default. When a maintainer sets
@@ -650,6 +634,14 @@ initialize_software_runtime <- function() {
 
 SOFTWARE_RUNTIME <- initialize_software_runtime()
 SOFTWARE_RUNTIME_ROOT <- SOFTWARE_RUNTIME$runtime_root
+# Default annotation-reference resolution is relative to the installed product.
+# The explicit override selects another local directory holding the same frozen
+# resource set; it never selects an alternate release.
+ANNOTATION_REFERENCE_DIRNAME <- "references"
+ANNOTATION_REFERENCE_ROOT <- Sys.getenv(
+  "SOP_GEO_ANNOTATION_REFERENCE_ROOT",
+  unset = file.path(SOFTWARE_RUNTIME_ROOT, ANNOTATION_REFERENCE_DIRNAME)
+)
 SOFTWARE_ENTRY_PATH <- SOFTWARE_RUNTIME$entry_path
 SOFTWARE_TREE_MANIFEST <- SOFTWARE_RUNTIME$manifest
 SOFTWARE_TREE_IDENTITY <- SOFTWARE_RUNTIME$identity
@@ -1081,28 +1073,6 @@ approved_ncbi_geo_url <- function(url) {
   hostname %in% c(
     "ftp.ncbi.nlm.nih.gov", "www.ncbi.nlm.nih.gov", "ncbi.nlm.nih.gov"
   ) && startsWith(path, "/geo/")
-}
-
-approved_annotation_reference_bundle_url <- function(url) {
-  if (!is.character(url) || length(url) != 1L || is.na(url)) return(FALSE)
-  if (identical(url, ANNOTATION_REFERENCE_BUNDLE_URL)) return(TRUE)
-  match <- regexec(
-    "^https://([^/?#]+)(/[^?#]*)?(?:\\?[^#]*)?$",
-    url, perl = TRUE
-  )
-  fields <- regmatches(url, match)[[1L]]
-  if (length(fields) != 3L ||
-      !identical(fields[[2L]], "release-assets.githubusercontent.com")) {
-    return(FALSE)
-  }
-  grepl(
-    paste0(
-      "^/github-production-release-asset/1316741226/",
-      "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-",
-      "[0-9a-f]{4}-[0-9a-f]{12}$"
-    ),
-    fields[[3L]], perl = TRUE
-  )
 }
 
 network_condition_http_status <- function(error) {
@@ -5708,6 +5678,7 @@ build_configuration_snapshot <- function(
     accession, annotation_reference_filename = NA_character_,
     annotation_reference_sha256 = NA_character_,
     annotation_reference_resolution_method = NULL,
+    annotation_reference_release = NA_character_,
     keep_source_files = KEEP_SOURCE_FILES) {
   validate_keep_source_files(keep_source_files)
   accession <- toupper(machine_scalar(accession, "accession"))
@@ -5719,7 +5690,7 @@ build_configuration_snapshot <- function(
     resolution_method <- if (nzchar(environment_root)) {
       "environment_reference_root"
     } else {
-      "default_project_reference_root"
+      "default_product_reference_root"
     }
   }
   values <- c(
@@ -5729,7 +5700,9 @@ build_configuration_snapshot <- function(
     "TRUE",
     "fixed_snapshot_only",
     ANNOTATION_REFERENCE_ID,
-    ANNOTATION_REFERENCE_RELEASE,
+    machine_optional_scalar(
+      annotation_reference_release, "annotation release"
+    ),
     machine_optional_scalar(
       annotation_reference_filename, "annotation reference filename"
     ),
@@ -5754,7 +5727,7 @@ build_configuration_snapshot <- function(
   )
   value_type <- c(
     "character", "character", "boolean", "boolean", "character",
-    "character", "integer", "character", "character", "character",
+    "character", "character", "character", "character", "character",
     "character", "character", "character", "character", "character",
     "numeric", "boolean", "boolean", "boolean", "character"
   )
@@ -5770,7 +5743,7 @@ build_configuration_snapshot <- function(
     "Scientific uncertainty stops are an unconditional pipeline invariant.",
     "Fixed offline annotation-reference mode.",
     "Logical annotation-reference identity.",
-    "Pinned Ensembl release.",
+    "Pinned upstream GENCODE release (per species).",
     "Resolved reference basename without its root.",
     "Verified reference-file SHA-256.",
     "Method used to resolve the reference without storing its root.",
@@ -6224,6 +6197,9 @@ write_failure_machine_records <- function(
     ),
     annotation_reference_resolution_method = failure_context_value(
       failure_context, "annotation_reference_resolution_method", NULL
+    ),
+    annotation_reference_release = failure_context_value(
+      failure_context, "annotation_reference_release", NA_character_
     )
   )
   write_canonical_tsv(configuration, paths$configuration_snapshot)
@@ -7118,156 +7094,151 @@ annotation_reference_spec <- function(species,
       !species %in% c("human", "mouse")) {
     return(NULL)
   }
-  bundle_specs <- list(
+  resource_specs <- list(
     human = list(
-      snapshot_id = "ensembl-r110-human-gene-crosswalk-v1",
-      schema_version = ANNOTATION_REFERENCE_SCHEMA_VERSION,
-      ensembl_release = ANNOTATION_REFERENCE_RELEASE,
+      resource_id = "gencode-v36-gene-table-v1",
+      release = "36",
+      assembly = "GRCh38.p13",
       species = "human",
-      dataset = "hsapiens_gene_ensembl",
-      official_symbol_attribute = "hgnc_symbol",
+      official_symbol_attribute = "gene_name",
       official_symbol_authority = "HGNC",
-      expected_row_count = 75739L,
+      ensembl_gene_pattern = "^ENSG[0-9]+(_PAR_Y)?$",
+      table_filename = "gencode_v36_gene_table.tsv",
+      provenance_filename = "gencode_v36_provenance.json",
+      expected_row_count = 60660L,
       expected_snapshot_sha256 =
-        "5b9de1572db5cfecedbee00295ab7736e2c313ce209a3b0d2ac2ae67017fc788",
-      expected_manifest_sha256 =
-        "7bf6abdf3287b4a409b640a965dc54acbeb23ba7db443a522221fdbfbfd05904"
+        "ae202ea47fcb72eb926887bb4e52979f5b8650b29d4fe5ae499f20de8b841355",
+      expected_provenance_sha256 =
+        "0cbb30918aba4466b3ec9c973ea3d2f6afcade7e6f5aafaa4a38416f3035163d"
     ),
     mouse = list(
-      snapshot_id = "ensembl-r110-mouse-gene-crosswalk-v1",
-      schema_version = ANNOTATION_REFERENCE_SCHEMA_VERSION,
-      ensembl_release = ANNOTATION_REFERENCE_RELEASE,
+      resource_id = "gencode-m25-gene-table-v1",
+      release = "M25",
+      assembly = "GRCm38.p6",
       species = "mouse",
-      dataset = "mmusculus_gene_ensembl",
-      official_symbol_attribute = "mgi_symbol",
+      official_symbol_attribute = "gene_name",
       official_symbol_authority = "MGI",
-      expected_row_count = 57286L,
+      ensembl_gene_pattern = "^ENSMUSG[0-9]+(_PAR_Y)?$",
+      table_filename = "gencode_vM25_gene_table.tsv",
+      provenance_filename = "gencode_vM25_provenance.json",
+      expected_row_count = 55401L,
       expected_snapshot_sha256 =
-        "b3b08ca0b51a66be658d4c93cd817426c50d3568eb0294914f1e41f5822d2d74",
-      expected_manifest_sha256 =
-        "80599d106e4e747d38bab5710a02dbd774222c795f8f774ab1c2ed076f51cf97"
+        "f71afe79d8e8eaa369753648080d993fcbc9ee83e2159e05ae01dd33c3fdca9a",
+      expected_provenance_sha256 =
+        "dc42bc85680dad50fd1d83d71571def379072292015630ff4c20c8ebf6a91515"
     )
   )
-  canonical_sha256 <- c(
-    ensembl110_human_gene_crosswalk.tsv =
-      bundle_specs$human$expected_snapshot_sha256,
-    ensembl110_human_gene_crosswalk.manifest.tsv =
-      bundle_specs$human$expected_manifest_sha256,
-    ensembl110_mouse_gene_crosswalk.tsv =
-      bundle_specs$mouse$expected_snapshot_sha256,
-    ensembl110_mouse_gene_crosswalk.manifest.tsv =
-      bundle_specs$mouse$expected_manifest_sha256
-  )
-  spec <- bundle_specs[[species]]
-  stem <- paste0("ensembl110_", species, "_gene_crosswalk")
+  spec <- resource_specs[[species]]
   c(spec, list(
     reference_id = ANNOTATION_REFERENCE_ID,
-    archive_host = ANNOTATION_REFERENCE_HOST,
-    snapshot_path = file.path(reference_root, paste0(stem, ".tsv")),
-    manifest_path = file.path(reference_root, paste0(stem, ".manifest.tsv")),
-    bundle_specs = bundle_specs,
-    canonical_sha256 = canonical_sha256
+    snapshot_id = spec$resource_id,
+    snapshot_path = file.path(reference_root, spec$table_filename),
+    provenance_path = file.path(reference_root, spec$provenance_filename),
+    reference_root = reference_root
   ))
 }
 
-validate_annotation_snapshot_manifest <- function(manifest_path, snapshot_path,
-                                                  expected_spec) {
-  if (!file.exists(manifest_path) || !file.exists(snapshot_path)) {
-    stop("Annotation snapshot or manifest is missing.")
+validate_annotation_reference_identity <- function(snapshot_path,
+                                                   provenance_path,
+                                                   expected_spec) {
+  if (!file.exists(snapshot_path) || !file.exists(provenance_path)) {
+    stop("Annotation reference table or provenance is missing.")
   }
-  manifest <- utils::read.delim(
-    manifest_path, stringsAsFactors = FALSE, check.names = FALSE,
-    quote = "", comment.char = "", colClasses = "character",
-    na.strings = character()
-  )
-  expected_columns <- c("field", "value")
-  expected_fields <- c(
-    "snapshot_id", "schema_version", "archive_host", "ensembl_release",
-    "species", "dataset", "official_symbol_attribute", "row_count",
-    "file_sha256"
-  )
-  if (!identical(colnames(manifest), expected_columns) ||
-      !identical(manifest$field, expected_fields) ||
-      anyDuplicated(manifest$field)) {
-    stop("Annotation snapshot manifest schema is invalid.")
+  if (any(!file_test("-f", c(snapshot_path, provenance_path))) ||
+      any(nzchar(Sys.readlink(c(snapshot_path, provenance_path))))) {
+    stop("Annotation reference artifacts must be ordinary files.")
   }
-  observed_manifest_sha256 <- sha256_file_machine(manifest_path)
+  observed_snapshot_sha256 <- sha256_file_machine(snapshot_path)
   if (!identical(
-    observed_manifest_sha256, expected_spec$expected_manifest_sha256
+    observed_snapshot_sha256, expected_spec$expected_snapshot_sha256
   )) {
     stop(
-      "Annotation snapshot manifest SHA-256 mismatch: expected ",
-      expected_spec$expected_manifest_sha256,
-      "; observed ", observed_manifest_sha256
-    )
-  }
-  value <- function(field) manifest$value[match(field, manifest$field)]
-  checks <- c(
-    snapshot_id = expected_spec$snapshot_id,
-    schema_version = expected_spec$schema_version,
-    archive_host = expected_spec$archive_host,
-    ensembl_release = expected_spec$ensembl_release,
-    species = expected_spec$species,
-    dataset = expected_spec$dataset,
-    official_symbol_attribute = expected_spec$official_symbol_attribute
-  )
-  observed <- vapply(names(checks), value, character(1))
-  if (!identical(unname(observed), unname(as.character(checks)))) {
-    stop(
-      "Annotation snapshot manifest identity mismatch: expected ",
-      paste(names(checks), checks, sep = "=", collapse = ", "),
-      "; observed ",
-      paste(names(observed), observed, sep = "=", collapse = ", ")
-    )
-  }
-  row_count <- suppressWarnings(as.integer(value("row_count")))
-  if (is.na(row_count) || row_count < 1L ||
-      !identical(as.character(row_count), value("row_count"))) {
-    stop("Annotation snapshot manifest row_count is invalid.")
-  }
-  if (!identical(row_count, as.integer(expected_spec$expected_row_count))) {
-    stop(
-      "Annotation snapshot manifest row_count mismatch: expected ",
-      expected_spec$expected_row_count, "; observed ", row_count
-    )
-  }
-  expected_sha256 <- value("file_sha256")
-  if (!grepl("^[0-9a-f]{64}$", expected_sha256)) {
-    stop("Annotation snapshot manifest SHA-256 is invalid.")
-  }
-  if (!identical(
-    expected_sha256, expected_spec$expected_snapshot_sha256
-  )) {
-    stop(
-      "Annotation snapshot manifest file SHA-256 mismatch: expected ",
+      "Annotation reference table SHA-256 mismatch: expected ",
       expected_spec$expected_snapshot_sha256,
-      "; observed ", expected_sha256
+      "; observed ", observed_snapshot_sha256
     )
   }
-  observed_sha256 <- sha256_file_machine(snapshot_path)
-  if (!identical(observed_sha256, expected_sha256) ||
-      !identical(observed_sha256, expected_spec$expected_snapshot_sha256)) {
+  observed_provenance_sha256 <- sha256_file_machine(provenance_path)
+  if (!identical(
+    observed_provenance_sha256, expected_spec$expected_provenance_sha256
+  )) {
     stop(
-      "Annotation snapshot SHA-256 mismatch: expected ", expected_sha256,
-      "; observed ", observed_sha256
+      "Annotation reference provenance SHA-256 mismatch: expected ",
+      expected_spec$expected_provenance_sha256,
+      "; observed ", observed_provenance_sha256
     )
   }
   list(
-    table = manifest,
-    values = stats::setNames(manifest$value, manifest$field),
-    row_count = row_count,
-    file_sha256 = observed_sha256,
-    manifest_sha256 = observed_manifest_sha256
+    file_sha256 = observed_snapshot_sha256,
+    provenance_sha256 = observed_provenance_sha256
   )
+}
+
+normalize_annotation_reference_entities <- function(snapshot, expected_spec) {
+  required <- c(
+    "official_gene_symbol", "entrez_gene_id", "ensembl_gene_id", "gene_type"
+  )
+  if (!all(required %in% colnames(snapshot))) {
+    stop(
+      "Annotation reference table is missing required columns: ",
+      paste(setdiff(required, colnames(snapshot)), collapse = ", ")
+    )
+  }
+  if (nrow(snapshot) != as.integer(expected_spec$expected_row_count)) {
+    stop(
+      "Annotation reference row count mismatch: expected ",
+      expected_spec$expected_row_count, "; observed ", nrow(snapshot)
+    )
+  }
+  ensembl <- strip_ensembl_version(snapshot$ensembl_gene_id)
+  valid_ensembl <- is.na(ensembl) |
+    grepl(expected_spec$ensembl_gene_pattern, ensembl)
+  if (any(!valid_ensembl)) {
+    stop("Annotation reference contains a wrong-species Ensembl gene ID.")
+  }
+  symbol <- safe_character(snapshot$official_gene_symbol)
+  gene_type <- safe_character(snapshot$gene_type)
+  authority <- expected_spec$official_symbol_authority
+  entrez_raw <- safe_character(snapshot$entrez_gene_id)
+  # A gene row may carry several authoritative Entrez IDs. Each distinct value
+  # becomes an entity row so lookups stay scalar and the existing
+  # one-to-many/ambiguity rules apply; no representative is chosen.
+  entity_rows <- vector("list", nrow(snapshot))
+  for (i in seq_len(nrow(snapshot))) {
+    values <- if (is.na(entrez_raw[i])) {
+      NA_character_
+    } else {
+      parts <- trimws(strsplit(entrez_raw[i], ";", fixed = TRUE)[[1L]])
+      parts <- parts[nzchar(parts)]
+      if (length(parts)) parts else NA_character_
+    }
+    entity_rows[[i]] <- data.frame(
+      ensembl_gene_id = rep(ensembl[i], length(values)),
+      official_gene_symbol = rep(symbol[i], length(values)),
+      official_symbol_authority = rep(authority, length(values)),
+      entrezgene_id = values,
+      description = rep(NA_character_, length(values)),
+      gene_type = rep(gene_type[i], length(values)),
+      stringsAsFactors = FALSE
+    )
+  }
+  entities <- unique(do.call(rbind, entity_rows))
+  rownames(entities) <- NULL
+  nonempty_entrez <- !is.na(entities$entrezgene_id)
+  if (any(nonempty_entrez & !is_valid_entrez_id(entities$entrezgene_id))) {
+    stop("Annotation reference contains a non-scalar or nonnumeric Entrez ID.")
+  }
+  entities
 }
 
 build_annotation_reference_index <- function(snapshot) {
   entity_columns <- c(
     "ensembl_gene_id", "official_gene_symbol",
-    "official_symbol_authority", "entrezgene_id", "description"
+    "official_symbol_authority", "entrezgene_id", "description",
+    "gene_type"
   )
   if (!all(entity_columns %in% colnames(snapshot))) {
-    stop("Cannot index an annotation snapshot with missing entity fields.")
+    stop("Cannot index an annotation reference with missing entity fields.")
   }
   entities <- unique(snapshot[, entity_columns, drop = FALSE])
   rownames(entities) <- NULL
@@ -7325,107 +7296,56 @@ build_annotation_reference_index <- function(snapshot) {
   )
 }
 
-load_annotation_snapshot <- function(snapshot_path, manifest_path,
+load_annotation_snapshot <- function(snapshot_path, provenance_path,
                                      expected_spec) {
-  missing <- !file.exists(snapshot_path) || !file.exists(manifest_path)
+  missing <- !file.exists(snapshot_path) || !file.exists(provenance_path)
   if (missing) {
     return(list(
-      status = "missing", data = NULL, manifest = NULL,
+      status = "missing", data = NULL, index = NULL, manifest = NULL,
       spec = expected_spec,
       detail = paste0(
-        "Expected annotation snapshot and manifest were not both available: ",
-        basename(snapshot_path), " / ", basename(manifest_path)
+        "Expected annotation reference table and provenance were not both ",
+        "available: ", basename(snapshot_path), " / ",
+        basename(provenance_path)
       )
     ))
   }
-  manifest <- validate_annotation_snapshot_manifest(
-    manifest_path, snapshot_path, expected_spec
+  identity <- validate_annotation_reference_identity(
+    snapshot_path, provenance_path, expected_spec
   )
   snapshot <- utils::read.delim(
     snapshot_path, stringsAsFactors = FALSE, check.names = FALSE,
     quote = "", comment.char = "", colClasses = "character",
-    na.strings = c("")
+    na.strings = character()
   )
-  required <- c(
-    "ensembl_gene_id", "official_gene_symbol",
-    "official_symbol_authority", "entrezgene_id", "description"
-  )
-  if (!all(required %in% colnames(snapshot))) {
-    stop(
-      "Annotation snapshot is missing required columns: ",
-      paste(setdiff(required, colnames(snapshot)), collapse = ", ")
-    )
-  }
-  if (nrow(snapshot) != manifest$row_count) {
-    stop(
-      "Annotation snapshot row count mismatch: expected ", manifest$row_count,
-      "; observed ", nrow(snapshot)
-    )
-  }
-  snapshot <- snapshot[, unique(c(colnames(snapshot), required)), drop = FALSE]
-  snapshot$ensembl_gene_id <- strip_ensembl_version(
-    snapshot$ensembl_gene_id
-  )
-  snapshot$official_gene_symbol <- safe_character(
-    snapshot$official_gene_symbol
-  )
-  snapshot$official_symbol_authority <- safe_character(
-    snapshot$official_symbol_authority
-  )
-  snapshot$entrezgene_id <- safe_character(snapshot$entrezgene_id)
-  snapshot$description <- safe_character(snapshot$description)
-  nonempty_entrez <- !is.na(snapshot$entrezgene_id)
-  if (any(nonempty_entrez & !is_valid_entrez_id(snapshot$entrezgene_id))) {
-    stop("Annotation snapshot contains a non-scalar or nonnumeric Entrez ID.")
-  }
-  expected_authority <- if (identical(expected_spec$species, "human")) {
-    "HGNC"
-  } else if (identical(expected_spec$species, "mouse")) {
-    "MGI"
-  } else {
-    NA_character_
-  }
-  authorities <- unique(
-    snapshot$official_symbol_authority[
-      !is.na(snapshot$official_symbol_authority)
-    ]
-  )
-  if (!is.na(expected_authority) &&
-      (!length(authorities) || any(authorities != expected_authority))) {
-    stop("Annotation snapshot official-symbol authority is invalid.")
-  }
-  ensembl <- snapshot$ensembl_gene_id
-  valid_ensembl <- is.na(ensembl) |
-    if (identical(expected_spec$species, "human")) {
-      grepl("^ENSG[0-9]+$", ensembl)
-    } else if (identical(expected_spec$species, "mouse")) {
-      grepl("^ENSMUSG[0-9]+$", ensembl)
-    } else {
-      FALSE
-    }
-  if (any(!valid_ensembl)) {
-    stop("Annotation snapshot contains a wrong-species Ensembl gene ID.")
-  }
-  index <- build_annotation_reference_index(snapshot)
+  entities <- normalize_annotation_reference_entities(snapshot, expected_spec)
+  index <- build_annotation_reference_index(entities)
   list(
     status = "available",
-    data = snapshot,
+    data = entities,
     index = index,
-    manifest = manifest,
+    manifest = list(
+      file_sha256 = identity$file_sha256,
+      provenance_sha256 = identity$provenance_sha256,
+      row_count = nrow(snapshot),
+      entity_row_count = nrow(entities),
+      resource_id = expected_spec$snapshot_id,
+      release = expected_spec$release,
+      species = expected_spec$species
+    ),
     spec = expected_spec,
-    detail = "Fixed annotation snapshot verified."
+    detail = "Product-owned annotation reference table verified."
   )
 }
 
 inspect_annotation_reference_installation <- function(
     reference_root, required_spec) {
-  canonical <- ANNOTATION_REFERENCE_CANONICAL_FILES
+  canonical <- c(required_spec$table_filename, required_spec$provenance_filename)
   result <- list(
     root_exists = file.exists(reference_root) || dir.exists(reference_root),
     root_is_directory = dir.exists(reference_root),
     canonical_present_count = 0L,
     missing_canonical_files = canonical,
-    extra_entries = character(),
     status = "missing",
     validation_error = NA_character_,
     loaded_snapshot = NULL
@@ -7437,62 +7357,38 @@ inspect_annotation_reference_installation <- function(
     return(result)
   }
 
-  entries <- list.files(
-    reference_root, all.files = TRUE, no.. = TRUE, recursive = FALSE
-  )
-  result$extra_entries <- setdiff(entries, canonical)
   present <- canonical[file.exists(file.path(reference_root, canonical))]
   result$canonical_present_count <- as.integer(length(present))
   result$missing_canonical_files <- setdiff(canonical, present)
-  if (length(result$extra_entries)) {
-    result$status <- "unsafe_extra_entries"
-    return(result)
-  }
   if (!length(present)) return(result)
   if (length(present) < length(canonical)) {
     result$status <- "incomplete"
     return(result)
   }
 
-  validation <- tryCatch({
-    canonical_paths <- file.path(reference_root, canonical)
-    if (any(!file_test("-f", canonical_paths)) ||
-        any(nzchar(Sys.readlink(canonical_paths)))) {
-      stop("Annotation reference canonical artifacts must be ordinary files.")
-    }
-    expected_sha <- required_spec$canonical_sha256[canonical]
-    if (length(expected_sha) != length(canonical) ||
-        any(is.na(expected_sha)) ||
-        any(!grepl("^[0-9a-f]{64}$", expected_sha))) {
-      stop("Annotation reference canonical SHA-256 contract is incomplete.")
-    }
-    observed_sha <- vapply(
-      canonical_paths,
-      sha256_file_machine, character(1)
-    )
-    if (!identical(unname(observed_sha), unname(expected_sha))) {
-      stop("Annotation reference canonical artifact SHA-256 mismatch.")
-    }
-    installed_spec <- required_spec
-    installed_spec$snapshot_path <- file.path(
-      reference_root, basename(required_spec$snapshot_path)
-    )
-    installed_spec$manifest_path <- file.path(
-      reference_root, basename(required_spec$manifest_path)
-    )
-    loaded <- load_annotation_snapshot(
-      installed_spec$snapshot_path,
-      installed_spec$manifest_path,
+  installed_spec <- required_spec
+  installed_spec$snapshot_path <- file.path(
+    reference_root, required_spec$table_filename
+  )
+  installed_spec$provenance_path <- file.path(
+    reference_root, required_spec$provenance_filename
+  )
+  validation <- tryCatch(
+    load_annotation_snapshot(
+      installed_spec$snapshot_path, installed_spec$provenance_path,
       installed_spec
-    )
-    if (!identical(loaded$status, "available")) {
-      stop("Required annotation snapshot did not validate as available.")
-    }
-    loaded
-  }, error = identity)
+    ),
+    error = identity
+  )
   if (inherits(validation, "error")) {
     result$status <- "invalid"
     result$validation_error <- conditionMessage(validation)
+    return(result)
+  }
+  if (!identical(validation$status, "available")) {
+    result$status <- "invalid"
+    result$validation_error <-
+      "Required annotation reference did not validate as available."
     return(result)
   }
   result$status <- "local_valid"
@@ -7502,187 +7398,38 @@ inspect_annotation_reference_installation <- function(
 }
 
 ensure_annotation_snapshot <- function(
-    required_spec, reference_root,
-    bundle_url = ANNOTATION_REFERENCE_BUNDLE_URL,
-    bundle_sha256 = ANNOTATION_REFERENCE_BUNDLE_SHA256,
-    downloader = download_network_file) {
-  if (!is.list(required_spec) || !is.function(downloader)) {
-    stop("Annotation reference installer inputs are invalid.")
+    required_spec, reference_root = ANNOTATION_REFERENCE_ROOT) {
+  if (!is.list(required_spec)) {
+    stop("Annotation reference specification is invalid.")
   }
-  emit <- function(...) log_message("INFO", ...)
   inspection <- inspect_annotation_reference_installation(
     reference_root, required_spec
   )
-  emit(
-    "Annotation reference check: species=", required_spec$species,
+  log_message(
+    "INFO", "Annotation reference check: species=", required_spec$species,
+    "; resource=", required_spec$snapshot_id,
     "; result=", inspection$status
   )
   if (identical(inspection$status, "local_valid")) {
     return(inspection$loaded_snapshot)
   }
-  if (identical(inspection$status, "unsafe_extra_entries")) {
-    stop(
-      "Annotation reference root contains unsafe extra entries: ",
-      paste(inspection$extra_entries, collapse = ", ")
-    )
-  }
-
-  reference_parent <- dirname(reference_root)
-  if (!dir.exists(reference_parent)) {
-    if (!dir.create(
-      reference_parent, recursive = TRUE, showWarnings = FALSE
-    )) {
-      stop("Could not create the annotation reference parent directory.")
-    }
-  }
-  if (file.access(reference_parent, 2L) != 0L) {
-    stop("Annotation reference parent directory is not writable.")
-  }
-
-  lock_path <- file.path(
-    reference_parent, ".SOP_GEO_annotation_reference_install.lock"
-  )
-  lock_acquired <- dir.create(lock_path, showWarnings = FALSE)
-  if (!isTRUE(lock_acquired)) {
-    stop("Annotation reference installation lock already exists: ",
-         basename(lock_path))
-  }
-  on.exit(unlink(lock_path, recursive = TRUE, force = TRUE), add = TRUE)
-
-  inspection <- inspect_annotation_reference_installation(
-    reference_root, required_spec
-  )
-  if (identical(inspection$status, "local_valid")) {
-    emit(
-      "Annotation reference check: species=", required_spec$species,
-      "; result=local_valid"
-    )
-    return(inspection$loaded_snapshot)
-  }
-  if (identical(inspection$status, "unsafe_extra_entries")) {
-    stop(
-      "Annotation reference root contains unsafe extra entries: ",
-      paste(inspection$extra_entries, collapse = ", ")
-    )
-  }
-
-  install_root <- file.path(
-    reference_parent,
-    paste0(
-      ".annotation_reference_install_",
-      gsub("[^A-Za-z0-9_.-]", "_", run_id), "_", Sys.getpid()
-    )
-  )
-  if (file.exists(install_root) || dir.exists(install_root)) {
-    stop("Annotation reference installation temporary directory exists.")
-  }
-  if (!dir.create(install_root, showWarnings = FALSE)) {
-    stop("Could not create annotation reference installation directory.")
-  }
-  on.exit(unlink(install_root, recursive = TRUE, force = TRUE), add = TRUE)
-  bundle_root <- file.path(install_root, "bundle")
-  candidate_root <- file.path(install_root, "candidate")
-  dir.create(bundle_root)
-  dir.create(candidate_root)
-  bundle_path <- file.path(
-    bundle_root, ANNOTATION_REFERENCE_BUNDLE_FILENAME
-  )
-
-  emit("Downloading approved Ensembl release 110 annotation bundle.")
-  downloader(
-    bundle_url, bundle_path, "annotation_reference_bundle",
-    logger_fn = function(line) emit(line),
-    approved_url_fn = approved_annotation_reference_bundle_url
-  )
-  observed_bundle_sha256 <- sha256_file_machine(bundle_path)
-  if (!identical(observed_bundle_sha256, bundle_sha256)) {
-    stop(
-      "Annotation reference bundle SHA-256 mismatch: expected ",
-      bundle_sha256, "; observed ", observed_bundle_sha256
-    )
-  }
-  emit("Annotation reference bundle SHA-256 validation passed.")
-
-  archive_entries <- utils::untar(bundle_path, list = TRUE)
-  unsafe_archive <- grepl("^/", archive_entries) |
-    grepl("(^|/)\\.\\.(/|$)", archive_entries) |
-    grepl("/", archive_entries) |
-    duplicated(archive_entries)
-  if (any(unsafe_archive) ||
-      !identical(
-        archive_entries, ANNOTATION_REFERENCE_CANONICAL_FILES
-      )) {
-    stop("Annotation reference bundle archive contents are invalid.")
-  }
-  utils::untar(bundle_path, exdir = candidate_root)
-  extracted <- list.files(
-    candidate_root, all.files = TRUE, no.. = TRUE, recursive = FALSE
-  )
-  extracted_paths <- file.path(candidate_root, extracted)
-  if (!identical(sort(extracted), sort(ANNOTATION_REFERENCE_CANONICAL_FILES)) ||
-      any(!file_test("-f", extracted_paths)) ||
-      any(nzchar(Sys.readlink(extracted_paths)))) {
-    stop("Extracted annotation reference candidate contents are invalid.")
-  }
-
-  candidate_spec <- function(species) {
-    spec <- required_spec$bundle_specs[[species]]
-    if (is.null(spec)) {
-      stop("Annotation reference bundle species contract is missing.")
-    }
-    stem <- paste0("ensembl110_", species, "_gene_crosswalk")
-    c(spec, list(
-      reference_id = required_spec$reference_id,
-      archive_host = required_spec$archive_host,
-      snapshot_path = file.path(candidate_root, paste0(stem, ".tsv")),
-      manifest_path = file.path(
-        candidate_root, paste0(stem, ".manifest.tsv")
-      ),
-      bundle_specs = required_spec$bundle_specs,
-      canonical_sha256 = required_spec$canonical_sha256
+  if (inspection$status %in% c("missing", "incomplete")) {
+    return(list(
+      status = "missing", data = NULL, index = NULL, manifest = NULL,
+      spec = required_spec,
+      detail = paste0(
+        "Required annotation reference ", required_spec$snapshot_id,
+        " is not installed; missing: ",
+        paste(inspection$missing_canonical_files, collapse = ", ")
+      )
     ))
   }
-  candidate_snapshots <- lapply(c("human", "mouse"), function(species) {
-    spec <- candidate_spec(species)
-    loaded <- load_annotation_snapshot(
-      spec$snapshot_path, spec$manifest_path, spec
-    )
-    if (!identical(loaded$status, "available")) {
-      stop("Candidate annotation snapshot was not available: ", species)
-    }
-    loaded
-  })
-  names(candidate_snapshots) <- c("human", "mouse")
-  emit("Human and mouse annotation snapshot validation passed.")
-
-  root_link <- Sys.readlink(reference_root)
-  root_is_link <- length(root_link) == 1L && !is.na(root_link) &&
-    nzchar(root_link)
-  root_present <- file.exists(reference_root) || dir.exists(reference_root) ||
-    root_is_link
-  if (root_present) {
-    unlink(reference_root, recursive = TRUE, force = TRUE)
-  }
-  root_link <- Sys.readlink(reference_root)
-  root_is_link <- length(root_link) == 1L && !is.na(root_link) &&
-    nzchar(root_link)
-  if (file.exists(reference_root) || dir.exists(reference_root) ||
-      root_is_link) {
-    stop("Could not remove the invalid annotation reference root.")
-  }
-  if (!isTRUE(file.rename(candidate_root, reference_root))) {
-    stop("Could not atomically publish the annotation reference installation.")
-  }
-  emit("Annotation reference installation published successfully.")
-
-  published <- inspect_annotation_reference_installation(
-    reference_root, required_spec
+  # A present-but-corrupt or wrong-species/-release resource is rejected with a
+  # truthful diagnostic. Production never downloads, substitutes or rewrites it.
+  stop(
+    "Annotation reference ", required_spec$snapshot_id,
+    " is unavailable: ", inspection$validation_error
   )
-  if (!identical(published$status, "local_valid") ||
-      !identical(published$loaded_snapshot$status, "available")) {
-    stop("Published annotation reference installation failed validation.")
-  }
-  published$loaded_snapshot
 }
 
 
@@ -12628,10 +12375,10 @@ sample_bijection_report <- data.frame(
 #   symbol or malformed assignments remain excluded and are reported.
 #
 # FIXED REFERENCE
-#   Human and mouse resolution uses only an immutable, checksum-verified
-#   Ensembl release 110 snapshot. A missing snapshot leaves source fields
-#   intact and omits stable-key gene output. Live annotation fallback is
-#   prohibited.
+#   Human and mouse resolution uses only the immutable, checksum-verified
+#   GENCODE v36/M25 gene tables carried in the product bundle. A missing
+#   reference leaves source fields intact and omits stable-key gene output.
+#   Live annotation or reference download fallback is prohibited.
 #
 # OUTPUTS / SAFE STOP
 #   This section creates feature annotation and applicable parsing/enrichment
@@ -12838,6 +12585,7 @@ standardize_annotation <- function(annotation_df, feature_ids, technology,
     gene_symbol = ifelse(excel_date_like, NA_character_, source_symbol),
     ensembl_gene_id = NA_character_,
     entrez_gene_id = NA_character_,
+    gene_type = NA_character_,
     description = source_description,
     gene_key = NA_character_,
     gene_key_namespace = NA_character_,
@@ -13045,7 +12793,7 @@ complete_selected_annotation_provenance <- function(
     reference_derived <- !is.na(annotation_reference) & (
       field %in% c(
         "official_gene_symbol", "official_symbol_authority",
-        "gene_symbol", "ensembl_gene_id", "entrez_gene_id",
+        "gene_symbol", "ensembl_gene_id", "entrez_gene_id", "gene_type",
         "annotation_reference_id"
       ) |
         (
@@ -13064,7 +12812,9 @@ complete_selected_annotation_provenance <- function(
       ) {
         symbol_attribute
       } else if (field == "entrez_gene_id") {
-        "entrezgene_id"
+        "entrez_gene_id"
+      } else if (field == "gene_type") {
+        "gene_type"
       } else {
         field
       }
@@ -13106,7 +12856,8 @@ resolve_annotation_fixed_reference <- function(
     "source_gene_symbol", "source_ensembl_gene_id",
     "source_entrez_gene_id", "source_description",
     "official_gene_symbol", "official_symbol_authority", "gene_symbol",
-    "ensembl_gene_id", "entrez_gene_id", "description", "gene_key",
+    "ensembl_gene_id", "entrez_gene_id", "gene_type", "description",
+    "gene_key",
     "gene_key_namespace", "gene_key_value", "mapping_status",
     "symbol_status", "excel_date_like", "annotation_source",
     "annotation_reference_id", "annotation_conflict_detail"
@@ -13138,6 +12889,7 @@ resolve_annotation_fixed_reference <- function(
     annotation_df$gene_key_value <- NA_character_
     annotation_df$ensembl_gene_id <- NA_character_
     annotation_df$entrez_gene_id <- NA_character_
+    annotation_df$gene_type <- NA_character_
     annotation_df$official_gene_symbol <- NA_character_
     annotation_df$official_symbol_authority <- NA_character_
     annotation_df$annotation_reference_id <- NA_character_
@@ -13163,9 +12915,9 @@ resolve_annotation_fixed_reference <- function(
   entities <- index$entities
   species <- tolower(safe_character(species))
   expected_ensembl_pattern <- if (identical(species, "human")) {
-    "^ENSG[0-9]+$"
+    "^ENSG[0-9]+(_PAR_Y)?$"
   } else if (identical(species, "mouse")) {
-    "^ENSMUSG[0-9]+$"
+    "^ENSMUSG[0-9]+(_PAR_Y)?$"
   } else {
     stop("Fixed annotation resolution supports only human or mouse.")
   }
@@ -13446,6 +13198,7 @@ resolve_annotation_fixed_reference <- function(
     )
     selected_authority[is.na(selected_symbol)] <- NA_character_
     selected_description <- safe_character(selected$description)
+    selected_gene_type <- safe_character(selected$gene_type)
     key_namespace <- ifelse(
       !is.na(selected_ensembl), "ensembl_gene", "entrez_gene"
     )
@@ -13457,6 +13210,7 @@ resolve_annotation_fixed_reference <- function(
     annotation_df$gene_symbol[resolved] <- selected_symbol
     annotation_df$ensembl_gene_id[resolved] <- selected_ensembl
     annotation_df$entrez_gene_id[resolved] <- selected_entrez
+    annotation_df$gene_type[resolved] <- selected_gene_type
     source_description <- safe_character(
       annotation_df$source_description[resolved]
     )
@@ -13509,7 +13263,8 @@ resolve_annotation_fixed_reference <- function(
       official_symbol_authority =
         snapshot_result$spec$official_symbol_attribute,
       entrezgene_id = "entrezgene_id",
-      description = "description"
+      description = "description",
+      gene_type = "gene_type"
     )
     for (group in unique_groups) {
       feature_rows <- candidate_features[candidate_group == group]
@@ -13613,6 +13368,11 @@ annotation_species <- if (grepl("homo sapiens|human", organism_normalized)) {
   NA_character_
 }
 annotation_snapshot_spec <- annotation_reference_spec(annotation_species)
+annotation_reference_release <- if (is.null(annotation_snapshot_spec)) {
+  NA_character_
+} else {
+  annotation_snapshot_spec$release
+}
 annotation_snapshot <- if (is.null(annotation_snapshot_spec)) {
   list(
     status = "missing", data = NULL, manifest = NULL, spec = NULL,
@@ -13687,7 +13447,7 @@ failure_context$annotation_reference_release <- if (
 ) {
   NA_character_
 } else {
-  ANNOTATION_REFERENCE_RELEASE
+  annotation_reference_release
 }
 failure_context$annotation_reference_filename <- if (
   is.null(annotation_snapshot_spec)
@@ -13950,6 +13710,20 @@ collapse_expression <- function(
       }
       unique_scalar(group_annotation[[field]])
     }
+    contributing_local <- idx[
+      is.na(contribution_role[idx]) |
+        contribution_role[idx] != "not_selected_probe"
+    ]
+    contributing_source_ids <- safe_character(
+      ann2$original_feature_id[contributing_local]
+    )
+    missing_source_ids <- is.na(contributing_source_ids) |
+      !nzchar(contributing_source_ids)
+    contributing_source_ids[missing_source_ids] <-
+      ann2$feature_row_id[contributing_local][missing_source_ids]
+    group_source_gene_id <- paste(
+      unique(contributing_source_ids), collapse = ";"
+    )
     gene_annotation_rows[[j]] <- data.frame(
       gene_key = gene_key,
       gene_key_namespace = group_value("gene_key_namespace"),
@@ -13958,6 +13732,7 @@ collapse_expression <- function(
       gene_symbol = group_value("gene_symbol"),
       ensembl_gene_id = group_value("ensembl_gene_id"),
       entrez_gene_id = group_value("entrez_gene_id"),
+      gene_type = group_value("gene_type"),
       description = group_value(
         "description",
         representative_dependent = identical(technology, "microarray")
@@ -13975,6 +13750,7 @@ collapse_expression <- function(
       },
       annotation_reference_id = group_value("annotation_reference_id"),
       n_source_features = length(idx),
+      source_gene_id = group_source_gene_id,
       stringsAsFactors = FALSE
     )
   }
@@ -14099,10 +13875,13 @@ collapse_expression <- function(
 
   reference_fields <- c(
     "official_gene_symbol", "gene_symbol",
-    "ensembl_gene_id", "entrez_gene_id"
+    "ensembl_gene_id", "entrez_gene_id", "gene_type"
   )
   gene_provenance_rows <- list()
   for (field in colnames(gene_ann)) {
+    # source_gene_id is a projection of the contributing source features, not a
+    # reference- or key-derived field, so it has no gene-level provenance row.
+    if (field == "source_gene_id") next
     values <- safe_character(gene_ann[[field]])
     keep_field <- which(!is.na(values))
     if (!length(keep_field)) next
@@ -14123,12 +13902,11 @@ collapse_expression <- function(
     }
     source_column_or_attribute <- rep(field, n_field)
     if (field %in% c("official_gene_symbol", "gene_symbol")) {
-      source_column_or_attribute <- ifelse(
-        group_authority[keep_field] == "MGI",
-        "mgi_symbol", "hgnc_symbol"
-      )
+      # Both GENCODE gene tables carry the official symbol in the gene_name
+      # attribute; the authority (HGNC/MGI) is recorded separately.
+      source_column_or_attribute[] <- "gene_name"
     } else if (field == "entrez_gene_id") {
-      source_column_or_attribute[] <- "entrezgene_id"
+      source_column_or_attribute[] <- "entrez_gene_id"
     }
     provenance_reference_id <- if (is_reference) {
       safe_character(gene_ann$annotation_reference_id[keep_field])
@@ -14641,7 +14419,7 @@ annotation_manifest_release <- if (
 ) {
   NA_character_
 } else {
-  ANNOTATION_REFERENCE_RELEASE
+  annotation_reference_release
 }
 gene_machine_status <- if (isTRUE(gene_level_generated)) {
   "GENERATED"
@@ -14718,9 +14496,16 @@ build_methods_draft <- function(
   annotation_reference_status <- scalar_text(
     annotation_reference_status, "annotation reference status"
   )
-  annotation_reference_release <- scalar_text(
-    annotation_reference_release, "annotation reference release"
-  )
+  # A non-human/mouse run, or a multi-unit run whose units differ, has no single
+  # upstream release; the methods clause only needs the reference status.
+  annotation_reference_release <- as.character(annotation_reference_release)
+  if (length(annotation_reference_release) != 1L ||
+      is.na(annotation_reference_release) ||
+      !nzchar(trimws(annotation_reference_release))) {
+    annotation_reference_release <- "not_applicable"
+  } else {
+    annotation_reference_release <- trimws(annotation_reference_release)
+  }
   if (!is.logical(sample_mapping_complete) ||
       length(sample_mapping_complete) != 1L ||
       !isTRUE(sample_mapping_complete)) {
@@ -14824,10 +14609,9 @@ build_methods_draft <- function(
       stop("Methods draft requires supported actual collapse methods.")
     }
     reference_clause <- if (
-      identical(annotation_reference_status, "available") &&
-      identical(annotation_reference_release, "110")
+      identical(annotation_reference_status, "available")
     ) {
-      "stable gene identifiers from Ensembl release 110"
+      "stable gene identifiers from the fixed GENCODE gene table"
     } else {
       "stable gene identifiers"
     }
@@ -15123,7 +14907,7 @@ scope_and_limitations_report_lines <- function(pipeline_version) {
     "- A non-canonical metadata identity field is used only when that one field has complete, non-missing, unique values and exact case-sensitive matches for every sample.",
     "- Expression columns use matched metadata titles as readable labels. Titles are not inferred experimental-group assignments; missing or duplicate titles retain stable identifiers.",
     "- Gene-level expression contains only rows eligible under the stable-gene-key contract. The as-downloaded table retains source feature order and numeric values.",
-    "- Human and mouse official symbols and stable identifiers are resolved only from the verified Ensembl release 110 snapshot; no live annotation fallback is used.",
+    "- Human and mouse official symbols and stable identifiers are resolved only from the verified GENCODE v36/M25 gene tables; no live annotation or reference-download fallback is used.",
     "- Affymetrix gene-assignment text is used only under the existing strict unique-symbol parsing rule; multi-symbol and malformed assignments remain excluded and audited.",
     "- MAS 5.0 Series Matrix values are accepted as processed linear microarray intensity only when the existing metadata and value-profile evidence agree.",
     "- Quantile normalization is a normalization method and is not, by itself, evidence of log transformation.",
@@ -15279,9 +15063,12 @@ write_feature_expression <- function(
   )
   expr_out <- expr_matrix
   colnames(expr_out) <- output_sample_names
+  # Feature-level matrices use source_feature_id for the original feature
+  # identity. The unique internal row key that links to the annotation mapping
+  # artifact is preserved there as feature_row_id.
   out <- data.frame(row_identifier = rownames(expr_out), expr_out,
                     check.names = FALSE, stringsAsFactors = FALSE)
-  colnames(out)[1] <- "feature_row_id"
+  colnames(out)[1] <- "source_feature_id"
   write_tsv(out, path)
 }
 
@@ -15291,8 +15078,8 @@ write_gene_expression <- function(expr_matrix, gene_annotation, path,
   required_gene_annotation <- c(
     "gene_key", "gene_key_namespace", "gene_key_value",
     "official_gene_symbol", "gene_symbol", "ensembl_gene_id",
-    "entrez_gene_id", "description", "mapping_status",
-    "annotation_reference_id", "n_source_features"
+    "entrez_gene_id", "gene_type", "description", "mapping_status",
+    "annotation_reference_id", "n_source_features", "source_gene_id"
   )
   if (!identical(colnames(gene_annotation), required_gene_annotation)) {
     stop("Gene annotation does not match annotation contract v1.")
@@ -15304,11 +15091,15 @@ write_gene_expression <- function(expr_matrix, gene_annotation, path,
   gene_annotation <- gene_annotation[match_rows, , drop = FALSE]
   expr_out <- expr_matrix
   colnames(expr_out) <- output_sample_names
+  # Approved common gene-level layout: the contributing source gene IDs, the
+  # reference-derived annotation, then the sample columns. gene_key remains the
+  # internal machine identity and is retained in the mapping artifact.
   out <- data.frame(
+    source_gene_id = gene_annotation$source_gene_id,
     official_gene_symbol = gene_annotation$official_gene_symbol,
     entrez_gene_id = gene_annotation$entrez_gene_id,
     ensembl_gene_id = gene_annotation$ensembl_gene_id,
-    gene_key = gene_annotation$gene_key,
+    gene_type = gene_annotation$gene_type,
     expr_out,
     check.names = FALSE,
     stringsAsFactors = FALSE
@@ -15446,6 +15237,7 @@ if (length(stage1_multi_unit_payload) > 1L) {
       )
     }
   }
+  multi_unit_reference_releases <- character()
   for (unit_index in seq_along(stage1_multi_unit_payload)) {
     payload <- stage1_multi_unit_payload[[unit_index]]
     result <- payload$result
@@ -15596,10 +15388,15 @@ if (length(stage1_multi_unit_payload) > 1L) {
     } else {
       NA_character_
     }
+    unit_reference_release <- if (is.list(unit_snapshot$spec)) {
+      unit_snapshot$spec$release
+    } else {
+      NA_character_
+    }
     payload$reference_identity <- if (
       identical(unit_snapshot$status, "available")
     ) {
-      paste(ANNOTATION_REFERENCE_ID, ANNOTATION_REFERENCE_RELEASE, sep = "/")
+      paste(ANNOTATION_REFERENCE_ID, unit_reference_release, sep = "/")
     } else {
       "source_feature_identity"
     }
@@ -15629,10 +15426,13 @@ if (length(stage1_multi_unit_payload) > 1L) {
     payload$annotation_reference_release <- if (
       payload$annotation_reference_status %in% c("AVAILABLE", "MISSING_REQUIRED")
     ) {
-      ANNOTATION_REFERENCE_RELEASE
+      unit_reference_release
     } else {
       NA_character_
     }
+    multi_unit_reference_releases <- c(
+      multi_unit_reference_releases, payload$annotation_reference_release
+    )
     payload$gene_level_status <- if (unit_gene_generated) {
       "GENERATED"
     } else if (payload$annotation_reference_status == "MISSING_REQUIRED") {
@@ -15902,10 +15702,24 @@ if (length(stage1_multi_unit_payload) > 1L) {
   )
 
   run_completed_at <- Sys.time()
+  multi_unit_reference_releases <- unique(
+    multi_unit_reference_releases[
+      !is.na(multi_unit_reference_releases) &
+        nzchar(multi_unit_reference_releases)
+    ]
+  )
+  multi_unit_annotation_release <- if (
+    length(multi_unit_reference_releases) == 1L
+  ) {
+    multi_unit_reference_releases[[1L]]
+  } else {
+    NA_character_
+  }
   configuration_snapshot <- build_configuration_snapshot(
     accession = gse_id,
     annotation_reference_filename = annotation_reference_filename,
-    annotation_reference_sha256 = annotation_reference_sha256
+    annotation_reference_sha256 = annotation_reference_sha256,
+    annotation_reference_release = multi_unit_annotation_release
   )
   write_canonical_tsv(
     configuration_snapshot, evidence_paths$configuration_snapshot
@@ -16222,7 +16036,7 @@ methods_draft <- build_methods_draft(
   geoquery_version = geoquery_version,
   sample_mapping_complete = sample_bijection$valid,
   annotation_reference_status = annotation_snapshot_status,
-  annotation_reference_release = ANNOTATION_REFERENCE_RELEASE,
+  annotation_reference_release = annotation_reference_release,
   gene_level_generated = gene_level_generated,
   collapse_methods = actual_collapse_methods
 )
@@ -16500,7 +16314,7 @@ stage1_role_paths <- list(
 stage1_reference_identity <- if (identical(
   annotation_snapshot_status, "available"
 )) {
-  paste(ANNOTATION_REFERENCE_ID, ANNOTATION_REFERENCE_RELEASE, sep = "/")
+  paste(ANNOTATION_REFERENCE_ID, annotation_reference_release, sep = "/")
 } else {
   "source_feature_identity"
 }
@@ -16699,7 +16513,8 @@ run_completed_at <- Sys.time()
 configuration_snapshot <- build_configuration_snapshot(
   accession = gse_id,
   annotation_reference_filename = annotation_reference_filename,
-  annotation_reference_sha256 = annotation_reference_sha256
+  annotation_reference_sha256 = annotation_reference_sha256,
+  annotation_reference_release = annotation_reference_release
 )
 write_canonical_tsv(
   configuration_snapshot, evidence_paths$configuration_snapshot

@@ -3,15 +3,17 @@
 ## Status and scope
 
 This is the current PI-approved annotation scientific contract. It was first
-established for v0.6.0, retained by the historical formal releases, and carried
-unchanged through the current v1.5.0 formal release. Its contract identifiers
-are:
+established for v0.6.0 and retained by the historical formal releases through
+v1.5.0. The v1.6.0 development stage replaces the Ensembl r110 reference with
+the frozen GENCODE gene tables and adopts the common gene-level layout described
+in Section 10; the mapping, eligibility, aggregation and provenance rules are
+retained. Its contract identifiers are:
 
 ```text
 annotation_schema_version: annotation_contract_v1
 gene_key_contract_version: stable_gene_key_v1
-annotation_reference_id: ensembl-r110-gene-crosswalk-v1
-ensembl_release: 110
+annotation_reference_id: gencode-gene-table-v1
+reference_release: human GENCODE v36 (GRCh38.p13) / mouse GENCODE M25 (GRCm38.p6)
 ```
 
 This contract governs annotation standardization, stable gene identity,
@@ -19,16 +21,21 @@ feature-to-gene eligibility, derived gene-level expression, provenance, and
 annotation evidence. Changing it requires explicit PI authorization and the
 validation evidence defined by the current change policy.
 
-The fixed reference is Ensembl release 110:
+The fixed reference is the frozen GENCODE gene-table set:
 
-| Species | Ensembl dataset | Official-symbol attribute | Stable attributes |
+| Species | Resource ID | Official-symbol authority | Reference attributes |
 |---|---|---|---|
-| Human | `hsapiens_gene_ensembl` | `hgnc_symbol` (HGNC authority) | `ensembl_gene_id`, `entrezgene_id`, `description` |
-| Mouse | `mmusculus_gene_ensembl` | `mgi_symbol` (MGI authority) | `ensembl_gene_id`, `entrezgene_id`, `description` |
+| Human | `gencode-v36-gene-table-v1` | HGNC (GENCODE `gene_name`) | `ensembl_gene_id`, `entrez_gene_id`, `gene_type`, `official_gene_symbol` |
+| Mouse | `gencode-m25-gene-table-v1` | MGI (GENCODE `gene_name`) | `ensembl_gene_id`, `entrez_gene_id`, `gene_type`, `official_gene_symbol` |
 
-Production annotation is snapshot-only. Production must not call live
-`useEnsembl`, `getBM` or an equivalent remote mapping fallback. A reference
-release may change only during a laboratory maintenance window after regression
+The v36/M25 tables carry no resource description column, so the derived
+`description` field is populated from the source only. The logical machine-record
+identity is `gencode-gene-table-v1`; the per-species release is `36` or `M25`.
+
+Production annotation is table-only. Production must not call live `useEnsembl`,
+`getBM`, a reference download, or an equivalent remote mapping fallback, and must
+not substitute a different release or the old r110 resource. A reference release
+may change only during a laboratory maintenance window after regression
 validation and PI approval.
 
 ## 1. Feature annotation runtime fact and persisted projection
@@ -50,6 +57,7 @@ official_symbol_authority
 gene_symbol
 ensembl_gene_id
 entrez_gene_id
+gene_type
 description
 gene_key
 gene_key_namespace
@@ -73,23 +81,23 @@ Field requirements:
   `stringtie_mstrg`, `source_custom` or `unknown`.
 - Every `source_*` value preserves source annotation. A reference value must
   never overwrite a source value.
-- `official_gene_symbol` is populated only from the fixed snapshot.
+- `official_gene_symbol` is populated only from the fixed reference table.
 - `official_symbol_authority` is `HGNC` for human, `MGI` for mouse, and empty
   when no official symbol was selected.
 - `gene_symbol` is a display and compatibility field, never a machine key. It
   uses an official symbol when one is uniquely resolved. Otherwise it may
   retain a non-conflicting, non-date-like source symbol for display only.
-- Resolved `ensembl_gene_id` and `entrez_gene_id` are scalar fields.
-- `description` is the selected display description. Its field provenance must
-  identify whether it is source or reference derived.
+- Resolved `ensembl_gene_id`, `entrez_gene_id` and `gene_type` are scalar
+  fields derived from the fixed reference table.
+- `description` is a source display field only; the v36/M25 tables carry no
+  resource description. Its field provenance identifies the source.
 - `gene_key`, `gene_key_namespace` and `gene_key_value` obey
   `stable_gene_key_v1`.
 - `excel_date_like` is a literal `TRUE` or `FALSE`.
 - `annotation_source` is a row-level compatibility summary. It is not
   authoritative field provenance.
-- `annotation_reference_id` is
-  `ensembl-r110-gene-crosswalk-v1` for a reference-resolved row and empty when
-  no reference value participates.
+- `annotation_reference_id` is `gencode-gene-table-v1` for a reference-resolved
+  row and empty when no reference value participates.
 - `annotation_conflict_detail` is empty unless the row is ambiguous or
   conflicting. It must be deterministic and must not contain machine-local
   paths.
@@ -130,10 +138,12 @@ official_gene_symbol
 gene_symbol
 ensembl_gene_id
 entrez_gene_id
+gene_type
 description
 mapping_status
 annotation_reference_id
 n_source_features
+source_gene_id
 ```
 
 Requirements:
@@ -141,6 +151,10 @@ Requirements:
 - `gene_key` is complete and unique and has the same order as the gene-level
   expression rows.
 - `n_source_features` is a positive integer count of contributing feature rows.
+- `source_gene_id` is the distinct source feature identifiers that contributed
+  to the row, joined in source order by semicolons. Under Microarray `max_mean`
+  only the selected representative contributes; the full feature-to-gene
+  relationship remains in the mapping artifact.
 - Gene annotation must be resolved across all contributing features. It must
   not copy arbitrary fields from the first feature in a group.
 - Reference-derived fields describe the stable gene entity.
@@ -330,13 +344,15 @@ The exact column order of `feature_expression_matrix.tsv` (or its
 `<unit_id>__feature_expression_matrix.tsv` multi-unit form) is:
 
 ```text
-feature_row_id
+source_feature_id
 <sample columns...>
 ```
 
 The annotation revision must not alter source numeric values, feature order or
-sample columns. `feature_row_id` must match feature annotation one-to-one and
-in the same order.
+sample columns. `source_feature_id` is the source dataset's original feature
+identity and must match feature annotation in the same order. Where a source
+repeats a feature identifier, the unique internal row key remains available as
+`feature_row_id` in `resolved_annotation_mapping.tsv.gz`.
 
 ### Gene-level expression
 
@@ -344,73 +360,72 @@ The exact column order of `gene_expression_matrix.tsv` (or its
 `<unit_id>__gene_expression_matrix.tsv` multi-unit form) is:
 
 ```text
+source_gene_id
 official_gene_symbol
 entrez_gene_id
 ensembl_gene_id
-gene_key
+gene_type
 <sample columns...>
 ```
 
-The first three fields support human review and database conversion.
-`gene_key` is the only machine identity.
+`source_gene_id` is the semicolon-separated set of contributing source
+identifiers; the next four fields are the reference-derived annotation. The
+internal `gene_key` remains the machine identity and is retained in
+`resolved_annotation_mapping.tsv.gz`.
 
 Requirements:
 
-- `gene_key` is complete and unique.
-- The four annotation columns and all sample columns have the same row order as
+- `gene_key` is complete and unique in the mapping artifact.
+- The five annotation columns and all sample columns have the same row order as
   the corresponding `gene_key` rows in `resolved_annotation_mapping.tsv.gz`.
-- `official_gene_symbol`, `entrez_gene_id` or `ensembl_gene_id` may be empty
-  when the approved key contract permits it; `gene_key` may not be empty.
-- No sample numeric value is stored in the first four columns.
+- `source_gene_id` must be non-empty. `official_gene_symbol`, `entrez_gene_id`,
+  `ensembl_gene_id` or `gene_type` may be empty when the approved key contract
+  permits it.
+- No sample numeric value is stored in the first five columns.
 
 ### Log2 visualization expression
 
 - The identifier contract is defined by the applicable expression-output schema
   and recorded through README and the artifact inventory.
-- Gene-level input uses the same first four columns as gene-level expression.
-- Feature-level input uses `feature_row_id` followed by sample columns.
+- Gene-level input uses the same first five columns as gene-level expression.
+- Feature-level input uses `source_feature_id` followed by sample columns.
 - A transformed/log-scale input is not transformed again.
 - Visualization output never replaces source-scale or gene-level scientific
   output.
 
-## 11. Snapshot integrity contract
+## 11. Reference integrity contract
 
-The production snapshot is immutable and external to accession outputs. Its
-manifest must include:
+The production reference table is immutable and carried in the product bundle.
+For each species the loader pins:
 
 ```text
-snapshot_id
-schema_version
-archive_host
-ensembl_release
+resource_id
+release
+assembly
 species
-dataset
 official_symbol_attribute
 row_count
-file_sha256
+table_sha256
+provenance_sha256
 ```
 
-Required values:
+Required human values: `resource_id` `gencode-v36-gene-table-v1`, release `36`,
+assembly `GRCh38.p13`, authority HGNC, row count 60,660, and the table and
+provenance SHA-256 listed in
+[annotation reference deployment v1](annotation_reference_deployment_v1.md).
+Required mouse values: `resource_id` `gencode-m25-gene-table-v1`, release `M25`,
+assembly `GRCm38.p6`, authority MGI, row count 55,401, and the listed SHA-256.
 
-- `snapshot_id`: species-specific artifact identity derived from
-  `ensembl-r110-gene-crosswalk-v1`;
-- `schema_version`: `annotation_reference_snapshot_v1`;
-- `archive_host`: `https://jul2023.archive.ensembl.org`;
-- `ensembl_release`: `110`;
-- `species`: `human` or `mouse`;
-- `dataset`: `hsapiens_gene_ensembl` or `mmusculus_gene_ensembl`;
-- `official_symbol_attribute`: `hgnc_symbol` or `mgi_symbol`;
-- `row_count`: exact data-row count;
-- `file_sha256`: lower-case 64-hex digest of exact snapshot bytes.
+Before lookup, production verifies the resource identity, table schema, species
+Ensembl pattern (including `_PAR_Y`), row count, scalar Entrez values, and both
+SHA-256 digests. Any mismatch is a reference-integrity failure. A row carrying
+several authoritative Entrez IDs contributes one candidate entity per value;
+generation must not semicolon-collapse or select a representative.
 
-Before lookup, production verifies manifest schema, snapshot ID, release,
-species, dataset, official-symbol attribute, row count and SHA-256. Any mismatch
-is a snapshot-integrity failure. Snapshot candidates remain separate rows;
-generation must not semicolon-collapse identifiers.
+## 12. Missing reference behavior
 
-## 12. Missing snapshot behavior
-
-- Production must not fall back to a remote annotation service.
+- Production must not fall back to a remote annotation service, a download, or
+  a different reference release.
 - Source-level expression and source annotation may be written if every
   independent source/mapping/publication gate passes.
 - Reference-derived fields remain empty.
@@ -419,9 +434,11 @@ generation must not semicolon-collapse identifiers.
   output are omitted.
 - The canonical run manifest records annotation-reference status, logical ID,
   release and gene-level status. README and detailed annotation reports record
-  the missing snapshot, affected species, expected snapshot ID and omitted
+  the missing reference, affected species, expected resource ID and omitted
   outputs.
-- A missing or invalid snapshot must not cause source values, feature order,
+- A present-but-corrupt or wrong-species/-release resource stops with a truthful
+  diagnostic and leaves no substituted reference.
+- A missing or invalid reference must not cause source values, feature order,
   sample columns or source identifiers to change.
 
 ## 13. README and machine-record responsibility
@@ -464,11 +481,12 @@ Every accession must pass:
    feature order, sample columns and metadata bijection are unchanged by the
    annotation revision.
 4. No run-time remote annotation call occurs.
-5. Feature expression and feature annotation have an exact ordered
-   `feature_row_id` bijection.
+5. Feature expression and feature annotation have an exact ordered row
+   correspondence; `source_feature_id` is the feature-matrix identifier and
+   `feature_row_id` remains the unique key in the mapping artifact.
 6. The compact unit mapping conforms to its exact fixed columns and has one row
    for every feature-matrix row.
-7. Snapshot manifest fields, row count and SHA-256 verify before resolution.
+7. Reference identity, row count and SHA-256 verify before resolution.
 8. Gene expression has an exact ordered `gene_key` correspondence to
    `collapse_disposition=contributed` mapping facts.
 9. Every gene-level row is explained by the existing collapse facts and contains no
