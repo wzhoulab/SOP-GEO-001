@@ -959,17 +959,29 @@ run_test(
 )
 
 run_test(
-  "feature-level writer uses source_feature_id",
+  "feature-level writer preserves the exact original source feature IDs",
   function() {
     expression <- matrix(
-      c(1, 2), nrow = 2L, dimnames = list(c("p1", "p2"), c("S1"))
+      c(1, 2), nrow = 2L, dimnames = list(c("p1", "p1.1"), c("S1"))
     )
     out <- tempfile(fileext = ".tsv")
-    writer_env$write_feature_expression(expression, out, c("S1"))
-    header <- strsplit(readLines(out, n = 1L), "\t", fixed = TRUE)[[1L]]
+    # The second raw row repeats the original source ID; the make.unique row
+    # key must not leak into the output source_feature_id column.
+    writer_env$write_feature_expression(
+      expression, out, c("S1"), source_feature_ids = c("p1", "p1")
+    )
+    lines <- readLines(out)
+    header <- strsplit(lines[[1L]], "\t", fixed = TRUE)[[1L]]
     expect_identical(
       header, c("source_feature_id", "S1"),
       "feature-level layout changed"
+    )
+    first_column <- vapply(
+      strsplit(lines[-1L], "\t", fixed = TRUE), `[[`, character(1), 1L
+    )
+    expect_identical(
+      unname(first_column), c("p1", "p1"),
+      "repeated original source feature ID was not preserved"
     )
     unlink(out)
   }

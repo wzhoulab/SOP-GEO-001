@@ -349,10 +349,12 @@ source_feature_id
 ```
 
 The annotation revision must not alter source numeric values, feature order or
-sample columns. `source_feature_id` is the source dataset's original feature
-identity and must match feature annotation in the same order. Where a source
-repeats a feature identifier, the unique internal row key remains available as
-`feature_row_id` in `resolved_annotation_mapping.tsv.gz`.
+sample columns. `source_feature_id` is the source dataset's exact original
+feature identity and must match feature annotation in the same order. A raw
+identifier that repeats in the source stays repeated in this column; the unique
+internal row key — which may carry a generated uniqueness suffix such as `.1`
+— exists only as `feature_row_id` in `resolved_annotation_mapping.tsv.gz` and
+must never be substituted for the original identifier in the matrix.
 
 ### Gene-level expression
 

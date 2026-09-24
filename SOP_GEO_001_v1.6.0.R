@@ -15056,17 +15056,27 @@ validate_expression_output <- function(
 
 write_feature_expression <- function(
     expr_matrix, path, output_sample_names,
-    integrity_fact = NULL, validated_mapping_fact = NULL) {
+    integrity_fact = NULL, validated_mapping_fact = NULL,
+    source_feature_ids = NULL) {
   validate_expression_output(
     expr_matrix, output_sample_names,
     integrity_fact, validated_mapping_fact
   )
   expr_out <- expr_matrix
   colnames(expr_out) <- output_sample_names
-  # Feature-level matrices use source_feature_id for the original feature
-  # identity. The unique internal row key that links to the annotation mapping
-  # artifact is preserved there as feature_row_id.
-  out <- data.frame(row_identifier = rownames(expr_out), expr_out,
+  # Feature-level matrices use source_feature_id for the exact original source
+  # feature identity. A repeated raw identifier stays repeated here; the unique
+  # internal row key (possibly carrying a make.unique suffix) exists only in the
+  # annotation mapping artifact as feature_row_id.
+  if (is.null(source_feature_ids)) {
+    source_feature_ids <- rownames(expr_out)
+  }
+  source_feature_ids <- as.character(source_feature_ids)
+  if (length(source_feature_ids) != nrow(expr_out) ||
+      anyNA(source_feature_ids) || any(!nzchar(source_feature_ids))) {
+    stop("Feature output requires one original source feature ID per row.")
+  }
+  out <- data.frame(row_identifier = source_feature_ids, expr_out,
                     check.names = FALSE, stringsAsFactors = FALSE)
   colnames(out)[1] <- "source_feature_id"
   write_tsv(out, path)
@@ -15290,7 +15300,8 @@ if (length(stage1_multi_unit_payload) > 1L) {
     unit_log2_path <- file.path(unit_root, "log2_visualization_matrix.tsv")
     write_feature_expression(
       unit_expr, unit_feature_path, unit_gsm,
-      result$integrity_fact, unit_mapping_fact
+      result$integrity_fact, unit_mapping_fact,
+      source_feature_ids = unit_annotation$original_feature_id
     )
     gse_mapping_fact <- result$gse_mapping_fact
     if (!isTRUE(validate_validated_gsm_mapping_fact(gse_mapping_fact)$valid)) {
@@ -15340,7 +15351,10 @@ if (length(stage1_multi_unit_payload) > 1L) {
           unit_log_expr, unit_collapsed$annotation, unit_log2_path, unit_gsm
         )
       } else {
-        write_feature_expression(unit_log_expr, unit_log2_path, unit_gsm)
+        write_feature_expression(
+          unit_log_expr, unit_log2_path, unit_gsm,
+          source_feature_ids = unit_annotation$original_feature_id
+        )
       }
       unit_log2_generated <- TRUE
     }
@@ -15816,7 +15830,8 @@ expression_source_path <- file.path(
 )
 write_feature_expression(
   expr, expression_source_path, output_expression_columns,
-  matrix_integrity_fact, sample_mapping_fact
+  matrix_integrity_fact, sample_mapping_fact,
+  source_feature_ids = annotation_std$original_feature_id
 )
 
 if (isTRUE(gene_level_generated)) {
@@ -15867,7 +15882,8 @@ if (CREATE_LOG2_VISUALIZATION_COPY) {
       )
     } else {
       write_feature_expression(
-        log_expr, log_path, output_expression_columns
+        log_expr, log_path, output_expression_columns,
+        source_feature_ids = annotation_std$original_feature_id
       )
     }
     visualization_output_status <- "generated"
@@ -16101,7 +16117,8 @@ on.exit(unlink(
 ), add = TRUE)
 write_feature_expression(
   expr, stage1_feature_role, stage1_mapping_gsm,
-  matrix_integrity_fact, sample_mapping_fact
+  matrix_integrity_fact, sample_mapping_fact,
+  source_feature_ids = annotation_std$original_feature_id
 )
 if (isTRUE(gene_level_generated)) {
   write_gene_expression(
@@ -16392,7 +16409,8 @@ if (!isTRUE(stage1_multi_unit)) {
     unit_mapping <- file.path(unit_root, "resolved_annotation_mapping.tsv.gz")
     unit_log2 <- file.path(unit_root, "log2_visualization_matrix.tsv")
     write_feature_expression(
-      expr[, positions, drop = FALSE], unit_feature, unit$gsm_roster
+      expr[, positions, drop = FALSE], unit_feature, unit$gsm_roster,
+      source_feature_ids = annotation_std$original_feature_id[positions]
     )
     if (isTRUE(gene_level_generated)) {
       write_gene_expression(
@@ -16420,7 +16438,10 @@ if (!isTRUE(stage1_multi_unit)) {
           log_input, collapsed$annotation, unit_log2, unit$gsm_roster
         )
       } else {
-        write_feature_expression(log_input, unit_log2, unit$gsm_roster)
+        write_feature_expression(
+          log_input, unit_log2, unit$gsm_roster,
+          source_feature_ids = annotation_std$original_feature_id[positions]
+        )
       }
       unit_log2_generated <- TRUE
     }
