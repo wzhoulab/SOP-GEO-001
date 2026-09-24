@@ -6,7 +6,7 @@ This contract is interpreted through Register revision `S3R-REV-20260817-10` and
 Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence.
 <!-- REGISTER:INSTALL_CURRENT_STATUS:END -->
 
-Source-versus-release boundary: this repository carries the current v1.5.0
+Source-versus-release boundary: this repository carries the current v1.6.0
 development source. A checkout or source-built candidate does not, by itself,
 establish formal release status; installation must use an explicitly frozen
 candidate or exact formal artifact and its release record. The formal v1.0.0
@@ -17,16 +17,16 @@ macOS arm64. Native Linux remains outside the formal support scope.
 
 ## Release inventory and fixed identities
 
-The current VERSION-derived source bundle is one top-level directory with a
+The current VERSION-derived development bundle is one top-level directory with a
 root lifecycle entrypoint and the following release members:
 
 ```text
-SOP-GEO-001-v1.5.0/
+SOP-GEO-001-v1.6.0/
 ├── SOP-GEO-001
 ├── README.md
 ├── uninstall.sh
 ├── bin/SOP-GEO-001
-├── engine/SOP_GEO_001_v1.5.0.R
+├── engine/SOP_GEO_001_v1.6.0.R
 ├── SHA256SUMS
 ├── RELEASE_MANIFEST.json
 └── release_inventory.tsv

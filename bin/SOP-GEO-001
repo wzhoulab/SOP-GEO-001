@@ -6,8 +6,8 @@
 
 set -u
 
-version='1.5.0'
-engine_relative='.local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R'
+version='1.6.0'
+engine_relative='.local/share/SOP-GEO-001/releases/1.6.0/SOP_GEO_001_v1.6.0.R'
 uninstaller_relative='.local/share/SOP-GEO-001/uninstall.sh'
 
 print_help() {

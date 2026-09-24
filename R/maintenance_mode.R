@@ -34,24 +34,28 @@ maintenance_artifact_for_version <- function(version) {
   paste0("ART-FORMAL-V", gsub("[^0-9]", "", maintenance_scalar(version, "version")))
 }
 maintenance_host_platform <- function(version, sysname = Sys.info()[["sysname"]],
-                                      architecture = R.version$arch) {
+                                      architecture = R.version$arch,
+                                      formal = TRUE) {
   sysname <- tolower(maintenance_scalar(sysname, "system name"))
   architecture <- tolower(maintenance_scalar(architecture, "architecture"))
   mac_arm64 <- identical(sysname, "darwin") &&
     architecture %in% c("aarch64", "arm64")
   list(
-    platform_id = paste0("PLAT-FORMAL-V",
+    platform_id = if (formal) paste0("PLAT-FORMAL-V",
       gsub("[^0-9]", "", maintenance_scalar(version, "version")),
-      if (mac_arm64) "-MAC" else "-WSL"),
+      if (mac_arm64) "-MAC" else "-WSL") else NA_character_,
     os_class = if (mac_arm64) "MACOS_NATIVE" else "WSL",
     architecture = if (mac_arm64) "arm64" else "x86_64",
-    runtime_role = "USER_INSTALL_USE"
+    runtime_role = if (formal) "USER_INSTALL_USE" else "DEVELOPMENT_EVALUATION"
   )
 }
 maintenance_platform_for_version <- function(version) {
   maintenance_host_platform(version)$platform_id
 }
-maintenance_current_formal_artifact <- function() maintenance_artifact_for_version(PIPELINE_VERSION)
+maintenance_current_formal_artifact <- function() {
+  if (identical(PIPELINE_VERSION, "1.5.0")) maintenance_artifact_for_version(PIPELINE_VERSION)
+  else NA_character_
+}
 
 maintenance_read_coverage <- function(path) {
   if (!file.exists(path) || dir.exists(path)) stop("Coverage file is missing: ", path)
@@ -201,14 +205,26 @@ maintenance_register_identity_from_project <- function(project_root, gse_id) {
   }
   NULL
 }
-maintenance_project_record_paths <- function(project_root, gse_id, unit_ids) {
-  paths <- c(file.path("08_manifest", paste0(gse_id, "_run_manifest.tsv")),
-    file.path("08_manifest", paste0(gse_id, "_qc_summary.tsv")),
-    file.path("08_manifest", paste0(gse_id, "_configuration_snapshot.tsv")),
-    file.path("08_manifest", paste0(gse_id, "_artifact_inventory.tsv")),
-    "08_manifest/delivery/gse_manifest.json", "08_manifest/delivery/run_status.json")
-  for (unit_id in unit_ids) paths <- c(paths, file.path("02_annotation", unit_id, "unit_manifest.json"))
-  paths[file.exists(file.path(project_root, paths))]
+maintenance_project_record_paths <- function(project_root, gse_id, unit_ids,
+                                             manifest_root = "08_manifest",
+                                             annotation_root = "02_annotation",
+                                             nested_units = length(unit_ids) >= 2L,
+                                             existing_only = TRUE) {
+  paths <- c(file.path(manifest_root, paste0(gse_id, "_run_manifest.tsv")),
+    file.path(manifest_root, paste0(gse_id, "_qc_summary.tsv")),
+    file.path(manifest_root, paste0(gse_id, "_configuration_snapshot.tsv")),
+    file.path(manifest_root, paste0(gse_id, "_artifact_inventory.tsv")),
+    file.path(manifest_root, "delivery", "gse_manifest.json"),
+    file.path(manifest_root, "delivery", "run_status.json"),
+    file.path(manifest_root, "delivery", "gsm_manifest.tsv"),
+    file.path(manifest_root, "delivery", "source_manifest.tsv"))
+  if (length(unit_ids) == 1L && !nested_units) {
+    paths <- c(paths, file.path(annotation_root, "unit_manifest.json"))
+  } else {
+    for (unit_id in unit_ids)
+      paths <- c(paths, file.path(annotation_root, unit_id, "unit_manifest.json"))
+  }
+  if (existing_only) paths[file.exists(file.path(project_root, paths))] else paths
 }
 maintenance_read_project_fact <- function(project_root, public_root = dirname(project_root)) {
   project_root <- normalizePath(project_root, winslash = "/", mustWork = TRUE)
@@ -219,6 +235,29 @@ maintenance_read_project_fact <- function(project_root, public_root = dirname(pr
     project_path = maintenance_project_display_path(project_root, public_root),
     project_root = project_root, canonical_terminal = terminal,
     reason = reason, evidence = evidence)
+  if (!length(run_paths)) {
+    historical <- list.files(file.path(project_root, "09_manifest"),
+      pattern = "_run_manifest[.]tsv$", full.names = TRUE)
+    if (length(historical) == 1L) {
+      gse <- basename(project_root)
+      historical_run <- tryCatch(read_canonical_tsv(historical[[1L]]),
+        error = function(error) NULL)
+      historical_terminal <- if (is.data.frame(historical_run) && nrow(historical_run) == 1L &&
+        "run_status" %in% colnames(historical_run) &&
+        historical_run$run_status[[1L]] %in% c("SUCCESS", "FAILED", "STOPPED_FOR_REVIEW"))
+        historical_run$run_status[[1L]] else "STOPPED_FOR_REVIEW"
+      gse_manifest <- tryCatch(read_stage4_json_record(
+        file.path(project_root, "09_manifest", "delivery", "gse_manifest.json")),
+        error = function(error) NULL)
+      ids <- tryCatch(stage4_expected_unit_ids(gse_manifest),
+        error = function(error) character())
+      result <- review(gse, historical_terminal, "historical_09_manifest_layout_requires_review",
+                       "09_manifest")
+      result$record_relative_paths <- maintenance_project_record_paths(
+        project_root, gse, ids, "09_manifest", "units", nested_units = TRUE)
+      return(result)
+    }
+  }
   if (length(run_paths) != 1L)
     return(review(basename(project_root), "STOPPED_FOR_REVIEW",
                   "canonical_run_manifest_missing_or_ambiguous", "08_manifest"))
@@ -240,8 +279,19 @@ maintenance_read_project_fact <- function(project_root, public_root = dirname(pr
   }
   checked <- tryCatch(validate_machine_record_schema(project_root, gse),
     error = function(error) structure(list(error = error), class = "maintenance_error"))
-  if (inherits(checked, "maintenance_error"))
-    return(review(gse, terminal, "canonical_machine_record_validation_failed", "08_manifest"))
+  if (inherits(checked, "maintenance_error")) {
+    reason <- if (grepl("does not match the verified runtime",
+                        conditionMessage(checked$error), fixed = TRUE))
+      "historical_runtime_identity_requires_review" else
+      "canonical_machine_record_validation_failed"
+    gse_manifest <- tryCatch(read_stage4_json_record(
+      stage1_delivery_paths(project_root)$gse_manifest), error = function(error) NULL)
+    ids <- tryCatch(stage4_expected_unit_ids(gse_manifest),
+      error = function(error) character())
+    result <- review(gse, terminal, reason, "08_manifest")
+    result$record_relative_paths <- maintenance_project_record_paths(project_root, gse, ids)
+    return(result)
+  }
   gse_manifest <- tryCatch(read_stage4_json_record(stage1_delivery_paths(project_root)$gse_manifest),
     error = function(error) NULL)
   if (is.null(gse_manifest) || !identical(gse_manifest$terminal_status, "SUCCESS"))
@@ -259,6 +309,11 @@ maintenance_read_project_fact <- function(project_root, public_root = dirname(pr
   version <- as.character(manifest$pipeline_version[[1L]])
   if (!grepl("^[0-9]+[.][0-9]+[.][0-9]+$", version))
     return(review(gse, terminal, "pipeline_version_invalid", "08_manifest"))
+  if (identical(version, PIPELINE_VERSION) && is.na(maintenance_current_formal_artifact())) {
+    result <- review(gse, terminal, "development_runtime_not_formal", "08_manifest")
+    result$record_relative_paths <- maintenance_project_record_paths(project_root, gse, ids)
+    return(result)
+  }
   gene <- vapply(units, function(unit) {
     artifact <- unit$artifacts$gene_expression_matrix
     !is.null(artifact) && length(artifact) == 1L && !is.na(artifact) && nzchar(as.character(artifact))
@@ -267,9 +322,12 @@ maintenance_read_project_fact <- function(project_root, public_root = dirname(pr
   route <- vapply(units, function(unit) as.character(unit$route_id), character(1))
   scale <- vapply(units, function(unit) as.character(unit$scale_id), character(1))
   register_id <- maintenance_register_identity_from_project(project_root, gse)
-  if (is.null(register_id))
-    return(review(gse, "STOPPED_FOR_REVIEW", "canonical_register_identity_missing",
-                  "project-local register/evidence records"))
+  if (is.null(register_id)) {
+    result <- review(gse, terminal, "canonical_register_identity_missing",
+                     "project-local register/evidence records")
+    result$record_relative_paths <- maintenance_project_record_paths(project_root, gse, ids)
+    return(result)
+  }
   list(kind = "SUCCESS", gse_id = gse, project_root = project_root,
     project_path = maintenance_project_display_path(project_root, public_root),
     canonical_terminal = "SUCCESS",
@@ -279,7 +337,8 @@ maintenance_read_project_fact <- function(project_root, public_root = dirname(pr
     scale_set = maintenance_sorted_set(scale), unit_count = as.character(length(units)),
     gene_capable_unit_count = as.character(sum(gene)), feature_only_unit_count = as.character(sum(!gene)),
     terminal_status = "SUCCESS", register_record_id = register_id, unit_ids = ids,
-    record_relative_paths = maintenance_project_record_paths(project_root, gse, ids),
+    record_relative_paths = maintenance_project_record_paths(project_root, gse, ids,
+      existing_only = FALSE),
     evidence = sub(paste0("^", project_root, "/"), "", run_paths[[1L]]))
 }
 maintenance_copy_file <- function(source, destination, root) {
@@ -296,14 +355,17 @@ maintenance_write_records <- function(facts, stage_root, public_root) {
   for (fact in facts) {
     if (!fact$kind %in% c("SUCCESS", "FAILED", "STOPPED_FOR_REVIEW") ||
         is.null(fact$project_root) || !dir.exists(fact$project_root)) next
-    paths <- if (identical(fact$kind, "SUCCESS")) fact$record_relative_paths else
+    paths <- if (!is.null(fact$record_relative_paths)) fact$record_relative_paths else
       c(file.path("08_manifest", paste0(fact$gse_id, "_run_manifest.tsv")),
         file.path("08_manifest", paste0(fact$gse_id, "_qc_summary.tsv")))
     for (relative in paths) {
       source <- file.path(fact$project_root, relative)
       if (file.exists(source) && !dir.exists(source))
-        files <- c(files, maintenance_copy_file(source,
-          file.path(stage_root, "records", fact$gse_id), fact$project_root))
+        files <- c(files, file.path("records", basename(fact$project_root),
+          maintenance_copy_file(source,
+            file.path(stage_root, "records", basename(fact$project_root)), fact$project_root)))
+      else if (!is.null(fact$record_relative_paths))
+        stop("Selected maintenance record disappeared before copying: ", relative)
     }
   }
   sort(unique(files), method = "radix")
@@ -328,7 +390,8 @@ maintenance_write_manifest <- function(root, generated, checks, facts, candidate
       software_tree_identity = SOFTWARE_TREE_IDENTITY,
       software_manifest_sha256 = maintenance_sha256(SOFTWARE_RUNTIME$manifest_path)),
     formal_artifact_id = maintenance_current_formal_artifact(),
-    platform = maintenance_host_platform(PIPELINE_VERSION),
+    platform = maintenance_host_platform(PIPELINE_VERSION, formal =
+      identical(PIPELINE_VERSION, "1.5.0")),
     r_environment = list(r_version = R.version.string,
       bioconductor_release = tryCatch(
         if (requireNamespace("BiocManager", quietly = TRUE)) as.character(BiocManager::version())
@@ -346,7 +409,8 @@ maintenance_write_manifest <- function(root, generated, checks, facts, candidate
 maintenance_update_manifest_inventory <- function(root) {
   manifest_path <- file.path(root, "maintenance_manifest.json")
   manifest <- read_stage4_json_record(manifest_path)
-  files <- maintenance_bundle_files(root); files <- files[files != "files.sha256"]
+  files <- maintenance_bundle_files(root)
+  files <- files[!files %in% c("files.sha256", "maintenance_manifest.json")]
   manifest$bundle_files <- lapply(files, function(path) list(
     path = path, sha256 = maintenance_sha256(file.path(root, path))))
   stage1_write_json(manifest, manifest_path)
@@ -450,15 +514,25 @@ maintenance_validate_bundle_directory <- function(
   checksum <- file.path(root, "files.sha256")
   if (!file.exists(checksum)) stop("Maintenance checksum inventory is missing.")
   expected <- vapply(manifest$bundle_files, function(item) as.character(item$path), character(1))
-  actual <- maintenance_bundle_files(root); actual <- actual[actual != "files.sha256"]
+  actual <- maintenance_bundle_files(root)
+  actual <- actual[!actual %in% c("files.sha256", "maintenance_manifest.json")]
   if (!identical(expected, actual)) stop("Maintenance manifest inventory is not closed.")
+  if (!all(vapply(manifest$bundle_files, function(item)
+      identical(as.character(item$sha256), maintenance_sha256(file.path(root, item$path))),
+      logical(1)))) stop("Maintenance manifest inventory checksum failed.")
   old <- setwd(root); on.exit(setwd(old), add = TRUE)
   output <- system2(sha256sum_bin, c("-c", basename(checksum)), stdout = TRUE, stderr = TRUE)
   status <- attr(output, "status")
   if (!is.null(status) && status != 0L) stop("Maintenance checksums failed.")
   candidates <- maintenance_read_coverage(file.path(root, "coverage_candidates.tsv"))
   maintenance_validate_coverage(candidates)
-  missing <- manifest$record_files[!file.exists(file.path(root, manifest$record_files))]
+  records <- as.character(unlist(manifest$record_files, use.names = FALSE))
+  if (anyDuplicated(records) ||
+      !all(vapply(records, is_relative_posix_path, logical(1))) ||
+      !all(startsWith(records, "records/")) ||
+      !all(records %in% actual))
+    stop("Maintenance record reference is invalid or outside the bundle inventory.")
+  missing <- records[!file.exists(file.path(root, records))]
   if (length(missing)) stop("Maintenance record reference is missing.")
   invisible(TRUE)
 }
@@ -580,13 +654,19 @@ maintain_run <- function(
   review_facts <- Filter(function(x) x$kind %in% c("FAILED", "STOPPED_FOR_REVIEW"), facts)
   review <- if (length(review_facts)) do.call(rbind, lapply(review_facts, function(x)
     data.frame(gse_id = x$gse_id, project_path = x$project_path,
-      canonical_terminal = x$kind, reason = x$reason, evidence_reference = x$evidence,
+      canonical_terminal = x$canonical_terminal, reason = x$reason, evidence_reference = x$evidence,
       stringsAsFactors = FALSE))) else data.frame(matrix(nrow = 0L,
       ncol = length(MAINTENANCE_REVIEW_COLUMNS),
       dimnames = list(NULL, MAINTENANCE_REVIEW_COLUMNS)))
   maintenance_write_tsv(review, file.path(root, "review_summary.tsv"), MAINTENANCE_REVIEW_COLUMNS)
   dir.create(file.path(root, "records"), recursive = TRUE, showWarnings = FALSE)
-  record_files <- maintenance_write_records(facts, root, geo_root)
+  record_files <- tryCatch(maintenance_write_records(facts, root, geo_root),
+    error = function(error) { package_error <<- conditionMessage(error); NULL })
+  if (is.null(record_files)) {
+    writeLines(paste0("ERROR: maintenance evidence bundle was not created: ", package_error),
+               con = stderr())
+    return(invisible(1L))
+  }
   check_record <- list(package_update = if (is.null(package_error)) "PASS" else "FAILED",
     archive_tools = "PASS",
     package_load = if (environment_pass) "PASS" else "FAILED",

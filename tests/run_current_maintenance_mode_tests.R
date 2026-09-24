@@ -124,8 +124,8 @@ mock_backend <- list(run = function(cran, bioc, bootstrap, packages, ...) {
   state
 })
 
-make_fact <- function(kind, gse) {
-  if (kind != "SUCCESS") return(list(kind = kind, gse_id = gse, project_root = NULL,
+make_fact <- function(kind, gse, project_root = NULL) {
+  if (kind != "SUCCESS") return(list(kind = kind, gse_id = gse, project_root = project_root,
     project_path = paste0("~/Lab_Project/Public_GEO/", gse),
     canonical_terminal = kind, reason = "fixture_reason", evidence = "08_manifest"))
   list(kind = "SUCCESS", gse_id = gse, formal_artifact_id = "ART-FORMAL-V140",
@@ -133,8 +133,10 @@ make_fact <- function(kind, gse) {
     route_set = "PR-01", scale_set = "microarray_processed_log_like",
     unit_count = "1", gene_capable_unit_count = "1", feature_only_unit_count = "0",
     terminal_status = "SUCCESS", register_record_id = "EVD-S2-REAL-01",
-    project_root = NULL, project_path = paste0("~/Lab_Project/Public_GEO/", gse),
-    canonical_terminal = "SUCCESS", record_relative_paths = character())
+    project_root = project_root, project_path = paste0("~/Lab_Project/Public_GEO/", gse),
+    canonical_terminal = "SUCCESS", record_relative_paths = c(
+      file.path("08_manifest", paste0(gse, "_run_manifest.tsv")),
+      "02_annotation/unit_manifest.json"))
 }
 
 run_test("installed-role collection creates one self-checked zero/three fixture bundle", function() {
@@ -142,11 +144,17 @@ run_test("installed-role collection creates one self-checked zero/three fixture 
   dir.create(output); dir.create(geo)
   dir.create(file.path(geo, "GSE990001")); dir.create(file.path(geo, "GSE990002"))
   dir.create(file.path(geo, "GSE990003"))
+  for (gse in c("GSE990001", "GSE990002", "GSE990003")) {
+    path <- file.path(geo, gse, "08_manifest", paste0(gse, "_run_manifest.tsv"))
+    dir.create(dirname(path)); writeLines(paste0("disk record for ", gse), path)
+  }
+  unit_path <- file.path(geo, "GSE990001", "02_annotation", "unit_manifest.json")
+  dir.create(dirname(unit_path)); writeLines("disk unit record", unit_path)
   before <- pipeline$maintenance_sha256("validation/validated_real_geo_coverage.tsv")
   reader <- function(path, public_root) {
-    switch(basename(path), GSE990001 = make_fact("SUCCESS", "GSE990001"),
-      GSE990002 = make_fact("FAILED", "GSE990002"),
-      GSE990003 = make_fact("STOPPED_FOR_REVIEW", "GSE990003"))
+    switch(basename(path), GSE990001 = make_fact("SUCCESS", "GSE990001", path),
+      GSE990002 = make_fact("FAILED", "GSE990002", path),
+      GSE990003 = make_fact("STOPPED_FOR_REVIEW", "GSE990003", path))
   }
   status <- pipeline$maintain_run(public_root = output, public_geo_root = geo,
     package_backend = mock_backend, project_reader = reader,
@@ -165,13 +173,142 @@ run_test("installed-role collection creates one self-checked zero/three fixture 
     "package_maintenance.tsv", "review_summary.tsv", "files.sha256", "records") %in% members),
     "Archive minimum member set is incomplete.")
   expect_true(dir.exists(file.path(roots[[1L]], "records")), "Archive records directory is missing.")
+  manifest <- pipeline$read_stage4_json_record(file.path(roots[[1L]], "maintenance_manifest.json"))
+  inventory_paths <- vapply(manifest$bundle_files, function(item) item$path, character(1))
+  expect_true(!"maintenance_manifest.json" %in% inventory_paths,
+              "Manifest contains an impossible self-referential digest.")
+  for (item in manifest$bundle_files)
+    expect_identical(item$sha256,
+                     pipeline$maintenance_sha256(file.path(roots[[1L]], item$path)),
+                     "Bundle inventory digest does not match its member.")
+  expect_true(is.null(manifest$formal_artifact_id) && is.null(manifest$platform$platform_id),
+              "Development bundle claimed a Formal artifact or platform ID.")
+  expect_identical(manifest$platform$runtime_role, "DEVELOPMENT_EVALUATION",
+                   "Development runtime role was not recorded.")
+  expected_records <- c(
+    "records/GSE990001/02_annotation/unit_manifest.json",
+    "records/GSE990001/08_manifest/GSE990001_run_manifest.tsv",
+    "records/GSE990002/08_manifest/GSE990002_run_manifest.tsv",
+    "records/GSE990003/08_manifest/GSE990003_run_manifest.tsv")
+  expect_identical(unlist(manifest$record_files, use.names = FALSE), expected_records,
+    "Recorded paths do not identify each project's copied records.")
+  for (record in expected_records)
+    expect_true(file.exists(file.path(roots[[1L]], record)), "Copied disk record is missing.")
+  for (record in expected_records) {
+    source <- file.path(geo, sub("^records/", "", record))
+    expect_identical(pipeline$maintenance_sha256(file.path(roots[[1L]], record)),
+                     pipeline$maintenance_sha256(source),
+                     "Copied record differs from its project source.")
+  }
   candidates <- pipeline$maintenance_read_coverage(file.path(roots[[1L]], "coverage_candidates.tsv"))
   expect_identical(nrow(candidates), 1L, "SUCCESS fixture was not collected.")
   review <- utils::read.delim(file.path(roots[[1L]], "review_summary.tsv"),
     sep = "\t", header = TRUE, quote = "", comment.char = "", stringsAsFactors = FALSE)
   expect_identical(nrow(review), 2L, "FAILED/STOPPED fixtures were not isolated to review.")
   pipeline$maintenance_validate_bundle_directory(roots[[1L]])
+  missing_record <- file.path(roots[[1L]], expected_records[[1L]])
+  original_record <- readBin(missing_record, "raw", n = file.info(missing_record)$size)
+  unlink(missing_record)
+  expect_true(inherits(tryCatch(pipeline$maintenance_validate_bundle_directory(roots[[1L]]),
+                               error = identity), "error"),
+              "Missing copied record was accepted.")
+  writeBin(original_record, missing_record)
+  writeLines("altered", missing_record)
+  expect_true(inherits(tryCatch(pipeline$maintenance_validate_bundle_directory(roots[[1L]]),
+                               error = identity), "error"),
+              "Altered copied record was accepted.")
+  writeBin(original_record, missing_record)
+  bad_manifest <- manifest
+  bad_manifest$bundle_files[[1L]]$sha256 <- strrep("0", 64L)
+  pipeline$stage1_write_json(bad_manifest, file.path(roots[[1L]], "maintenance_manifest.json"))
+  checksum_path <- file.path(roots[[1L]], "files.sha256")
+  checksum_lines <- readLines(checksum_path)
+  manifest_line <- grep(" maintenance_manifest[.]json$", checksum_lines)
+  checksum_lines[[manifest_line]] <- paste(
+    pipeline$maintenance_sha256(file.path(roots[[1L]], "maintenance_manifest.json")),
+    "maintenance_manifest.json")
+  writeLines(checksum_lines, checksum_path, useBytes = TRUE)
+  expect_true(inherits(tryCatch(pipeline$maintenance_validate_bundle_directory(roots[[1L]]),
+                               error = identity), "error"),
+              "False bundle inventory digest was accepted.")
+  pipeline$stage1_write_json(manifest, file.path(roots[[1L]], "maintenance_manifest.json"))
+  pipeline$maintenance_update_manifest_inventory(roots[[1L]])
+  manifest$record_files <- "../outside-record.tsv"
+  pipeline$stage1_write_json(manifest, file.path(roots[[1L]], "maintenance_manifest.json"))
+  pipeline$maintenance_update_manifest_inventory(roots[[1L]])
+  expect_true(inherits(tryCatch(pipeline$maintenance_validate_bundle_directory(roots[[1L]]),
+                               error = identity), "error"),
+              "Unsafe record reference was accepted after recomputing bundle checksums.")
   unlink(extracted, recursive = TRUE, force = TRUE)
+})
+
+run_test("record selection follows single- and multi-unit disk layouts", function() {
+  project <- tempfile("maintenance-record-layout-"); dir.create(project)
+  delivery <- file.path(project, "08_manifest", "delivery")
+  dir.create(delivery, recursive = TRUE)
+  for (name in c("gse_manifest.json", "run_status.json", "gsm_manifest.tsv", "source_manifest.tsv"))
+    writeLines(name, file.path(delivery, name))
+  one <- file.path(project, "02_annotation", "unit_manifest.json")
+  dir.create(dirname(one)); writeLines("single", one)
+  paths <- pipeline$maintenance_project_record_paths(project, "GSE990001", "unit-1")
+  expect_true("02_annotation/unit_manifest.json" %in% paths,
+              "Single-unit manifest was omitted.")
+  expect_true(all(file.path("08_manifest", "delivery",
+    c("gse_manifest.json", "run_status.json", "gsm_manifest.tsv", "source_manifest.tsv")) %in% paths),
+    "Required delivery records were omitted.")
+  unlink(file.path(project, "02_annotation"), recursive = TRUE)
+  for (id in c("unit-1", "unit-2")) {
+    path <- file.path(project, "02_annotation", id, "unit_manifest.json")
+    dir.create(dirname(path), recursive = TRUE); writeLines(id, path)
+  }
+  paths <- pipeline$maintenance_project_record_paths(project, "GSE990001", c("unit-1", "unit-2"))
+  expect_true(all(file.path("02_annotation", c("unit-1", "unit-2"),
+                            "unit_manifest.json") %in% paths),
+              "Multi-unit manifests were omitted.")
+  unlink(project, recursive = TRUE)
+})
+
+run_test("historical 09_manifest project remains review with its unit record", function() {
+  public <- tempfile("maintenance-historical-")
+  project <- file.path(public, "GSE990004")
+  manifest_dir <- file.path(project, "09_manifest")
+  dir.create(manifest_dir, recursive = TRUE)
+  writeLines(c("accession\trun_status", "GSE990004\tSUCCESS"),
+    file.path(manifest_dir, "GSE990004_run_manifest.tsv"))
+  pipeline$stage1_write_json(list(schema_id = "sop-geo-001/expression-units/1",
+    expression_units = list(list(unit_id = "unit-1"))),
+    file.path(manifest_dir, "delivery", "gse_manifest.json"))
+  unit <- file.path(project, "units", "unit-1", "unit_manifest.json")
+  dir.create(dirname(unit), recursive = TRUE); writeLines("disk unit record", unit)
+  fact <- pipeline$maintenance_read_project_fact(project, public)
+  expect_identical(fact$kind, "STOPPED_FOR_REVIEW", "Historical layout became coverage.")
+  expect_identical(fact$canonical_terminal, "SUCCESS", "Historical terminal fact was lost.")
+  expect_true("units/unit-1/unit_manifest.json" %in% fact$record_relative_paths,
+              "Historical unit record was omitted from review evidence.")
+  stage <- tempfile("maintenance-historical-stage-"); dir.create(stage)
+  copied <- pipeline$maintenance_write_records(list(fact), stage, public)
+  expect_true("records/GSE990004/units/unit-1/unit_manifest.json" %in% copied,
+              "Historical unit record was not copied under its project.")
+  unlink(c(public, stage), recursive = TRUE)
+})
+
+run_test("selected record disappearance stops publication", function() {
+  output <- tempfile("maintenance-missing-output-")
+  public <- tempfile("maintenance-missing-public-")
+  project <- file.path(public, "GSE990005")
+  dir.create(output); dir.create(project, recursive = TRUE)
+  reader <- function(path, public_root) {
+    fact <- make_fact("SUCCESS", "GSE990005", path)
+    fact$record_relative_paths <- "08_manifest/GSE990005_run_manifest.tsv"
+    fact
+  }
+  status <- pipeline$maintain_run(public_root = output, public_geo_root = public,
+    package_backend = mock_backend, project_reader = reader,
+    timestamp_fn = function() "20260820T010206Z")
+  expect_identical(status, 1L, "Missing selected source record did not fail maintenance.")
+  expect_identical(length(list.files(output, pattern = "[.]tar[.]gz$")), 0L,
+                   "Missing selected source record produced an archive.")
+  unlink(c(output, public), recursive = TRUE)
 })
 
 run_test("tool preflight stops maintenance before package mutation", function() {

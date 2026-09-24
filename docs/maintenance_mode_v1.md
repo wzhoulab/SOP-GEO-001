@@ -39,10 +39,15 @@ files.sha256
 ~~~
 
 \`maintenance_manifest.json\` binds the installed runtime, software-tree
-manifest, product/formal artifact identity, WSL x86_64 platform facts, R and
+manifest, product identity, any established Formal artifact identity, observed
+platform facts, R and
 Bioconductor facts, scan counts, check results, and the bundle inventory.
+For a v1.6.0 development bundle, Formal artifact and platform IDs are null;
+the installed development runtime and its archive SHA-256 identify that evaluation.
 \`files.sha256\` covers every other member. The runtime extracts and re-reads the
 archive before reporting its absolute path and SHA-256.
+The manifest's \`bundle_files\` entries cover the remaining members; the
+manifest itself is checked by \`files.sha256\` to avoid a self-referential digest.
 
 Only real SUCCESS projects with complete canonical records, expression-unit
 closure, an exact formal artifact/platform identity, and a resolvable existing
@@ -50,6 +55,10 @@ Register identity enter \`coverage_candidates.tsv\`. FAILED and
 STOPPED_FOR_REVIEW projects appear only in \`review_summary.tsv\`; they never
 block other projects and never become coverage facts. An empty
 \`Public_GEO\` directory is a valid zero-candidate result.
+Historical layouts or run identities that the installed reader cannot validate
+remain review observations. Their available machine and unit records are copied
+under \`records/<project directory>/\` for inspection without changing the
+original projects or turning them into coverage candidates.
 
 The archive is evidence for the development environment. A maintainer transfers
 it to the development worktree, validates its checksums and canonical records,
