@@ -352,6 +352,64 @@ grep -Fq 'not a declared release member' "$tmp_root/legacy-sentinel.err"
 [[ -f "$SENTINEL_HOME/.local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R" ]]
 [[ ! -e "$SENTINEL_HOME/.local/share/SOP-GEO-001/lifecycle.py" ]]
 
+# The same external sentinel jointly declared in the old release members and in
+# the installation record, with matching bytes/mode and an updated release
+# digest, must still be refused: agreement between the two records cannot
+# authorize ownership outside the fixed v1.5.0 layout.
+JOINT_HOME="$tmp_root/home-legacy-joint"
+make_legacy_home "$JOINT_HOME"
+mkdir -p "$JOINT_HOME/Lab_Project"
+printf 'sentinel\n' > "$JOINT_HOME/Lab_Project/review_sentinel.txt"
+python3 - "$JOINT_HOME" <<'JOINT_FIXTURE'
+import hashlib
+import json
+import stat
+import sys
+from pathlib import Path
+
+home = Path(sys.argv[1])
+product_root = home / ".local/share/SOP-GEO-001"
+sentinel = home / "Lab_Project/review_sentinel.txt"
+release_path = product_root / "releases/1.5.0/RELEASE_MANIFEST.json"
+record_path = product_root / "INSTALL_MANIFEST.json"
+release = json.loads(release_path.read_text())
+record = json.loads(record_path.read_text())
+digest = hashlib.sha256(sentinel.read_bytes()).hexdigest()
+mode = format(stat.S_IMODE(sentinel.stat().st_mode), "04o")
+release["members"].append({
+    "stable_id": "outside_sentinel",
+    "bundle_path": "Lab_Project/review_sentinel.txt",
+    "bundle_sha256": digest,
+    "install_disposition": "installed",
+    "installed_relative_path": "Lab_Project/review_sentinel.txt",
+    "mode": mode,
+})
+release_path.write_text(json.dumps(release) + "\n")
+record["files"].append({
+    "path": "Lab_Project/review_sentinel.txt",
+    "bundle_path": None,
+    "sha256": digest,
+    "mode": mode,
+})
+release_sha = hashlib.sha256(release_path.read_bytes()).hexdigest()
+for entry in record["files"]:
+    if entry["path"] == (
+        ".local/share/SOP-GEO-001/releases/1.5.0/RELEASE_MANIFEST.json"
+    ):
+        entry["sha256"] = release_sha
+record_path.write_text(json.dumps(record) + "\n")
+JOINT_FIXTURE
+set +e
+(cd "$bundle" && HOME="$JOINT_HOME" ./SOP-GEO-001 --upgrade) \
+  >"$tmp_root/legacy-joint.out" 2>"$tmp_root/legacy-joint.err"
+legacy_joint_status=$?
+set -e
+[[ $legacy_joint_status -eq 1 ]]
+grep -Fq 'outside the documented layout' "$tmp_root/legacy-joint.err"
+[[ -f "$JOINT_HOME/Lab_Project/review_sentinel.txt" ]]
+[[ -f "$JOINT_HOME/.local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R" ]]
+[[ ! -e "$JOINT_HOME/.local/share/SOP-GEO-001/lifecycle.py" ]]
+
 # A record that omits a declared release member is refused before any change.
 OMITTED_HOME="$tmp_root/home-legacy-omitted"
 make_legacy_home "$OMITTED_HOME"

@@ -69,7 +69,8 @@ historical_identities <- local({
 })
 
 make_reader_project <- function(accession, version, source_id, route_id,
-    scale_id, technology, expression_scale, local_evidence = NULL) {
+    scale_id, technology, expression_scale, local_evidence = NULL,
+    run_id = paste0("synthetic_", tolower(accession))) {
   identity <- historical_identities[[version]]
   root <- tempfile(paste0("maintenance-reader-", accession, "-", version, "-"))
   for (directory in sprintf("%02d_%s", 0:8, c(
@@ -181,7 +182,7 @@ make_reader_project <- function(accession, version, source_id, route_id,
       "ae202ea47fcb72eb926887bb4e52979f5b8650b29d4fe5ae499f20de8b841355",
     annotation_reference_release = "36"), paths$configuration_snapshot)
   pipeline$write_canonical_tsv(pipeline$build_run_manifest_record(
-    accession = accession, run_id = paste0("synthetic_", tolower(accession)),
+    accession = accession, run_id = run_id,
     run_status = "SUCCESS", overall_qc_status = overall,
     action_required_code = action, pipeline_name = pipeline$PIPELINE_NAME,
     pipeline_version = version, script_filename = identity$filename,
@@ -215,53 +216,36 @@ make_reader_project <- function(accession, version, source_id, route_id,
   root
 }
 
-run_test("full reader does not attribute another run's accepted evidence", function() {
-  root <- make_reader_project(
+run_test("full reader attributes no coverage record without a project-local binding", function() {
+  # Two controlled runs share the same GSE, version, source/route/scale
+  # summaries and counts but have different run identities. The canonical
+  # coverage row for the accession exists in the repository records; neither
+  # run may receive its evidence, artifact or platform facts.
+  settings <- list(
     "GSE186775", "1.4.0", "validated_author_source", "PR-03",
     "rnaseq_raw_counts", "rnaseq", "rnaseq_raw_counts")
-  on.exit(unlink(root, recursive = TRUE), add = TRUE)
-  fact <- pipeline$maintenance_read_project_fact(root)
-  expect_identical(fact$kind, "STOPPED_FOR_REVIEW",
-                   "A v1.4.0 run inherited the v1.3.0 coverage evidence.")
-  expect_identical(fact$canonical_terminal, "SUCCESS",
-                   "The original canonical terminal fact was lost.")
-  expect_identical(fact$reason, "canonical_register_identity_missing",
-                   "The cross-run limitation reason changed.")
+  first <- do.call(make_reader_project, c(settings, list(run_id = "fixture_run_a")))
+  second <- do.call(make_reader_project, c(settings, list(run_id = "fixture_run_b")))
+  on.exit(unlink(c(first, second), recursive = TRUE), add = TRUE)
+  for (root in list(first, second)) {
+    fact <- pipeline$maintenance_read_project_fact(root)
+    expect_identical(fact$kind, "STOPPED_FOR_REVIEW",
+                     "A run without a project-local binding received accepted evidence.")
+    expect_identical(fact$canonical_terminal, "SUCCESS",
+                     "The original canonical terminal fact was lost.")
+    expect_identical(fact$reason, "canonical_register_identity_missing",
+                     "The missing-evidence reason changed.")
+    expect_true(is.null(fact$register_record_id),
+                "A coverage record was attributed without a project-local binding.")
+    expect_true(is.null(fact$formal_artifact_id) && is.null(fact$platform),
+                "Accepted artifact or platform facts were attached without a binding.")
+  }
 })
 
-run_test("full reader attaches genuinely corresponding coverage evidence", function() {
-  version <- "1.3.0"
-  platform <- pipeline$maintenance_platform_for_version(version)
-  coverage_root <- tempfile("reader-coverage-")
-  dir.create(file.path(coverage_root, "validation"), recursive = TRUE)
-  writeLines(c(
-    paste(c("gse_id", "formal_artifact_id", "platform", "source_set",
-      "route_set", "scale_set", "unit_count", "gene_capable_unit_count",
-      "feature_only_unit_count", "terminal_status", "register_record_id"),
-      collapse = "\t"),
-    paste("GSE990099", "ART-FORMAL-V130", platform, "validated_author_source",
-      "PR-03", "rnaseq_raw_counts", "1", "1", "0", "SUCCESS",
-      "EVD-FIXTURE-01", sep = "\t")
-  ), file.path(coverage_root, "validation", "validated_real_geo_coverage.tsv"))
-  previous <- pipeline$SOFTWARE_RUNTIME_ROOT
-  assign("SOFTWARE_RUNTIME_ROOT", coverage_root, envir = pipeline)
-  on.exit(assign("SOFTWARE_RUNTIME_ROOT", previous, envir = pipeline), add = TRUE)
-  root <- make_reader_project(
-    "GSE990099", version, "validated_author_source", "PR-03",
-    "rnaseq_raw_counts", "rnaseq", "rnaseq_raw_counts")
-  on.exit(unlink(root, recursive = TRUE), add = TRUE)
-  fact <- pipeline$maintenance_read_project_fact(root)
-  expect_identical(fact$kind, "SUCCESS",
-                   "Corresponding accepted evidence was not resolved.")
-  expect_identical(fact$register_record_id, "EVD-FIXTURE-01",
-                   "The corresponding evidence identity was not attached.")
-  expect_identical(fact$formal_artifact_id, "ART-FORMAL-V130",
-                   "The run-derived artifact identity changed.")
-  expect_identical(fact$platform, platform,
-                   "The run-derived platform identity changed.")
-})
-
-run_test("full reader preserves a project-local evidence binding", function() {
+run_test("full reader resolves only an explicit project-local evidence binding", function() {
+  # Controlled fixture, not historical validation: the project carries its own
+  # evidence record while an unrelated accession-matching coverage row also
+  # exists. Only the project-local binding may resolve.
   local_evidence <- data.frame(
     dataset_id = "GSE186775", register_record_id = "EVD-LOCAL-FIXTURE",
     stringsAsFactors = FALSE)
@@ -274,12 +258,12 @@ run_test("full reader preserves a project-local evidence binding", function() {
   expect_identical(fact$kind, "SUCCESS",
                    "Project-local evidence did not resolve.")
   expect_identical(fact$register_record_id, "EVD-LOCAL-FIXTURE",
-                   "An unrelated accession-matching coverage row overwrote the local identity.")
+                   "The project-local identity was not returned.")
   expect_identical(fact$formal_artifact_id, "ART-FORMAL-V140",
-                   "The project-local binding changed the run artifact identity.")
+                   "The project-local binding changed the run artifact fact.")
   expect_identical(fact$platform,
                    pipeline$maintenance_platform_for_version("1.4.0"),
-                   "The project-local binding changed the observed platform.")
+                   "The project-local binding changed the existing platform fact.")
 })
 
 run_test("coverage merge is idempotent and rejects conflicting facts", function() {

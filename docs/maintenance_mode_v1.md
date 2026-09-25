@@ -50,14 +50,13 @@ The manifest's \`bundle_files\` entries cover the remaining members; the
 manifest itself is checked by \`files.sha256\` to avoid a self-referential digest.
 
 Only real SUCCESS projects with complete canonical records, expression-unit
-closure, and a genuinely attributable existing evidence identity enter
-\`coverage_candidates.tsv\`. The reader uses a project-local evidence binding
-when the project carries one; otherwise it attributes an accepted coverage
-record only when the project's original run version, observed platform and
-recorded unit/source facts correspond to that record. Accession equality alone
-never transfers another run's evidence. FAILED and STOPPED_FOR_REVIEW projects
-appear only in \`review_summary.tsv\`; they never block other projects and never
-become coverage facts. An empty \`Public_GEO\` directory is a valid
+closure, and a project-local evidence binding enter \`coverage_candidates.tsv\`.
+The accepted coverage records in \`validation/\` describe their own validated
+runs; the reader does not transfer those identities to another project on
+accession, version or summary-fact equality. A project without its own binding
+keeps the precise missing-evidence review outcome. FAILED and STOPPED_FOR_REVIEW
+projects appear only in \`review_summary.tsv\`; they never block other projects
+and never become coverage facts. An empty \`Public_GEO\` directory is a valid
 zero-candidate result.
 Historical layouts or run identities that the installed reader cannot validate
 remain review observations. Their available machine and unit records are copied

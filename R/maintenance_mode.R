@@ -184,60 +184,10 @@ maintenance_project_display_path <- function(project_root, public_root) {
                   "", normalizePath(project_root, winslash = "/", mustWork = TRUE))
   file.path("~/Lab_Project/Public_GEO", relative)
 }
-# The accepted real-GEO coverage mapping lives with the product validation
-# records. A coverage row records prior validation of a dataset under its own
-# run conditions; it is not the identity of every later run of that accession.
-# It is consulted only to confirm correspondence when a project has no
-# project-local evidence binding of its own.
-maintenance_canonical_coverage_row <- function(gse_id) {
-  if (!nzchar(SOFTWARE_RUNTIME_ROOT)) return(NULL)
-  path <- file.path(
-    SOFTWARE_RUNTIME_ROOT, "validation", "validated_real_geo_coverage.tsv"
-  )
-  if (!file.exists(path) || dir.exists(path)) return(NULL)
-  table <- tryCatch(read_canonical_tsv(path), error = function(error) NULL)
-  if (is.null(table) ||
-      !all(c("gse_id", "register_record_id", "formal_artifact_id", "platform") %in%
-             colnames(table))) {
-    return(NULL)
-  }
-  rows <- which(
-    toupper(as.character(table$gse_id)) == toupper(as.character(gse_id))
-  )
-  if (length(rows) != 1L) return(NULL)
-  row <- table[rows[[1L]], , drop = FALSE]
-  value <- as.character(row$register_record_id[[1L]])
-  if (length(value) != 1L || is.na(value) ||
-      !grepl("^EVD-[A-Z0-9._-]+$", value)) {
-    return(NULL)
-  }
-  row
-}
-
-# Correspondence is established only from the project's own recorded facts:
-# the run version must be the coverage artifact's version, the observed
-# platform must be the recorded qualified platform, and the recorded
-# unit/source facts must equal the row's. Accession equality alone never
-# attaches another run's evidence.
-maintenance_coverage_correspondence <- function(gse_id, version, source, route, scale, gene) {
-  row <- maintenance_canonical_coverage_row(gse_id)
-  if (is.null(row)) return(NULL)
-  matches <- function(field, value) {
-    recorded <- as.character(row[[field]][[1L]])
-    length(recorded) == 1L && !is.na(recorded) && nzchar(recorded) &&
-      identical(recorded, value)
-  }
-  if (!matches("formal_artifact_id", maintenance_artifact_for_version(version))) return(NULL)
-  if (!matches("platform", maintenance_platform_for_version(version))) return(NULL)
-  if (!matches("source_set", maintenance_sorted_set(source))) return(NULL)
-  if (!matches("route_set", maintenance_sorted_set(route))) return(NULL)
-  if (!matches("scale_set", maintenance_sorted_set(scale))) return(NULL)
-  if (!matches("unit_count", as.character(length(source)))) return(NULL)
-  if (!matches("gene_capable_unit_count", as.character(sum(gene)))) return(NULL)
-  if (!matches("feature_only_unit_count", as.character(sum(!gene)))) return(NULL)
-  row
-}
-
+# Evidence identity comes only from a project's own records. The accepted
+# coverage records in validation/ describe prior validation of their own runs;
+# they are historical records, not a binding that may be transplanted to
+# another run that merely shares an accession or summary facts.
 maintenance_register_identity_from_project <- function(project_root, gse_id) {
   roots <- c(file.path(project_root, "08_manifest"), file.path(project_root, "register"))
   paths <- unlist(lapply(roots, function(root) if (dir.exists(root))
@@ -377,15 +327,8 @@ maintenance_read_project_fact <- function(project_root, public_root = dirname(pr
   scale <- vapply(units, function(unit) as.character(unit$scale_id), character(1))
   register_id <- maintenance_register_identity_from_project(project_root, gse)
   if (is.null(register_id)) {
-    corresponding <- maintenance_coverage_correspondence(
-      gse, version, source, route, scale, gene
-    )
-    if (!is.null(corresponding))
-      register_id <- as.character(corresponding$register_record_id[[1L]])
-  }
-  if (is.null(register_id)) {
     result <- review(gse, terminal, "canonical_register_identity_missing",
-                     "project-local register/evidence records; no corresponding accepted coverage record")
+                     "project-local register/evidence records; no project-local evidence binding")
     result$record_relative_paths <- maintenance_project_record_paths(project_root, gse, ids)
     return(result)
   }

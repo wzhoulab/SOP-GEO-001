@@ -40,13 +40,15 @@ All notable repository-governance and pipeline changes will be documented here.
   and 15 retained review/failure attempts) with cause groups and scoped
   follow-ups, and retired the `v1-current-source-required` workflow.
 - Derived v1.5.0 adoption membership from the authentic release declaration and
-  its old-installer mapping, rejected missing, extra or inconsistent claimed
+  its old-installer mapping, confined every declared target to the fixed
+  documented legacy layout, rejected missing, extra or inconsistent claimed
   members, and refuse before publication when product locations contain
   unclaimed user content instead of adopting or deleting it.
-- Removed accession-only maintenance coverage attribution: an accepted coverage
-  record is attributed to a project only through a project-local evidence
-  binding or established correspondence of the original run version, observed
-  platform and recorded unit/source facts.
+- Removed maintenance coverage attribution entirely: a maintenance project
+  resolves an evidence identity only from its own project-local evidence
+  binding. Accepted coverage records remain historical records of their own
+  runs and are never transplanted to another project by accession, version or
+  summary-fact equality.
 - v1.6.0 remains a development version; v1.5.0 remains the Current Formal
   product.
 

@@ -428,14 +428,32 @@ def legacy_installation(home: Path) -> dict | None:
     return record
 
 
+def legacy_owned_path(relative: str) -> bool:
+    """Membership in the approved v1.5.0 installation layout.
+
+    Only the documented v1.5.0 control paths and the 1.5.0 release directory
+    are product-owned. A release declaration or installation record naming
+    another product, a project file or another HOME-relative location is
+    rejected even when the two records agree.
+    """
+    product_root = f'.local/share/{PRODUCT}'
+    release_prefix = f'{product_root}/releases/{LEGACY_VERSION}/'
+    return relative in {
+        f'.local/bin/{PRODUCT}',
+        f'{product_root}/dependency_preflight.sh',
+        f'{product_root}/uninstall.sh',
+        LEGACY_INSTALL_RECORD,
+    } or relative.startswith(release_prefix)
+
+
 def legacy_release_members(home: Path) -> dict[str, dict]:
     """Derive the expected v1.5.0 installed membership from its own declaration.
 
     The old installer mapped the release declaration's installed members onto
     the documented targets and handled the builder-generated release manifest
-    and the installation record itself specially. A path inside the old release
-    directory, or a hash that merely matches a self-declared record entry, does
-    not establish membership.
+    and the installation record itself specially. Every declared target must
+    also lie inside the fixed legacy layout: agreement between the declaration
+    and the installation record does not authorize ownership elsewhere.
     """
     product_root = f'.local/share/{PRODUCT}'
     release_prefix = f'{product_root}/releases/{LEGACY_VERSION}/'
@@ -456,6 +474,11 @@ def legacy_release_members(home: Path) -> dict[str, dict]:
         if disposition != 'installed':
             raise InstallError('Existing v1.5.0 release declaration has an invalid installation disposition.')
         relative = safe_relative(member.get('installed_relative_path'))
+        if not legacy_owned_path(relative):
+            raise InstallError(
+                'Existing v1.5.0 release declaration targets a path outside the documented '
+                f'layout: {relative}'
+            )
         if relative in expected:
             raise InstallError(f'Existing v1.5.0 release declaration has a duplicate member: {relative}')
         if member.get('mode') not in {'0644', '0755'}:
