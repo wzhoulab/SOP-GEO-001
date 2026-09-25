@@ -1,8 +1,11 @@
 # Scientific contracts
 
-These are the scientific boundaries carried by the current v1.5.0 formal
-product. The v1.5.0 release does not change the scientific method or any
-frozen scientific result contract.
+These are the scientific boundaries carried by the current v1.6.0 development
+source. They include the two expression-scale identities approved by the
+v1.6.0 Stage E scientific amendment in Issue #44 (see "Technology and
+expression scale"). The v1.5.0 formal product remains the Current Formal
+release and does not include those two scale identities; the v1.6.0 release
+does not otherwise change the scientific method or any frozen result contract.
 
 ## Platform and source selection
 
@@ -77,6 +80,22 @@ frozen scientific result contract.
 - Controlled scale identity and a precise user label are both required. Known
   TPM, FPKM, RPKM, CPM, VST and rlog values are never relabeled as generic
   processed expression.
+- `nanostring_normalized_counts` is the approved controlled identity for
+  submitter-normalized, non-log NanoString/nCounter gene-count abundance. It
+  requires explicit NanoString/nCounter assay identity, recorded submitter
+  normalization processing, submitted normalized-count VALUE wording, a
+  complete study-wide GSM VALUE consensus and a consistent non-negative
+  abundance profile. It is neither raw RNA-seq counts nor microarray
+  fluorescence intensity, and raw RCC processing or control-based
+  recalculation stays outside this product.
+- `microarray_percentile_scaled_linear_intensity` is the approved controlled
+  identity for microarray signal intensity normalized by percentile/channel
+  scaling and retained on a linear scale. It requires explicit
+  percentile-scaling evidence, a complete study-wide GSM VALUE consensus, the
+  supported microarray Series Matrix context and the existing conservative
+  linear-intensity profile. Percentile scaling is not quantile normalization,
+  raw intensity or log-transformed expression; conflicting log evidence or an
+  incompatible numeric profile remains blocking.
 
 ## Source preservation and delivery
 

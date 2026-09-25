@@ -248,6 +248,67 @@ run_test("Methods draft reports only actual processing facts", function() {
   ), "processed-scale Methods omitted the qualification")
 })
 
+run_test("Methods and limitations describe the two approved scales truthfully", function() {
+  nanostring <- api$build_methods_draft(
+    gse_id = "GSE900125", technology = "microarray",
+    selected_source = "series_matrix",
+    selected_source_name = "GSE900125_series_matrix.txt.gz",
+    expression_scale = "nanostring_normalized_counts",
+    geoquery_version = "2.80.0", sample_mapping_complete = TRUE,
+    annotation_reference_status = "available",
+    annotation_reference_release = "36", gene_level_generated = TRUE,
+    collapse_methods = "single_feature"
+  )
+  expect(identical(nanostring$sentence_count, 2L),
+         "NanoString Methods is not the ordinary two sentences")
+  text <- paste(nanostring$sentences, collapse = " ")
+  expect(grepl("NanoString nCounter", text, fixed = TRUE),
+         "NanoString Methods omitted the actual assay")
+  expect(!grepl("microarray", text, ignore.case = TRUE),
+         "NanoString Methods was described as a microarray measurement")
+  expect(grepl("submitted normalized gene counts", text, fixed = TRUE) &&
+           grepl("without rounding", text, fixed = TRUE),
+         "NanoString Methods omitted the submitted normalized-count facts")
+
+  percentile <- api$build_methods_draft(
+    gse_id = "GSE900126", technology = "microarray",
+    selected_source = "series_matrix",
+    selected_source_name = "GSE900126_series_matrix.txt.gz",
+    expression_scale = "microarray_percentile_scaled_linear_intensity",
+    geoquery_version = "2.80.0", sample_mapping_complete = TRUE,
+    annotation_reference_status = "available",
+    annotation_reference_release = "M25", gene_level_generated = TRUE,
+    collapse_methods = "microarray_max_mean_probe"
+  )
+  text <- paste(percentile$sentences, collapse = " ")
+  expect(grepl("percentile-scaled linear signal intensities", text,
+               fixed = TRUE),
+         "percentile Methods omitted the actual scale")
+  expect(grepl("without log transformation or quantile normalization", text,
+               fixed = TRUE),
+         "percentile Methods omitted the scale distinction")
+
+  limits <- api$build_applicable_limitations(
+    technology = "microarray", selected_source = "series_matrix",
+    expression_scale = "nanostring_normalized_counts",
+    gene_level_generated = TRUE, gene_level_features_excluded = 0L,
+    scope_report_relative_path = "06_reports/scope.md"
+  )
+  expect(any(grepl("NanoString", limits$limitations, fixed = TRUE)) &&
+           !any(grepl("microarray values", limits$limitations,
+                      fixed = TRUE)),
+         "NanoString limitations misdescribed the assay")
+  limits <- api$build_applicable_limitations(
+    technology = "microarray", selected_source = "series_matrix",
+    expression_scale = "microarray_percentile_scaled_linear_intensity",
+    gene_level_generated = TRUE, gene_level_features_excluded = 0L,
+    scope_report_relative_path = "06_reports/scope.md"
+  )
+  expect(any(grepl("percentile-scaled linear microarray signal",
+                   limits$limitations, fixed = TRUE)),
+         "percentile limitations omitted the actual scale")
+})
+
 run_test("stage and progress lines reach the console and the logger", function() {
   console_path <- tempfile("workflow_terminal_console_")
   connection <- file(console_path, open = "wt")

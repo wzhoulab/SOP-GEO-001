@@ -7302,6 +7302,15 @@ build_methods_draft <- function(
     rnaseq_cpm = "values were retained as CPM",
     rnaseq_vst = "values were retained on the VST scale",
     rnaseq_rlog = "values were retained on the rlog scale",
+    nanostring_normalized_counts = paste0(
+      "the submitted normalized gene counts were retained without rounding, ",
+      "log transformation or additional normalization"
+    ),
+    microarray_percentile_scaled_linear_intensity = paste0(
+      "the submitted percentile-scaled linear signal intensities were ",
+      "retained on that scale without log transformation or quantile ",
+      "normalization"
+    ),
     "values were retained on the deposited expression scale"
   )
   source_name <- basename(gsub("\\\\", "/", selected_source_name))
@@ -7323,11 +7332,21 @@ build_methods_draft <- function(
     ""
   }
 
+  # NanoString nCounter abundance shares the legacy processed Series Matrix
+  # routing category with microarrays; the researcher-facing Methods wording
+  # must name the actual assay instead of calling it a fluorescence microarray.
+  assay_wording <- if (
+    identical(expression_scale, "nanostring_normalized_counts")
+  ) {
+    "NanoString nCounter gene-count abundance data"
+  } else if (identical(technology, "rnaseq")) {
+    "RNA-seq expression data"
+  } else {
+    "microarray expression data"
+  }
   sentence_one <- paste0(
-    "For ", gse_id, ", ",
-    if (identical(technology, "rnaseq")) "RNA-seq" else "microarray",
-    " expression data were obtained from ", source_wording, source_detail,
-    ", and ", scale_wording, "."
+    "For ", gse_id, ", ", assay_wording, " were obtained from ",
+    source_wording, source_detail, ", and ", scale_wording, "."
   )
 
   basis <- c(
@@ -7454,6 +7473,145 @@ build_methods_draft <- function(
     readme_section = readme_section,
     sentences = sentences,
     readme_lines = readme_lines
+  )
+}
+
+reporting_scalar_text <- function(value, field) {
+  value <- as.character(value)
+  if (length(value) != 1L || is.na(value) || !nzchar(trimws(value))) {
+    stop("Project reporting requires one non-empty ", field, " value.")
+  }
+  trimws(value)
+}
+
+reporting_nonnegative_count <- function(value, field) {
+  value <- suppressWarnings(as.integer(value))
+  if (length(value) != 1L || is.na(value) || value < 0L) {
+    stop("Project reporting requires one non-negative ", field, " count.")
+  }
+  value
+}
+
+format_reporting_count <- function(value) {
+  format(
+    reporting_nonnegative_count(value, "display"),
+    big.mark = ",", scientific = FALSE, trim = TRUE
+  )
+}
+
+build_applicable_limitations <- function(
+    technology, selected_source, expression_scale, gene_level_generated,
+    gene_level_features_excluded, scope_report_relative_path) {
+  technology <- tolower(reporting_scalar_text(technology, "technology"))
+  selected_source <- reporting_scalar_text(
+    selected_source, "selected source"
+  )
+  expression_scale <- reporting_scalar_text(
+    expression_scale, "expression scale"
+  )
+  if (!is.logical(gene_level_generated) ||
+      length(gene_level_generated) != 1L ||
+      is.na(gene_level_generated)) {
+    stop("Applicable Limitations gene-level status must be logical.")
+  }
+  excluded <- reporting_nonnegative_count(
+    gene_level_features_excluded, "excluded feature"
+  )
+  limitations <- character()
+  if (expression_scale %in% c(
+    "rnaseq_raw_counts", "rnaseq_estimated_counts"
+  )) {
+    limitations <- c(
+      limitations,
+      if (identical(expression_scale, "rnaseq_estimated_counts")) {
+        paste0(
+          "Deposited fractional estimated counts were retained without ",
+          "rounding, log transformation or normalization; raw-read alignment ",
+          "and raw-read preprocessing were not performed."
+        )
+      } else {
+        paste0(
+          "Deposited count values were used; raw-read alignment and raw-read ",
+          "preprocessing were not performed."
+        )
+      }
+    )
+  } else if (identical(expression_scale, "nanostring_normalized_counts")) {
+    limitations <- c(
+      limitations,
+      paste0(
+        "Deposited submitter-normalized NanoString gene counts were used ",
+        "without rounding, recalculation from raw nCounter controls or ",
+        "additional normalization; raw RCC processing requires a separate ",
+        "technology-specific SOP."
+      )
+    )
+  } else if (identical(
+    expression_scale, "microarray_percentile_scaled_linear_intensity"
+  )) {
+    limitations <- c(
+      limitations,
+      paste0(
+        "Deposited percentile-scaled linear microarray signal intensities ",
+        "were used without quantile normalization or log transformation; raw ",
+        "assay files require a separate technology-specific SOP."
+      )
+    )
+  } else if (identical(technology, "microarray") &&
+             identical(selected_source, "series_matrix")) {
+    limitations <- c(
+      limitations,
+      paste0(
+        "Deposited processed microarray values were used; raw assay files ",
+        "require a separate technology-specific SOP."
+      )
+    )
+  } else {
+    limitations <- c(
+      limitations,
+      "Deposited processed expression values were used without raw-assay preprocessing."
+    )
+  }
+  limitations <- c(
+    limitations,
+    paste0(
+      "GEO sample titles were retained as readable labels and were not ",
+      "interpreted as biological groups."
+    )
+  )
+  if (isTRUE(gene_level_generated) && excluded > 0L) {
+    limitations <- c(
+      limitations,
+      paste0(
+        "Features not eligible for the gene-level matrix remain only in the ",
+        "feature-level expression and annotation outputs."
+      )
+    )
+  }
+  if (!isTRUE(gene_level_generated)) {
+    limitations <- c(
+      limitations,
+      "No gene-level matrix was generated for this run."
+    )
+  }
+  if (length(limitations) < 2L || length(limitations) > 5L) {
+    stop("Applicable Limitations must contain two to five run-specific items.")
+  }
+  scope_report_relative_path <- reporting_scalar_text(
+    scope_report_relative_path, "scope report path"
+  )
+  list(
+    limitations = limitations,
+    readme_lines = c(
+      "## Applicable Limitations",
+      "",
+      paste0("- ", limitations),
+      "",
+      paste0(
+        "Complete scope and limitations: `",
+        scope_report_relative_path, "`."
+      )
+    )
   )
 }
 
@@ -15266,6 +15424,27 @@ if (isTRUE(gsm_fallback_needed)) {
           gsm_scale_fact$status
         )
       }
+    } else if (
+      gsm_scale_fact$type %in% c(
+        "nanostring_normalized_counts",
+        "microarray_percentile_scaled_linear_intensity"
+      ) && identical(gsm_scale_fact$confidence, "high")
+    ) {
+      # The complete GSM VALUE consensus established one of the two approved
+      # controlled scales through the existing authority. Use that fact; the
+      # type-specific evidence is retained in the scale fact and data report.
+      selected_scale_evidence_bundle <- gsm_scale_evidence_bundle
+      selected_scale_fact <- gsm_scale_fact
+      gsm_value_description_used <- TRUE
+      gsm_value_description_status <- if (identical(
+        gsm_scale_fact$type, "nanostring_normalized_counts"
+      )) {
+        "complete_nanostring_normalized_consensus_used"
+      } else {
+        "complete_percentile_linear_consensus_used"
+      }
+      quantile_linear_assessment_status <-
+        "not_evaluated_non_quantile_consensus"
     } else {
       gsm_value_description_status <- "complete_non_log2_consensus"
       quantile_linear_assessment_status <-
@@ -15560,29 +15739,6 @@ failure_context$gene_level_status <- gene_machine_status
 #   SUCCESS confirms workflow completion, not the scientific quality of the
 #   original GEO study or downstream interpretation.
 # ----------------------------------------------------------------------------
-reporting_scalar_text <- function(value, field) {
-  value <- as.character(value)
-  if (length(value) != 1L || is.na(value) || !nzchar(trimws(value))) {
-    stop("Project reporting requires one non-empty ", field, " value.")
-  }
-  trimws(value)
-}
-
-reporting_nonnegative_count <- function(value, field) {
-  value <- suppressWarnings(as.integer(value))
-  if (length(value) != 1L || is.na(value) || value < 0L) {
-    stop("Project reporting requires one non-negative ", field, " count.")
-  }
-  value
-}
-
-format_reporting_count <- function(value) {
-  format(
-    reporting_nonnegative_count(value, "display"),
-    big.mark = ",", scientific = FALSE, trim = TRUE
-  )
-}
-
 build_review_notes <- function(
     technology, gene_level_generated, gene_level_features_excluded,
     annotation_conflict_count, annotation_ambiguous_count,
@@ -15783,8 +15939,10 @@ scope_and_limitations_report_lines <- function(pipeline_version) {
     "- MAS 5.0 Series Matrix values are accepted as processed linear microarray intensity only when the existing metadata and value-profile evidence agree.",
     "- Quantile normalization is a normalization method and is not, by itself, evidence of log transformation.",
     "- Quantile-normalized linear microarray values require the existing concordant processing metadata, complete sample-value description and value-profile evidence.",
+    "- Submitter-normalized NanoString/nCounter gene counts are a distinct controlled scale: they require explicit NanoString assay identity, recorded submitter normalization processing, submitted normalized-count VALUE wording, a complete study-wide sample consensus and a consistent non-negative abundance profile. They are neither raw RNA-seq counts nor microarray fluorescence intensity, and raw RCC processing is outside this product.",
+    "- Percentile/channel-scaled linear microarray signal intensity is a distinct controlled scale: it requires explicit percentile-scaling evidence, a complete study-wide sample consensus, the supported microarray Series Matrix context and the existing conservative linear-intensity profile. Percentile scaling is not quantile normalization, raw intensity or log-transformed expression.",
     "- When primary metadata leave a microarray Series Matrix at low scale confidence, sample VALUE descriptions are used only under the existing complete study-wide consensus contract.",
-    "- FASTQ, CEL, IDAT and other assay-level raw files require a separate technology-specific SOP."
+    "- FASTQ, CEL, IDAT, RCC and other assay-level raw files require a separate technology-specific SOP."
   )
 }
 
@@ -15800,101 +15958,6 @@ write_scope_and_limitations_report <- function(
     stop("Scope-and-limitations report was not written.")
   }
   invisible(path)
-}
-
-build_applicable_limitations <- function(
-    technology, selected_source, expression_scale, gene_level_generated,
-    gene_level_features_excluded, scope_report_relative_path) {
-  technology <- tolower(reporting_scalar_text(technology, "technology"))
-  selected_source <- reporting_scalar_text(
-    selected_source, "selected source"
-  )
-  expression_scale <- reporting_scalar_text(
-    expression_scale, "expression scale"
-  )
-  if (!is.logical(gene_level_generated) ||
-      length(gene_level_generated) != 1L ||
-      is.na(gene_level_generated)) {
-    stop("Applicable Limitations gene-level status must be logical.")
-  }
-  excluded <- reporting_nonnegative_count(
-    gene_level_features_excluded, "excluded feature"
-  )
-  limitations <- character()
-  if (expression_scale %in% c(
-    "rnaseq_raw_counts", "rnaseq_estimated_counts"
-  )) {
-    limitations <- c(
-      limitations,
-      if (identical(expression_scale, "rnaseq_estimated_counts")) {
-        paste0(
-          "Deposited fractional estimated counts were retained without ",
-          "rounding, log transformation or normalization; raw-read alignment ",
-          "and raw-read preprocessing were not performed."
-        )
-      } else {
-        paste0(
-          "Deposited count values were used; raw-read alignment and raw-read ",
-          "preprocessing were not performed."
-        )
-      }
-    )
-  } else if (identical(technology, "microarray") &&
-             identical(selected_source, "series_matrix")) {
-    limitations <- c(
-      limitations,
-      paste0(
-        "Deposited processed microarray values were used; raw assay files ",
-        "require a separate technology-specific SOP."
-      )
-    )
-  } else {
-    limitations <- c(
-      limitations,
-      "Deposited processed expression values were used without raw-assay preprocessing."
-    )
-  }
-  limitations <- c(
-    limitations,
-    paste0(
-      "GEO sample titles were retained as readable labels and were not ",
-      "interpreted as biological groups."
-    )
-  )
-  if (isTRUE(gene_level_generated) && excluded > 0L) {
-    limitations <- c(
-      limitations,
-      paste0(
-        "Features not eligible for the gene-level matrix remain only in the ",
-        "feature-level expression and annotation outputs."
-      )
-    )
-  }
-  if (!isTRUE(gene_level_generated)) {
-    limitations <- c(
-      limitations,
-      "No gene-level matrix was generated for this run."
-    )
-  }
-  if (length(limitations) < 2L || length(limitations) > 5L) {
-    stop("Applicable Limitations must contain two to five run-specific items.")
-  }
-  scope_report_relative_path <- reporting_scalar_text(
-    scope_report_relative_path, "scope report path"
-  )
-  list(
-    limitations = limitations,
-    readme_lines = c(
-      "## Applicable Limitations",
-      "",
-      paste0("- ", limitations),
-      "",
-      paste0(
-        "Complete scope and limitations: `",
-        scope_report_relative_path, "`."
-      )
-    )
-  )
 }
 
 validate_expression_output <- function(

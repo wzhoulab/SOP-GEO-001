@@ -14,7 +14,9 @@ downstream statistics, or replace study-specific scientific interpretation.
 The supported user platforms are WSL x86_64 and native macOS arm64. Inputs are GEO Series studies with
 supported processed bulk-expression organization: NCBI uniformly computed
 RNA-seq counts, validated author-provided count/TPM tables, and the supported
-microarray Series Matrix route. Mixed organisms, platforms, units, and
+microarray Series Matrix route, including the approved submitter-normalized
+NanoString nCounter gene-count and percentile/channel-scaled linear microarray
+signal-intensity scales. Mixed organisms, platforms, units, and
 out-of-scope GSMs are recorded explicitly: a sample whose direct assay metadata
 or direct assay text establish a single-cell assay is an excluded unsupported
 sample, not an unresolved one. Raw-read alignment and quantification,
@@ -171,8 +173,9 @@ The run README and machine records explain the delivery at the same time:
   uniformly computed RNA-seq counts, an author table, or the microarray Series
   Matrix route.
 - A **scale** identifies the source measurement scale, such as raw counts,
-  estimated counts, TPM, or microarray intensity, and is not inferred from a
-  filename alone.
+  estimated counts, TPM, microarray intensity, submitter-normalized NanoString
+  gene counts, or percentile-scaled linear microarray intensity, and is not
+  inferred from a filename alone.
 - A successful result always has the continuous top-level layout
   `00_source/` through `08_manifest/`; `04_results/` and `05_figures/` are
   reserved for future result classes and may be empty.

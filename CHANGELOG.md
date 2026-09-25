@@ -68,6 +68,15 @@ All notable repository-governance and pipeline changes will be documented here.
   series retain only their eligible bulk samples; conflicting single-cell and
   structured bulk evidence stays unresolved. No new source route, per-GSM
   aggregation or eligibility expansion is introduced.
+- Implemented the two owner-approved expression-scale extensions (Stage E,
+  Issue #44): `nanostring_normalized_counts` for submitter-normalized
+  NanoString/nCounter gene-count abundance and
+  `microarray_percentile_scaled_linear_intensity` for percentile/channel-scaled
+  linear microarray signal intensity. Both use the existing scale authority
+  and controlled projection, with explicit evidence requirements, distinct
+  labels, Methods/limitations wording and focused positive/rejection tests;
+  they remain distinct from raw RNA-seq counts, microarray fluorescence
+  intensity and quantile normalization.
 - v1.6.0 remains a development version; v1.5.0 remains the Current Formal
   product.
 

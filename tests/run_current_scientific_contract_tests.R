@@ -144,6 +144,177 @@ run_test("expression scale owner distinguishes authoritative raw counts", functi
          "scale fact did not validate")
 })
 
+build_approved_scale_integrity <- function(values) {
+  expression <- matrix(values, nrow = 2L, dimnames = list(
+    c("F1", "F2"), c("GSM1", "GSM2")
+  ))
+  parsed <- list(
+    schema_id = "SOP_GEO_PARSED_CANDIDATE_V1",
+    source_identity = "synthetic://approved-scale",
+    source_table_schema = "feature-plus-GSM",
+    physical_headers = c("feature", "GSM1", "GSM2"),
+    feature_column = "feature",
+    excluded_columns = character(),
+    expression_column_indices = as.integer(c(2, 3)),
+    expression_headers = c("GSM1", "GSM2"),
+    feature_ids = c("F1", "F2"),
+    matrix = expression,
+    parser_evidence = "synthetic parser boundary"
+  )
+  owner$derive_matrix_integrity_fact(parsed, mapping_fact, "PR-01")
+}
+
+approved_scale_evidence <- function(
+    integrity, authoritative, consensus, complete = TRUE) {
+  list(
+    schema_id = "SOP_GEO_SCALE_EVIDENCE_BUNDLE_V1",
+    scope_id = "SYNTHETIC:approved-scale",
+    source_type = "series_matrix",
+    source_identity = integrity$source_identity,
+    technology = "microarray",
+    context_text = "",
+    authoritative_text = authoritative,
+    candidate_specific_authoritative = FALSE,
+    sample_description_evidence = NULL,
+    gsm_value_evidence = list(
+      status = if (complete) "complete_consensus" else "incomplete_retrieval",
+      complete_consensus = complete,
+      consensus = consensus,
+      n_expected = 2L,
+      n_confirmed = if (complete) 2L else 0L
+    )
+  )
+}
+
+run_test("approved NanoString normalized counts scale is projected and validated", function() {
+  integrity <- build_approved_scale_integrity(
+    c(41.15, 14769.96, 1.21, 156.14)
+  )
+  evidence <- approved_scale_evidence(
+    integrity,
+    paste0(
+      "Series overall design: Using the Nanostring nCounter assay. ",
+      "Nanostring raw data was normalized to housekeeping genes."
+    ),
+    "Normalized gene counts"
+  )
+  fact <- owner$derive_expression_scale_fact(integrity, evidence)
+  expect_equal(fact$type, "nanostring_normalized_counts",
+               "NanoString normalized-count scale changed")
+  expect_equal(fact$scale_id, "nanostring_normalized_counts",
+               "NanoString controlled scale id changed")
+  expect_equal(fact$scale_label, "Normalized NanoString counts",
+               "NanoString scale label changed")
+  expect_equal(fact$transform_state, "none",
+               "NanoString transform state changed")
+  expect_equal(fact$confidence, "high", "NanoString confidence changed")
+  expect(isTRUE(owner$validate_expression_scale_fact(
+    fact, integrity, evidence
+  )$valid), "NanoString scale fact did not validate")
+})
+
+run_test("NanoString normalized counts reject weak or conflicting evidence", function() {
+  integrity <- build_approved_scale_integrity(
+    c(41.15, 14769.96, 1.21, 156.14)
+  )
+  logged <- approved_scale_evidence(
+    integrity,
+    paste0(
+      "Nanostring nCounter assay. Data were log2 transformed after ",
+      "normalization."
+    ),
+    "Normalized gene counts"
+  )
+  fact <- owner$derive_expression_scale_fact(integrity, logged)
+  expect(!identical(fact$type, "nanostring_normalized_counts") &&
+           is.na(fact$scale_id),
+         "log-transformed values were labeled normalized NanoString counts")
+  incomplete <- approved_scale_evidence(
+    integrity, "Nanostring nCounter assay. Raw data were normalized.",
+    NA_character_, complete = FALSE
+  )
+  fact <- owner$derive_expression_scale_fact(integrity, incomplete)
+  expect(!identical(fact$type, "nanostring_normalized_counts") &&
+           is.na(fact$scale_id) && identical(fact$confidence, "low"),
+         "incomplete GSM evidence was labeled normalized NanoString counts")
+  weak <- approved_scale_evidence(
+    integrity, "Nanostring nCounter assay. Raw data were normalized.",
+    "Processed signal intensity"
+  )
+  fact <- owner$derive_expression_scale_fact(integrity, weak)
+  expect(!identical(fact$type, "nanostring_normalized_counts") &&
+           is.na(fact$scale_id) && identical(fact$confidence, "low"),
+         "missing normalized-count wording still produced a controlled scale")
+  raw_label <- build_approved_scale_integrity(c(1, 2, 4, 8))
+  raw_evidence <- approved_scale_evidence(
+    raw_label, "Nanostring nCounter assay. Raw gene counts.", "Raw gene counts"
+  )
+  fact <- owner$derive_expression_scale_fact(raw_label, raw_evidence)
+  expect(!identical(fact$type, "nanostring_normalized_counts"),
+         "raw gene counts were labeled normalized NanoString counts")
+})
+
+run_test("approved percentile-scaled linear intensity scale is projected and validated", function() {
+  integrity <- build_approved_scale_integrity(
+    c(58.22, 5184.27, 235661.72, 455708.47)
+  )
+  evidence <- approved_scale_evidence(
+    integrity,
+    paste0(
+      "Processed Signal intensities. The raw data were normalized using ",
+      "ArrayTrack software."
+    ),
+    "Percentile normalized signal intensity"
+  )
+  fact <- owner$derive_expression_scale_fact(integrity, evidence)
+  expect_equal(fact$type, "microarray_percentile_scaled_linear_intensity",
+               "percentile scaled linear scale changed")
+  expect_equal(fact$scale_id, "microarray_percentile_scaled_linear_intensity",
+               "percentile controlled scale id changed")
+  expect_equal(fact$scale_label, "Percentile-scaled linear intensity",
+               "percentile scale label changed")
+  expect_equal(fact$confidence, "high", "percentile confidence changed")
+  expect(isTRUE(owner$validate_expression_scale_fact(
+    fact, integrity, evidence
+  )$valid), "percentile scale fact did not validate")
+})
+
+run_test("percentile scaling is not quantile normalization or a numeric guess", function() {
+  integrity <- build_approved_scale_integrity(
+    c(58.22, 5184.27, 235661.72, 455708.47)
+  )
+  quantile_consensus <- approved_scale_evidence(
+    integrity,
+    "Processed Signal intensities normalized using ArrayTrack software.",
+    "Quantile normalized signal intensity"
+  )
+  fact <- owner$derive_expression_scale_fact(integrity, quantile_consensus)
+  expect(!identical(
+    fact$type, "microarray_percentile_scaled_linear_intensity"
+  ) && is.na(fact$scale_id),
+  "quantile wording was treated as percentile scaling")
+  log_profile <- build_approved_scale_integrity(c(1.2, 3.4, 5.6, 8.9))
+  percentile_log <- approved_scale_evidence(
+    log_profile,
+    "Processed Signal intensities normalized using ArrayTrack software.",
+    "Percentile normalized signal intensity"
+  )
+  fact <- owner$derive_expression_scale_fact(log_profile, percentile_log)
+  expect(!identical(
+    fact$type, "microarray_percentile_scaled_linear_intensity"
+  ) && is.na(fact$scale_id),
+  "incompatible numeric profile was labeled percentile-scaled linear intensity")
+  generic <- approved_scale_evidence(
+    integrity,
+    "Processed Signal intensities. The raw data were normalized.",
+    "Normalized signal intensity"
+  )
+  fact <- owner$derive_expression_scale_fact(integrity, generic)
+  expect(!identical(
+    fact$type, "microarray_percentile_scaled_linear_intensity"
+  ), "generic normalized intensity was treated as percentile scaling")
+})
+
 run_test("stale matrix/header identity is rejected before scale interpretation", function() {
   invalid <- parsed
   invalid$expression_headers[[1L]] <- "GSMX"

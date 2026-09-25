@@ -238,6 +238,32 @@ stage2_6_explicit_log_pattern <- paste0(
   "robust multi[- ]?array average"
 )
 
+# NanoString/nCounter assay identity. The identity alone never decides the
+# scale; it only enables the normalized-count decision when the submitted
+# value wording and the recorded source processing agree with it.
+stage2_6_nanostring_pattern <- paste0(
+  "nanostring|nano[[:space:]_-]*string|ncounter|nano[[:space:]_-]*counter"
+)
+
+# Submitted VALUE/scale wording for normalized count abundance. This matches
+# the complete-sample wording used by the approved NanoString case
+# ("Normalized gene counts") without treating a bare "counts" token as
+# sufficient evidence.
+stage2_6_normalized_counts_pattern <- paste0(
+  "(^|[^a-z0-9])normali[sz]ed[[:space:]_.-]+",
+  "(gene[[:space:]_.-]*|transcript[[:space:]_.-]*)?counts?([^a-z0-9]|$)|",
+  "(^|[^a-z0-9])(gene[[:space:]_.-]*|transcript[[:space:]_.-]*)?counts?",
+  "[[:space:]_.-]+normali[sz]ed([^a-z0-9]|$)"
+)
+
+# Explicit percentile/channel-scaling evidence for a linear microarray signal
+# scale. A bare "percentile" mention or generic "normalized intensity" is not
+# sufficient; the terms must occur as one percentile-scaling statement.
+stage2_6_percentile_pattern <- paste0(
+  "percentiles?[[:space:]_.-]*",
+  "(normali[sz]ed|normali[sz]ation|scaled|scaling|signal|intensit|channel)"
+)
+
 stage2_6_label_conflict_decision <- function(
     context, authoritative, candidate_specific_authoritative) {
   patterns <- list(
@@ -508,6 +534,134 @@ stage2_6_quantile_linear_decision <- function(
   )
 }
 
+# Approved controlled scale: source-provided, non-log normalized NanoString/
+# nCounter gene-count abundance. It requires explicit assay identity, recorded
+# submitter normalization processing, submitted normalized-count value wording
+# and a complete consistent GSM VALUE consensus; numeric shape is only a
+# non-negativity/completeness consistency check. It never becomes raw RNA-seq
+# counts or a microarray fluorescence intensity.
+stage2_6_nanostring_normalized_decision <- function(
+    profile, authoritative, gsm, source_type) {
+  gsm_complete <- is.list(gsm) && isTRUE(gsm$complete_consensus)
+  gsm_consensus <- if (gsm_complete) stage2_6_text(gsm$consensus) else ""
+  supported <- identical(source_type, "series_matrix")
+  identity <- grepl(stage2_6_nanostring_pattern, authoritative) ||
+    grepl(stage2_6_nanostring_pattern, tolower(gsm_consensus))
+  processing <- grepl("normali[sz]", authoritative)
+  value_wording <- grepl(
+    stage2_6_normalized_counts_pattern, tolower(gsm_consensus)
+  )
+  explicit_log <- grepl(
+    stage2_6_explicit_log_pattern,
+    paste(tolower(authoritative), tolower(gsm_consensus))
+  )
+  consistent_profile <- profile$missing_fraction == 0 &&
+    profile$negative_fraction == 0
+  status <- if (!supported) {
+    "unsupported_context"
+  } else if (!identity) {
+    "nanostring_identity_missing"
+  } else if (!gsm_complete) {
+    "complete_gsm_evidence_missing"
+  } else if (!value_wording) {
+    "normalized_count_wording_missing"
+  } else if (!processing) {
+    "source_normalization_processing_missing"
+  } else if (explicit_log) {
+    "explicit_log_conflict"
+  } else if (!consistent_profile) {
+    "numeric_profile_mismatch"
+  } else {
+    "eligible"
+  }
+  list(
+    eligible = identical(status, "eligible"), status = status,
+    evidence = c(
+      if (identity) {
+        "Explicit NanoString/nCounter assay identity is recorded"
+      },
+      if (gsm_complete) {
+        paste0(
+          "Complete GSM VALUE-description consensus across ",
+          gsm$n_confirmed, "/", gsm$n_expected, " samples: ", gsm_consensus
+        )
+      },
+      if (value_wording) {
+        "Submitted VALUE wording identifies normalized gene counts"
+      },
+      if (processing) {
+        "Recorded source processing identifies a normalization step"
+      },
+      if (explicit_log) {
+        "Explicit log-transformation evidence conflicts with the unlogged normalized-count scale"
+      },
+      if (!consistent_profile) {
+        "Matrix is not a complete non-negative abundance table"
+      }
+    )
+  )
+}
+
+# Approved controlled scale: source-provided microarray signal intensity
+# normalized by percentile/channel scaling, retained on a supported linear
+# intensity scale. Distinct from quantile normalization, raw intensity and
+# log-transformed expression. Reuses the existing conservative linear-shape
+# check; a bare percentile mention, generic normalized-intensity wording or
+# the mere absence of "log" is not sufficient.
+stage2_6_percentile_linear_decision <- function(
+    profile, authoritative, gsm, source_type, technology) {
+  gsm_complete <- is.list(gsm) && isTRUE(gsm$complete_consensus)
+  gsm_consensus <- if (gsm_complete) stage2_6_text(gsm$consensus) else ""
+  primary_percentile <- grepl(
+    stage2_6_percentile_pattern, tolower(authoritative)
+  )
+  gsm_percentile <- grepl(
+    stage2_6_percentile_pattern, tolower(gsm_consensus)
+  )
+  explicit_log <- grepl(
+    stage2_6_explicit_log_pattern,
+    paste(tolower(authoritative), tolower(gsm_consensus))
+  )
+  nonnegative <- profile$negative_fraction == 0
+  linear_shape <- nonnegative && profile$q99 > 100 &&
+    profile$maximum > 1000
+  supported <- identical(technology, "microarray") &&
+    identical(source_type, "series_matrix")
+  status <- if (!supported) {
+    "unsupported_context"
+  } else if (!gsm_complete) {
+    "complete_gsm_consensus_missing"
+  } else if (!(primary_percentile || gsm_percentile)) {
+    "percentile_scaling_evidence_missing"
+  } else if (explicit_log) {
+    "explicit_log_conflict"
+  } else if (!linear_shape) {
+    "numeric_profile_mismatch"
+  } else {
+    "eligible"
+  }
+  list(
+    eligible = identical(status, "eligible"), status = status,
+    evidence = c(
+      if (primary_percentile) {
+        "Primary GEO processing metadata identifies percentile/channel-scaled signal"
+      },
+      if (gsm_percentile) {
+        "Complete GSM VALUE-description consensus identifies percentile-normalized signal intensity"
+      },
+      if (linear_shape) {
+        paste0(
+          "Series Matrix is non-negative with q99 > 100 and maximum > 1000, ",
+          "supporting processed linear intensity"
+        )
+      },
+      if (explicit_log) {
+        "Explicit log-transformation evidence conflicts with a linear-intensity decision"
+      }
+    )
+  )
+}
+
 stage2_6_controlled_projection <- function(type, source_wording, confidence) {
   mapping <- list(
     rnaseq_raw_counts = c("raw_counts", "Raw counts", "none"),
@@ -525,6 +679,13 @@ stage2_6_controlled_projection <- function(type, source_wording, confidence) {
     ),
     microarray_processed_linear_intensity = c(
       "processed_signal_intensity", "Processed signal/intensity", "none"
+    ),
+    nanostring_normalized_counts = c(
+      "nanostring_normalized_counts", "Normalized NanoString counts", "none"
+    ),
+    microarray_percentile_scaled_linear_intensity = c(
+      "microarray_percentile_scaled_linear_intensity",
+      "Percentile-scaled linear intensity", "none"
     ),
     processed_log_like = c(
       "processed_expression", "Processed expression", "log_transformed"
@@ -634,6 +795,16 @@ derive_expression_scale_fact <- function(integrity_fact, evidence_bundle) {
   gsm_quantile <- grepl(
     stage2_6_quantile_pattern, tolower(gsm_consensus)
   )
+  primary_percentile <- grepl(
+    stage2_6_percentile_pattern, tolower(authoritative)
+  )
+  gsm_percentile <- grepl(
+    stage2_6_percentile_pattern, tolower(gsm_consensus)
+  )
+  nanostring_assessment <- stage2_6_nanostring_normalized_decision(
+    integrity_fact$numeric_profile, tolower(authoritative), gsm,
+    tolower(stage2_6_text(evidence_bundle$source_type))
+  )
   if (!is.null(gsm) && isTRUE(gsm$complete_consensus) &&
       grepl(stage2_6_log2_pattern, tolower(gsm_consensus))) {
     gsm_decision <- stage2_6_core_decision(
@@ -652,6 +823,35 @@ derive_expression_scale_fact <- function(integrity_fact, evidence_bundle) {
       ))
       decision$path <- paste0(decision$path, "+gsm_log2")
     }
+  } else if (isTRUE(nanostring_assessment$eligible)) {
+    decision <- list(
+      type = "nanostring_normalized_counts",
+      confidence = "high",
+      evidence = nanostring_assessment$evidence,
+      path = "nanostring_normalized"
+    )
+    status <- nanostring_assessment$status
+  } else if (
+    nanostring_assessment$status %in% c(
+      "complete_gsm_evidence_missing", "normalized_count_wording_missing",
+      "explicit_log_conflict", "numeric_profile_mismatch"
+    )
+  ) {
+    # An identified NanoString assay with incomplete or conflicting normalized
+    # count evidence must not be published through a generic numeric-shape
+    # label; it stops at low confidence instead.
+    decision <- list(
+      type = "microarray_linear_intensity_unknown",
+      confidence = "low",
+      evidence = c(
+        paste0(
+          "NanoString assay identity is recorded, but the submitted ",
+          "normalized-count evidence is incomplete or conflicting"
+        ),
+        nanostring_assessment$evidence
+      ),
+      path = "nanostring_normalized_blocked"
+    )
   } else if ((primary_quantile || gsm_quantile) &&
              tolower(stage2_6_text(
                evidence_bundle$technology
@@ -675,6 +875,50 @@ derive_expression_scale_fact <- function(integrity_fact, evidence_bundle) {
           )
         )),
         path = "quantile_linear"
+      )
+    }
+  } else if ((primary_percentile || gsm_percentile) &&
+             tolower(stage2_6_text(
+               evidence_bundle$technology
+             )) == "microarray") {
+    percentile_assessment <- stage2_6_percentile_linear_decision(
+      integrity_fact$numeric_profile, tolower(authoritative), gsm,
+      tolower(stage2_6_text(evidence_bundle$source_type)),
+      tolower(stage2_6_text(evidence_bundle$technology))
+    )
+    status <- percentile_assessment$status
+    if (isTRUE(percentile_assessment$eligible)) {
+      decision <- list(
+        type = "microarray_percentile_scaled_linear_intensity",
+        confidence = "high",
+        evidence = unique(c(
+          percentile_assessment$evidence,
+          paste0(
+            "Complete GSM VALUE-description consensus across ",
+            gsm$n_confirmed, "/", gsm$n_expected, " samples: ", gsm_consensus
+          )
+        )),
+        path = "percentile_linear"
+      )
+    } else if (
+      percentile_assessment$status %in% c(
+        "complete_gsm_consensus_missing", "explicit_log_conflict",
+        "numeric_profile_mismatch"
+      )
+    ) {
+      # Percentile-scaling evidence with missing or incompatible values must
+      # not be silently relabeled through the numeric-shape fallback.
+      decision <- list(
+        type = "microarray_linear_intensity_unknown",
+        confidence = "low",
+        evidence = c(
+          paste0(
+            "Percentile-scaling evidence is recorded, but the complete GSM ",
+            "consensus or the numeric profile is inconsistent"
+          ),
+          percentile_assessment$evidence
+        ),
+        path = "percentile_linear_blocked"
       )
     }
   }
