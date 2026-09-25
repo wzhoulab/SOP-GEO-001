@@ -52,21 +52,66 @@ HOME_ROOT="$tmp_root/home-fresh"
 mkdir -p "$HOME_ROOT"
 (cd "$bundle" && HOME="$HOME_ROOT" ./SOP-GEO-001 --install) >"$tmp_root/install.out"
 grep -Fq "INSTALLED: SOP-GEO-001 $version" "$tmp_root/install.out"
-[[ "$(HOME="$HOME_ROOT" "$HOME_ROOT/.local/bin/SOP-GEO-001" --version)" == "SOP-GEO-001 $version" ]]
-HOME="$HOME_ROOT" "$HOME_ROOT/.local/bin/SOP-GEO-001" --help >"$tmp_root/help.out"
+installed="$HOME_ROOT/.local/bin/SOP-GEO-001"
+[[ "$(cd "$HOME_ROOT" && HOME="$HOME_ROOT" "$installed" --version)" == "SOP-GEO-001 $version" ]]
+(cd "$HOME_ROOT" && HOME="$HOME_ROOT" "$installed" --help) >"$tmp_root/help.out"
 grep -Fq 'SOP-GEO-001 GSEXXXXX' "$tmp_root/help.out"
 grep -Fq 'SOP-GEO-001 --upgrade' "$tmp_root/help.out"
+grep -Fq 'Proceed [P] / Quit [Q]' "$tmp_root/help.out"
 [[ -f "$HOME_ROOT/.local/share/SOP-GEO-001/lifecycle.py" ]]
 [[ -f "$HOME_ROOT/.local/share/SOP-GEO-001/releases/$version/config/product_dependencies.tsv" ]]
 (cd "$bundle" && HOME="$HOME_ROOT" ./SOP-GEO-001 --install) >"$tmp_root/reinstall.out"
 grep -Fq "ALREADY_INSTALLED: SOP-GEO-001 $version" "$tmp_root/reinstall.out"
 
+# --help, --version and --doctor are Home-only through the installed command.
 set +e
-HOME="$HOME_ROOT" "$HOME_ROOT/.local/bin/SOP-GEO-001" --doctor >"$tmp_root/doctor.out" 2>"$tmp_root/doctor.err"
+HOME="$HOME_ROOT" "$installed" --version \
+  >"$tmp_root/version-nonhome.out" 2>"$tmp_root/version-nonhome.err"
+version_nonhome_status=$?
+set -e
+[[ $version_nonhome_status -eq 2 ]]
+[[ ! -s "$tmp_root/version-nonhome.out" ]]
+grep -Fq 'HOME_ONLY' "$tmp_root/version-nonhome.err"
+
+set +e
+(cd "$HOME_ROOT" && HOME="$HOME_ROOT" "$installed" --doctor) \
+  >"$tmp_root/doctor.out" 2>"$tmp_root/doctor.err"
 doctor_status=$?
 set -e
 [[ $doctor_status -eq 1 ]]
 grep -Fq 'No retained failed run was found.' "$tmp_root/doctor.out"
+
+# The routine run asks for one explicit Proceed/Quit boundary before any
+# scientific work. The installed candidate is exercised for the paths that
+# must not start a run; the explicit-Proceed path is covered by the workflow
+# terminal runner with a recording runner.
+run_scenario() {
+  local input=$1
+  local name=$2
+  printf '%b' "$input" | (
+    cd "$HOME_ROOT" && HOME="$HOME_ROOT" "$installed" GSE12345
+  ) >"$tmp_root/$name.out" 2>"$tmp_root/$name.err"
+}
+set +e
+run_scenario 'Q\n' quit
+quit_status=$?
+run_scenario '\nQ\n' empty
+empty_status=$?
+run_scenario 'maybe\nQ\n' invalid
+invalid_status=$?
+run_scenario '' eof
+eof_status=$?
+set -e
+[[ $quit_status -eq 130 ]]
+grep -Fq 'Proceed [P] / Quit [Q]' "$tmp_root/quit.out"
+grep -Fq 'was not started' "$tmp_root/quit.out"
+[[ $empty_status -eq 130 ]]
+grep -Fq 'Please answer P or Proceed' "$tmp_root/empty.out"
+[[ $invalid_status -eq 130 ]]
+grep -Fq 'Please answer P or Proceed' "$tmp_root/invalid.out"
+grep -Fq 'was not started' "$tmp_root/invalid.out"
+[[ $eof_status -eq 130 ]]
+grep -Fq 'No confirmation was received' "$tmp_root/eof.err"
 
 # Lifecycle actions run from Home only through the installed command.
 set +e
@@ -129,7 +174,7 @@ new_archive="$tmp_root/output-new/SOP-GEO-001-v$new_version.tar.gz"
 
 (cd "$HOME_ROOT" && HOME="$HOME_ROOT" "$HOME_ROOT/.local/bin/SOP-GEO-001" --upgrade --from "$new_archive") >"$tmp_root/upgrade.out"
 grep -Fq "UPGRADED: SOP-GEO-001 $version -> $new_version" "$tmp_root/upgrade.out"
-[[ "$(HOME="$HOME_ROOT" "$HOME_ROOT/.local/bin/SOP-GEO-001" --version)" == "SOP-GEO-001 $new_version" ]]
+[[ "$(cd "$HOME_ROOT" && HOME="$HOME_ROOT" "$HOME_ROOT/.local/bin/SOP-GEO-001" --version)" == "SOP-GEO-001 $new_version" ]]
 [[ -d "$HOME_ROOT/.local/share/SOP-GEO-001/releases/$new_version" ]]
 [[ ! -e "$HOME_ROOT/.local/share/SOP-GEO-001/releases/$version" ]]
 (cd "$HOME_ROOT" && HOME="$HOME_ROOT" "$HOME_ROOT/.local/bin/SOP-GEO-001" --upgrade --from "$new_archive") >"$tmp_root/noop.out"
@@ -153,7 +198,7 @@ tampered_status=$?
 set -e
 [[ $tampered_status -eq 1 ]]
 grep -Fq 'checksum mismatch' "$tmp_root/tampered.err"
-[[ "$(HOME="$HOME_ROOT" "$HOME_ROOT/.local/bin/SOP-GEO-001" --version)" == "SOP-GEO-001 $new_version" ]]
+[[ "$(cd "$HOME_ROOT" && HOME="$HOME_ROOT" "$HOME_ROOT/.local/bin/SOP-GEO-001" --version)" == "SOP-GEO-001 $new_version" ]]
 
 # Bounded v1.5.0 adoption fixture: the documented v1.5.0 record and layout.
 # It exercises the reader and refusal boundaries; the authentic v1.5.0 Formal

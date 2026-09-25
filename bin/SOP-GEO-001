@@ -30,9 +30,28 @@ Usage:
   SOP-GEO-001 --upgrade [--from <archive.tar.gz>]
   SOP-GEO-001 --uninstall
 
+Entry points:
+  Installed command (this executable): analysis runs and the information,
+    maintenance and lifecycle commands listed above.
+  Release bundle root: the extracted bundle's ./SOP-GEO-001 accepts
+    --install and the one-time --upgrade of a supported earlier installation.
+
 Run one dataset:
   Replace GSEXXXXX with one GEO Series accession.
-  Submit exactly one GSE accession per run.
+  Start from Home (~). Submit exactly one GSE accession per run.
+  The run first summarizes the requested action, input and intended output location, then asks:
+    Proceed [P] / Quit [Q]
+  P or Proceed starts the run; Q or Quit cancels it without a scientific outcome.
+
+Working location:
+  Analysis runs and --help, --version and --doctor must run from the
+  user's Home root (~). In another directory SOP-GEO-001 refuses and
+  asks you to run 'cd ~' first; it never changes directory by itself.
+  --maintain, --upgrade and --uninstall also run from Home.
+
+Progress:
+  During a run, [STAGE] lines name the current step, and progress lines
+  report actual completed counts where an operation has a known total.
 
 Run outcomes:
   SUCCESS
@@ -44,27 +63,26 @@ Run outcomes:
 
     In the final project:
       1. Confirm that the project root contains SUCCESS.
-      2. Open README.md.
-      3. Read Overview and Per-unit facts.
-      4. Read Methods and Limitations.
-      5. Confirm Terminal status.
-      6. Follow Next action.
+      2. Open README.md and read the Run summary and Start here.
+      3. Read the Methods draft and the Checks and limitations.
+      4. Follow the Next steps.
 
   STOPPED_FOR_REVIEW
     The run stopped safely because scientific review is required.
     No final project was published.
-    Next step: SOP-GEO-001 --doctor
+    Next step: cd ~ && SOP-GEO-001 --doctor
 
   FAILED
     The run failed because of an environment, external-access, engineering or other execution problem.
     No final project was published.
-    If a retained run was reported, run SOP-GEO-001 --doctor.
+    If a retained run was reported, run 'cd ~ && SOP-GEO-001 --doctor'.
     Otherwise retain the terminal error and contact the maintainer.
 
 Options:
-  --help         Show this help and exit.
-  --version      Show the pipeline version and exit.
-  --doctor       Show the latest retained failure report and technical handoff.
+  --help         Show this help and exit; run from Home (~).
+  --version      Show the product version and exit; run from Home (~).
+  --doctor       Explain the latest retained failed run and the supported
+                 next action; read-only; run from Home (~).
   --maintain     Maintainer-only Home maintenance window; emits one evidence archive.
                  Run it from Home through the installed SOP-GEO-001 launcher.
   --upgrade      Upgrade from one verified archive and its .sha256 sidecar; run from Home.
@@ -74,15 +92,44 @@ Options:
 SOP_GEO_001_HELP
 }
 
-# These exact single-argument static commands must remain independent of HOME,
-# the installed engine, Rscript, R packages, analysis results and the network.
+# --help, --version and --doctor are Home-only information commands. Their
+# working location is checked before any output or automatic directory change;
+# a caller elsewhere is rejected instead of being moved into Home. The three
+# commands otherwise remain independent of the installed engine, Rscript,
+# R packages, analysis results and the network.
+home_root_resolved() {
+  if [[ -z ${HOME:-} ]]; then
+    return 1
+  fi
+  CDPATH= cd -- "$HOME" 2>/dev/null && pwd -P
+}
+
+require_home_root() {
+  local home_root
+  if ! home_root=$(home_root_resolved); then
+    printf '%s\n' \
+      'HOME_ONLY: HOME is unset or cannot be resolved; run cd ~ and retry this command.' \
+      >&2
+    exit 2
+  fi
+  if [[ $(pwd -P) != "$home_root" ]]; then
+    printf '%s\n' 'HOME_ONLY: run cd ~ and retry this command.' >&2
+    exit 2
+  fi
+}
+
 if [[ $# -eq 1 && $1 == '--version' ]]; then
+  require_home_root
   printf 'SOP-GEO-001 %s\n' "$version"
   exit 0
 fi
 if [[ $# -eq 1 && $1 == '--help' ]]; then
+  require_home_root
   print_help
   exit 0
+fi
+if [[ $# -eq 1 && $1 == '--doctor' ]]; then
+  require_home_root
 fi
 
 if [[ -z ${HOME:-} ]]; then

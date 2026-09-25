@@ -19,15 +19,44 @@ print_help() {
 SOP_GEO_001_HELP
 }
 
-# These exact single-argument static commands must remain independent of HOME,
-# the installed engine, Rscript, R packages, analysis results and the network.
+# --help, --version and --doctor are Home-only information commands. Their
+# working location is checked before any output or automatic directory change;
+# a caller elsewhere is rejected instead of being moved into Home. The three
+# commands otherwise remain independent of the installed engine, Rscript,
+# R packages, analysis results and the network.
+home_root_resolved() {
+  if [[ -z ${HOME:-} ]]; then
+    return 1
+  fi
+  CDPATH= cd -- "$HOME" 2>/dev/null && pwd -P
+}
+
+require_home_root() {
+  local home_root
+  if ! home_root=$(home_root_resolved); then
+    printf '%s\n' \
+      'HOME_ONLY: HOME is unset or cannot be resolved; run cd ~ and retry this command.' \
+      >&2
+    exit 2
+  fi
+  if [[ $(pwd -P) != "$home_root" ]]; then
+    printf '%s\n' 'HOME_ONLY: run cd ~ and retry this command.' >&2
+    exit 2
+  fi
+}
+
 if [[ $# -eq 1 && $1 == '--version' ]]; then
+  require_home_root
   printf 'SOP-GEO-001 %s\n' "$version"
   exit 0
 fi
 if [[ $# -eq 1 && $1 == '--help' ]]; then
+  require_home_root
   print_help
   exit 0
+fi
+if [[ $# -eq 1 && $1 == '--doctor' ]]; then
+  require_home_root
 fi
 
 if [[ -z ${HOME:-} ]]; then

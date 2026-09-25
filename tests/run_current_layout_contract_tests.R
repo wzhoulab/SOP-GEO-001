@@ -458,4 +458,113 @@ run_test("multi-unit final layout, feature-only unit and README recommendations"
               "Multi-unit README omitted the no-merge guidance.")
 })
 
+run_test("Run README projects delivered scope, scale and check facts", function() {
+  manifest <- unit_manifest(
+    "GSE186775", "unit_single", 1L, c("GSM9001", "GSM9002"),
+    list(
+      feature_expression_matrix =
+        "03_expression/GSE186775_feature_expression_matrix.tsv",
+      gene_expression_matrix =
+        "03_expression/GSE186775_gene_expression_matrix.tsv",
+      sample_identity_map = "02_annotation/sample_identity_map.tsv"
+    ),
+    "00_source/single.tsv"
+  )
+  manifest$scale_id <- "rnaseq_tpm"
+  manifest$scale_label <- "TPM"
+  gse <- list(
+    gse_id = "GSE186775", schema_id = "sop-geo-001/expression-units/1",
+    authoritative_roster = as.list(c("GSM9001", "GSM9002", "GSM9003")),
+    in_scope_roster = as.list(c("GSM9001", "GSM9002")),
+    excluded_roster = as.list("GSM9003"),
+    expression_units = list(list(
+      unit_id = "unit_single", unit_ordinal = 1L,
+      gsm_roster = as.list(c("GSM9001", "GSM9002")), route_id = "PR-03",
+      source_id = "validated_author_source", unit_completeness = "COMPLETE"
+    )),
+    terminal_status = "SUCCESS", exit_code = 0L, reason_codes = list(),
+    gse_completeness = list(
+      state = "COMPLETE", authoritative_count = 3L, in_scope_count = 2L,
+      excluded_count = 1L, delivered_count = 2L
+    )
+  )
+  checks <- data.frame(
+    check_id = c("RUN_COMPLETION", "SAMPLE_MAPPING"),
+    status = c("PASS", "PASS"),
+    note = c("Recorded check.", "Every expression sample mapped."),
+    stringsAsFactors = FALSE
+  )
+  view <- pipeline$build_stage4_information_view_model(
+    gse, list(manifest), next_action = "Review the Run summary.",
+    methods_sentences = c("First sentence.", "Second sentence."),
+    limitations = "TPM values were retained as deposited.",
+    checks = checks,
+    run_identity = list(
+      run_id = "20260101T000000Z_pid1", run_date = "2026-01-01 00:00 UTC"
+    )
+  )
+  readme <- paste(pipeline$render_stage4_readme(view), collapse = "\n")
+  expected_headings <- c(
+    "## 1. Run summary", "## 2. Methods draft", "## 3. Key outputs",
+    "## 4. Next steps", "## 5. Inputs and task scope",
+    "## 6. Processing and interpretation", "## 7. Checks and limitations"
+  )
+  expect_identical(
+    unname(vapply(
+      expected_headings,
+      function(heading) grepl(heading, readme, fixed = TRUE),
+      logical(1)
+    )),
+    rep(TRUE, length(expected_headings)),
+    "Run README omitted an adopted section"
+  )
+  expect_true(
+    grepl("2 of 2 in-scope samples delivered", readme, fixed = TRUE),
+    "Run README omitted the delivered coverage"
+  )
+  expect_true(grepl("TPM (rnaseq_tpm)", readme, fixed = TRUE),
+              "Run README omitted the labelled expression scale")
+  expect_true(grepl("Recommended gene-level matrix", readme, fixed = TRUE) &&
+                grepl("Start here", readme, fixed = TRUE),
+              "Run README omitted the recommended matrix")
+  expect_true(grepl("| Workflow completion | Passed |", readme, fixed = TRUE),
+              "Run README omitted a performed check")
+  expect_true(grepl("| Excluded before selection | 1 sample |", readme,
+                    fixed = TRUE),
+              "Run README omitted the excluded scope")
+
+  stopped <- pipeline$build_stage4_information_view_model(
+    list(
+      gse_id = "GSE186775", schema_id = "sop-geo-001/expression-units/1",
+      expression_units = list(), terminal_status = "STOPPED_FOR_REVIEW"
+    ),
+    list(),
+    terminal_reason_codes = "SCIENTIFIC_REVIEW_REQUIRED",
+    next_action = "Complete the requested scientific review before rerunning.",
+    methods_sentences = character(),
+    limitations = "Actual error: synthetic review stop.",
+    terminal_context = list(
+      failure_stage = "SCIENTIFIC_REVIEW",
+      failure_reason_code = "SCIENTIFIC_REVIEW_REQUIRED",
+      reason_text = "Synthetic review stop.",
+      actual_error = "synthetic review stop"
+    ),
+    run_identity = list(run_id = "20260101T000000Z_pid2")
+  )
+  stopped_readme <- paste(
+    pipeline$render_stage4_readme(stopped), collapse = "\n"
+  )
+  expect_true(grepl(
+    "No Methods draft is provided because this run produced no accepted scientific result.",
+    stopped_readme, fixed = TRUE
+  ), "stopped Run README invented a Methods draft")
+  expect_true(grepl("No key output table is provided", stopped_readme,
+                    fixed = TRUE),
+              "stopped Run README advertised a deliverable")
+  expect_true(!grepl("Start here", stopped_readme, fixed = TRUE),
+              "stopped Run README advertised a result path")
+  expect_true(grepl("SOP-GEO-001 --doctor", stopped_readme, fixed = TRUE),
+              "stopped Run README omitted the Doctor next action")
+})
+
 cat("CURRENT_LAYOUT_CONTRACT_TESTS_PASS\n")

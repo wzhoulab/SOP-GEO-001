@@ -312,9 +312,34 @@ CLI_USAGE <- c(
   "  SOP-GEO-001 --upgrade [--from <archive.tar.gz>]",
   "  SOP-GEO-001 --uninstall",
   "",
+  "Entry points:",
+  "  Installed command (this executable): analysis runs and the information,",
+  "    maintenance and lifecycle commands listed above.",
+  "  Release bundle root: the extracted bundle's ./SOP-GEO-001 accepts",
+  "    --install and the one-time --upgrade of a supported earlier installation.",
+  "",
   "Run one dataset:",
   "  Replace GSEXXXXX with one GEO Series accession.",
-  "  Submit exactly one GSE accession per run.",
+  "  Start from Home (~). Submit exactly one GSE accession per run.",
+  paste0(
+    "  The run first summarizes the requested action, input and intended ",
+    "output location, then asks:"
+  ),
+  "    Proceed [P] / Quit [Q]",
+  paste0(
+    "  P or Proceed starts the run; Q or Quit cancels it without a ",
+    "scientific outcome."
+  ),
+  "",
+  "Working location:",
+  "  Analysis runs and --help, --version and --doctor must run from the",
+  "  user's Home root (~). In another directory SOP-GEO-001 refuses and",
+  "  asks you to run 'cd ~' first; it never changes directory by itself.",
+  "  --maintain, --upgrade and --uninstall also run from Home.",
+  "",
+  "Progress:",
+  "  During a run, [STAGE] lines name the current step, and progress lines",
+  "  report actual completed counts where an operation has a known total.",
   "",
   "Run outcomes:",
   "  SUCCESS",
@@ -326,16 +351,14 @@ CLI_USAGE <- c(
   "",
   "    In the final project:",
   "      1. Confirm that the project root contains SUCCESS.",
-  "      2. Open README.md.",
-  "      3. Read Overview and Per-unit facts.",
-  "      4. Read Methods and Limitations.",
-  "      5. Confirm Terminal status.",
-  "      6. Follow Next action.",
+  "      2. Open README.md and read the Run summary and Start here.",
+  "      3. Read the Methods draft and the Checks and limitations.",
+  "      4. Follow the Next steps.",
   "",
   "  STOPPED_FOR_REVIEW",
   "    The run stopped safely because scientific review is required.",
   "    No final project was published.",
-  "    Next step: SOP-GEO-001 --doctor",
+  "    Next step: cd ~ && SOP-GEO-001 --doctor",
   "",
   "  FAILED",
   paste0(
@@ -343,13 +366,14 @@ CLI_USAGE <- c(
     "engineering or other execution problem."
   ),
   "    No final project was published.",
-  "    If a retained run was reported, run SOP-GEO-001 --doctor.",
+  "    If a retained run was reported, run 'cd ~ && SOP-GEO-001 --doctor'.",
   "    Otherwise retain the terminal error and contact the maintainer.",
   "",
   "Options:",
-  "  --help         Show this help and exit.",
-  "  --version      Show the pipeline version and exit.",
-  "  --doctor       Show the latest retained failure report and technical handoff.",
+  "  --help         Show this help and exit; run from Home (~).",
+  "  --version      Show the product version and exit; run from Home (~).",
+  "  --doctor       Explain the latest retained failed run and the supported",
+  "                 next action; read-only; run from Home (~).",
   "  --maintain     Maintainer-only Home maintenance window; emits one evidence archive.",
   "                 Run it from Home through the installed SOP-GEO-001 launcher.",
   "  --upgrade      Upgrade from one verified archive and its .sha256 sidecar; run from Home.",
@@ -2385,6 +2409,78 @@ retry_network_request <- function(
   stop("Unreachable network retry state.")
 }
 
+# A transport-level 200 response can still be an HTML bot-challenge page (for
+# example a reCAPTCHA interstitial) rather than the requested GEO/NCBI data.
+# Inspect retained bytes at the acquisition boundary so challenge HTML never
+# reaches a scientific parser and is reported as the external access condition
+# it is. The condition keeps the existing sop_geo_external_access_failure class
+# so the recorded terminal mapping does not change.
+challenge_html_response_markers <- c(
+  "recaptchachallengepageui",
+  "checking your browser - recaptcha",
+  "google.com/recaptcha/challengepage"
+)
+
+network_response_is_challenge_html <- function(path) {
+  if (!is.character(path) || length(path) != 1L || is.na(path) ||
+      !file.exists(path) || dir.exists(path)) {
+    return(FALSE)
+  }
+  size <- suppressWarnings(as.numeric(file.info(path)$size))
+  if (length(size) != 1L || is.na(size) || size <= 0) return(FALSE)
+  bytes <- tryCatch(
+    readBin(path, what = "raw", n = as.integer(min(size, 4096))),
+    error = function(error) raw()
+  )
+  if (!length(bytes)) return(FALSE)
+  # Binary payloads (for example gzip) are never HTML; a NUL byte cannot appear
+  # in the ASCII challenge prefix and makes rawToChar fail.
+  if (any(bytes[seq_len(min(length(bytes), 1024L))] == as.raw(0))) {
+    return(FALSE)
+  }
+  text <- tryCatch(rawToChar(bytes), error = function(error) "")
+  if (!nzchar(text)) return(FALSE)
+  text <- tolower(text)
+  text <- sub("^\xef\xbb\xbf", "", text, useBytes = TRUE)
+  text <- sub("^[[:space:]]+", "", text)
+  html_start <- grepl("^<!doctype[[:space:]]+html", text) ||
+    grepl("^<html([[:space:]>]|$)", text)
+  marker <- any(vapply(
+    challenge_html_response_markers,
+    function(value) grepl(value, text, fixed = TRUE),
+    logical(1)
+  ))
+  html_start || marker
+}
+
+inspect_network_response_content <- function(path, resource_role, url,
+                                             logger_fn = NULL) {
+  if (!network_response_is_challenge_html(path)) return(invisible(path))
+  if (!is.null(logger_fn)) {
+    logger_fn(network_acquisition_log_line(
+      resource_role, 0L, "challenge_html"
+    ))
+  }
+  stop(structure(
+    list(
+      message = paste0(
+        "External access failure: the ", resource_role,
+        " endpoint returned an HTML bot-challenge page instead of the ",
+        "expected GEO or NCBI data."
+      ),
+      call = NULL,
+      resource_role = resource_role,
+      url = url,
+      http_status = 200L
+    ),
+    class = c(
+      "sop_geo_challenge_html_response",
+      "sop_geo_external_access_failure",
+      "error", "condition"
+    )
+  ))
+}
+
 download_network_file <- function(
     url, destination, resource_role, sleep_fn = Sys.sleep,
     logger_fn = NULL, perform_fn = NULL,
@@ -2394,6 +2490,9 @@ download_network_file <- function(
   }
   if (file.exists(destination) && !dir.exists(destination) &&
       isTRUE(file.info(destination)$size > 0)) {
+    inspect_network_response_content(
+      destination, resource_role, url, logger_fn = logger_fn
+    )
     if (!is.null(logger_fn)) {
       logger_fn(network_acquisition_log_line(
         resource_role, 0L, "local_reuse"
@@ -2470,7 +2569,11 @@ download_network_file <- function(
       output
     }
   )
-  unname(as.character(result)[[1L]])
+  destination <- unname(as.character(result)[[1L]])
+  inspect_network_response_content(
+    destination, resource_role, url, logger_fn = logger_fn
+  )
+  destination
 }
 
 # ============================================================================
@@ -3823,11 +3926,23 @@ stage4_capture_logged_output <- function(operation_fn, logger_fn, registry) {
   result
 }
 
+stage4_manifest_scope_values <- function(values) {
+  values <- as.character(unlist(values, use.names = FALSE))
+  values[!is.na(values) & nzchar(values)]
+}
+
+stage4_optional_text <- function(value) {
+  if (is.null(value) || !length(value)) return(NA_character_)
+  value <- as.character(value[[1L]])
+  if (is.na(value) || !nzchar(trimws(value))) NA_character_ else trimws(value)
+}
+
 build_stage4_information_view_model <- function(
     gse_manifest, unit_manifests, terminal_reason_codes = character(),
     next_action, methods_sentences, limitations = character(),
     navigation = character(), run_log_path = NA_character_,
-    keep_source_files = KEEP_SOURCE_FILES) {
+    keep_source_files = KEEP_SOURCE_FILES,
+    checks = NULL, run_identity = NULL, terminal_context = NULL) {
   validate_keep_source_files(keep_source_files)
   expected_ids <- stage4_expected_unit_ids(gse_manifest)
   if (!is.list(unit_manifests) || length(unit_manifests) != length(expected_ids)) {
@@ -3853,27 +3968,29 @@ build_stage4_information_view_model <- function(
     values <- stats::setNames(lapply(required_fields, function(field) {
       stage4_required_unit_value(unit, field)
     }), required_fields)
-    collapse_method <- unit$stage4_collapse_method
-    if (is.null(collapse_method) || !length(collapse_method) ||
-        is.na(collapse_method[[1L]]) ||
-        !nzchar(trimws(as.character(collapse_method[[1L]])))) {
-      collapse_method <- NA_character_
+    gsm_roster <- as.character(unlist(unit$gsm_roster, use.names = FALSE))
+    gsm_roster <- gsm_roster[!is.na(gsm_roster) & nzchar(gsm_roster)]
+    gsm_count <- if (is.null(unit$gsm_count)) {
+      as.integer(length(gsm_roster))
     } else {
-      collapse_method <- as.character(collapse_method[[1L]])
+      suppressWarnings(as.integer(unit$gsm_count[[1L]]))
     }
-    unit_limitation <- unit$stage4_limitation
-    if (is.null(unit_limitation) || !length(unit_limitation) ||
-        is.na(unit_limitation[[1L]]) ||
-        !nzchar(trimws(as.character(unit_limitation[[1L]])))) {
-      unit_limitation <- NA_character_
-    } else {
-      unit_limitation <- as.character(unit_limitation[[1L]])
+    if (length(gsm_count) != 1L || is.na(gsm_count) || gsm_count < 0L ||
+        !identical(gsm_count, as.integer(length(gsm_roster)))) {
+      stop("Stage 4 view GSM count does not match the unit roster.")
     }
     c(
       list(unit_id = as.character(unit$unit_id)), values,
       list(
-        collapse_method = collapse_method, limitation = unit_limitation,
-        gsm_roster = as.character(unlist(unit$gsm_roster, use.names = FALSE)),
+        collapse_method = stage4_optional_text(unit$stage4_collapse_method),
+        limitation = stage4_optional_text(unit$stage4_limitation),
+        gsm_roster = gsm_roster, gsm_count = gsm_count,
+        scale_label = stage4_optional_text(unit$scale_label),
+        transform_state = stage4_optional_text(unit$transform_state),
+        source_type = stage4_optional_text(unit$source_type),
+        source_files = as.character(
+          unlist(unit$source_files, use.names = FALSE)
+        ),
         artifacts = unlist(unit$artifacts, use.names = TRUE)
       )
     )
@@ -3891,9 +4008,9 @@ build_stage4_information_view_model <- function(
   ]
   next_action <- stage4_manifest_scalar(next_action, "next action")
   methods_sentences <- as.character(methods_sentences)
-  if (!length(methods_sentences) || length(methods_sentences) > 3L ||
+  if (length(methods_sentences) > 3L ||
       anyNA(methods_sentences) || any(!nzchar(trimws(methods_sentences)))) {
-    stop("Stage 4 Methods requires one to three complete sentences.")
+    stop("Stage 4 Methods requires zero to three complete sentences.")
   }
   limitations <- unique(as.character(limitations))
   limitations <- limitations[!is.na(limitations) & nzchar(limitations)]
@@ -3907,6 +4024,78 @@ build_stage4_information_view_model <- function(
   if (!is.na(run_log_path) &&
       !is_relative_posix_path(as.character(run_log_path))) {
     stop("Stage 4 log path must be project-relative.")
+  }
+  authoritative <- stage4_manifest_scope_values(
+    gse_manifest$authoritative_roster
+  )
+  in_scope <- stage4_manifest_scope_values(gse_manifest$in_scope_roster)
+  excluded <- stage4_manifest_scope_values(gse_manifest$excluded_roster)
+  if (length(in_scope) && length(setdiff(in_scope, authoritative))) {
+    stop("Stage 4 view in-scope roster is not part of the authoritative roster.")
+  }
+  completeness <- gse_manifest$gse_completeness
+  delivered_count <- if (is.list(completeness) &&
+      length(completeness$delivered_count) == 1L &&
+      !is.na(suppressWarnings(as.integer(completeness$delivered_count)))) {
+    as.integer(completeness$delivered_count)
+  } else {
+    sum(vapply(unit_rows, function(unit) unit$gsm_count, integer(1)))
+  }
+  if (length(delivered_count) != 1L || is.na(delivered_count) ||
+      delivered_count < 0L) {
+    stop("Stage 4 view delivered count is invalid.")
+  }
+  if (length(in_scope) && delivered_count > length(in_scope)) {
+    stop("Stage 4 view delivered count exceeds the in-scope roster.")
+  }
+  completeness_state <- if (is.list(completeness)) {
+    stage4_optional_text(completeness$state)
+  } else NA_character_
+  if (is.na(completeness_state) && length(in_scope) &&
+      delivered_count == length(in_scope)) {
+    completeness_state <- "COMPLETE"
+  }
+  if (!is.null(checks)) {
+    if (!is.data.frame(checks) || !nrow(checks) ||
+        !all(c("check_id", "status", "note") %in% colnames(checks))) {
+      stop("Stage 4 checks require a non-empty check_id/status/note table.")
+    }
+    checks <- checks[, c("check_id", "status", "note"), drop = FALSE]
+    checks$check_id <- as.character(checks$check_id)
+    checks$status <- as.character(checks$status)
+    checks$note <- as.character(checks$note)
+    if (anyNA(checks$check_id) || anyNA(checks$status) ||
+        anyDuplicated(checks$check_id) ||
+        any(!checks$check_id %in% CORE_QC_CHECKS)) {
+      stop("Stage 4 checks contain an unknown or duplicated check identity.")
+    }
+  }
+  run_identity <- if (is.null(run_identity)) {
+    list(run_id = NA_character_, run_date = NA_character_)
+  } else {
+    if (!is.list(run_identity)) stop("Stage 4 run identity must be a list.")
+    list(
+      run_id = stage4_optional_text(run_identity$run_id),
+      run_date = stage4_optional_text(run_identity$run_date)
+    )
+  }
+  terminal_context <- if (is.null(terminal_context)) {
+    list(
+      failure_stage = NA_character_, failure_reason_code = NA_character_,
+      reason_text = NA_character_, actual_error = NA_character_
+    )
+  } else {
+    if (!is.list(terminal_context)) {
+      stop("Stage 4 terminal context must be a list.")
+    }
+    list(
+      failure_stage = stage4_optional_text(terminal_context$failure_stage),
+      failure_reason_code = stage4_optional_text(
+        terminal_context$failure_reason_code
+      ),
+      reason_text = stage4_optional_text(terminal_context$reason_text),
+      actual_error = stage4_optional_text(terminal_context$actual_error)
+    )
   }
   list(
     gse_id = stage4_manifest_scalar(gse_manifest$gse_id, "GSE ID"),
@@ -3924,6 +4113,16 @@ build_stage4_information_view_model <- function(
         unit_rows, "annotation_level"
       )
     ),
+    scopes = list(
+      authoritative_count = as.integer(length(authoritative)),
+      in_scope_count = as.integer(length(in_scope)),
+      excluded_count = as.integer(length(excluded)),
+      delivered_count = as.integer(delivered_count),
+      state = completeness_state
+    ),
+    checks = checks,
+    run_identity = run_identity,
+    terminal_context = terminal_context,
     keep_source_files = TRUE,
     methods_sentences = methods_sentences,
     limitations = limitations,
@@ -3935,211 +4134,705 @@ build_stage4_information_view_model <- function(
   )
 }
 
-validate_stage4_owner_c_source_bindings <- function(
-    route_source_resolution_fact, gse_manifest, unit_manifests,
-    source_manifest) {
-  if (!is.list(route_source_resolution_fact) ||
-      !is.data.frame(route_source_resolution_fact$selected_sources) ||
-      !is.data.frame(source_manifest) ||
-      !all(c("sha256", "scientific_state") %in% colnames(source_manifest))) {
-    stop("Stage 4 source binding validation received malformed facts.")
-  }
-  expected_ids <- stage4_expected_unit_ids(gse_manifest)
-  manifest_ids <- vapply(unit_manifests, function(unit) {
-    stage4_required_unit_value(unit, "unit_id")
-  }, character(1))
-  if (anyDuplicated(manifest_ids) || !setequal(manifest_ids, expected_ids)) {
-    stop("Stage 4 source binding unit-manifest set is not exact.")
-  }
-  names(unit_manifests) <- manifest_ids
-  selected <- route_source_resolution_fact$selected_sources
-  if (!nrow(selected)) return(invisible(TRUE))
-  required <- c("unit_id", "source_sha256")
-  if (!all(required %in% colnames(selected))) {
-    stop("Owner C selected-source schema is incomplete.")
-  }
-  unit_rows <- !is.na(selected$unit_id) & nzchar(selected$unit_id)
-  if (!any(unit_rows)) return(invisible(TRUE))
-  selected_unit_ids <- as.character(selected$unit_id[unit_rows])
-  if (anyDuplicated(selected_unit_ids) ||
-      !setequal(selected_unit_ids, expected_ids)) {
-    stop("Owner C expression-unit selections do not equal the expected unit set.")
-  }
-  selected_route <- stage4_manifest_scalar(
-    route_source_resolution_fact$selected_route, "Owner C selected route"
-  )
-  publication_source_id <- stage4_manifest_scalar(
-    route_source_resolution_fact$publication_source_id,
-    "Owner C publication source ID"
-  )
-  for (row in which(unit_rows)) {
-    unit_id <- as.character(selected$unit_id[[row]])
-    manifest <- unit_manifests[[unit_id]]
-    if (!identical(as.character(manifest$route_id), selected_route) ||
-        !identical(as.character(manifest$source_id), publication_source_id)) {
-      stop("Owner C and unit-manifest route/source facts disagree: ", unit_id)
-    }
-    sha256 <- as.character(selected$source_sha256[[row]])
-    if (!is.na(sha256) && nzchar(sha256)) {
-      matches <- which(
-        !is.na(source_manifest$sha256) &
-          tolower(source_manifest$sha256) == tolower(sha256)
-      )
-      if (length(matches) != 1L ||
-          !identical(
-            as.character(source_manifest$scientific_state[[matches]]),
-            "SELECTED_CONSTITUENT"
-          )) {
-        stop("Owner C selected source does not match one retained source: ",
-             unit_id)
-      }
-    }
-  }
-  invisible(TRUE)
-}
-
 render_stage4_readme <- function(view_model) {
   if (!is.list(view_model) || !is.list(view_model$units) ||
       !is.list(view_model$summary) ||
       !isTRUE(view_model$keep_source_files)) {
     stop("Stage 4 README renderer requires one validated view model.")
   }
-  display <- function(value, heterogeneous = FALSE) {
-    if (length(value) != 1L || is.na(value) || !nzchar(as.character(value))) {
-      if (heterogeneous && view_model$unit_count > 1L) {
-        "varies by unit"
-      } else {
-        "Not available"
-      }
-    } else sanitize_stage4_text(value)
+  text_value <- function(value, default = "Not available") {
+    if (is.null(value) || !length(value)) return(default)
+    value <- as.character(value[[1L]])
+    if (is.na(value) || !nzchar(trimws(value))) {
+      default
+    } else {
+      sanitize_stage4_text(value)
+    }
   }
-  unit_lines <- if (length(view_model$units)) {
-    vapply(view_model$units, function(unit) {
+  table_text <- function(value) {
+    gsub("|", "/", text_value(value, ""), fixed = TRUE)
+  }
+  count_value <- function(value) {
+    if (is.null(value) || !length(value) ||
+        is.na(suppressWarnings(as.integer(value[[1L]])))) {
+      return(NA_integer_)
+    }
+    as.integer(value[[1L]])
+  }
+  count_text <- function(value) {
+    if (length(value) != 1L || is.na(value)) return("Not determined")
+    format(value, big.mark = ",", scientific = FALSE, trim = TRUE)
+  }
+  sample_count_text <- function(value) {
+    if (length(value) != 1L || is.na(value)) return("Not determined samples")
+    paste0(
+      count_text(value), if (identical(as.integer(value), 1L)) " sample" else " samples"
+    )
+  }
+  ensure_period <- function(value) {
+    value <- text_value(value, "")
+    if (!nzchar(value) || grepl("[.!?]$", value)) value else paste0(value, ".")
+  }
+  units <- view_model$units
+  unit_count <- as.integer(view_model$unit_count)
+  scopes <- view_model$scopes %||% list()
+  terminal_context <- view_model$terminal_context %||% list()
+  run_identity <- view_model$run_identity %||% list()
+  status_text <- text_value(view_model$terminal_status, "UNKNOWN")
+  gse_id <- text_value(view_model$gse_id, "GSE")
+  unit_artifact <- function(unit, role) {
+    artifacts <- unit$artifacts
+    if (!length(artifacts) || is.null(names(artifacts))) {
+      return(NA_character_)
+    }
+    hit <- artifacts[names(artifacts) == role]
+    hit <- hit[!is.na(hit) & nzchar(hit)]
+    if (length(hit)) hit[[1L]] else NA_character_
+  }
+  unit_recommended <- function(unit) {
+    gene <- unit_artifact(unit, "gene_expression_matrix")
+    if (!is.na(gene)) return(gene)
+    unit_artifact(unit, "feature_expression_matrix")
+  }
+  unit_sample_text <- function(unit) {
+    roster <- as.character(unit$gsm_roster)
+    roster <- roster[!is.na(roster) & nzchar(roster)]
+    if (!length(roster)) return("Not available")
+    paste0(
+      count_text(as.integer(length(roster))), " samples (",
+      roster[[1L]], " to ", roster[[length(roster)]], ")"
+    )
+  }
+  unique_unit_text <- function(field, heterogeneous = "Varies by expression unit") {
+    values <- unique(vapply(units, function(unit) {
+      text_value(unit[[field]])
+    }, character(1)))
+    values <- values[values != "Not available"]
+    if (!length(values)) return("Not available")
+    if (length(values) == 1L) values else heterogeneous
+  }
+  has_gene <- any(vapply(units, function(unit) {
+    !is.na(unit_artifact(unit, "gene_expression_matrix"))
+  }, logical(1)))
+  has_feature <- any(vapply(units, function(unit) {
+    !is.na(unit_artifact(unit, "feature_expression_matrix"))
+  }, logical(1)))
+  has_log2 <- any(vapply(units, function(unit) {
+    !is.na(unit_artifact(unit, "log2_visualization_matrix"))
+  }, logical(1)))
+  delivered_count <- count_value(scopes$delivered_count)
+  in_scope_count <- count_value(scopes$in_scope_count)
+  excluded_count <- count_value(scopes$excluded_count)
+  authoritative_count <- count_value(scopes$authoritative_count)
+  completeness_state <- text_value(scopes$state, "")
+  limitation_items <- as.character(view_model$limitations)
+  limitation_items <- limitation_items[
+    !is.na(limitation_items) & nzchar(limitation_items)
+  ]
+  main_limitation <- if (length(limitation_items)) {
+    sanitize_stage4_text(limitation_items[[1L]])
+  } else {
+    "No additional run-specific limitation was recorded."
+  }
+
+  outcome_meaning <- switch(
+    status_text,
+    SUCCESS = paste0(
+      "the requested dataset was processed and a final project was published"
+    ),
+    STOPPED_FOR_REVIEW = paste0(
+      "the run stopped safely because scientific review is required; ",
+      "no final project was published"
+    ),
+    FAILED = "the run failed before a final project was published",
+    paste0("the recorded outcome is ", status_text)
+  )
+  matrix_roles <- c(
+    if (has_feature) "feature-level matrix",
+    if (has_gene) "gene-level matrix",
+    if (has_log2) "auxiliary log2 visualization matrix"
+  )
+  summary_sentence <- if (unit_count > 0L) {
+    paste0(
+      "For ", gse_id, ", ", count_text(unit_count),
+      if (unit_count == 1L) {
+        " expression unit covering "
+      } else {
+        " expression units covering "
+      },
+      count_text(delivered_count), " canonical GSM ",
+      if (identical(delivered_count, 1L)) "sample" else "samples",
+      " was published."
+    )
+  } else {
+    paste0(
+      "For ", gse_id,
+      ", no usable expression deliverable was published for this run."
+    )
+  }
+  delivered_text <- if (unit_count > 0L) {
+    paste0(
+      sample_count_text(delivered_count), " in ", count_text(unit_count),
+      if (unit_count == 1L) " expression unit" else " expression units",
+      if (length(matrix_roles)) {
+        paste0("; delivered matrix roles: ", paste(matrix_roles, collapse = ", "))
+      } else {
+        ""
+      },
+      "."
+    )
+  } else {
+    "No usable expression deliverable was published."
+  }
+  coverage_text <- if (!is.na(in_scope_count) && in_scope_count > 0L) {
+    paste0(
+      count_text(delivered_count), " of ", count_text(in_scope_count),
+      if (identical(in_scope_count, 1L)) {
+        " in-scope sample delivered"
+      } else {
+        " in-scope samples delivered"
+      },
+      if (nzchar(completeness_state)) {
+        paste0("; GSE completeness: ", completeness_state)
+      } else {
+        ""
+      },
+      "."
+    )
+  } else if (unit_count > 0L) {
+    "The delivered matrices cover the selected in-scope population."
+  } else {
+    "No accepted delivery scope was established for this run."
+  }
+  start_here <- if (unit_count > 0L) {
+    recommended <- unit_recommended(units[[1L]])
+    if (!is.na(recommended)) {
+      label <- if (unit_count == 1L) {
+        basename(recommended)
+      } else {
+        paste0(text_value(units[[1L]]$unit_id, "unit"), " recommended matrix")
+      }
+      paste0("- **Start here:** [", label, "](", recommended, ").")
+    } else {
+      NULL
+    }
+  } else {
+    NULL
+  }
+  failure_detail_lines <- if (unit_count == 0L &&
+      !identical(status_text, "SUCCESS")) {
+    c(
+      if (!is.na(terminal_context$failure_stage)) {
+        paste0("- **Stopped during:** ", terminal_context$failure_stage)
+      } else {
+        NULL
+      },
+      if (!is.na(terminal_context$failure_reason_code)) {
+        paste0(
+          "- **Recorded reason code:** ", terminal_context$failure_reason_code
+        )
+      } else {
+        NULL
+      },
+      if (!is.na(terminal_context$reason_text)) {
+        paste0("- **Recorded reason:** ", terminal_context$reason_text)
+      } else {
+        NULL
+      },
+      if (!is.na(terminal_context$actual_error)) {
+        paste0("- **Actual error:** ", terminal_context$actual_error)
+      } else {
+        NULL
+      }
+    )
+  } else {
+    NULL
+  }
+  summary_lines <- c(
+    "## 1. Run summary",
+    "",
+    paste0("**Outcome: ", status_text, " - ", outcome_meaning, ".**"),
+    "",
+    summary_sentence,
+    "",
+    paste0("- **Delivered:** ", delivered_text),
+    paste0("- **Coverage:** ", coverage_text),
+    paste0("- **Main limitation:** ", main_limitation),
+    failure_detail_lines,
+    start_here,
+    ""
+  )
+  methods_text <- if (length(view_model$methods_sentences)) {
+    paste(
+      sanitize_stage4_text(as.character(view_model$methods_sentences)),
+      collapse = " "
+    )
+  } else {
+    paste0(
+      "No Methods draft is provided because this run produced no accepted ",
+      "scientific result."
+    )
+  }
+  methods_lines <- c(
+    "## 2. Methods draft",
+    "",
+    if (length(view_model$methods_sentences)) {
+      c("*Suggested wording for researcher review and adaptation.*", "", methods_text)
+    } else {
+      methods_text
+    },
+    ""
+  )
+  key_output_lines <- c("## 3. Key outputs", "")
+  if (unit_count > 0L) {
+    key_output_lines <- c(
+      key_output_lines,
       paste0(
-        "| ", sanitize_stage4_text(unit$unit_id), " | ",
-        sanitize_stage4_text(unit$route_id), " | ",
-        sanitize_stage4_text(unit$source_id), " | ",
-        sanitize_stage4_text(unit$source_display_name), " | ",
-        sanitize_stage4_text(unit$scale_id), " | ",
-        sanitize_stage4_text(unit$organism), " / ",
-        sanitize_stage4_text(unit$taxid), " | ",
-        sanitize_stage4_text(unit$reference_identity), " | ",
-        sanitize_stage4_text(unit$annotation_level), " | ",
-        sanitize_stage4_text(unit$feature_identity_type), " | ",
-        display(unit$collapse_method), " | ",
-        sanitize_stage4_text(unit$unit_completeness), " | ",
-        display(unit$limitation), " |"
+        "Open the recommended matrix for the intended use; the companion ",
+        "rows support interpretation."
+      ),
+      "",
+      "| Output | File or location | Contents | Intended use |",
+      "| --- | --- | --- | --- |"
+    )
+    for (unit in units) {
+      unit_label <- text_value(unit$unit_id, "unit")
+      label_prefix <- if (unit_count > 1L) paste0(unit_label, " ") else ""
+      gene <- unit_artifact(unit, "gene_expression_matrix")
+      feature <- unit_artifact(unit, "feature_expression_matrix")
+      log2_path <- unit_artifact(unit, "log2_visualization_matrix")
+      identity <- unit_artifact(unit, "sample_identity_map")
+      recommended <- unit_recommended(unit)
+      if (!is.na(gene)) {
+        key_output_lines <- c(key_output_lines, paste0(
+          "| ", label_prefix,
+          if (identical(recommended, gene)) {
+            "Recommended gene-level matrix"
+          } else {
+            "Gene-level matrix"
+          },
+          " | [", basename(gene), "](", gene, ") | Gene-level expression values; ",
+          unit_sample_text(unit), " | ",
+          if (identical(recommended, gene)) {
+            "Recommended starting matrix."
+          } else {
+            "Gene-level values for downstream use."
+          },
+          " |"
+        ))
+      }
+      if (!is.na(feature)) {
+        key_output_lines <- c(key_output_lines, paste0(
+          "| ", label_prefix,
+          if (identical(recommended, feature)) {
+            "Recommended feature-level matrix"
+          } else {
+            "Feature-level matrix"
+          },
+          " | [", basename(feature), "](", feature, ") | ",
+          "Feature-level expression values with source feature identity; ",
+          unit_sample_text(unit),
+          " | Use when source feature identity must be preserved. |"
+        ))
+      }
+      if (!is.na(log2_path)) {
+        key_output_lines <- c(key_output_lines, paste0(
+          "| ", label_prefix, "Log2 visualization matrix",
+          " | [", basename(log2_path), "](", log2_path, ") | ",
+          "Auxiliary log2 visualization copy; ", unit_sample_text(unit),
+          " | Visualization input only; it does not replace the expression ",
+          "matrices. |"
+        ))
+      }
+      if (!is.na(identity)) {
+        key_output_lines <- c(key_output_lines, paste0(
+          "| ", label_prefix, "Sample identity map",
+          " | [", basename(identity), "](", identity, ") | ",
+          "One canonical GSM per expression column. | Confirm column identity ",
+          "before downstream use. |"
+        ))
+      }
+    }
+    key_output_lines <- c(key_output_lines, "")
+  } else {
+    key_output_lines <- c(
+      key_output_lines,
+      paste0(
+        "No key output table is provided because this run published no ",
+        "usable expression deliverable. Section 1 records what happened; ",
+        "section 4 gives the supported next action."
+      ),
+      ""
+    )
+  }
+  action_items <- c(
+    ensure_period(view_model$next_action),
+    if (unit_count > 0L) {
+      c(
+        paste0(
+          "Start from the matrix linked under Start here and confirm its ",
+          "sample columns with the sample identity map."
+        ),
+        if (unit_count > 1L) {
+          paste0(
+            "Treat each expression unit as an independent result; do not ",
+            "combine units into a GSE-wide matrix."
+          )
+        } else {
+          NULL
+        },
+        if (length(limitation_items)) {
+          paste0(
+            "Read the Main limitation in section 1 and the Checks and ",
+            "limitations before downstream use."
+          )
+        } else {
+          NULL
+        }
+      )
+    } else {
+      c(
+        paste0(
+          "This run published no final project; the retained records in ",
+          "this directory are evidence, not a usable result."
+        ),
+        paste0(
+          "For diagnostic guidance, run from Home: `cd ~` then ",
+          "`SOP-GEO-001 --doctor`."
+        )
+      )
+    }
+  )
+  next_steps_lines <- c(
+    "## 4. Next steps",
+    "",
+    paste0(seq_along(action_items), ". ", action_items),
+    ""
+  )
+  organism_text <- if (!unit_count) {
+    "Not recorded"
+  } else {
+    unique_unit_text("organism")
+  }
+  selected_task_text <- paste0(
+    "Process the selected population of ", gse_id,
+    " into reviewable processed bulk gene-expression matrices."
+  )
+  unit_meaning <- paste0(
+    "Expression unit: one disjoint, scientifically supported sample ",
+    "population; each matrix column is one canonical GSM sample."
+  )
+  scope_lines <- c(
+    "## 5. Inputs and task scope",
+    "",
+    paste0("- **Data source and input:** One NCBI GEO Series, ", gse_id, "."),
+    paste0("- **Organism:** ", organism_text, "."),
+    paste0("- **Selected task:** ", selected_task_text),
+    paste0("- **Analysis or delivery unit:** ", unit_meaning),
+    ""
+  )
+  if (unit_count > 0L) {
+    not_completed <- if (is.na(in_scope_count)) {
+      NA_integer_
+    } else {
+      max(in_scope_count - delivered_count, 0L)
+    }
+    resolved_scope <- nzchar(completeness_state) &&
+      identical(completeness_state, "COMPLETE")
+    scope_lines <- c(
+      scope_lines,
+      "| Scope | Count and unit | Meaning |",
+      "| --- | --- | --- |",
+      paste0(
+        "| Full Series roster | ", sample_count_text(authoritative_count),
+        " | All GSMs recorded for the Series. |"
+      ),
+      paste0(
+        "| Selected for this task | ", sample_count_text(in_scope_count),
+        " | GSMs in scope after the existing sample-scope rules. |"
+      ),
+      paste0(
+        "| Expected delivery | ", sample_count_text(in_scope_count),
+        " | In-scope samples expected in the delivered matrices. |"
+      ),
+      paste0(
+        "| Accepted or delivered | ", sample_count_text(delivered_count),
+        " | Samples delivered in the published expression units. |"
+      ),
+      paste0(
+        "| Excluded before selection | ", sample_count_text(excluded_count),
+        " | GSMs recorded as outside the supported assay scope. |"
+      ),
+      paste0(
+        "| Not completed | ", sample_count_text(not_completed),
+        " | In-scope samples not delivered. |"
+      ),
+      paste0(
+        "| Unresolved scope | ",
+        if (resolved_scope) "0 samples" else "Not determined",
+        " | ",
+        if (resolved_scope) {
+          "No unresolved in-scope population was recorded."
+        } else {
+          "In-scope completeness was not established."
+        },
+        " |"
+      ),
+      ""
+    )
+  } else {
+    scope_lines <- c(
+      scope_lines,
+      paste0(
+        "No scope table is provided because the run stopped before an ",
+        "accepted delivery scope was established."
+      ),
+      ""
+    )
+  }
+  reference_text <- unique_unit_text("reference_identity")
+  scale_ids_text <- unique_unit_text("scale_id")
+  scale_labels_text <- unique_unit_text("scale_label")
+  scale_display <- if (!identical(scale_labels_text, "Not available") &&
+      !identical(scale_labels_text, "Varies by expression unit") &&
+      !identical(scale_labels_text, scale_ids_text)) {
+    paste0(scale_labels_text, " (", scale_ids_text, ")")
+  } else {
+    scale_ids_text
+  }
+  processing_lines <- c(
+    "## 6. Processing and interpretation",
+    "",
+    if (unit_count > 0L) {
+      paste0(
+        "This run acquired deposited processed expression data and ",
+        "organized it into reviewable matrices. Alignment, quantification ",
+        "and any normalization represented in the deposited values were ",
+        "performed by GEO or the original submitters; this run did not ",
+        "repeat that source processing."
+      )
+    } else {
+      paste0(
+        "No scientific processing result was accepted for this run; the ",
+        "operations below were not completed."
+      )
+    },
+    ""
+  )
+  if (unit_count > 0L) {
+    collapse_methods <- unique(unlist(lapply(units, function(unit) {
+      value <- unit$collapse_method
+      if (is.null(value) || !length(value) || all(is.na(value))) {
+        character()
+      } else {
+        as.character(value)
+      }
+    }), use.names = FALSE))
+    collapse_methods <- collapse_methods[
+      !is.na(collapse_methods) & nzchar(collapse_methods)
+    ]
+    operation_rows <- c(
+      paste0(
+        "| Expression source acquisition and selection | Selected source: ",
+        table_text(unique_unit_text("source_display_name")),
+        " (source ID: ", table_text(unique_unit_text("source_id")),
+        "; route: ", table_text(unique_unit_text("route_id")),
+        ") | Defines the delivered expression values; acquired source files ",
+        "are retained under `00_source/`. |"
+      ),
+      paste0(
+        "| Sample identity mapping | Each expression column was mapped ",
+        "one-to-one to GEO sample metadata by canonical GSM accession. | ",
+        "Matrix columns are canonical GSMs, not inferred group labels. |"
+      ),
+      paste0(
+        "| Feature annotation | Reference identity: ",
+        table_text(reference_text), " | Adds stable identifiers from the ",
+        "fixed reference where the existing rules permit. |"
+      )
+    )
+    if (has_gene) {
+      operation_rows <- c(operation_rows, paste0(
+        "| Duplicate-feature aggregation | Actual collapse method(s): ",
+        table_text(if (length(collapse_methods)) {
+          paste(collapse_methods, collapse = ", ")
+        } else {
+          "Not available"
+        }),
+        " | Produces the gene-level matrix from eligible feature rows. |"
+      ))
+    }
+    if (has_log2) {
+      operation_rows <- c(operation_rows, paste0(
+        "| Log2 visualization copy | log2(value + ", LOG2_PSEUDOCOUNT,
+        ") computed only for visualization. | Auxiliary visualization ",
+        "input; it does not replace the expression matrices. |"
+      ))
+    }
+    processing_lines <- c(
+      processing_lines,
+      "| Operation performed in this run | Actual method or choice | Effect on the delivered result |",
+      "| --- | --- | --- |",
+      operation_rows,
+      ""
+    )
+  }
+  interpretation_lines <- if (unit_count > 0L) {
+    c(
+      paste0("- **Reference used:** ", reference_text, "."),
+      paste0(
+        "- **Data organization:** Columns are canonical GSM accessions. ",
+        if (has_gene) {
+          paste0(
+            "Feature-level rows retain the original source feature ",
+            "identifiers; gene-level rows use the stable gene-key contract."
+          )
+        } else {
+          "Feature-level rows retain the original source feature identifiers."
+        }
+      ),
+      paste0(
+        "- **Values and scale:** Deposited scale: ", scale_display,
+        ". This run applies no additional normalization or transformation ",
+        "to the published expression matrices.",
+        if (has_log2) " The log2 matrix is an auxiliary copy." else ""
+      ),
+      paste0(
+        "- **Relationship between outputs:** ",
+        if (has_gene) {
+          "The gene-level matrix is derived from the feature-level matrix."
+        } else {
+          "Only the feature-level expression matrix was generated."
+        },
+        if (unit_count > 1L) {
+          paste0(
+            " Independent expression units must not be combined ",
+            "automatically into a GSE-wide matrix."
+          )
+        } else {
+          ""
+        }
+      ),
+      paste0(
+        "- **Outside this run's scope:** Raw-read preprocessing and ",
+        "alignment, differential expression and other downstream ",
+        "statistics, and biological interpretation are not performed."
+      )
+    )
+  } else {
+    c(
+      paste0(
+        "- **Reference used:** Not established; no accepted scientific ",
+        "result was produced for this run."
+      ),
+      "- **Data organization:** No output organization was established for this run.",
+      "- **Values and scale:** No expression values were published for this run.",
+      paste0(
+        "- **Relationship between outputs:** No expression output ",
+        "relationships were established for this run."
+      ),
+      paste0(
+        "- **Outside this run's scope:** Raw-read preprocessing and ",
+        "alignment, differential expression and other downstream ",
+        "statistics, and biological interpretation are not performed."
+      )
+    )
+  }
+  processing_lines <- c(processing_lines, interpretation_lines, "")
+  checks_lines <- c("## 7. Checks and limitations", "")
+  if (is.data.frame(view_model$checks) && nrow(view_model$checks) > 0L) {
+    check_labels <- c(
+      RUN_COMPLETION = "Workflow completion",
+      TECHNOLOGY_CLASSIFICATION = "Technology classification",
+      SOURCE_SELECTION = "Expression-source selection",
+      EXPRESSION_SCALE_CLASSIFICATION = "Expression-scale classification",
+      SAMPLE_MAPPING = "Sample identity mapping",
+      ANNOTATION_REFERENCE = "Annotation reference",
+      GENE_LEVEL_OUTPUT = "Gene-level output",
+      REQUIRED_OUTPUT_VALIDATION = "Required output validation"
+    )
+    status_labels <- c(
+      PASS = "Passed", PASS_WITH_NOTE = "Passed with note",
+      REVIEW_REQUIRED = "Review required", FAIL = "Failed",
+      NOT_APPLICABLE = "Not applicable", NOT_EVALUATED = "Not evaluated"
+    )
+    check_rows <- vapply(seq_len(nrow(view_model$checks)), function(index) {
+      check_id <- as.character(view_model$checks$check_id[[index]])
+      status <- as.character(view_model$checks$status[[index]])
+      note <- as.character(view_model$checks$note[[index]])
+      label <- if (!is.na(check_id) && check_id %in% names(check_labels)) {
+        check_labels[[check_id]]
+      } else {
+        check_id
+      }
+      status_label <- if (!is.na(status) && status %in% names(status_labels)) {
+        status_labels[[status]]
+      } else {
+        status
+      }
+      meaning <- if (is.na(note) || !nzchar(trimws(note))) {
+        "Recorded in the run records."
+      } else {
+        sanitize_stage4_text(note)
+      }
+      paste0(
+        "| ", table_text(label), " | ", table_text(status_label), " | ",
+        gsub("|", "/", meaning, fixed = TRUE), " |"
       )
     }, character(1))
-  } else {
-    "No completed expression-unit facts were available."
-  }
-  unit_output_lines <- if (length(view_model$units)) {
-    unlist(lapply(view_model$units, function(unit) {
-      artifacts <- unit$artifacts
-      artifacts <- artifacts[!is.na(artifacts) & nzchar(artifacts)]
-      artifact_names <- names(artifacts)
-      feature_path <- artifacts[artifact_names == "feature_expression_matrix"]
-      gene_path <- artifacts[artifact_names == "gene_expression_matrix"]
-      log2_path <- artifacts[artifact_names == "log2_visualization_matrix"]
-      recommended <- if (length(gene_path)) gene_path[[1L]] else feature_path[[1L]]
-      roster <- unit$gsm_roster
-      sample_text <- if (length(roster)) {
-        paste0(
-          length(roster), " samples (", roster[[1L]], " to ",
-          roster[[length(roster)]], ")"
-        )
-      } else "sample roster unavailable"
-      evidence_dir <- if (view_model$unit_count > 1L) {
-        file.path("02_annotation", unit$unit_id)
-      } else {
-        "02_annotation"
-      }
-      c(
-        paste0("### ", sanitize_stage4_text(unit$unit_id)),
-        "",
-        paste0("- Samples: ", sanitize_stage4_text(sample_text)),
-        paste0("- Recommended matrix: `", sanitize_stage4_text(recommended), "`"),
-        if (length(feature_path)) paste0("- Feature matrix: `", feature_path[[1L]], "`") else NULL,
-        if (length(gene_path)) paste0("- Gene matrix: `", gene_path[[1L]], "`") else
-          "- Gene matrix: not generated under the existing mapping/collapse rules.",
-        if (length(log2_path)) paste0("- Auxiliary log2 visualization matrix: `", log2_path[[1L]], "`") else
-          "- Auxiliary log2 visualization matrix: not generated.",
-        paste0("- Unit evidence: `", sanitize_stage4_text(evidence_dir), "`"),
-        ""
-      )
-    }), use.names = FALSE)
-  } else character()
-  reason_text <- if (length(view_model$terminal_reason_codes)) {
-    paste(sanitize_stage4_text(view_model$terminal_reason_codes), collapse = ", ")
-  } else {
-    "None"
-  }
-  c(
-    paste0("# ", sanitize_stage4_text(view_model$gse_id)),
-    "",
-    "## Overview",
-    "",
-    paste0("- Validated expression-unit count: ", view_model$unit_count),
-    paste0("- Shared route: ", display(
-      view_model$summary$route_id, heterogeneous = TRUE
-    )),
-    paste0("- Shared source: ", display(
-      view_model$summary$source_id, heterogeneous = TRUE
-    )),
-    paste0("- Shared expression scale: ", display(
-      view_model$summary$scale_id, heterogeneous = TRUE
-    )),
-    "- Source retention: acquired source files are retained (TRUE).",
-    if (length(view_model$navigation)) c(
-      "- Canonical navigation:",
-      paste0("  - `", view_model$navigation, "`")
-    ) else NULL,
-    "",
-    "## Per-unit facts",
-    "",
-    if (length(view_model$units)) c(
+    checks_lines <- c(
+      checks_lines,
+      "| Check relevant to using this result | Observed outcome | Meaning for the researcher |",
+      "| --- | --- | --- |",
+      check_rows,
+      ""
+    )
+  } else if (unit_count == 0L) {
+    checks_lines <- c(
+      checks_lines,
+      "| Check relevant to using this result | Observed outcome | Meaning for the researcher |",
+      "| --- | --- | --- |",
       paste0(
-        "| Unit ID | Route | Source ID | Source | Scale | Organism / taxid | ",
-        "Reference | Annotation | Feature identity | Collapse | Completeness | ",
-        "Limitation |"
+        "| Run completion | Not completed (", status_text,
+        ") | The run stopped before accepted completion; section 1 records ",
+        "the stop. |"
       ),
-      "|---|---|---|---|---|---|---|---|---|---|---|---|"
-    ) else NULL,
-    unit_lines,
+      ""
+    )
+  } else {
+    checks_lines <- c(
+      checks_lines,
+      "No check table was retained with this report.",
+      ""
+    )
+  }
+  checks_lines <- c(
+    checks_lines,
+    "**Limitations affecting use**",
     "",
-    "## Expression outputs",
-    "",
-    if (view_model$unit_count > 1L) {
-      "Each expression unit is published independently; units must not be automatically combined into a GSE-wide matrix."
-    } else NULL,
-    unit_output_lines,
-    "",
-    "## Methods",
-    "",
-    paste(sanitize_stage4_text(view_model$methods_sentences), collapse = " "),
-    "",
-    "## Limitations",
-    "",
-    if (length(view_model$limitations)) {
-      paste0("- ", sanitize_stage4_text(view_model$limitations))
+    if (length(limitation_items)) {
+      paste0("- ", sanitize_stage4_text(limitation_items))
     } else {
       "No additional run-specific limitation was recorded."
     },
+    ""
+  )
+  c(
+    paste0("# ", gse_id, " - Run report"),
     "",
-    "## Terminal status",
+    paste0("**SOP:** ", PIPELINE_NAME, " ", PIPELINE_VERSION, "  "),
+    paste0(
+      "**Run:** ", text_value(run_identity$run_id, "Not recorded"),
+      " - **Date:** ", text_value(run_identity$run_date, "Not recorded")
+    ),
     "",
-    paste0("- Status: ", sanitize_stage4_text(view_model$terminal_status)),
-    paste0("- Reason code(s): ", reason_text),
-    if (!is.na(view_model$run_log_path)) {
-      paste0("- Run log: `", sanitize_stage4_text(
-        view_model$run_log_path
-      ), "`")
-    } else NULL,
-    "",
-    "## Next action",
-    "",
-    sanitize_stage4_text(view_model$next_action)
+    summary_lines,
+    methods_lines,
+    key_output_lines,
+    next_steps_lines,
+    scope_lines,
+    processing_lines,
+    checks_lines
   )
 }
 
@@ -6082,15 +6775,14 @@ build_failure_readme <- function(
     list(),
     terminal_reason_codes = classification$failure_reason_code,
     next_action = action_required,
-    methods_sentences = paste0(
-      "The workflow stopped before a complete expression-unit publication ",
-      "was available."
-    ),
+    methods_sentences = character(),
     limitations = c(
-      paste0("Pipeline version: ", pipeline_version, "; run ID: ", run_id, "."),
+      paste0("Actual error: ", actual_error),
       paste0("Failure stage: ", failed_stage, "."),
       summary_reason,
-      paste0("Actual error: ", actual_error)
+      paste0(
+        "Pipeline version: ", pipeline_version, "; run ID: ", run_id, "."
+      )
     ),
     navigation = unname(candidates),
     run_log_path = if (file.exists(file.path(
@@ -6100,7 +6792,14 @@ build_failure_readme <- function(
     } else {
       NA_character_
     },
-    keep_source_files = KEEP_SOURCE_FILES
+    keep_source_files = KEEP_SOURCE_FILES,
+    run_identity = list(run_id = run_id, run_date = NA_character_),
+    terminal_context = list(
+      failure_stage = failed_stage,
+      failure_reason_code = classification$failure_reason_code,
+      reason_text = summary_reason,
+      actual_error = actual_error
+    )
   )
   render_stage4_readme(view_model)
 }
@@ -6394,10 +7093,273 @@ prepare_failed_run <- function(failure_context, close_logging_fn,
 }
 
 # ============================================================================
+# Terminal line emission shared by stage and progress reporting. The line is
+# recorded through the run logger and written directly to the process stderr
+# descriptor so it stays visible while ordinary message output is logged. The
+# console connection and logger are optional so the emission contract can be
+# exercised without a live run.
+emit_terminal_line <- function(line, console_connection = NULL,
+                               logger_fn = NULL) {
+  line <- as.character(line)
+  if (!is.null(logger_fn)) logger_fn(line)
+  if (!is.null(console_connection)) {
+    try({
+      writeLines(line, con = console_connection, useBytes = TRUE)
+      flush(console_connection)
+    }, silent = TRUE)
+  }
+  invisible(line)
+}
+
 # MAIN WORKFLOW
 # ============================================================================
 # The complete workflow is executed inside a function so that on.exit() can
 # reliably close log sinks and file connections after either success or error.
+build_methods_draft <- function(
+    gse_id, technology, selected_source, selected_source_name,
+    expression_scale, geoquery_version, sample_mapping_complete,
+    annotation_reference_status, annotation_reference_release,
+    gene_level_generated, collapse_methods = character()) {
+  scalar_text <- function(value, field) {
+    value <- as.character(value)
+    if (length(value) != 1L || is.na(value) || !nzchar(trimws(value))) {
+      stop("Methods draft requires one non-empty ", field, " value.")
+    }
+    trimws(value)
+  }
+
+  gse_id <- toupper(scalar_text(gse_id, "GSE accession"))
+  if (!grepl("^GSE[0-9]+$", gse_id)) {
+    stop("Methods draft GSE accession is invalid.")
+  }
+  technology <- tolower(scalar_text(technology, "technology"))
+  selected_source <- scalar_text(selected_source, "selected source")
+  selected_source_name <- scalar_text(
+    selected_source_name, "selected source name"
+  )
+  expression_scale <- scalar_text(expression_scale, "expression scale")
+  geoquery_version <- scalar_text(geoquery_version, "GEOquery version")
+  annotation_reference_status <- scalar_text(
+    annotation_reference_status, "annotation reference status"
+  )
+  # A non-human/mouse run, or a multi-unit run whose units differ, has no single
+  # upstream release; the methods clause only needs the reference status.
+  annotation_reference_release <- as.character(annotation_reference_release)
+  if (length(annotation_reference_release) != 1L ||
+      is.na(annotation_reference_release) ||
+      !nzchar(trimws(annotation_reference_release))) {
+    annotation_reference_release <- "not_applicable"
+  } else {
+    annotation_reference_release <- trimws(annotation_reference_release)
+  }
+  if (!is.logical(sample_mapping_complete) ||
+      length(sample_mapping_complete) != 1L ||
+      !isTRUE(sample_mapping_complete)) {
+    stop("Methods draft requires a confirmed sample-metadata bijection.")
+  }
+  if (!is.logical(gene_level_generated) ||
+      length(gene_level_generated) != 1L ||
+      is.na(gene_level_generated)) {
+    stop("Methods draft gene-level status must be one logical value.")
+  }
+  if (!technology %in% c("rnaseq", "microarray")) {
+    stop("Methods draft technology is unsupported: ", technology)
+  }
+  if (identical(selected_source, "series_matrix") &&
+      !identical(technology, "microarray")) {
+    stop("Methods draft cannot report RNA-seq Series Matrix expression.")
+  }
+
+  source_wording <- switch(
+    selected_source,
+    ncbi_geo_uniform_counts =
+      "NCBI GEO uniformly computed RNA-seq counts",
+    validated_supplementary_table = if (
+      identical(expression_scale, "rnaseq_raw_counts")
+    ) {
+      "the author-supplied raw gene-count matrix"
+    } else if (identical(
+      expression_scale, "rnaseq_estimated_counts"
+    )) {
+      "the author-supplied estimated gene-count matrix"
+    } else {
+      "the author-supplied expression matrix"
+    },
+    series_matrix = "the processed GEO Series Matrix",
+    stop("Methods draft selected source is unsupported: ", selected_source)
+  )
+  scale_wording <- switch(
+    expression_scale,
+    rnaseq_raw_counts = "values were retained as raw counts",
+    rnaseq_estimated_counts = paste0(
+      "fractional estimated counts were retained without rounding, ",
+      "log transformation or normalization"
+    ),
+    processed_log_like =
+      "the deposited values were used on their processed log-like scale",
+    microarray_processed_log_like =
+      "the deposited values were used on their processed log-like scale",
+    rnaseq_tpm = "values were retained as TPM",
+    rnaseq_fpkm = "values were retained as FPKM",
+    rnaseq_rpkm = "values were retained as RPKM",
+    rnaseq_cpm = "values were retained as CPM",
+    rnaseq_vst = "values were retained on the VST scale",
+    rnaseq_rlog = "values were retained on the rlog scale",
+    "values were retained on the deposited expression scale"
+  )
+  source_name <- basename(gsub("\\\\", "/", selected_source_name))
+  source_name_forbidden <- paste(
+    c(
+      "sop-geo-001", "sop_geo_001_v", "internal laboratory pipeline",
+      "private repository", "git commit", "git tag", "git tree", "run id",
+      "staging", "lock", "archive", "checksum", "internal qc gate",
+      "contract-test", "package-maintenance", "route 1", "route 2", "route 3"
+    ),
+    collapse = "|"
+  )
+  source_detail <- if (
+    nzchar(source_name) &&
+    !grepl(source_name_forbidden, source_name, ignore.case = TRUE)
+  ) {
+    paste0(" (", source_name, ")")
+  } else {
+    ""
+  }
+
+  sentence_one <- paste0(
+    "For ", gse_id, ", ",
+    if (identical(technology, "rnaseq")) "RNA-seq" else "microarray",
+    " expression data were obtained from ", source_wording, source_detail,
+    ", and ", scale_wording, "."
+  )
+
+  basis <- c(
+    "selected_source", "technology", "scale", "sample_mapping"
+  )
+  mapping_clause <- paste0(
+    "Samples were identified by GEO GSM accession and delivered in ",
+    "scientifically compatible expression units"
+  )
+  if (isTRUE(gene_level_generated)) {
+    collapse_methods <- sort(unique(as.character(collapse_methods)))
+    collapse_methods <- collapse_methods[
+      !is.na(collapse_methods) & nzchar(collapse_methods)
+    ]
+    supported_methods <- c(
+      "single_feature", "rnaseq_duplicate_gene_sum",
+      "duplicate_abundance_mean", "microarray_max_mean_probe",
+      "microarray_probe_mean"
+    )
+    if (!length(collapse_methods) ||
+        any(!collapse_methods %in% supported_methods)) {
+      stop("Methods draft requires supported actual collapse methods.")
+    }
+    reference_clause <- if (
+      identical(annotation_reference_status, "available")
+    ) {
+      release_label <- if (
+        grepl("^[0-9]+$", annotation_reference_release)
+      ) {
+        paste0("v", annotation_reference_release)
+      } else if (identical(annotation_reference_release, "not_applicable")) {
+        ""
+      } else {
+        paste0(annotation_reference_release, " ")
+      }
+      paste0(
+        "stable gene identifiers from the fixed GENCODE ",
+        release_label, "gene table"
+      )
+    } else {
+      "stable gene identifiers"
+    }
+    collapse_clause <- if (
+      "rnaseq_duplicate_gene_sum" %in% collapse_methods
+    ) {
+      if (identical(expression_scale, "rnaseq_estimated_counts")) {
+        "estimated counts were summed within stable gene identifiers"
+      } else {
+        "raw counts were summed within stable gene identifiers"
+      }
+    } else if ("duplicate_abundance_mean" %in% collapse_methods) {
+      "abundance values were averaged within stable gene identifiers"
+    } else if ("microarray_max_mean_probe" %in% collapse_methods) {
+      paste0(
+        "a representative probe was selected for each stable gene identifier ",
+        "by highest mean expression"
+      )
+    } else if ("microarray_probe_mean" %in% collapse_methods) {
+      "probe values were averaged within stable gene identifiers"
+    } else {
+      "no duplicate-feature aggregation was required"
+    }
+    sentence_two <- paste0(
+      mapping_clause, ", and a gene-level matrix was generated using ",
+      reference_clause, "; ", collapse_clause, "."
+    )
+    basis <- c(basis, "annotation", "collapse")
+  } else {
+    if (length(collapse_methods)) {
+      stop("Feature-level Methods draft cannot record a collapse method.")
+    }
+    sentence_two <- paste0(
+      mapping_clause,
+      "; the feature-level matrix was retained without gene-level aggregation."
+    )
+  }
+
+  # Methods ordinarily uses two sentences. A third is retained only when the
+  # deposited values are already processed or transformed, where stating that
+  # this run performed no additional normalization or batch correction is a
+  # necessary scientific qualification. Count and labelled-abundance wording
+  # already states that values were retained as deposited.
+  needs_normalization_qualification <- expression_scale %in% c(
+    "processed_log_like", "microarray_processed_log_like",
+    "rnaseq_vst", "rnaseq_rlog"
+  )
+  sentences <- c(
+    sentence_one, sentence_two,
+    if (needs_normalization_qualification) {
+      "No additional normalization or batch correction was performed."
+    } else {
+      NULL
+    }
+  )
+  readme_section <- "Suggested Methods wording"
+  readme_lines <- c(
+    paste0("## ", readme_section),
+    "_Researcher-editable suggested wording; not an automatically publishable statement._",
+    "",
+    paste(sentences, collapse = " ")
+  )
+  forbidden_output <- c(
+    "SOP-GEO-001", "SOP_GEO_001_v", "internal laboratory pipeline",
+    "private repository", "Git commit", "Git tag", "Git tree", "run ID",
+    "staging", "lock", "archive", "checksum", "internal QC gate",
+    "contract-test", "package-maintenance", "route 1", "route 2", "route 3"
+  )
+  methods_text <- paste(readme_lines, collapse = "\n")
+  methods_text_lower <- tolower(methods_text)
+  if (any(vapply(
+    forbidden_output,
+    function(value) grepl(
+      tolower(value), methods_text_lower, fixed = TRUE
+    ),
+    logical(1)
+  ))) {
+    stop("Methods draft contains forbidden internal content.")
+  }
+
+  list(
+    status = "generated",
+    sentence_count = length(sentences),
+    basis = paste(basis, collapse = "|"),
+    readme_section = readme_section,
+    sentences = sentences,
+    readme_lines = readme_lines
+  )
+}
+
 main <- function(gse_id, run_context = NULL) {
 
 # ============================================================================
@@ -6706,14 +7668,21 @@ log_message <- function(level = "INFO", ...) {
 
 log_stage <- function(...) {
   stage_line <- paste0("[STAGE] ", paste0(..., collapse = ""))
-  log_message("INFO", stage_line)
-  if (!is.null(console_stderr)) {
-    try({
-      writeLines(stage_line, con = console_stderr, useBytes = TRUE)
-      flush(console_stderr)
-    }, silent = TRUE)
-  }
-  invisible(stage_line)
+  emit_terminal_line(
+    stage_line, console_stderr, function(line) log_message("INFO", line)
+  )
+}
+
+# Progress lines report actual completed counts for repeated operations with a
+# known total. They are visible on the terminal like stage lines and never
+# determine scientific success. The named unit is the operation's own unit
+# (here: downloaded and parsed GSM metadata files), not samples or expression
+# units.
+log_progress <- function(...) {
+  progress_line <- paste0(..., collapse = "")
+  emit_terminal_line(
+    progress_line, console_stderr, function(line) log_message("INFO", line)
+  )
 }
 
 network_log <- function(message) {
@@ -8821,7 +9790,16 @@ retrieve_gsm_value_descriptions <- function(
     stop("GSM metadata retriever must be a function.")
   }
 
+  # Expose the final observed count even when the operation is interrupted; the
+  # counter is advanced only for iterations that completed.
+  completed_count <- 0L
+  on.exit({
+    log_progress(
+      "Processed GSM metadata files: ", completed_count, "/", nrow(audit)
+    )
+  }, add = TRUE)
   for (i in seq_len(nrow(audit))) {
+    completed_count <- i - 1L
     gsm_id <- audit$geo_accession[i]
     if (is.na(gsm_id) || !stage1_parse_canonical_gsm(gsm_id)$valid) {
       audit$retrieval_status[i] <- "invalid_accession"
@@ -8829,6 +9807,9 @@ retrieve_gsm_value_descriptions <- function(
       next
     }
 
+    log_progress(
+      "Processing GSM metadata file ", i, "/", nrow(audit), ": ", gsm_id
+    )
     log_message(
       "INFO", "Inspecting GSM VALUE definition ", i, "/", nrow(audit),
       ": ", gsm_id
@@ -8884,6 +9865,7 @@ retrieve_gsm_value_descriptions <- function(
       "complete"
     }
   }
+  completed_count <- nrow(audit)
 
   list(audit = audit, summary = summarize_gsm_value_description_audit(audit))
 }
@@ -12132,7 +13114,17 @@ if (study_class$technology == "microarray") {
       route_result$route_source_resolution_fact
     )
     if (identical(route_result$status, "EXTERNAL_ACCESS_FAILURE")) {
-      stop(route_result$detail)
+      # Re-raise the blocked route as the existing external-access condition so
+      # the recorded terminal mapping stays FAILED/EXTERNAL_ACCESS instead of a
+      # generic pipeline error. The original detail is preserved verbatim.
+      stop(new_network_access_condition(
+        "required_ncbi_resource",
+        list(
+          network_failure = TRUE, resource_absent = FALSE, retryable = FALSE,
+          http_status = NA_integer_, url = NA_character_
+        ),
+        route_result$detail
+      ))
     }
     reason_code <- if (identical(
       route_result$status, "NO_VALIDATED_EXPRESSION_SOURCE"
@@ -14473,226 +15465,6 @@ failure_context$gene_level_status <- gene_machine_status
 #   SUCCESS confirms workflow completion, not the scientific quality of the
 #   original GEO study or downstream interpretation.
 # ----------------------------------------------------------------------------
-build_methods_draft <- function(
-    gse_id, technology, selected_source, selected_source_name,
-    expression_scale, geoquery_version, sample_mapping_complete,
-    annotation_reference_status, annotation_reference_release,
-    gene_level_generated, collapse_methods = character()) {
-  scalar_text <- function(value, field) {
-    value <- as.character(value)
-    if (length(value) != 1L || is.na(value) || !nzchar(trimws(value))) {
-      stop("Methods draft requires one non-empty ", field, " value.")
-    }
-    trimws(value)
-  }
-
-  gse_id <- toupper(scalar_text(gse_id, "GSE accession"))
-  if (!grepl("^GSE[0-9]+$", gse_id)) {
-    stop("Methods draft GSE accession is invalid.")
-  }
-  technology <- tolower(scalar_text(technology, "technology"))
-  selected_source <- scalar_text(selected_source, "selected source")
-  selected_source_name <- scalar_text(
-    selected_source_name, "selected source name"
-  )
-  expression_scale <- scalar_text(expression_scale, "expression scale")
-  geoquery_version <- scalar_text(geoquery_version, "GEOquery version")
-  annotation_reference_status <- scalar_text(
-    annotation_reference_status, "annotation reference status"
-  )
-  # A non-human/mouse run, or a multi-unit run whose units differ, has no single
-  # upstream release; the methods clause only needs the reference status.
-  annotation_reference_release <- as.character(annotation_reference_release)
-  if (length(annotation_reference_release) != 1L ||
-      is.na(annotation_reference_release) ||
-      !nzchar(trimws(annotation_reference_release))) {
-    annotation_reference_release <- "not_applicable"
-  } else {
-    annotation_reference_release <- trimws(annotation_reference_release)
-  }
-  if (!is.logical(sample_mapping_complete) ||
-      length(sample_mapping_complete) != 1L ||
-      !isTRUE(sample_mapping_complete)) {
-    stop("Methods draft requires a confirmed sample-metadata bijection.")
-  }
-  if (!is.logical(gene_level_generated) ||
-      length(gene_level_generated) != 1L ||
-      is.na(gene_level_generated)) {
-    stop("Methods draft gene-level status must be one logical value.")
-  }
-  if (!technology %in% c("rnaseq", "microarray")) {
-    stop("Methods draft technology is unsupported: ", technology)
-  }
-  if (identical(selected_source, "series_matrix") &&
-      !identical(technology, "microarray")) {
-    stop("Methods draft cannot report RNA-seq Series Matrix expression.")
-  }
-
-  source_wording <- switch(
-    selected_source,
-    ncbi_geo_uniform_counts =
-      "NCBI GEO uniformly computed RNA-seq counts",
-    validated_supplementary_table = if (
-      identical(expression_scale, "rnaseq_raw_counts")
-    ) {
-      "the author-supplied raw gene-count matrix"
-    } else if (identical(
-      expression_scale, "rnaseq_estimated_counts"
-    )) {
-      "the author-supplied estimated gene-count matrix"
-    } else {
-      "the author-supplied expression matrix"
-    },
-    series_matrix = "the processed GEO Series Matrix",
-    stop("Methods draft selected source is unsupported: ", selected_source)
-  )
-  scale_wording <- switch(
-    expression_scale,
-    rnaseq_raw_counts = "values were retained as raw counts",
-    rnaseq_estimated_counts = paste0(
-      "fractional estimated counts were retained without rounding, ",
-      "log transformation or normalization"
-    ),
-    processed_log_like =
-      "the deposited values were used on their processed log-like scale",
-    microarray_processed_log_like =
-      "the deposited values were used on their processed log-like scale",
-    rnaseq_tpm = "values were retained as TPM",
-    rnaseq_fpkm = "values were retained as FPKM",
-    rnaseq_rpkm = "values were retained as RPKM",
-    rnaseq_cpm = "values were retained as CPM",
-    rnaseq_vst = "values were retained on the VST scale",
-    rnaseq_rlog = "values were retained on the rlog scale",
-    "values were retained on the deposited expression scale"
-  )
-  source_name <- basename(gsub("\\\\", "/", selected_source_name))
-  source_name_forbidden <- paste(
-    c(
-      "sop-geo-001", "sop_geo_001_v", "internal laboratory pipeline",
-      "private repository", "git commit", "git tag", "git tree", "run id",
-      "staging", "lock", "archive", "checksum", "internal qc gate",
-      "contract-test", "package-maintenance", "route 1", "route 2", "route 3"
-    ),
-    collapse = "|"
-  )
-  source_detail <- if (
-    nzchar(source_name) &&
-    !grepl(source_name_forbidden, source_name, ignore.case = TRUE)
-  ) {
-    paste0(" (", source_name, ")")
-  } else {
-    ""
-  }
-
-  sentence_one <- paste0(
-    "For ", gse_id, ", ",
-    if (identical(technology, "rnaseq")) "RNA-seq" else "microarray",
-    " expression data were obtained from ", source_wording, source_detail,
-    ", and ", scale_wording, "."
-  )
-
-  basis <- c(
-    "selected_source", "technology", "scale", "sample_mapping"
-  )
-  mapping_clause <- paste0(
-    "Samples were identified by GEO GSM accession and delivered in ",
-    "scientifically compatible expression units"
-  )
-  if (isTRUE(gene_level_generated)) {
-    collapse_methods <- sort(unique(as.character(collapse_methods)))
-    collapse_methods <- collapse_methods[
-      !is.na(collapse_methods) & nzchar(collapse_methods)
-    ]
-    supported_methods <- c(
-      "single_feature", "rnaseq_duplicate_gene_sum",
-      "duplicate_abundance_mean", "microarray_max_mean_probe",
-      "microarray_probe_mean"
-    )
-    if (!length(collapse_methods) ||
-        any(!collapse_methods %in% supported_methods)) {
-      stop("Methods draft requires supported actual collapse methods.")
-    }
-    reference_clause <- if (
-      identical(annotation_reference_status, "available")
-    ) {
-      "stable gene identifiers from the fixed GENCODE gene table"
-    } else {
-      "stable gene identifiers"
-    }
-    collapse_clause <- if (
-      "rnaseq_duplicate_gene_sum" %in% collapse_methods
-    ) {
-      if (identical(expression_scale, "rnaseq_estimated_counts")) {
-        "estimated counts were summed within stable gene identifiers"
-      } else {
-        "raw counts were summed within stable gene identifiers"
-      }
-    } else if ("duplicate_abundance_mean" %in% collapse_methods) {
-      "abundance values were averaged within stable gene identifiers"
-    } else if ("microarray_max_mean_probe" %in% collapse_methods) {
-      paste0(
-        "a representative probe was selected for each stable gene identifier ",
-        "by highest mean expression"
-      )
-    } else if ("microarray_probe_mean" %in% collapse_methods) {
-      "probe values were averaged within stable gene identifiers"
-    } else {
-      "no duplicate-feature aggregation was required"
-    }
-    sentence_two <- paste0(
-      mapping_clause, ", and a gene-level matrix was generated using ",
-      reference_clause, "; ", collapse_clause, "."
-    )
-    basis <- c(basis, "annotation", "collapse")
-  } else {
-    if (length(collapse_methods)) {
-      stop("Feature-level Methods draft cannot record a collapse method.")
-    }
-    sentence_two <- paste0(
-      mapping_clause,
-      "; the feature-level matrix was retained without gene-level aggregation."
-    )
-  }
-
-  sentence_three <- paste0(
-    "No additional normalization or batch correction was performed."
-  )
-  sentences <- c(sentence_one, sentence_two, sentence_three)
-  readme_section <- "Suggested Methods wording"
-  readme_lines <- c(
-    paste0("## ", readme_section),
-    "_Researcher-editable suggested wording; not an automatically publishable statement._",
-    "",
-    paste(sentences, collapse = " ")
-  )
-  forbidden_output <- c(
-    "SOP-GEO-001", "SOP_GEO_001_v", "internal laboratory pipeline",
-    "private repository", "Git commit", "Git tag", "Git tree", "run ID",
-    "staging", "lock", "archive", "checksum", "internal QC gate",
-    "contract-test", "package-maintenance", "route 1", "route 2", "route 3"
-  )
-  methods_text <- paste(readme_lines, collapse = "\n")
-  methods_text_lower <- tolower(methods_text)
-  if (any(vapply(
-    forbidden_output,
-    function(value) grepl(
-      tolower(value), methods_text_lower, fixed = TRUE
-    ),
-    logical(1)
-  ))) {
-    stop("Methods draft contains forbidden internal content.")
-  }
-
-  list(
-    status = "generated",
-    sentence_count = length(sentences),
-    basis = paste(basis, collapse = "|"),
-    readme_section = readme_section,
-    sentences = sentences,
-    readme_lines = readme_lines
-  )
-}
-
 reporting_scalar_text <- function(value, field) {
   value <- as.character(value)
   if (length(value) != 1L || is.na(value) || !nzchar(trimws(value))) {
@@ -16504,14 +17276,24 @@ validate_stage4_owner_c_source_bindings(
   route_source_resolution_fact, stage1_contract_result$gse_manifest,
   stage4_unit_views, stage4_source_manifest
 )
+# The projected QC statuses are the authoritative check facts for the report
+# and for the canonical record written below; project them once here.
+qc_summary <- apply_owner_d_qc_projection(
+  qc_summary, owner_d_session$directive
+)
 stage4_view_model <- build_stage4_information_view_model(
   stage1_contract_result$gse_manifest, stage4_unit_views,
   terminal_reason_codes = owner_d_stage1_projection$reason_codes,
   next_action = if (identical(review_notes$action_required, "None")) {
-    "Review the per-unit facts before downstream analysis."
+    "Review the Run summary and Key outputs before downstream analysis."
   } else {
     review_notes$action_required
   },
+  checks = qc_summary,
+  run_identity = list(
+    run_id = run_id,
+    run_date = format(Sys.time(), "%Y-%m-%d %H:%M %Z")
+  ),
   methods_sentences = methods_draft$sentences,
   limitations = c(applicable_limitations$limitations, if (isTRUE(stage1_multi_unit)) paste("Expression units are published independently and cannot be automatically combined into a GSE-wide matrix.") else NULL),
   navigation = unique(c(
@@ -16543,9 +17325,6 @@ configuration_snapshot <- build_configuration_snapshot(
 )
 write_canonical_tsv(
   configuration_snapshot, evidence_paths$configuration_snapshot
-)
-qc_summary <- apply_owner_d_qc_projection(
-  qc_summary, owner_d_session$directive
 )
 write_canonical_tsv(qc_summary, evidence_paths$qc_summary)
 run_manifest <- build_run_manifest_record(
@@ -16933,11 +17712,12 @@ execute_pipeline <- function(gse_id, include_owner_d_fact = FALSE) {
       error_diagnostic <- condition_diagnostic_fields(e)
       retained_context <- run_context$failure_context
       if (!is.environment(retained_context)) {
-        message("[FATAL] ", error_text)
+        message("[FAIL] SOP-GEO-001 stopped before a failed run could be retained.")
+        message("[FAIL] Reason: ", error_text)
         stop(
           paste0(
             "SOP-GEO-001 stopped before a failed run could be retained; ",
-            "review the fatal message above."
+            "review the failure message above."
           ), call. = FALSE
         )
       }
@@ -16985,9 +17765,96 @@ execute_pipeline <- function(gse_id, include_owner_d_fact = FALSE) {
   )
 }
 
+# Information commands (`--help`, `--version`, `--doctor`) are Home-only: the
+# caller's resolved working directory must equal the user's Home root. This is
+# a user-facing convention for the supported wet-lab path, not a security
+# boundary. The convention is shared with BENEDICT's help/version and Doctor
+# guidance; the launcher enforces the same rule for its static help/version
+# path so neither entrypoint silently changes directory.
+cli_home_location <- function() {
+  tryCatch(
+    check_analysis_start_directory(),
+    error = function(error) list(
+      allowed = FALSE,
+      current_directory = tryCatch(
+        getwd(), error = function(nested_error) "unresolved"
+      ),
+      home_directory = "unresolved"
+    )
+  )
+}
+
+cli_home_only_error <- function(location) {
+  writeLines(c(
+    paste0(
+      "ERROR: SOP-GEO-001 --help, --version and --doctor must be run from ",
+      "the home directory."
+    ),
+    paste0("Current directory: ", location$current_directory),
+    paste0("Required directory: ", location$home_directory),
+    "Run 'cd ~' and retry."
+  ), con = stderr())
+  invisible(2L)
+}
+
+# One explicit pre-execution boundary for the routine scientific task. The
+# summary states the action being authorized before substantive acquisition,
+# computation or publication begins. Cancellation at this boundary is a user
+# cancellation, not a scientific FAILED or STOPPED_FOR_REVIEW result.
+confirm_formal_execution <- function(gse_id, read_line_fn = NULL) {
+  if (is.null(read_line_fn)) {
+    # The process standard input is opened explicitly: under `Rscript FILE`,
+    # stdin() is the script's own input connection, while file("stdin") is the
+    # caller's input in both file mode and -e mode.
+    input_connection <- file("stdin", open = "r")
+    on.exit(try(close(input_connection), silent = TRUE), add = TRUE)
+    read_line_fn <- function() {
+      readLines(con = input_connection, n = 1L, warn = FALSE)
+    }
+  }
+  if (!is.function(read_line_fn)) {
+    stop("Confirmation input reader must be a function.")
+  }
+  writeLines(c(
+    paste0(
+      "Action: acquire and organize processed bulk gene-expression data for ",
+      "one GEO Series."
+    ),
+    paste0("Input: ", gse_id),
+    paste0(
+      "Output directory: ", file.path(LAB_PROJECT_ROOT, DATA_CATEGORY, gse_id)
+    ),
+    "Proceed [P] / Quit [Q]"
+  ))
+  repeat {
+    answer <- read_line_fn()
+    if (!length(answer)) {
+      # End of input (for example a closed stdin) never authorizes a run.
+      writeLines(
+        "No confirmation was received; the formal run was not started.",
+        con = stderr()
+      )
+      return("eof")
+    }
+    normalized <- tolower(trimws(as.character(answer[[1L]])))
+    if (normalized %in% c("p", "proceed")) return("proceed")
+    if (normalized %in% c("q", "quit")) return("quit")
+    writeLines(
+      "Please answer P or Proceed to start the run, or Q or Quit to cancel.",
+      con = stdout()
+    )
+  }
+}
+
 cli_entry <- function(args, runner = execute_pipeline) {
   parsed <- parse_cli_args(args)
 
+  if (parsed$action %in% c("help", "version", "doctor")) {
+    location <- cli_home_location()
+    if (!isTRUE(location$allowed)) {
+      return(invisible(cli_home_only_error(location)))
+    }
+  }
   if (identical(parsed$action, "help")) {
     writeLines(CLI_USAGE, con = stdout())
     return(invisible(0L))
@@ -17029,6 +17896,19 @@ cli_entry <- function(args, runner = execute_pipeline) {
       "Run 'cd ~' and retry."
     ), con = stderr())
     return(invisible(2L))
+  }
+
+  confirmation <- confirm_formal_execution(parsed$gse_id)
+  if (!identical(confirmation, "proceed")) {
+    if (identical(confirmation, "quit")) {
+      writeLines(
+        paste0(
+          "Cancelled: the formal run for ", parsed$gse_id, " was not started."
+        ),
+        con = stdout()
+      )
+    }
+    return(invisible(130L))
   }
 
   # Deliberately do not catch runner errors. Workflow failures must retain the
@@ -17086,10 +17966,14 @@ cli_entry <- function(args, runner = execute_pipeline) {
     return(invisible(owner_d_fact$exit_code))
   }
   writeLines(c(
-    "[REVIEW REQUIRED] SOP-GEO-001 stopped safely for manual scientific review.",
+    "[FAIL] SOP-GEO-001 stopped during SCIENTIFIC_REVIEW.",
+    "Status: STOPPED_FOR_REVIEW",
+    "Reason: the run stopped at an existing scientific-review boundary.",
     "No final project was published.",
-    paste0("Retained run: ", project_dir),
-    "Next step: run the same SOP-GEO-001 executable with --doctor."
+    paste0("Evidence: ", project_dir),
+    "For more information, run from Home:",
+    "  cd ~",
+    "  SOP-GEO-001 --doctor"
   ), con = stderr())
   invisible(3L)
 }

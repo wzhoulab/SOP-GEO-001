@@ -170,6 +170,13 @@ maintenance_post_upgrade_checks <- function(package_state) {
   if (!is.data.frame(package_state$final_functional$records) ||
       any(!package_state$final_functional$records$passed))
     stop("Post-maintenance functional dependency check failed.")
+  # --version, --help and --doctor are Home-only information commands. The
+  # installed maintainer invocation enters Home before starting this window
+  # (see packaging/SOP-GEO-001.launcher.in). Reproduce that supported location
+  # for the smoke check instead of relying on the caller's working directory.
+  previous_directory <- getwd()
+  on.exit(setwd(previous_directory), add = TRUE)
+  setwd(path.expand("~"))
   version <- capture.output(cli_entry(c("--version")))
   if (!length(version) || !identical(version[[1L]], paste(PIPELINE_NAME, PIPELINE_VERSION)))
     stop("Post-maintenance CLI version smoke failed.")

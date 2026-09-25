@@ -556,9 +556,14 @@ stage2_10_message_segments <- function(classification, execution_context,
       1L, "SCIENTIFIC_REVIEW_RETAINED", "WRITE_STDERR",
       list(retained_project_locator = retained),
       c(
-        "[REVIEW REQUIRED] SOP-GEO-001 stopped safely for manual scientific review.",
-        "No final project was published.", paste0("Retained run: ", retained),
-        "Next step: run the same SOP-GEO-001 executable with --doctor."
+        paste0("[FAIL] SOP-GEO-001 stopped during ", classification$stage, "."),
+        "Status: STOPPED_FOR_REVIEW",
+        paste0("Reason: ", original),
+        "No final project was published.",
+        paste0("Evidence: ", retained),
+        "For more information, run from Home:",
+        "  cd ~",
+        "  SOP-GEO-001 --doctor"
       )
     )))
   }
@@ -578,35 +583,53 @@ stage2_10_message_segments <- function(classification, execution_context,
     )
     ordinal <- ordinal + 1L
   }
-  if (retained_ok) {
-    result[[length(result) + 1L]] <- stage2_10_message_segment(
-      ordinal, "FAILURE_RETAINED_LOCATION", "WRITE_STDERR",
-      list(retained_project_locator = retained),
-      paste0("[FATAL] Failed run retained at: ", retained)
-    )
-    ordinal <- ordinal + 1L
-  }
   result[[length(result) + 1L]] <- stage2_10_message_segment(
     ordinal, "FAILURE_ORIGINAL_ERROR", "WRITE_STDERR",
-    list(original_error = original), paste0("[FATAL] ", original)
+    list(original_error = original),
+    paste0("[FAIL] SOP-GEO-001 stopped during ", classification$stage, ".")
+  )
+  ordinal <- ordinal + 1L
+  result[[length(result) + 1L]] <- stage2_10_message_segment(
+    ordinal, "FAILURE_REASON", "WRITE_STDERR",
+    list(original_error = original), paste0("Reason: ", original)
   )
   ordinal <- ordinal + 1L
   if (retained_ok) {
     result[[length(result) + 1L]] <- stage2_10_message_segment(
+      ordinal, "FAILURE_RETAINED_LOCATION", "WRITE_STDERR",
+      list(retained_project_locator = retained),
+      paste0("Evidence: ", retained)
+    )
+    ordinal <- ordinal + 1L
+    result[[length(result) + 1L]] <- stage2_10_message_segment(
       ordinal, "FAILURE_DOCTOR_HINT", "WRITE_STDERR", list(),
-      "Next step: run the same SOP-GEO-001 executable with --doctor."
+      c(
+        "For more information, run from Home:",
+        "  cd ~",
+        "  SOP-GEO-001 --doctor"
+      )
     )
     ordinal <- ordinal + 1L
     result[[length(result) + 1L]] <- stage2_10_message_segment(
       ordinal, "FAILURE_RETAINED_PROPAGATION", "SIGNAL_ERROR", list(),
-      paste0("SOP-GEO-001 failed. Review the FAILED record, canonical run ",
-             "manifest, QC summary and run log if present.")
+      paste0(
+        "SOP-GEO-001 stopped during ", classification$stage,
+        "; see the reason and evidence above."
+      )
     )
   } else {
     result[[length(result) + 1L]] <- stage2_10_message_segment(
+      ordinal, "FAILURE_UNRETAINED_NOTE", "WRITE_STDERR", list(),
+      paste0(
+        "No failed-run records were retained; Doctor has no retained ",
+        "record to explain this stop."
+      )
+    )
+    ordinal <- ordinal + 1L
+    result[[length(result) + 1L]] <- stage2_10_message_segment(
       ordinal, "FAILURE_UNRETAINED_PROPAGATION", "SIGNAL_ERROR", list(),
       paste0("SOP-GEO-001 stopped before a failed run could be retained; ",
-             "review the fatal message above.")
+             "review the failure message above.")
     )
   }
   result
