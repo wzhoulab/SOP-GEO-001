@@ -223,7 +223,7 @@ run_test("Methods draft reports only actual processing facts", function() {
          "Methods omitted the actual source")
   expect(grepl("retained as raw counts", text, fixed = TRUE),
          "Methods omitted the actual scale")
-  expect(grepl("GENCODE v36", text, fixed = TRUE),
+  expect(grepl("GENCODE v36 gene table", text, fixed = TRUE),
          "Methods omitted the actual reference release")
   expect(grepl("summed within stable gene identifiers", text, fixed = TRUE),
          "Methods omitted the actual aggregation")

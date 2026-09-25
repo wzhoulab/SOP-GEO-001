@@ -7376,7 +7376,7 @@ build_methods_draft <- function(
       release_label <- if (
         grepl("^[0-9]+$", annotation_reference_release)
       ) {
-        paste0("v", annotation_reference_release)
+        paste0("v", annotation_reference_release, " ")
       } else if (identical(annotation_reference_release, "not_applicable")) {
         ""
       } else {
