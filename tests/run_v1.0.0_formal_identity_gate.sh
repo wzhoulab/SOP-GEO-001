@@ -33,7 +33,7 @@ sidecar="${archive}.sha256"
 [[ -f $sidecar && ! -L $sidecar ]]
 grep -Fq "$expected_sha  SOP-GEO-001-v1.0.0.tar.gz" "$sidecar"
 
-artifact='register/records/artifact_refs.tsv'
+artifact='validation/records/artifact_refs.tsv'
 awk -F '\t' '$1 == "ART-FORMAL-V100" { ok=($2=="FORMAL_RELEASE" && $3=="1.0.0" && $4=="ef68dad98993ab58ccdba126f48a59656f15f2d2" && $5=="656490e4428966b356869b1924cf4f85281d553e" && $7=="670495ac8137c1b2e44f9b994023565ba9de6951f262af07fb4f337dda6a614c" && $10=="FORMAL_PRODUCT")} END { exit !ok }' "$artifact"
 grep -Fq 'v1.0.0' validation/v1.0.0_stage8_7_formal_release_identity.md
 printf '%s\n' 'V1_0_0_FORMAL_IDENTITY_GATE_PASS'

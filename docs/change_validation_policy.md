@@ -229,21 +229,23 @@ Real-GEO validation is normally required when:
 Verified documentation-only changes, issue management, ref inspection, and
 same-tree governance operations do not require a real-GEO run.
 
-## CI boundary
+## Test portfolio boundary
 
-Automated CI may run offline parsing, CLI, synthetic-runner, contract, AST,
-repository-hygiene, historical-identity, and deterministic-template tests.
-Default CI must not download real GEO data, install uncontrolled latest
-dependencies, expose credentials, or commit generated output.
+The local six-domain portfolio runs offline parsing, CLI, synthetic-runner,
+contract, repository-hygiene, historical-identity, validation-record and
+deterministic-template checks. It must not download real GEO data, install
+uncontrolled latest dependencies, expose credentials, or commit generated
+output.
 
-The current PR-to-main check is the thin workflow
-`v1-current-source-required`. It runs the existing authority inventory and
-the current-source orchestrator only. Its authority is the six-domain
-portfolio. CI must not create a combined denominator, run characterization,
-historical Stage suites, real-GEO, platform qualification, consume a frozen
-candidate archive, query a remote Release, or claim PI/release authority.
-Current-source orchestration selects domains from the authority portfolio and
-preserves each runner failure.
+The former GitHub Actions workflow `v1-current-source-required` was retired in
+v1.6.0 Stage C. There is no replacement CI service or required hook: run
+`bash tests/run_authority_inventory_tests.sh` and
+`bash tests/run_current_source_acceptance_tests.sh` locally, or select domains
+through the existing changed-path impact selector. The selected domains and
+each runner failure are preserved exactly. The portfolio must not create a
+combined denominator, run characterization, historical Stage suites, real-GEO,
+platform qualification, consume a frozen candidate archive, query a remote
+Release, or claim PI/release authority.
 
 Real-GEO regression remains a controlled manual process with evidence retained
 outside Git.

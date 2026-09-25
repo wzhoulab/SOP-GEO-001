@@ -52,7 +52,7 @@ sidecar="${archive}.sha256"
 [[ $(sha256sum "$sidecar" | awk '{print $1}') == "$sidecar_sha" ]]
 grep -Fxq "$expected_sha  SOP-GEO-001-v1.3.0.tar.gz" "$sidecar"
 
-artifact='register/records/artifact_refs.tsv'
+artifact='validation/records/artifact_refs.tsv'
 awk -F '\t' '$1 == "ART-FORMAL-V130" { ok=($2=="FORMAL_RELEASE" && $3=="1.3.0" && $4=="c2a4b935c78245f500793458ba5232874f560f2f" && $5=="00758ec0b4920167ed40d8b6bc2f52416ccbdcbf" && $6=="d45524632199bf128d7a9a60af3f17be2f0f56e79bdf529e9d406a4a51bd2d16" && $7=="28084c378aaef103ae8522feda617d02b3aeb5ee3ab209e0e3905a3af3853f1a" && $8=="230785" && $10=="FORMAL_PRODUCT")} END { exit !ok }' "$artifact"
 [[ $(sha256sum validation/v1.3.0_formal_release_identity.md | awk '{print $1}') == "$report_sha" ]]
 grep -Fq 'PR #33' validation/v1.3.0_formal_release_identity.md

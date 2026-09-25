@@ -60,7 +60,6 @@ current_impact_select() {
       VERSION|software_tree_manifest.tsv|SOP_GEO_001_v*.R)
         selector_add_impact current-identity
         selector_add_domain release-bundle-installation
-        selector_add_domain register-current-consistency
         selector_add_default_domains
         ;;
       bin/*|packaging/*|scripts/render_launcher.sh|scripts/build_release_bundle.sh)
@@ -75,13 +74,13 @@ current_impact_select() {
         ;;
       R/maintenance_mode.R|validation/validated_real_geo_coverage.tsv)
         selector_add_impact package-dependency
-        selector_add_impact register-validation
+        selector_add_impact validation-records
         selector_add_domain cli-doctor
-        selector_add_domain register-current-consistency
+        selector_add_domain validation-records-consistency
         ;;
-      validation/*|register/*|scripts/register_*|scripts/generate_register_views.R|scripts/validate_register.R)
-        selector_add_impact register-validation
-        selector_add_domain register-current-consistency
+      validation/*)
+        selector_add_impact validation-records
+        selector_add_domain validation-records-consistency
         ;;
       R/scientific_*|R/canonical_gsm_identity.R)
         selector_add_impact science
@@ -91,10 +90,6 @@ current_impact_select() {
         selector_add_impact non-science-runtime
         selector_add_domain workflow-terminal-state
         selector_add_domain output-machine-record
-        ;;
-      register/*|scripts/register_*|scripts/generate_register_views.R|scripts/validate_register.R)
-        selector_add_impact register-validation
-        selector_add_domain register-current-consistency
         ;;
       *schema*|*machine_record*)
         selector_add_impact output-schema

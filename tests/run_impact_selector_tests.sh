@@ -32,22 +32,22 @@ check_fixture installer installer-launcher cli-doctor
 check_fixture package package-dependency scientific-contract
 check_fixture science science scientific-contract
 check_fixture output output-schema output-machine-record
-check_fixture register register-validation register-current-consistency
+check_fixture validation validation-records validation-records-consistency
 mapfile -t paths < tests/fixtures/impact_selector/mixed.paths
 current_impact_select "${paths[@]}"
 assert_contains "$CURRENT_IMPACT_LABELS" documentation
 assert_contains "$CURRENT_IMPACT_LABELS" science
-assert_contains "$CURRENT_IMPACT_LABELS" register-validation
+assert_contains "$CURRENT_IMPACT_LABELS" validation-records
 assert_contains "$CURRENT_SELECTED_DOMAINS" scientific-contract
-assert_contains "$CURRENT_SELECTED_DOMAINS" register-current-consistency
+assert_contains "$CURRENT_SELECTED_DOMAINS" validation-records-consistency
 
 current_impact_select validation/v1.4.0_formal_release_identity.md
-assert_contains "$CURRENT_IMPACT_LABELS" register-validation
-assert_contains "$CURRENT_SELECTED_DOMAINS" register-current-consistency
+assert_contains "$CURRENT_IMPACT_LABELS" validation-records
+assert_contains "$CURRENT_SELECTED_DOMAINS" validation-records-consistency
 
 current_impact_select unknown/current_identity.lock
 for domain in scientific-contract workflow-terminal-state output-machine-record \
-  cli-doctor release-bundle-installation register-current-consistency; do
+  cli-doctor release-bundle-installation validation-records-consistency; do
   assert_contains "$CURRENT_SELECTED_DOMAINS" "$domain"
 done
 

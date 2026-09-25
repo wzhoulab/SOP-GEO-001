@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 
-# Canonical dependency-manifest validator and system-tool preflight.
-# This file intentionally has no product-specific command list: the TSV is the
-# only authority for the selected management consumer.
+# Canonical dependency validator and system-tool preflight.
+# Two declarations are consumed here:
+#   * config/product_dependencies.tsv  — required host runtimes/commands
+#   * dependency_manifest.tsv          — action-specific R packages and tools
+# This file intentionally has no product-specific command list: the declaration
+# files are the only authority for their respective requirements.
 
 set -uo pipefail
 export LC_ALL=C
@@ -43,13 +46,92 @@ dependency_preflight_require_command() {
   else
     case $consumer in
       packaging.builder) printf 'ERROR: required build command was not found on PATH: %s\n' "$name" >&2 ;;
-      packaging.installer) printf 'ERROR: required install command was not found on PATH: %s\n' "$name" >&2 ;;
-      packaging.uninstaller) printf 'ERROR: required uninstall command was not found on PATH: %s\n' "$name" >&2 ;;
       scripts.render_launcher) printf 'ERROR: required launcher-build command was not found on PATH: %s\n' "$name" >&2 ;;
       *) printf 'ERROR: required system dependency was not found on PATH: %s\n' "$name" >&2 ;;
     esac
   fi
   return 1
+}
+
+# Explicit floor probe for the declared host runtimes. This is not a general
+# version comparator: only commands with a declared numeric floor are handled,
+# and the Python floor is also enforced by the lifecycle component itself.
+dependency_preflight_floor_ok() {
+  local command=$1 minimum=$2 observed=''
+  [[ -n $minimum ]] || return 0
+  case $command in
+    bash) observed="${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}" ;;
+    python3)
+      observed=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null) || observed=''
+      ;;
+    *)
+      dependency_preflight_fail "no functional version probe is implemented for declared floor: $command" || return 1
+      return 0
+      ;;
+  esac
+  [[ -n $observed ]] || {
+    dependency_preflight_fail "could not determine $command version for its declared floor $minimum" || return 1
+  }
+  awk -v a="$observed" -v b="$minimum" 'BEGIN {
+    split(a, x, "."); split(b, y, ".");
+    for (i = 1; i <= 3; i++) { x[i] += 0; y[i] += 0 }
+    for (i = 1; i <= 3; i++) { if (x[i] > y[i]) exit 0; if (x[i] < y[i]) exit 1 }
+    exit 0
+  }' || dependency_preflight_fail "declared floor not met: $command $observed < $minimum" || return 1
+  return 0
+}
+
+# Validate the four-column host runtime checklist and check the requested
+# components, or every declared component when none is named.
+dependency_preflight_hosts() {
+  local hosts=$1
+  shift
+  local -a requested=("$@")
+  local header line field_count=0 previous='' component command minimum notes
+  local -a fields
+  [[ -f $hosts && ! -L $hosts && -r $hosts ]] ||
+    dependency_preflight_fail "host dependency checklist is missing or unsafe: $hosts" || return 1
+  IFS= read -r header < "$hosts" ||
+    dependency_preflight_fail 'host dependency checklist is empty.' || return 1
+  [[ $header == $'component\tcommand\tmin_version\tnotes' ]] ||
+    dependency_preflight_fail 'host dependency checklist header is invalid.' || return 1
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ -n $line ]] || continue
+    field_count=0
+    # A tab-only IFS would collapse consecutive tabs; convert to a
+    # non-whitespace separator so an empty min_version stays one field.
+    IFS=$'\x1f' read -r -a fields <<< "${line//$'\t'/$'\x1f'}"
+    field_count=${#fields[@]}
+    [[ $field_count -eq 4 ]] ||
+      dependency_preflight_fail 'host dependency checklist contains a malformed row.' || return 1
+    component=${fields[0]}
+    command=${fields[1]}
+    minimum=${fields[2]}
+    notes=${fields[3]}
+    [[ -n $component && -n $command ]] ||
+      dependency_preflight_fail 'host dependency checklist requires nonempty component and command.' || return 1
+    [[ $command =~ ^[A-Za-z0-9._+-]+$ ]] ||
+      dependency_preflight_fail "host dependency command must be one executable name: $command" || return 1
+    if [[ -n $minimum && ! $minimum =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+      dependency_preflight_fail "host dependency minimum version is malformed: $component" || return 1
+    fi
+    [[ $component != *' '* && -n $notes ]] ||
+      dependency_preflight_fail "host dependency row is invalid: $component" || return 1
+    if [[ -n $previous && ( $component < "$previous" || $component == "$previous" ) ]]; then
+      dependency_preflight_fail 'host dependency rows are not strictly canonical.' || return 1
+    fi
+    previous=$component
+    if [[ ${#requested[@]} -gt 0 ]]; then
+      local matched=0 wanted
+      for wanted in "${requested[@]}"; do
+        [[ $wanted == "$component" ]] && matched=1
+      done
+      [[ $matched -eq 1 ]] || continue
+    fi
+    dependency_preflight_require_command "$command" 'product.host' || return 1
+    dependency_preflight_floor_ok "$command" "$minimum" || return 1
+  done < <(tail -n +2 "$hosts")
+  return 0
 }
 
 dependency_preflight_require() {
@@ -98,18 +180,16 @@ dependency_preflight_require() {
     fi
     previous=$dependency_id
     case $dependency_class in
-      R_BASE|R_RECOMMENDED|R_REQUIRED_RUNTIME|R_BOOTSTRAP|R_OPTIONAL_ROUTE|SYSTEM_RUNTIME|SYSTEM_INSTALL|SYSTEM_UNINSTALL|SYSTEM_BUILD|TEST_ONLY|DOCUMENTATION_MAINTENANCE_ONLY) ;;
+      R_BASE|R_RECOMMENDED|R_REQUIRED_RUNTIME|R_BOOTSTRAP|R_OPTIONAL_ROUTE|SYSTEM_RUNTIME|SYSTEM_BUILD|TEST_ONLY|DOCUMENTATION_MAINTENANCE_ONLY) ;;
       *) dependency_preflight_fail "unknown dependency class: $dependency_class" || return 1 ;;
     esac
     case $ecosystem in
       R/base|R/CRAN|R/Bioconductor)
-        [[ $dependency_class != SYSTEM_RUNTIME && $dependency_class != SYSTEM_INSTALL &&
-           $dependency_class != SYSTEM_UNINSTALL && $dependency_class != SYSTEM_BUILD ]] ||
+        [[ $dependency_class != SYSTEM_RUNTIME && $dependency_class != SYSTEM_BUILD ]] ||
           dependency_preflight_fail "R dependency has a system class: $dependency_id" || return 1
         ;;
       system)
-        [[ $dependency_class == SYSTEM_RUNTIME || $dependency_class == SYSTEM_INSTALL ||
-           $dependency_class == SYSTEM_UNINSTALL || $dependency_class == SYSTEM_BUILD ]] ||
+        [[ $dependency_class == SYSTEM_RUNTIME || $dependency_class == SYSTEM_BUILD ]] ||
           dependency_preflight_fail "system dependency has a non-system class: $dependency_id" || return 1
         ;;
       *) dependency_preflight_fail "unknown dependency ecosystem: $dependency_id" || return 1 ;;
@@ -127,9 +207,18 @@ dependency_preflight_require() {
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
-  [[ $# -eq 4 && $1 == --require ]] || {
-    printf 'Usage: bash dependency_preflight.sh --require MANIFEST CLASS CONSUMER\n' >&2
+  { [[ $# -ge 2 && $1 == --hosts ]]; } || { [[ $# -eq 4 && $1 == --require ]]; } || {
+    printf '%s\n' \
+      'Usage:' \
+      '  bash dependency_preflight.sh --hosts HOSTS [COMPONENT ...]' \
+      '  bash dependency_preflight.sh --require MANIFEST CLASS CONSUMER' >&2
     exit 2
   }
+  if [[ $1 == --hosts ]]; then
+    hosts=$2
+    shift 2
+    dependency_preflight_hosts "$hosts" "$@" || exit $?
+    exit 0
+  fi
   dependency_preflight_require "$2" "$3" "$4" || exit $?
 fi

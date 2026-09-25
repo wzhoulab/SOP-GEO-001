@@ -399,6 +399,38 @@ build_artifact_inventory <- function(
   inventory
 }
 
+# A historical run records the engine that produced it. The current runtime no
+# longer carries that renamed engine, so its identity is accepted only from the
+# product-owned record of accepted historical formal entrypoints. This is not a
+# general version-compatibility layer: the exact filename and digest must match
+# the immutable historical identity evidence.
+historical_runtime_script_identity <- function(runtime_root, filename, digest) {
+  path <- file.path(
+    runtime_root, "validation", "historical_runtime_identity.tsv"
+  )
+  if (!file.exists(path) || dir.exists(path)) return(NULL)
+  table <- tryCatch(
+    utils::read.delim(
+      path, sep = "\t", header = TRUE, quote = "", comment.char = "",
+      stringsAsFactors = FALSE, check.names = FALSE, colClasses = "character"
+    ),
+    error = function(error) NULL
+  )
+  expected_columns <- c(
+    "product_version", "entrypoint_filename", "entrypoint_sha256",
+    "identity_reference"
+  )
+  if (is.null(table) || !identical(colnames(table), expected_columns)) {
+    return(NULL)
+  }
+  matches <- which(
+    table$entrypoint_filename == filename &
+      table$entrypoint_sha256 == digest
+  )
+  if (length(matches) != 1L) return(NULL)
+  table[matches, , drop = FALSE]
+}
+
 validate_machine_record_schema <- function(project_root, accession) {
   project_root <- normalizePath(
     project_root, winslash = "/", mustWork = TRUE
@@ -796,12 +828,26 @@ validate_machine_record_schema <- function(project_root, accession) {
     stop("Run-manifest script identity is malformed.")
   }
   runtime_root <- Sys.getenv("SOP_GEO_RUNTIME_ROOT", unset = "")
+  script_identity_verified <- FALSE
   if (nzchar(runtime_root)) {
     runtime_script <- file.path(runtime_root, manifest$script_filename)
-    if (!file.exists(runtime_script) || dir.exists(runtime_script) ||
-        !identical(sha256_file_machine(runtime_script), manifest$script_sha256)) {
-      stop("Run-manifest script identity does not match the verified runtime.")
+    script_identity_verified <- file.exists(runtime_script) &&
+      !dir.exists(runtime_script) &&
+      identical(sha256_file_machine(runtime_script), manifest$script_sha256)
+    if (!script_identity_verified) {
+      # Historical runs are accepted only through the accepted historical
+      # entrypoint identity record; they are never required to exist under the
+      # renamed current runtime.
+      script_identity_verified <- !is.null(historical_runtime_script_identity(
+        runtime_root, manifest$script_filename, manifest$script_sha256
+      ))
     }
+  }
+  if (!script_identity_verified) {
+    stop(
+      "Run-manifest script identity matches neither the verified runtime nor ",
+      "an accepted historical entrypoint identity."
+    )
   }
   invisible(list(
     run_manifest = manifest, qc_summary = qc,

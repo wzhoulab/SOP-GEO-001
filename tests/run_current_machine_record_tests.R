@@ -816,6 +816,31 @@ run_test("validator rejects malformed or missing canonical records", function() 
   }
 })
 
+run_test("historical run script identity uses accepted historical evidence", function() {
+  source <- success_projects[["GSE910001"]]$root
+  accession <- "GSE910001"
+  root <- clone_project(source)
+  on.exit(unlink(root, recursive = TRUE, force = TRUE), add = TRUE)
+  path <- machine_paths(root, accession)$run_manifest
+  value <- pipeline$read_canonical_tsv(path)
+  value$script_filename <- "SOP_GEO_001_v1.5.0.R"
+  value$script_sha256 <-
+    "463a32cd1c0671d23c8e1af6d499c5b51387243a8bb79f77b8f8eddc85645905"
+  pipeline$write_canonical_tsv(value, path)
+  validated <- pipeline$validate_machine_record_schema(root, accession)
+  expect_identical(
+    validated$run_manifest$script_filename, "SOP_GEO_001_v1.5.0.R",
+    "Accepted historical script identity was not retained."
+  )
+  # An unrecorded historical identity is rejected.
+  value$script_sha256 <- strrep("0", 64L)
+  pipeline$write_canonical_tsv(value, path)
+  expect_error(
+    function() pipeline$validate_machine_record_schema(root, accession),
+    "Validator accepted an unrecorded historical script identity."
+  )
+})
+
 run_test("canonical TSV serialization is deterministic", function() {
   project <- success_projects[["GSE910001"]]
   records <- list(

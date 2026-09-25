@@ -44,12 +44,12 @@ sidecar="${archive}.sha256"
 [[ $(sha256sum "$sidecar" | awk '{print $1}') == "$sidecar_sha" ]]
 grep -Fxq "$expected_sha  SOP-GEO-001-v1.5.0.tar.gz" "$sidecar"
 
-artifact='register/records/artifact_refs.tsv'
+artifact='validation/records/artifact_refs.tsv'
 awk -F '\t' '$1 == "ART-FORMAL-V150" { ok=($2=="FORMAL_RELEASE" && $3=="1.5.0" && $4=="29145f756fe84b949e83dcd1ee37fa31ed8d980f" && $5=="851fcf97922408c5caf2b7ee1d0e2499670feb2e" && $6=="3814d8610d60c2883a26f4b6e8499cc099c975b1cdd5ac0b0e017d0b5fd99e9e" && $7=="e48f863072a2f233fd396483fd58c795d9fd9916b697a45967323819456fdb74" && $8=="239919" && $10=="FORMAL_PRODUCT")} END { exit !ok }' "$artifact"
-grep -Fq $'PLAT-FORMAL-V150-WSL\tWSL\tx86_64' register/records/platform_qualification.tsv
-grep -Fq $'PLAT-FORMAL-V150-MAC\tMACOS_NATIVE\tarm64' register/records/platform_qualification.tsv
-grep -Fq 'CLM-FORMAL-V150-WSL-SUPPORT' register/records/claims.tsv
-grep -Fq 'CLM-FORMAL-V150-MAC-SUPPORT' register/records/claims.tsv
+grep -Fq $'PLAT-FORMAL-V150-WSL\tWSL\tx86_64' validation/records/platform_qualification.tsv
+grep -Fq $'PLAT-FORMAL-V150-MAC\tMACOS_NATIVE\tarm64' validation/records/platform_qualification.tsv
+grep -Fq 'CLM-FORMAL-V150-WSL-SUPPORT' validation/records/claims.tsv
+grep -Fq 'CLM-FORMAL-V150-MAC-SUPPORT' validation/records/claims.tsv
 [[ $(sha256sum validation/v1.5.0_formal_release_identity.md | awk '{print $1}') == "$report_sha" ]]
 grep -Fq 'AUTH-PI-V150-FORMAL-RELEASE' validation/v1.5.0_formal_release_identity.md
 grep -Fq 'Release ID: `374189469`' validation/v1.5.0_formal_release_identity.md

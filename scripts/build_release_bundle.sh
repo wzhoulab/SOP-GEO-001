@@ -42,10 +42,13 @@ engine_filename="SOP_GEO_001_v${version}.R"
 software_manifest_source="$repo_root/software_tree_manifest.tsv"
 release_inventory_source="$repo_root/packaging/release_inventory.tsv"
 dependency_manifest_source="$repo_root/dependency_manifest.tsv"
+host_dependencies_source="$repo_root/config/product_dependencies.tsv"
 dependency_preflight="$repo_root/packaging/dependency_preflight.sh"
 
 [[ -f $dependency_preflight && ! -L $dependency_preflight && -r $dependency_preflight ]] ||
   error_exit 'canonical dependency preflight is missing or unsafe.'
+bash "$dependency_preflight" --hosts "$host_dependencies_source" Bash ||
+  error_exit 'declared host runtime preflight failed.'
 bash "$dependency_preflight" --require "$dependency_manifest_source" SYSTEM_BUILD packaging.builder ||
   error_exit 'canonical SYSTEM_BUILD dependency preflight failed.'
 builder_os=$(uname -s 2>/dev/null) ||
@@ -167,8 +170,7 @@ validate_release_inventory() {
     [[ $installed_relative_path == *'{version}'* ||
         $installed_relative_path == *"$version"* ||
         $installed_relative_path == '.local/bin/SOP-GEO-001' ||
-        $installed_relative_path == '.local/share/SOP-GEO-001/dependency_preflight.sh' ||
-        $installed_relative_path == '.local/share/SOP-GEO-001/uninstall.sh' ]] ||
+        $installed_relative_path == '.local/share/SOP-GEO-001/lifecycle.py' ]] ||
         error_exit "installed path does not identify release version: $stable_id"
       [[ $installed_paths != *$'\n'"$installed_relative_path"$'\n'* ]] ||
         error_exit "installed path is duplicated: $stable_id"

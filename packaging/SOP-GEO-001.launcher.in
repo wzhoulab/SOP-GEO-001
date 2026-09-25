@@ -2,13 +2,14 @@
 
 # Generated thin user-level launcher for one approved SOP-GEO-001 engine.
 # Do not edit bin/SOP-GEO-001 directly; scripts/render_launcher.sh derives it
-# from this template, VERSION and the engine-owned CLI_USAGE value.
+# from this template, VERSION, the engine-owned CLI_USAGE value and the
+# lifecycle component declaration in packaging/release_inventory.tsv.
 
 set -u
 
 @VERSION_ASSIGNMENT@
 @ENGINE_RELATIVE_ASSIGNMENT@
-@UNINSTALLER_RELATIVE_ASSIGNMENT@
+@LIFECYCLE_RELATIVE_ASSIGNMENT@
 
 print_help() {
   while IFS= read -r line; do
@@ -28,15 +29,6 @@ if [[ $# -eq 1 && $1 == '--help' ]]; then
   print_help
   exit 0
 fi
-if [[ $# -eq 1 && $1 == '--upgrade' ]]; then
-  printf '%s\n' \
-    'ERROR: --upgrade is driven by a new release bundle.' \
-    'Download, verify and extract the new bundle, then run ./SOP-GEO-001 --upgrade from its top directory.' \
-    'The installed launcher does not search for archives or contact the network.' >&2
-  exit 2
-fi
-engine_display="~/${engine_relative}"
-uninstaller_display="~/${uninstaller_relative}"
 
 if [[ -z ${HOME:-} ]]; then
   printf '%s\n' \
@@ -45,29 +37,39 @@ if [[ -z ${HOME:-} ]]; then
   exit 2
 fi
 
-engine="$HOME/$engine_relative"
-uninstaller="$HOME/$uninstaller_relative"
-
-# The installer publishes the uninstaller at this fixed path. This exact single
-# management argument remains usable without the R engine or Rscript.
-if [[ $# -eq 1 && $1 == '--uninstall' ]]; then
-  if [[ ! -e $uninstaller ]]; then
-    printf 'ERROR: installed SOP-GEO-001 uninstaller is missing: %s\n' \
-      "$uninstaller_display" >&2
+# Lifecycle actions run from Home through the maintained lifecycle component.
+# They do not require R, R packages, GEO access, Doctor results or run status.
+if [[ $# -eq 1 && $1 == '--upgrade' ]] ||
+   [[ $# -eq 3 && $1 == '--upgrade' && $2 == '--from' ]] ||
+   [[ $# -eq 1 && $1 == '--uninstall' ]]; then
+  home_root=$(CDPATH= cd -- "$HOME" 2>/dev/null && pwd -P) || {
+    printf 'ERROR: SOP-GEO-001 could not resolve the home directory: %s\n' "$HOME" >&2
+    exit 2
+  }
+  if [[ $(pwd -P) != "$home_root" ]]; then
+    printf '%s\n' 'HOME_ONLY: run cd ~ and retry this command.' >&2
+    exit 2
+  fi
+  lifecycle="$HOME/$lifecycle_relative"
+  if [[ ! -e $lifecycle ]]; then
+    printf 'ERROR: installed SOP-GEO-001 lifecycle component is missing: ~/%s\n' \
+      "$lifecycle_relative" >&2
     exit 127
   fi
-  if [[ ! -f $uninstaller || -L $uninstaller || ! -r $uninstaller || ! -x $uninstaller ]]; then
-    printf 'ERROR: installed SOP-GEO-001 uninstaller is unusable: %s\n' \
-      "$uninstaller_display" >&2
+  if [[ ! -f $lifecycle || -L $lifecycle || ! -r $lifecycle ]]; then
+    printf 'ERROR: installed SOP-GEO-001 lifecycle component is unusable: ~/%s\n' \
+      "$lifecycle_relative" >&2
     exit 126
   fi
-  exec "$uninstaller"
+  if ! command -v python3 >/dev/null 2>&1; then
+    printf '%s\n' 'Python 3.11 or newer must be available as python3.' >&2
+    exit 127
+  fi
+  exec python3 -B "$lifecycle" "$@"
 fi
 
-if ! cd -- "$HOME" 2>/dev/null; then
-  printf 'ERROR: SOP-GEO-001 could not enter the home directory: %s\n' "$HOME" >&2
-  exit 2
-fi
+engine_display="~/${engine_relative}"
+engine="$HOME/$engine_relative"
 
 if [[ ! -e $engine ]]; then
   printf 'ERROR: approved SOP-GEO-001 engine is missing: %s\n' "$engine_display" >&2
@@ -78,6 +80,11 @@ if [[ ! -f $engine || ! -r $engine ]]; then
   printf 'ERROR: approved SOP-GEO-001 engine is not a readable regular file: %s\n' \
     "$engine_display" >&2
   exit 126
+fi
+
+if ! cd -- "$HOME" 2>/dev/null; then
+  printf 'ERROR: SOP-GEO-001 could not enter the home directory: %s\n' "$HOME" >&2
+  exit 2
 fi
 
 if ! command -v Rscript >/dev/null 2>&1; then

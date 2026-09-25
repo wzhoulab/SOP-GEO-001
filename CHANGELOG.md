@@ -22,6 +22,22 @@ All notable repository-governance and pipeline changes will be documented here.
 - Preserved source qualification, sample identity, expression scale, values and
   aggregation methods. The r110 files, published archive and released v1.5.0
   consumers are preserved unchanged.
+- Adopted BENEDICT's lifecycle component as the single install/upgrade/uninstall
+  implementation (`lifecycle/lifecycle.py`), with installed archive upgrade from
+  Home, strict version/identity refusal, bounded failure restoration, a
+  one-time adoption of the supported v1.5.0 installation, and confirmation-based
+  uninstall. The superseded shell installer/uninstaller were retired (Stage C).
+- Added `config/product_dependencies.tsv` (Bash 3.2, Python 3.11, Rscript) and
+  aligned the dependency preflight and `dependency_manifest.tsv` with the
+  adopted lifecycle; retired installer/uninstaller-only shell declarations.
+- Migrated the accepted Register records, generated views and snapshot binding
+  into `validation/` and retired the Register generator/validator/schema
+  machinery. Historical run script identities are now evaluated against the
+  accepted `validation/historical_runtime_identity.tsv` evidence instead of
+  requiring the old engine under the renamed runtime.
+- Registered the available v1.5.0-era outcome inventory (17 published successes
+  and 15 retained review/failure attempts) with cause groups and scoped
+  follow-ups, and retired the `v1-current-source-required` workflow.
 - v1.6.0 remains a development version; v1.5.0 remains the Current Formal
   product.
 

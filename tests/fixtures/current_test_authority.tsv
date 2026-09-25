@@ -1,7 +1,7 @@
-responsibility_domain	runner	execution_context	default_current_ci	trigger
+responsibility_domain	runner	execution_context	default_portfolio	trigger
 scientific-contract	tests/run_current_scientific_contract_tests.sh	current-offline	TRUE	science;R/package/dependency;output/schema-impact
 workflow-terminal-state	tests/run_current_workflow_terminal_tests.sh	current-offline	TRUE	non-science-runtime;workflow;terminal
 output-machine-record	tests/run_current_output_machine_record_tests.sh	current-offline	TRUE	output;machine-record;schema
 cli-doctor	tests/run_current_cli_doctor_contract_tests.sh	current-offline	TRUE	CLI;Doctor;dependency;launcher
 release-bundle-installation	tests/run_current_release_bundle_installation_tests.sh	current-offline	TRUE	installer;launcher;builder;bundle;identity
-register-current-consistency	tests/run_current_register_contract_tests.sh	current-offline	TRUE	Register;validation;evidence
+validation-records-consistency	tests/run_current_validation_records_tests.sh	current-offline	TRUE	validation;evidence;Formal-identity

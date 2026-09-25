@@ -18,7 +18,7 @@ run_all=1
 usage() {
   printf '%s\n' \
     'Usage: bash tests/run_current_source_acceptance_tests.sh [--responsibility DOMAIN[,DOMAIN...]] [--changed-path PATH ...] [--changed-paths FILE]' \
-    'Without selectors, all default-current-ci responsibility domains run.'
+    'Without selectors, all default portfolio responsibility domains run.'
 }
 
 while [[ $# -gt 0 ]]; do

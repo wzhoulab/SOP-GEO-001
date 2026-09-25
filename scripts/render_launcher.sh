@@ -19,6 +19,7 @@ extractor="$script_dir/extract_cli_help.R"
 software_manifest="$repo_root/software_tree_manifest.tsv"
 release_inventory="$repo_root/packaging/release_inventory.tsv"
 dependency_manifest="$repo_root/dependency_manifest.tsv"
+host_dependencies="$repo_root/config/product_dependencies.tsv"
 dependency_preflight="$repo_root/packaging/dependency_preflight.sh"
 
 version=''
@@ -44,10 +45,11 @@ done
   printf 'ERROR: canonical dependency preflight is missing or unsafe.\n' >&2
   exit 1
 }
+bash "$dependency_preflight" --hosts "$host_dependencies" Bash R || exit $?
 bash "$dependency_preflight" --require "$dependency_manifest" SYSTEM_BUILD scripts.render_launcher || exit $?
 if [[ $(grep -Fxc '@VERSION_ASSIGNMENT@' "$template") -ne 1 ||
       $(grep -Fxc '@ENGINE_RELATIVE_ASSIGNMENT@' "$template") -ne 1 ||
-      $(grep -Fxc '@UNINSTALLER_RELATIVE_ASSIGNMENT@' "$template") -ne 1 ||
+      $(grep -Fxc '@LIFECYCLE_RELATIVE_ASSIGNMENT@' "$template") -ne 1 ||
       $(grep -Fxc '@CLI_HELP@' "$template") -ne 1 ]]; then
   printf 'ERROR: launcher template markers are missing or duplicated.\n' >&2
   exit 1
@@ -65,16 +67,17 @@ done < <(tail -n +2 "$software_manifest")
   exit 1
 }
 runtime_template=$(awk -F '\t' '$1 == "runtime_tree" { print $7; exit }' "$release_inventory")
-uninstaller_relative=$(awk -F '\t' '$1 == "uninstaller" { print $7; exit }' "$release_inventory")
+lifecycle_relative=$(awk -F '\t' '$1 == "lifecycle" { print $7; exit }' "$release_inventory")
 if [[ -z $runtime_template || $runtime_template != *'{relative_posix_path}'* ]]; then
   printf 'ERROR: release inventory has no runtime installed-path template.\n' >&2
   exit 1
 fi
-if [[ -z $uninstaller_relative || $uninstaller_relative == /* || $uninstaller_relative == *//* ||
-      $uninstaller_relative == */../* || $uninstaller_relative == */./* ||
-      $uninstaller_relative == *$'\t'* || $uninstaller_relative == *$'\r'* ||
-      $uninstaller_relative == *$'\n'* ]]; then
-  printf 'ERROR: release inventory has no safe installed uninstaller path.\n' >&2
+if [[ -z $lifecycle_relative || $lifecycle_relative == /* || $lifecycle_relative == *//* ||
+      $lifecycle_relative == */../* || $lifecycle_relative == */./* ||
+      $lifecycle_relative == *'{'* || $lifecycle_relative == *'}'* ||
+      $lifecycle_relative == *$'\t'* || $lifecycle_relative == *$'\r'* ||
+      $lifecycle_relative == *$'\n'* ]]; then
+  printf 'ERROR: release inventory has no safe installed lifecycle path.\n' >&2
   exit 1
 fi
 engine_relative=${runtime_template//\{relative_posix_path\}/$entrypoint_relative}
@@ -105,7 +108,7 @@ while IFS= read -r line || [[ -n $line ]]; do
   case $line in
     '@VERSION_ASSIGNMENT@') printf "version='%s'\n" "$version" ;;
     '@ENGINE_RELATIVE_ASSIGNMENT@') printf "engine_relative='%s'\n" "$engine_relative" ;;
-    '@UNINSTALLER_RELATIVE_ASSIGNMENT@') printf "uninstaller_relative='%s'\n" "$uninstaller_relative" ;;
+    '@LIFECYCLE_RELATIVE_ASSIGNMENT@') printf "lifecycle_relative='%s'\n" "$lifecycle_relative" ;;
     '@CLI_HELP@') cat -- "$help_file" ;;
     *) printf '%s\n' "$line" ;;
   esac

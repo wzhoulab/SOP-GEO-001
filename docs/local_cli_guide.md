@@ -1,10 +1,8 @@
 # Local CLI guide
 
-<!-- REGISTER:CLI_CURRENT_STATUS:BEGIN -->
 The latest closed formal product is `ART-FORMAL-V150` (v1.5.0), qualified for WSL x86_64 and native macOS arm64 under its exact artifact. Native Linux remains outside formal support.
 
-Historical current-register facts remain bound to snapshot `S3R-20260817-340dc62644c4`; the v1.5.0 formal artifact and platform relations are recorded in the canonical Register.
-<!-- REGISTER:CLI_CURRENT_STATUS:END -->
+Historical product facts remain bound to recorded snapshot `S3R-20260817-340dc62644c4`; the v1.5.0 formal artifact and platform relations are recorded in the canonical [validation records](../validation/records).
 
 Source-versus-release boundary: this repository carries the current v1.5.0
 development source. A checkout or source-built candidate does not, by itself,
@@ -62,24 +60,23 @@ the launcher from `VERSION` and the engine-owned
 `CLI_USAGE`, emits an internally checksummed bundle and writes a separate
 archive SHA-256 file. It does not commit, tag, push or contact GitHub.
 
-Run the current Register consistency contract with:
+Run the current validation-records consistency contract with:
 
 ```bash
-bash tests/run_current_register_contract_tests.sh
+bash tests/run_current_validation_records_tests.sh
 ```
 
-This current gate proves current internal consistency and preserves the
-independent formal v1.0.0 projection. It does not prove an annotated tag,
+This current gate proves the migrated validation records and the accepted
+snapshot binding, and rejects a tampered record set. It does not prove an
+annotated tag,
 GitHub Release, or published Release asset; the v1.0.0 formal gate is a
 separate explicit historical-object check.
 
 ## Source verification versus release installation
 
-<!-- REGISTER:CLI_PLATFORM:BEGIN -->
 Formal v1.5.0 support is WSL x86_64 under `PLAT-FORMAL-V150-WSL` and native macOS arm64 under `PLAT-FORMAL-V150-MAC`.
 
 Native Linux, native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
-<!-- REGISTER:CLI_PLATFORM:END -->
 
 Formal v1.5.0 support is bound to its exact formal artifact on WSL x86_64 and native macOS arm64. Native Linux remains outside the formal support scope, and historical macOS arm64 qualification remains bound only to its exact artifact.
 

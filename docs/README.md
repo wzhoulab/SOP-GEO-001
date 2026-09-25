@@ -37,11 +37,14 @@ accepted engine.
 
 ## Architecture conformance evidence
 
-<!-- REGISTER:DOCS_EVIDENCE_INDEX:BEGIN -->
-The deterministic historical Stage 2 evidence projection is [`register/generated/accepted_stage2_evidence.md`](../register/generated/accepted_stage2_evidence.md), bound to proposed snapshot `S3R-20260817-340dc62644c4`.
+The deterministic historical Stage 2 evidence projection is
+[`validation/generated/accepted_stage2_evidence.md`](../validation/generated/accepted_stage2_evidence.md),
+bound to recorded snapshot `S3R-20260817-340dc62644c4`.
 
-It covers accepted Stage 2.1 through Stage 2.10 as historical foundation. Formal v1.5.0 (`ART-FORMAL-V150`) is the latest closed product layer; historical source, archive, WSL qualification and RC evidence remain bound to their exact artifact relations.
-<!-- REGISTER:DOCS_EVIDENCE_INDEX:END -->
+It covers accepted Stage 2.1 through Stage 2.10 as historical foundation.
+Formal v1.5.0 (`ART-FORMAL-V150`) is the latest closed product layer;
+historical source, archive, WSL qualification and RC evidence remain bound to
+their exact artifact relations in [`validation/records`](../validation/records).
 
 ## Installation and deployment
 

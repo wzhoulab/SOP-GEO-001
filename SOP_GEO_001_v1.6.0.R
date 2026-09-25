@@ -309,6 +309,7 @@ CLI_USAGE <- c(
   "  SOP-GEO-001 --version",
   "  SOP-GEO-001 --doctor",
   "  SOP-GEO-001 --maintain",
+  "  SOP-GEO-001 --upgrade [--from <archive.tar.gz>]",
   "  SOP-GEO-001 --uninstall",
   "",
   "Run one dataset:",
@@ -350,7 +351,11 @@ CLI_USAGE <- c(
   "  --version      Show the pipeline version and exit.",
   "  --doctor       Show the latest retained failure report and technical handoff.",
   "  --maintain     Maintainer-only Home maintenance window; emits one evidence archive.",
-  "                 Run it from Home through the installed SOP-GEO-001 launcher."
+  "                 Run it from Home through the installed SOP-GEO-001 launcher.",
+  "  --upgrade      Upgrade from one verified archive and its .sha256 sidecar; run from Home.",
+  "                 Without --from, exactly one matching SOP-GEO-001-v*.tar.gz in Home is used.",
+  "  --uninstall    Remove the owned product files after one confirmation.",
+  "                 Scientific data, other SOPs and shared runtimes are preserved."
 )
 
 # Explicit first-party runtime inventory. The manifest is verified before any
@@ -493,8 +498,7 @@ verify_software_tree <- function(runtime_root, manifest, loaded_paths = NULL) {
 
 DEPENDENCY_CLASS_VALUES <- c(
   "R_BASE", "R_RECOMMENDED", "R_REQUIRED_RUNTIME", "R_BOOTSTRAP",
-  "R_OPTIONAL_ROUTE", "SYSTEM_RUNTIME", "SYSTEM_INSTALL",
-  "SYSTEM_UNINSTALL", "SYSTEM_BUILD", "TEST_ONLY",
+  "R_OPTIONAL_ROUTE", "SYSTEM_RUNTIME", "SYSTEM_BUILD", "TEST_ONLY",
   "DOCUMENTATION_MAINTENANCE_ONLY"
 )
 
@@ -544,9 +548,9 @@ validate_dependency_manifest <- function(manifest) {
     stop("Dependency manifest rows are not in canonical bytewise order.")
   }
   r_rows <- grepl("^R/", ecosystems)
-  if (any(classes[r_rows] %in% c("SYSTEM_RUNTIME", "SYSTEM_INSTALL", "SYSTEM_UNINSTALL", "SYSTEM_BUILD")) ||
+  if (any(classes[r_rows] %in% c("SYSTEM_RUNTIME", "SYSTEM_BUILD")) ||
       any(!r_rows & !classes %in% c(
-        "SYSTEM_RUNTIME", "SYSTEM_INSTALL", "SYSTEM_UNINSTALL", "SYSTEM_BUILD",
+        "SYSTEM_RUNTIME", "SYSTEM_BUILD",
         "TEST_ONLY", "DOCUMENTATION_MAINTENANCE_ONLY"
       ))) {
     stop("Dependency manifest ecosystem and class do not agree.")

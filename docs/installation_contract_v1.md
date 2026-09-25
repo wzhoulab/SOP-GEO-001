@@ -1,10 +1,13 @@
 # SOP-GEO-001 installation contract v1
 
-<!-- REGISTER:INSTALL_CURRENT_STATUS:BEGIN -->
-This contract is interpreted through Register revision `S3R-REV-20260817-10` and snapshot `S3R-20260817-340dc62644c4` (`PENDING_PI_REVIEW`). Formal v1.5.0 (`ART-FORMAL-V150`) is the latest closed product.
+This contract is interpreted through the recorded validation revision
+`S3R-REV-20260817-10` and snapshot `S3R-20260817-340dc62644c4`
+(`PROPOSED_FOR_PI_REVIEW`). Formal v1.5.0 (`ART-FORMAL-V150`) is the latest
+closed product.
 
-Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is conditional and platform claims require exact artifact, OS, architecture, runtime role, and accepted evidence.
-<!-- REGISTER:INSTALL_CURRENT_STATUS:END -->
+Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is
+conditional, and platform claims require exact artifact, OS, architecture,
+runtime role, and accepted evidence.
 
 Source-versus-release boundary: this repository carries the current v1.6.0
 development source. A checkout or source-built candidate does not, by itself,
@@ -15,18 +18,31 @@ identity remains historical and unchanged.
 v1.5.0 is the latest closed formal product, qualified for WSL x86_64 and native
 macOS arm64. Native Linux remains outside the formal support scope.
 
+## One lifecycle implementation
+
+`lifecycle/lifecycle.py` in the source tree is the single maintained
+implementation of install, upgrade and uninstall. The release builder publishes
+it as the bundle-root `lifecycle.py` and installs it at
+`~/.local/share/SOP-GEO-001/lifecycle.py`. The bundle entrypoint and the
+installed launcher only dispatch to that component; they do not maintain a
+second algorithm. Python 3.11 or newer, standard library only, is required for
+lifecycle actions and is enforced by the component itself.
+
 ## Release inventory and fixed identities
 
-The current VERSION-derived development bundle is one top-level directory with a
-root lifecycle entrypoint and the following release members:
+The current VERSION-derived development bundle is one top-level directory:
 
 ```text
 SOP-GEO-001-v1.6.0/
-├── SOP-GEO-001
+├── SOP-GEO-001                 # bundle entry: ./SOP-GEO-001 --install
 ├── README.md
-├── uninstall.sh
-├── bin/SOP-GEO-001
+├── lifecycle.py
+├── dependency_preflight.sh
+├── bin/SOP-GEO-001             # installed launcher
 ├── engine/SOP_GEO_001_v1.6.0.R
+├── engine/software_tree_manifest.tsv
+├── engine/config/product_dependencies.tsv
+├── engine/references/...
 ├── SHA256SUMS
 ├── RELEASE_MANIFEST.json
 └── release_inventory.tsv
@@ -36,73 +52,100 @@ SOP-GEO-001-v1.6.0/
   engine; runtime version discovery is prohibited.
 - `SHA256SUMS` and `RELEASE_MANIFEST.json` bind the payload identities. The
   `.tar.gz` asset has a separate SHA-256 file for download verification.
-- `INSTALL_MANIFEST.json` records a fixed schema version, product/version,
-  home-relative paths, and SHA-256 identities for the installed launcher,
-  engine, and uninstaller.
-- The root `SOP-GEO-001` is the only bundle lifecycle entrypoint. The bundle
-  does not contain `install.sh`; the repository copy under `packaging/` is the
-  builder's implementation source.
-- `INSTALL_MANIFEST.json` records the active release and every managed file.
-  It is replaced only after a staged upgrade has passed local validation.
-- Installed-manifest paths are records, not deletion instructions. The
-  uninstaller uses only paths compiled into its approved script.
+- `packaging/release_inventory.tsv` declares every bundle member, its installed
+  target and mode. `RELEASE_MANIFEST.json` is generated from it.
+- The installed `INSTALL_MANIFEST.json` records the product/version, the release
+  manifest identity, and the exact `path`/`sha256`/`mode` of every owned file.
+- Installed paths are records, not deletion instructions. The lifecycle removes
+  only files declared by the matching release and installation records.
 - `RELEASE_MANIFEST.json` `supported_platform` records product-bundle
   installation and use capability. It does not specify the host toolchain for
   deterministic release-archive construction.
 
-## Installation states
+## Installation
+
+Run the extracted bundle entry from the bundle root:
+
+```bash
+tar -xzf SOP-GEO-001-v1.6.0.tar.gz
+cd SOP-GEO-001-v1.6.0
+./SOP-GEO-001 --install
+```
 
 | Observed state | Required behavior |
 |---|---|
-| Bundle file is missing, unsafe, or checksum-invalid | Stop before writing. |
-| `HOME` is empty, relative, `/`, non-directory, a symlink, non-canonical through `.`/`..`, or contains an unsafe control component | Stop before writing. |
-| An existing installation parent component is a symlink, not a directory, or lacks required access | Stop before writing. |
-| `HOME`, a supported SHA-256 backend, a required install command, or `Rscript` is unavailable | Stop before writing with a specific diagnostic. |
-| No destination files exist | Install engine, uninstaller, manifest, then launcher; run `--version`. |
-| Every destination has the approved identity | Verify and succeed without overwriting. |
-| Some files are approved and other fixed files are missing | Install only the missing fixed files, then verify the complete installation. |
-| Any destination differs, is a symlink, or has an unsafe type | Stop before any write; install does not silently become an upgrade. |
-| A different active release exists | Stop and direct the user to run `./SOP-GEO-001 --upgrade` from the new bundle. |
+| Bundle files missing, unsafe, or checksum-invalid | Stop before writing. |
+| `HOME` empty, relative, `/`, non-directory, a symlink, or unsafe | Stop before writing. |
+| An existing controlled path is a symlink or non-directory | Stop before writing. |
+| No installation exists | Stage, verify, publish the release payload and record, then publish the stable command last and run `--version`. |
+| An intact identical installation exists | Return `ALREADY_INSTALLED` without rewriting files. |
+| An older installation exists | Refuse and direct the user to `--upgrade`. |
+| A newer installation exists | Refuse downgrade. |
+| Same version, different identity/content | Refuse replacement. |
+| Missing or changed installed files, invalid records, or unknown content | Refuse implicit repair and preserve existing objects. |
+| Publication or the `--version` probe fails | Remove only objects created by this invocation and report incomplete cleanup. |
 
-`./SOP-GEO-001 --upgrade` is driven only by the new, already downloaded and
-verified bundle. It verifies the bundle and active installation, stages the
-new release while the old launcher remains available, prevalidates the new
-manifest and candidate launcher, then switches the launcher last. If final
-publication or validation fails, the old launcher and active release are
-restored and the new staging/release paths are removed. On success only the
-previous active release and this transaction's temporary files are removed.
-No archive scan, network lookup, rollback store, upgrade history, or second
-version mapping is maintained.
+### One-time v1.5.0 adoption
 
-Installation remains entirely within `$HOME`. The installer never uses
-`sudo`, edits shell profiles, installs or updates R/packages, contacts GitHub,
-scans versions, or touches `~/Lab_Project`. It requires Bash 3.2 or newer,
-accepts `sha256sum` or `shasum -a 256`, validates every inventory-controlled destination,
-and rejects symlinks in every installation-controlled parent component.
+The authentic v1.5.0 installed command predates the installed archive-upgrade
+behavior. Running `./SOP-GEO-001 --install` from the verified new bundle root
+performs a bounded one-time adoption of exactly that known installation:
 
-## Uninstallation states
+1. The old `sop-geo-001-install-manifest-v1` record and every owned file are
+   verified against its own recorded SHA-256 and mode.
+2. The new release and controls are staged, the installation record and stable
+   command are switched, and the new `--version`/`--help` are verified.
+3. Only verified old files are retired; the old release manifest is kept last as
+   ownership evidence and empty owned directories are removed with `rmdir`.
 
-| Observed state | Required behavior |
-|---|---|
-| `HOME` is empty, relative, `/`, non-directory, a symlink, non-canonical through `.`/`..`, or an installed parent component is a symlink | Stop before confirmation and deletion. |
-| Launcher and product root are both absent | Report already uninstalled and exit successfully without requiring a checksum backend. |
-| Installed manifest is missing, unsafe, or unsupported | Stop without deletion. |
-| Existing program file matches its recorded SHA-256 | Eligible for deletion after confirmation. |
-| Fixed program file is already missing | Treat as already removed. |
-| Existing program file differs or is unsafe | Stop before confirmation and before every deletion. |
-| Confirmation is `y`, `Y`, `yes`, or `YES` | Remove only fixed verified program files. |
-| Confirmation is negative or input reaches EOF | Cancel successfully without deletion. |
-| A fixed file removal fails | Stop immediately, report an incomplete uninstall, and retain the exact remaining suffix without rollback. |
-| A known directory is non-empty | Retain it with a notice and continue successfully. |
-| A known empty directory cannot be removed | Report an incomplete uninstall and exit unsuccessfully. |
+Unknown or damaged historical layouts are refused rather than silently
+imported. This is a one-time product adoption, not a general old-version
+compatibility layer; later transitions use the installed `--upgrade`.
 
-The uninstaller requires Bash 3.2 or newer and selects either `sha256sum` or
-`shasum -a 256`. It revalidates fixed parent components, the manifest, and all
-remaining managed-file identities after confirmation and before every managed
-file removal. It does not use recursive deletion. It may attempt
-`rmdir` only for the exact release directory, releases directory, and product
-directory. It never removes the shared `~/.local/bin`, `~/.local/share`,
-`~/.local`, HOME, or any analysis data.
+## Upgrade from an archive
+
+Run the installed command from Home. Put exactly one matching archive and its
+`.sha256` sidecar in Home, or select one archive explicitly:
+
+```bash
+cd ~
+SOP-GEO-001 --upgrade
+SOP-GEO-001 --upgrade --from "$HOME/Downloads/SOP-GEO-001-v1.6.0.tar.gz"
+```
+
+- Without `--from`, only Home itself is searched for `SOP-GEO-001-v*.tar.gz`.
+  Zero candidates print guidance; multiple candidates require `--from`. There is
+  no recursion, download, timestamp selection rather than explicit choice, or
+  highest-version guess.
+- The sidecar must contain exactly one standard entry naming the archive; the
+  archive is read through the same open handle, extracted into a private
+  work directory, and every member is checked against the release declaration
+  before any installed file changes.
+- Same-version identical bundles return `ALREADY_CURRENT`; same-version
+  different content and downgrades are refused.
+- On a preparation or switch failure, replaced controls are restored and only
+  this attempt's objects are removed. After activation, old-file cleanup
+  failures are reported without rollback.
+
+## Uninstallation
+
+Run the installed command from Home; no archive, network access or scientific
+environment is needed:
+
+```bash
+cd ~
+SOP-GEO-001 --uninstall
+```
+
+The command validates ownership, prints the product/version, program locations
+and the user-data preservation boundary, then prompts exactly
+`Continue uninstall? [Y/N]`. `Y`/`Yes` proceeds, `N`/`No`, blank input, EOF or
+Ctrl-C cancels without writing. Ordinary payload that is already missing is
+allowed; changed files, symlinks or invalid records refuse before confirmation.
+Only validated ordinary files are deleted one at a time, and directory cleanup
+uses `rmdir` only for empty owned directories. Shared `.local` parents, other
+SOPs, scientific data/results, archives/checksums and user extraction
+directories are preserved.
 
 ## Version and platform boundary
 
@@ -112,15 +155,25 @@ The fixed historical v0.8.1 launcher target remains exactly:
 ~/.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R
 ```
 
-<!-- REGISTER:INSTALL_PLATFORM:BEGIN -->
-Formal v1.5.0 WSL x86_64 installation/use is bound to `PLAT-FORMAL-V150-WSL`, and native macOS arm64 installation/use is bound to `PLAT-FORMAL-V150-MAC`; the Linux/GNU builder remains maintainer-only.
+Formal v1.5.0 WSL x86_64 installation/use is bound to `PLAT-FORMAL-V150-WSL`,
+and native macOS arm64 installation/use is bound to `PLAT-FORMAL-V150-MAC`; the
+Linux/GNU builder remains maintainer-only.
 
-Native Linux, native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
-<!-- REGISTER:INSTALL_PLATFORM:END -->
+Native Linux, native Windows, bundled R, automatic update/rollback, and
+private-GitHub authentication remain outside the contract.
 
-Formal v1.5.0 support is bound to its exact formal artifact on WSL x86_64 and native macOS arm64. Native Linux remains outside the formal support scope, and the historical v0.8.1 macOS arm64 qualification remains bound only to its exact artifact.
+The installed launcher handles exact single-argument `--help` and `--version`
+before HOME, engine, Rscript and Python checks; those static commands do not
+require R or Python. `--upgrade [--from <archive>]` and `--uninstall` run from
+Home and dispatch to the installed lifecycle component. `--doctor`, a valid GSE
+accession and every other input use the fixed R engine and retain its existing
+behavior.
 
-The installed launcher handles only exact single-argument `--help` and
-`--version` before HOME, engine, and Rscript checks. Those static commands do
-not require R. `--doctor`, a valid GSE accession, and every nonexact input
-continue to use the fixed R engine and retain its existing behavior.
+## Runtime requirements
+
+`config/product_dependencies.tsv` declares the required host commands: Bash 3.2
+or newer (bundle entry and launcher), Python 3.11 or newer (lifecycle), and
+`Rscript` (scientific engine). The lifecycle enforces the Python floor itself;
+the dependency preflight checks the declared commands and floors for the
+actions that use it. R package and route-specific requirements remain in
+`dependency_manifest.tsv`.

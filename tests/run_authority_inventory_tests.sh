@@ -27,7 +27,7 @@ record_check() {
 
 check_schema() {
   [[ -f $manifest ]] || return 1
-  [[ $(sed -n '1p' "$manifest") == $'responsibility_domain\trunner\texecution_context\tdefault_current_ci\ttrigger' ]] || return 1
+  [[ $(sed -n '1p' "$manifest") == $'responsibility_domain\trunner\texecution_context\tdefault_portfolio\ttrigger' ]] || return 1
   awk -F '\t' 'NR > 1 && NF != 5 { bad=1 } END { exit bad }' "$manifest"
 }
 
@@ -39,7 +39,7 @@ check_domains_and_bindings() {
       expected["output-machine-record"] = 1
       expected["cli-doctor"] = 1
       expected["release-bundle-installation"] = 1
-      expected["register-current-consistency"] = 1
+      expected["validation-records-consistency"] = 1
     }
     NR == 1 { next }
     {
