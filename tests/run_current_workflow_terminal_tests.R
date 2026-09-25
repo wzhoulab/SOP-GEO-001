@@ -179,6 +179,22 @@ run_test("scientific review is an explicit STOPPED_FOR_REVIEW contract", functio
          "review condition was classified as a technical failure")
   expect(identical(classification$failure_reason_code, "SCIENTIFIC_REVIEW_REQUIRED"),
          "review reason code changed")
+  segments <- owner_d_session$directive$terminal_projection$
+    compatibility_projections$cli_terminal$message_segments
+  rendered <- unlist(lapply(segments, function(segment) {
+    segment$rendered_lines
+  }), use.names = FALSE)
+  expect(any(grepl("[FAIL] SOP-GEO-001 stopped during", rendered,
+                   fixed = TRUE)),
+         "review display omitted the [FAIL] stop marker")
+  expect(any(grepl("STOPPED_FOR_REVIEW", rendered, fixed = TRUE)),
+         "review display omitted the scientific state")
+  expect(any(grepl("Reason:", rendered, fixed = TRUE)),
+         "review display omitted the recorded reason")
+  expect(any(grepl("Evidence:", rendered, fixed = TRUE)),
+         "review display omitted the retained evidence location")
+  expect(any(grepl("SOP-GEO-001 --doctor", rendered, fixed = TRUE)),
+         "review display omitted the Doctor next action")
 })
 
 run_test("FAILED and review QC precedence remain distinct", function() {
