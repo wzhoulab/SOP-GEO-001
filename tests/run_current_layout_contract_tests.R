@@ -567,4 +567,75 @@ run_test("Run README projects delivered scope, scale and check facts", function(
               "stopped Run README omitted the Doctor next action")
 })
 
+run_test("Stage 4 owner-C source binding validator is present and enforced", function() {
+  expect_true(
+    exists(
+      "validate_stage4_owner_c_source_bindings",
+      envir = pipeline, inherits = FALSE
+    ) && is.function(pipeline$validate_stage4_owner_c_source_bindings),
+    "Stage 4 owner-C source binding validator is missing from the loaded engine"
+  )
+  engine_lines <- readLines(
+    paste0("SOP_GEO_001_v", version, ".R"), warn = FALSE
+  )
+  call_lines <- grep(
+    "validate_stage4_owner_c_source_bindings\\(", engine_lines, value = TRUE
+  )
+  expect_true(
+    length(call_lines) >= 2L,
+    "the production owner-C source binding calls are missing from the engine"
+  )
+  fixture <- make_single_fixture()
+  on.exit(unlink(fixture$root, recursive = TRUE, force = TRUE), add = TRUE)
+  route_fact <- list(
+    selected_sources = data.frame(
+      unit_id = "unit_single", source_sha256 = NA_character_,
+      stringsAsFactors = FALSE
+    ),
+    selected_route = "PR-03",
+    publication_source_id = "validated_author_source"
+  )
+  source_manifest <- data.frame(
+    sha256 = "b", scientific_state = "SELECTED_CONSTITUENT",
+    stringsAsFactors = FALSE
+  )
+  expect_identical(
+    pipeline$validate_stage4_owner_c_source_bindings(
+      route_fact, fixture$gse, list(fixture$manifest), source_manifest
+    ),
+    TRUE,
+    "a valid owner-C source binding was rejected"
+  )
+
+  bad_route <- route_fact
+  bad_route$selected_route <- "PR-01"
+  error <- tryCatch(
+    pipeline$validate_stage4_owner_c_source_bindings(
+      bad_route, fixture$gse, list(fixture$manifest), source_manifest
+    ),
+    error = identity
+  )
+  expect_true(
+    inherits(error, "error") &&
+      grepl("route/source facts disagree", conditionMessage(error),
+            fixed = TRUE),
+    "a route/source mismatch was not rejected"
+  )
+
+  bad_source <- route_fact
+  bad_source$selected_sources$source_sha256 <- "c"
+  error <- tryCatch(
+    pipeline$validate_stage4_owner_c_source_bindings(
+      bad_source, fixture$gse, list(fixture$manifest), source_manifest
+    ),
+    error = identity
+  )
+  expect_true(
+    inherits(error, "error") &&
+      grepl("does not match one retained source", conditionMessage(error),
+            fixed = TRUE),
+    "a selected source that is not a retained constituent was not rejected"
+  )
+})
+
 cat("CURRENT_LAYOUT_CONTRACT_TESTS_PASS\n")

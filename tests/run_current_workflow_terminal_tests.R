@@ -275,17 +275,31 @@ run_test("challenge HTML responses are diagnosed at the acquisition boundary", f
     "<base href=\"https://www.google.com/recaptcha/challengepage/\">",
     "<script>window['ppConfig'] = {productName: 'RecaptchaChallengePageUi'}</script>"
   ), challenge)
-  expect(api$network_response_is_challenge_html(challenge),
+  expect(api$network_response_is_challenge_html(challenge) &&
+           api$network_response_is_unexpected_html(challenge),
          "challenge HTML was not detected")
   soft <- tempfile("workflow_terminal_soft_", fileext = ".soft")
   writeLines(c("^SAMPLE = GSM9000001", "!Sample_title = example"), soft)
-  expect(!api$network_response_is_challenge_html(soft),
-         "SOFT metadata was misread as challenge HTML")
+  expect(!api$network_response_is_challenge_html(soft) &&
+           !api$network_response_is_unexpected_html(soft),
+         "SOFT metadata was misread as HTML")
   gzip_file <- tempfile("workflow_terminal_counts_", fileext = ".gz")
   writeBin(as.raw(c(0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00)),
            gzip_file)
-  expect(!api$network_response_is_challenge_html(gzip_file),
-         "binary gzip was misread as challenge HTML")
+  expect(!api$network_response_is_challenge_html(gzip_file) &&
+           !api$network_response_is_unexpected_html(gzip_file),
+         "binary gzip was misread as HTML")
+
+  generic_html <- tempfile("workflow_terminal_html_", fileext = ".html")
+  writeLines(c(
+    "<!doctype html><html lang=\"en\"><head>",
+    "<title>NCBI - Page not found</title></head>",
+    "<body><h1>Page not found</h1></body></html>"
+  ), generic_html)
+  expect(!api$network_response_is_challenge_html(generic_html),
+         "ordinary HTML was labeled as a challenge page")
+  expect(api$network_response_is_unexpected_html(generic_html),
+         "ordinary HTML was not treated as an unexpected response")
 
   condition <- tryCatch(
     api$inspect_network_response_content(
@@ -299,6 +313,20 @@ run_test("challenge HTML responses are diagnosed at the acquisition boundary", f
   expect(grepl("HTML bot-challenge page", conditionMessage(condition),
                fixed = TRUE),
          "challenge condition did not report the actual acquisition condition")
+
+  condition <- tryCatch(
+    api$inspect_network_response_content(
+      generic_html, "gsm_metadata", "https://example.invalid/gsm"
+    ),
+    error = identity
+  )
+  expect(inherits(condition, "sop_geo_unexpected_html_response") &&
+           inherits(condition, "sop_geo_external_access_failure"),
+         "ordinary HTML lost its external-access class")
+  expect(grepl("unexpected HTML page", conditionMessage(condition),
+               fixed = TRUE) &&
+           !grepl("bot-challenge", conditionMessage(condition), fixed = TRUE),
+         "ordinary HTML was described as a bot challenge")
 
   # A retained challenge file is diagnosed without any new request, so
   # persisted challenge bytes are never silently reused as source data.
@@ -344,6 +372,29 @@ run_test("challenge HTML responses are diagnosed at the acquisition boundary", f
          "a fresh challenge response was not diagnosed")
   expect(file.exists(fresh),
          "challenge response bytes were not retained as evidence")
+
+  generic_fresh <- tempfile(
+    "workflow_terminal_fresh_html_", fileext = ".html"
+  )
+  condition <- tryCatch(
+    api$download_network_file(
+      url, generic_fresh, resource_role = "gsm_metadata",
+      perform_fn = function(request_url, part_path, attempt) {
+        writeLines(c(
+          "<!doctype html><html>",
+          "<title>NCBI - error</title>"
+        ), part_path)
+        200L
+      }
+    ),
+    error = identity
+  )
+  expect(inherits(condition, "sop_geo_unexpected_html_response") &&
+           grepl("unexpected HTML page", conditionMessage(condition),
+                 fixed = TRUE),
+         "a fresh ordinary HTML response was not diagnosed as unexpected HTML")
+  expect(file.exists(generic_fresh),
+         "unexpected HTML response bytes were not retained as evidence")
 })
 
 run_test("assay-roster report and stop message distinguish out-of-scope series", function() {

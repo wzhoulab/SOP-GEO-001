@@ -2421,25 +2421,29 @@ challenge_html_response_markers <- c(
   "google.com/recaptcha/challengepage"
 )
 
-network_response_is_challenge_html <- function(path) {
+# Classify a retained response body as "none", "html" (an unexpected HTML page
+# without a challenge marker) or "challenge" (an anti-bot/reCAPTCHA page).
+# Both HTML states must stay out of scientific parsers; only the challenge
+# state may be described as bot protection.
+network_response_html_state <- function(path) {
   if (!is.character(path) || length(path) != 1L || is.na(path) ||
       !file.exists(path) || dir.exists(path)) {
-    return(FALSE)
+    return("none")
   }
   size <- suppressWarnings(as.numeric(file.info(path)$size))
-  if (length(size) != 1L || is.na(size) || size <= 0) return(FALSE)
+  if (length(size) != 1L || is.na(size) || size <= 0) return("none")
   bytes <- tryCatch(
     readBin(path, what = "raw", n = as.integer(min(size, 4096))),
     error = function(error) raw()
   )
-  if (!length(bytes)) return(FALSE)
+  if (!length(bytes)) return("none")
   # Binary payloads (for example gzip) are never HTML; a NUL byte cannot appear
-  # in the ASCII challenge prefix and makes rawToChar fail.
+  # in the ASCII HTML prefix and makes rawToChar fail.
   if (any(bytes[seq_len(min(length(bytes), 1024L))] == as.raw(0))) {
-    return(FALSE)
+    return("none")
   }
   text <- tryCatch(rawToChar(bytes), error = function(error) "")
-  if (!nzchar(text)) return(FALSE)
+  if (!nzchar(text)) return("none")
   text <- tolower(text)
   text <- sub("^\xef\xbb\xbf", "", text, useBytes = TRUE)
   text <- sub("^[[:space:]]+", "", text)
@@ -2450,31 +2454,57 @@ network_response_is_challenge_html <- function(path) {
     function(value) grepl(value, text, fixed = TRUE),
     logical(1)
   ))
-  html_start || marker
+  if (html_start && marker) "challenge"
+  else if (html_start || marker) "html"
+  else "none"
+}
+
+network_response_is_challenge_html <- function(path) {
+  identical(network_response_html_state(path), "challenge")
+}
+
+network_response_is_unexpected_html <- function(path) {
+  !identical(network_response_html_state(path), "none")
 }
 
 inspect_network_response_content <- function(path, resource_role, url,
                                              logger_fn = NULL) {
-  if (!network_response_is_challenge_html(path)) return(invisible(path))
+  state <- network_response_html_state(path)
+  if (identical(state, "none")) return(invisible(path))
+  challenge <- identical(state, "challenge")
   if (!is.null(logger_fn)) {
     logger_fn(network_acquisition_log_line(
-      resource_role, 0L, "challenge_html"
+      resource_role, 0L,
+      if (challenge) "challenge_html" else "unexpected_html"
     ))
+  }
+  message_text <- if (challenge) {
+    paste0(
+      "External access failure: the ", resource_role,
+      " endpoint returned an HTML bot-challenge page instead of the ",
+      "expected GEO or NCBI data."
+    )
+  } else {
+    paste0(
+      "External access failure: the ", resource_role,
+      " endpoint returned an unexpected HTML page instead of the ",
+      "expected GEO or NCBI data."
+    )
   }
   stop(structure(
     list(
-      message = paste0(
-        "External access failure: the ", resource_role,
-        " endpoint returned an HTML bot-challenge page instead of the ",
-        "expected GEO or NCBI data."
-      ),
+      message = message_text,
       call = NULL,
       resource_role = resource_role,
       url = url,
       http_status = 200L
     ),
     class = c(
-      "sop_geo_challenge_html_response",
+      if (challenge) {
+        "sop_geo_challenge_html_response"
+      } else {
+        "sop_geo_unexpected_html_response"
+      },
       "sop_geo_external_access_failure",
       "error", "condition"
     )
@@ -4132,6 +4162,73 @@ build_stage4_information_view_model <- function(
     next_action = next_action,
     navigation = navigation
   )
+}
+
+# Stage C accepted implementation, restored verbatim in its original location.
+# It validates that the Owner C route/source decision, the unit manifests, the
+# expected unit set and the retained source inventory agree before the report
+# and canonical records are built. Do not weaken or bypass these checks.
+validate_stage4_owner_c_source_bindings <- function(
+    route_source_resolution_fact, gse_manifest, unit_manifests,
+    source_manifest) {
+  if (!is.list(route_source_resolution_fact) ||
+      !is.data.frame(route_source_resolution_fact$selected_sources) ||
+      !is.data.frame(source_manifest) ||
+      !all(c("sha256", "scientific_state") %in% colnames(source_manifest))) {
+    stop("Stage 4 source binding validation received malformed facts.")
+  }
+  expected_ids <- stage4_expected_unit_ids(gse_manifest)
+  manifest_ids <- vapply(unit_manifests, function(unit) {
+    stage4_required_unit_value(unit, "unit_id")
+  }, character(1))
+  if (anyDuplicated(manifest_ids) || !setequal(manifest_ids, expected_ids)) {
+    stop("Stage 4 source binding unit-manifest set is not exact.")
+  }
+  names(unit_manifests) <- manifest_ids
+  selected <- route_source_resolution_fact$selected_sources
+  if (!nrow(selected)) return(invisible(TRUE))
+  required <- c("unit_id", "source_sha256")
+  if (!all(required %in% colnames(selected))) {
+    stop("Owner C selected-source schema is incomplete.")
+  }
+  unit_rows <- !is.na(selected$unit_id) & nzchar(selected$unit_id)
+  if (!any(unit_rows)) return(invisible(TRUE))
+  selected_unit_ids <- as.character(selected$unit_id[unit_rows])
+  if (anyDuplicated(selected_unit_ids) ||
+      !setequal(selected_unit_ids, expected_ids)) {
+    stop("Owner C expression-unit selections do not equal the expected unit set.")
+  }
+  selected_route <- stage4_manifest_scalar(
+    route_source_resolution_fact$selected_route, "Owner C selected route"
+  )
+  publication_source_id <- stage4_manifest_scalar(
+    route_source_resolution_fact$publication_source_id,
+    "Owner C publication source ID"
+  )
+  for (row in which(unit_rows)) {
+    unit_id <- as.character(selected$unit_id[[row]])
+    manifest <- unit_manifests[[unit_id]]
+    if (!identical(as.character(manifest$route_id), selected_route) ||
+        !identical(as.character(manifest$source_id), publication_source_id)) {
+      stop("Owner C and unit-manifest route/source facts disagree: ", unit_id)
+    }
+    sha256 <- as.character(selected$source_sha256[[row]])
+    if (!is.na(sha256) && nzchar(sha256)) {
+      matches <- which(
+        !is.na(source_manifest$sha256) &
+          tolower(source_manifest$sha256) == tolower(sha256)
+      )
+      if (length(matches) != 1L ||
+          !identical(
+            as.character(source_manifest$scientific_state[[matches]]),
+            "SELECTED_CONSTITUENT"
+          )) {
+        stop("Owner C selected source does not match one retained source: ",
+             unit_id)
+      }
+    }
+  }
+  invisible(TRUE)
 }
 
 render_stage4_readme <- function(view_model) {
