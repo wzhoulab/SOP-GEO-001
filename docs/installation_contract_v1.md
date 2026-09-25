@@ -34,7 +34,7 @@ The current VERSION-derived development bundle is one top-level directory:
 
 ```text
 SOP-GEO-001-v1.6.0/
-├── SOP-GEO-001                 # bundle entry: ./SOP-GEO-001 --install
+├── SOP-GEO-001                 # bundle entry: --install or one-time --upgrade
 ├── README.md
 ├── lifecycle.py
 ├── dependency_preflight.sh
@@ -88,11 +88,16 @@ cd SOP-GEO-001-v1.6.0
 ### One-time v1.5.0 adoption
 
 The authentic v1.5.0 installed command predates the installed archive-upgrade
-behavior. Running `./SOP-GEO-001 --install` from the verified new bundle root
-performs a bounded one-time adoption of exactly that known installation:
+behavior. Running the explicit one-time dispatch `./SOP-GEO-001 --upgrade` from
+the verified new bundle root performs a bounded adoption of exactly that known
+installation. A plain `--install` never replaces an older installation; it
+refuses with guidance to use the explicit dispatch.
 
-1. The old `sop-geo-001-install-manifest-v1` record and every owned file are
-   verified against its own recorded SHA-256 and mode.
+1. The old `sop-geo-001-install-manifest-v1` record is checked against the
+   documented v1.5.0 ownership layout and baseline: only the known control
+   paths and the 1.5.0 release directory are accepted, every owned file is
+   verified against its recorded SHA-256 and mode, and the old release
+   declaration must identify product 1.5.0.
 2. The new release and controls are staged, the installation record and stable
    command are switched, and the new `--version`/`--help` are verified.
 3. Only verified old files are retired; the old release manifest is kept last as

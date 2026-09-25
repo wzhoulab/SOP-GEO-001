@@ -219,7 +219,7 @@ def read_installation(home: Path, product: str, retiring_paths: set[str] | None 
         return None
     current = read_json(manifest_path)
     if current.get('schema_version') == LEGACY_SCHEMA:
-        raise InstallError('A v1.5.0 installation is present; run ./SOP-GEO-001 --install from the verified new bundle root to adopt it.')
+        raise InstallError('A v1.5.0 installation is present; run ./SOP-GEO-001 --upgrade from the verified new bundle root to adopt it.')
     current_product, current_version = validate_identity(current)
     if current_product != product:
         raise InstallError('Installed product identity conflict.')
@@ -350,9 +350,11 @@ def install_bundle(bundle: Path, home: Path) -> str:
     manifest, record = validate_bundle(bundle)
     if record['product'] != PRODUCT:
         raise InstallError('Bundle belongs to a different product.')
-    legacy = legacy_installation(home)
-    if legacy is not None:
-        return migrate_legacy_installation(bundle, home, legacy)
+    if legacy_installation(home) is not None:
+        raise InstallError(
+            'An existing v1.5.0 installation was found; run ./SOP-GEO-001 '
+            '--upgrade from the verified new bundle root to adopt it.'
+        )
     if inspect_installation(home, record):
         return f'ALREADY_INSTALLED: {record["product"]} {record["version"]}; no files changed.'
     # Check every final path before creating even the staging directory.
@@ -426,8 +428,27 @@ def legacy_installation(home: Path) -> dict | None:
     return record
 
 
+def legacy_owned_path(relative: str) -> bool:
+    """Membership in the approved v1.5.0 installation layout.
+
+    Matching a file's bytes to a self-declared record entry does not establish
+    product ownership. Only the documented v1.5.0 control paths and the 1.5.0
+    release directory are accepted.
+    """
+    product_root = f'.local/share/{PRODUCT}'
+    release_prefix = f'{product_root}/releases/{LEGACY_VERSION}/'
+    return relative in {
+        f'.local/bin/{PRODUCT}',
+        f'{product_root}/dependency_preflight.sh',
+        f'{product_root}/uninstall.sh',
+        LEGACY_INSTALL_RECORD,
+    } or relative.startswith(release_prefix)
+
+
 def verify_legacy_installation(home: Path, legacy: dict) -> list[dict]:
     """Verify the exact known v1.5.0 layout against its own records."""
+    product_root = f'.local/share/{PRODUCT}'
+    release_prefix = f'{product_root}/releases/{LEGACY_VERSION}/'
     if legacy.get('product') != PRODUCT or legacy.get('version') != LEGACY_VERSION:
         raise InstallError('Existing installation is not the supported v1.5.0 layout.')
     if legacy.get('install_scope') != 'user' or legacy.get('active_release') != LEGACY_VERSION:
@@ -435,17 +456,25 @@ def verify_legacy_installation(home: Path, legacy: dict) -> list[dict]:
     files = legacy.get('files')
     if not isinstance(files, list) or not files:
         raise InstallError('Existing v1.5.0 installation has no owned files.')
-    verified = []
+    verified, seen = [], set()
     for entry in files:
         if not isinstance(entry, dict):
             raise InstallError('Existing v1.5.0 installation file record is invalid.')
-        relative = entry.get('path')
+        relative = safe_relative(entry.get('path'))
+        if relative in seen:
+            raise InstallError(f'Existing v1.5.0 installation record has a duplicate path: {relative}')
+        seen.add(relative)
+        if not legacy_owned_path(relative):
+            raise InstallError(
+                f'Existing v1.5.0 installation record owns an unexpected path: {relative}'
+            )
         if relative == LEGACY_INSTALL_RECORD:
             continue
-        relative = safe_relative(relative)
         target = owned_path(home, relative)
         check_file(target, entry)
         verified.append({'path': relative, 'sha256': entry['sha256'], 'mode': entry['mode']})
+    if LEGACY_INSTALL_RECORD not in seen:
+        raise InstallError('Existing v1.5.0 installation record omits itself.')
     for path_key, digest_key in (
         ('launcher_path', 'launcher_sha256'),
         ('engine_path', 'engine_sha256'),
@@ -455,7 +484,40 @@ def verify_legacy_installation(home: Path, legacy: dict) -> list[dict]:
         entry = next((item for item in verified if item['path'] == declared_path), None)
         if entry is None or entry['sha256'] != declared_digest:
             raise InstallError(f'Existing v1.5.0 {path_key} is missing or inconsistent.')
+    # Bind the known v1.5.0 baseline: the documented engine filename and the
+    # old release declaration must themselves identify product 1.5.0.
+    if legacy.get('engine_path') != f'{release_prefix}SOP_GEO_001_v{LEGACY_VERSION}.R':
+        raise InstallError('Existing v1.5.0 installation does not use the documented engine path.')
+    old_release = read_json(home / f'{release_prefix}{RELEASE_RECORD_NAME}')
+    if validate_identity(old_release) != (PRODUCT, LEGACY_VERSION):
+        raise InstallError('Existing v1.5.0 release declaration identity conflict.')
     return verified
+
+
+def upgrade_from_bundle_root(bundle: Path, home: Path, source: str | None = None) -> str:
+    """One-time explicit transition from the supported v1.5.0 installation.
+
+    The bundle-root command performs only this documented adoption. A current
+    installation is handled by the installed command from Home; a missing
+    installation uses --install.
+    """
+    bundle = bundle.resolve(strict=True)
+    if Path.cwd().resolve() != bundle:
+        raise InstallError(f'Run --upgrade from the extracted bundle root: {bundle}')
+    home = user_home(home)
+    if source is not None:
+        raise InstallError('--from applies to the installed command; run the bundle-root adoption without it.')
+    if not (bundle / RELEASE_RECORD_NAME).is_file():
+        raise InstallError('The bundle root has no release declaration.')
+    legacy = legacy_installation(home)
+    if legacy is not None:
+        return migrate_legacy_installation(bundle, home, legacy)
+    if read_installation(home, PRODUCT) is None:
+        raise InstallError('No installation; use ./SOP-GEO-001 --install from the extracted bundle root first.')
+    raise InstallError(
+        'A current installation exists; use the installed command from Home: '
+        'cd ~ && SOP-GEO-001 --upgrade [--from <archive.tar.gz>].'
+    )
 
 
 def migrate_legacy_installation(bundle: Path, home: Path, legacy: dict) -> str:
@@ -963,15 +1025,22 @@ def main() -> int:
         if upgrading or uninstalling:
             home = user_home(Path(raw_home))
             component = Path(__file__).resolve()
-            product = component.parent.name
-            if component != home / '.local/share' / product / 'lifecycle.py':
-                raise InstallError('Use the installed product command from Home for this lifecycle action.')
+            installed_component = home / '.local/share' / PRODUCT / 'lifecycle.py'
+            source = args[2] if len(args) == 3 else None
             if uninstalling:
-                print(uninstall(home, product))
+                if component != installed_component:
+                    raise InstallError('Use the installed product command from Home for --uninstall.')
+                print(uninstall(home, PRODUCT))
                 return 0
-            print(upgrade_archive(home, product, args[2] if len(args) == 3 else None))
-            print('Archive and checksum retained. No scientific task or runtime update was performed.')
-            return 0
+            if component == installed_component:
+                print(upgrade_archive(home, PRODUCT, source))
+                print('Archive and checksum retained. No scientific task or runtime update was performed.')
+                return 0
+            if component.parent == Path.cwd().resolve() and (component.parent / RELEASE_RECORD_NAME).is_file():
+                print(upgrade_from_bundle_root(component.parent, home, source))
+                print('Product adoption finished; scientific dependencies and network readiness were not tested.')
+                return 0
+            raise InstallError('Use the installed product command from Home for this lifecycle action.')
         bundle = Path(__file__).resolve().parent
         result = install_bundle(bundle, Path(raw_home))
         print(result)

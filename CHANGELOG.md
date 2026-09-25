@@ -25,7 +25,8 @@ All notable repository-governance and pipeline changes will be documented here.
 - Adopted BENEDICT's lifecycle component as the single install/upgrade/uninstall
   implementation (`lifecycle/lifecycle.py`), with installed archive upgrade from
   Home, strict version/identity refusal, bounded failure restoration, a
-  one-time adoption of the supported v1.5.0 installation, and confirmation-based
+  explicit one-time `--upgrade` adoption of the supported v1.5.0 installation
+  (install refuses to replace an older installation), and confirmation-based
   uninstall. The superseded shell installer/uninstaller were retired (Stage C).
 - Added `config/product_dependencies.tsv` (Bash 3.2, Python 3.11, Rscript) and
   aligned the dependency preflight and `dependency_manifest.tsv` with the

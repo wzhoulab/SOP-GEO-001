@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# SOP-GEO-001 bundle entrypoint. Installs the product from this extracted bundle
-# root, or adopts the supported existing v1.5.0 installation through the same
-# lifecycle component. This file is published as ./SOP-GEO-001 in the bundle.
+# SOP-GEO-001 bundle entrypoint. This file is published as ./SOP-GEO-001 in
+# the bundle root. It installs the product, or performs the one-time explicit
+# adoption of the supported v1.5.0 installation through the same lifecycle
+# component. Later upgrades run from Home through the installed command.
 set -eu
-if [ "$#" -ne 1 ] || [ "$1" != '--install' ]; then
-  printf 'Usage: ./%s --install (from the extracted bundle root)\n' "$(basename "$0")" >&2
+if [ "$#" -ne 1 ] || { [ "$1" != '--install' ] && [ "$1" != '--upgrade' ]; }; then
+  printf 'Usage: ./%s --install | --upgrade (from the extracted bundle root)\n' "$(basename "$0")" >&2
   exit 2
 fi
 bundle_root="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)"
 if [ "$(pwd -P)" != "$bundle_root" ]; then
-  printf 'INSTALL: run from the extracted bundle root: %s\n' "$bundle_root" >&2
+  printf 'LIFECYCLE: run from the extracted bundle root: %s\n' "$bundle_root" >&2
   exit 2
 fi
 if ! command -v python3 >/dev/null 2>&1; then
-  printf 'INSTALL: Python 3.11 or newer must be available as python3.\n' >&2
+  printf 'Python 3.11 or newer must be available as python3.\n' >&2
   exit 2
 fi
-exec python3 -B "$bundle_root/lifecycle.py" --install
+exec python3 -B "$bundle_root/lifecycle.py" "$@"

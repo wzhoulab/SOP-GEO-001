@@ -143,22 +143,29 @@ set -e
 grep -Fq 'checksum mismatch' "$tmp_root/tampered.err"
 [[ "$(HOME="$HOME_ROOT" "$HOME_ROOT/.local/bin/SOP-GEO-001" --version)" == "SOP-GEO-001 $new_version" ]]
 
-# Bounded v1.5.0 adoption fixture: the exact known old record and layout.
-LEGACY_HOME="$tmp_root/home-legacy"
-mkdir -p "$LEGACY_HOME/.local/share/SOP-GEO-001/releases/1.5.0" "$LEGACY_HOME/.local/bin"
-printf '%s\n' '#!/usr/bin/env bash' 'echo SOP-GEO-001 1.5.0' > "$LEGACY_HOME/.local/share/SOP-GEO-001/releases/1.5.0/old-engine.R"
-printf '%s\n' '#!/usr/bin/env bash' 'echo old-uninstaller' > "$LEGACY_HOME/.local/share/SOP-GEO-001/uninstall.sh"
-printf '%s\n' '#!/usr/bin/env bash' 'echo old-preflight' > "$LEGACY_HOME/.local/share/SOP-GEO-001/dependency_preflight.sh"
-printf '%s\n' '#!/usr/bin/env bash' 'echo SOP-GEO-001 1.5.0' > "$LEGACY_HOME/.local/bin/SOP-GEO-001"
-printf '%s\n' '{"product": "SOP-GEO-001", "version": "1.5.0"}' > "$LEGACY_HOME/.local/share/SOP-GEO-001/releases/1.5.0/RELEASE_MANIFEST.json"
-chmod 0755 "$LEGACY_HOME/.local/share/SOP-GEO-001/releases/1.5.0/old-engine.R" \
-  "$LEGACY_HOME/.local/share/SOP-GEO-001/uninstall.sh" \
-  "$LEGACY_HOME/.local/share/SOP-GEO-001/dependency_preflight.sh" \
-  "$LEGACY_HOME/.local/bin/SOP-GEO-001"
-python3 - "$LEGACY_HOME" <<'PY'
+# Bounded v1.5.0 adoption fixture: the documented v1.5.0 record and layout.
+# It exercises the reader and refusal boundaries; the authentic v1.5.0 Formal
+# bundle transition is retained as focused durable evidence outside this suite.
+make_legacy_home() {
+  local home=$1
+  mkdir -p "$home/.local/share/SOP-GEO-001/releases/1.5.0" "$home/.local/bin"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo SOP-GEO-001 1.5.0' \
+    > "$home/.local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo old-uninstaller' \
+    > "$home/.local/share/SOP-GEO-001/uninstall.sh"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo old-preflight' \
+    > "$home/.local/share/SOP-GEO-001/dependency_preflight.sh"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo SOP-GEO-001 1.5.0' \
+    > "$home/.local/bin/SOP-GEO-001"
+  printf '%s\n' '{"product": "SOP-GEO-001", "version": "1.5.0"}' \
+    > "$home/.local/share/SOP-GEO-001/releases/1.5.0/RELEASE_MANIFEST.json"
+  chmod 0755 "$home/.local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R" \
+    "$home/.local/share/SOP-GEO-001/uninstall.sh" \
+    "$home/.local/share/SOP-GEO-001/dependency_preflight.sh" \
+    "$home/.local/bin/SOP-GEO-001"
+  python3 - "$home" <<'LEGACY_FIXTURE'
 import hashlib
 import json
-import os
 import stat
 import sys
 from pathlib import Path
@@ -169,7 +176,7 @@ for relative in (
     ".local/bin/SOP-GEO-001",
     ".local/share/SOP-GEO-001/uninstall.sh",
     ".local/share/SOP-GEO-001/dependency_preflight.sh",
-    ".local/share/SOP-GEO-001/releases/1.5.0/old-engine.R",
+    ".local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R",
     ".local/share/SOP-GEO-001/releases/1.5.0/RELEASE_MANIFEST.json",
 ):
     path = home / relative
@@ -186,20 +193,109 @@ record = {
     "install_scope": "user",
     "launcher_path": ".local/bin/SOP-GEO-001",
     "launcher_sha256": files[0]["sha256"],
-    "engine_path": ".local/share/SOP-GEO-001/releases/1.5.0/old-engine.R",
+    "engine_path": ".local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R",
     "engine_sha256": files[3]["sha256"],
     "uninstaller_path": ".local/share/SOP-GEO-001/uninstall.sh",
     "uninstaller_sha256": files[1]["sha256"],
     "files": files,
 }
 (home / ".local/share/SOP-GEO-001/INSTALL_MANIFEST.json").write_text(json.dumps(record) + "\n")
-PY
-(cd "$bundle" && HOME="$LEGACY_HOME" ./SOP-GEO-001 --install) >"$tmp_root/legacy.out"
+LEGACY_FIXTURE
+}
+
+LEGACY_HOME="$tmp_root/home-legacy"
+make_legacy_home "$LEGACY_HOME"
+(cd "$bundle" && HOME="$LEGACY_HOME" ./SOP-GEO-001 --upgrade) >"$tmp_root/legacy.out"
 grep -Fq "MIGRATED: SOP-GEO-001 1.5.0 -> $version" "$tmp_root/legacy.out"
 [[ ! -e "$LEGACY_HOME/.local/share/SOP-GEO-001/uninstall.sh" ]]
 [[ ! -e "$LEGACY_HOME/.local/share/SOP-GEO-001/dependency_preflight.sh" ]]
 [[ ! -e "$LEGACY_HOME/.local/share/SOP-GEO-001/releases/1.5.0" ]]
 [[ -f "$LEGACY_HOME/.local/share/SOP-GEO-001/lifecycle.py" ]]
+[[ "$(cd "$LEGACY_HOME" && HOME="$LEGACY_HOME" "$LEGACY_HOME/.local/bin/SOP-GEO-001" --version)" == "SOP-GEO-001 $version" ]]
+
+# Install must not silently replace an older installation.
+REFUSE_HOME="$tmp_root/home-legacy-install"
+make_legacy_home "$REFUSE_HOME"
+set +e
+(cd "$bundle" && HOME="$REFUSE_HOME" ./SOP-GEO-001 --install) \
+  >"$tmp_root/legacy-install.out" 2>"$tmp_root/legacy-install.err"
+legacy_install_status=$?
+set -e
+[[ $legacy_install_status -eq 1 ]]
+grep -Fq 'run ./SOP-GEO-001 --upgrade' "$tmp_root/legacy-install.err"
+[[ -f "$REFUSE_HOME/.local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R" ]]
+[[ ! -e "$REFUSE_HOME/.local/share/SOP-GEO-001/lifecycle.py" ]]
+
+# A record claiming a path outside the product ownership is rejected and the
+# foreign file is preserved.
+FOREIGN_HOME="$tmp_root/home-legacy-foreign"
+make_legacy_home "$FOREIGN_HOME"
+mkdir -p "$FOREIGN_HOME/Lab_Project"
+printf 'sentinel\n' > "$FOREIGN_HOME/Lab_Project/review_sentinel.txt"
+python3 - "$FOREIGN_HOME" <<'FOREIGN_FIXTURE'
+import hashlib
+import json
+import stat
+import sys
+from pathlib import Path
+
+home = Path(sys.argv[1])
+sentinel = home / "Lab_Project/review_sentinel.txt"
+record_path = home / ".local/share/SOP-GEO-001/INSTALL_MANIFEST.json"
+record = json.loads(record_path.read_text())
+record["files"].insert(0, {
+    "path": "Lab_Project/review_sentinel.txt",
+    "bundle_path": None,
+    "sha256": hashlib.sha256(sentinel.read_bytes()).hexdigest(),
+    "mode": format(stat.S_IMODE(sentinel.stat().st_mode), "04o"),
+})
+record_path.write_text(json.dumps(record) + "\n")
+FOREIGN_FIXTURE
+set +e
+(cd "$bundle" && HOME="$FOREIGN_HOME" ./SOP-GEO-001 --upgrade) \
+  >"$tmp_root/legacy-foreign.out" 2>"$tmp_root/legacy-foreign.err"
+legacy_foreign_status=$?
+set -e
+[[ $legacy_foreign_status -eq 1 ]]
+grep -Fq 'owns an unexpected path' "$tmp_root/legacy-foreign.err"
+[[ -f "$FOREIGN_HOME/Lab_Project/review_sentinel.txt" ]]
+[[ -f "$FOREIGN_HOME/.local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R" ]]
+[[ ! -e "$FOREIGN_HOME/.local/share/SOP-GEO-001/lifecycle.py" ]]
+
+# A post-switch failure restores the replaced controls and removes this
+# attempt's new objects while the v1.5.0 installation remains intact.
+RESTORE_HOME="$tmp_root/home-legacy-restore"
+make_legacy_home "$RESTORE_HOME"
+old_manifest_sha=$(sha256sum "$RESTORE_HOME/.local/share/SOP-GEO-001/INSTALL_MANIFEST.json" | cut -d ' ' -f1)
+chmod 0555 "$RESTORE_HOME/.local/bin"
+set +e
+(cd "$bundle" && HOME="$RESTORE_HOME" ./SOP-GEO-001 --upgrade) \
+  >"$tmp_root/legacy-restore.out" 2>"$tmp_root/legacy-restore.err"
+legacy_restore_status=$?
+set -e
+chmod 0755 "$RESTORE_HOME/.local/bin"
+[[ $legacy_restore_status -eq 1 ]]
+grep -Fq 'v1.5.0 installation remains in place' "$tmp_root/legacy-restore.err"
+[[ "$(sha256sum "$RESTORE_HOME/.local/share/SOP-GEO-001/INSTALL_MANIFEST.json" | cut -d ' ' -f1)" == "$old_manifest_sha" ]]
+[[ ! -e "$RESTORE_HOME/.local/share/SOP-GEO-001/lifecycle.py" ]]
+[[ ! -e "$RESTORE_HOME/.local/share/SOP-GEO-001/releases/$version" ]]
+
+# A cleanup failure after activation preserves the old ownership record and
+# reports the retained paths instead of deleting the only old evidence.
+CLEANUP_HOME="$tmp_root/home-legacy-cleanup"
+make_legacy_home "$CLEANUP_HOME"
+chmod 0555 "$CLEANUP_HOME/.local/share/SOP-GEO-001/releases/1.5.0"
+set +e
+(cd "$bundle" && HOME="$CLEANUP_HOME" ./SOP-GEO-001 --upgrade) \
+  >"$tmp_root/legacy-cleanup.out" 2>"$tmp_root/legacy-cleanup.err"
+legacy_cleanup_status=$?
+set -e
+chmod 0755 "$CLEANUP_HOME/.local/share/SOP-GEO-001/releases/1.5.0"
+[[ $legacy_cleanup_status -eq 1 ]]
+grep -Fq 'new version remains active' "$tmp_root/legacy-cleanup.err"
+grep -Fq 'Ownership record retained' "$tmp_root/legacy-cleanup.err"
+[[ -f "$CLEANUP_HOME/.local/share/SOP-GEO-001/releases/1.5.0/RELEASE_MANIFEST.json" ]]
+[[ "$(cd "$CLEANUP_HOME" && HOME="$CLEANUP_HOME" "$CLEANUP_HOME/.local/bin/SOP-GEO-001" --version)" == "SOP-GEO-001 $version" ]]
 
 UNINSTALL_HOME="$tmp_root/home-uninstall"
 mkdir -p "$UNINSTALL_HOME"

@@ -42,10 +42,12 @@ SOP-GEO-001 GSE325374
 ```
 
 Proceed to extraction only when checksum verification says `OK`. The archive
-extracts to one top-level directory. `./SOP-GEO-001 --install` also adopts the
-supported v1.5.0 installation once. For later upgrades, run the installed
-command from Home with exactly one matching archive and its `.sha256` sidecar
-in Home, or select one archive explicitly:
+extracts to one top-level directory. A fresh install uses
+`./SOP-GEO-001 --install`. If a supported v1.5.0 installation already exists,
+its one-time adoption uses `./SOP-GEO-001 --upgrade` from the extracted bundle
+root; `--install` refuses to replace an older installation. Later upgrades run
+the installed command from Home with exactly one matching archive and its
+`.sha256` sidecar in Home, or select one archive explicitly:
 
 ```bash
 cd ~
@@ -57,7 +59,8 @@ SOP-GEO-001 --upgrade --from "$HOME/Downloads/SOP-GEO-001-v1.6.0.tar.gz"
 
 | Command | Purpose | Example |
 |---|---|---|
-| `--install` | Install a fresh user-level release from the current bundle, or adopt the supported v1.5.0 installation once. | `cd SOP-GEO-001-v1.6.0 && ./SOP-GEO-001 --install` |
+| `--install` | Install a fresh user-level release from the current bundle. | `cd SOP-GEO-001-v1.6.0 && ./SOP-GEO-001 --install` |
+| bundle `--upgrade` | One-time adoption of the supported v1.5.0 installation. | `cd SOP-GEO-001-v1.6.0 && ./SOP-GEO-001 --upgrade` |
 | `--upgrade` | Verify and activate one archive from Home through the installed command. | `cd ~ && SOP-GEO-001 --upgrade` |
 | `--doctor` | Show the latest retained failure and technical handoff. | `SOP-GEO-001 --doctor` |
 | `--version` | Print the installed runtime version. | `SOP-GEO-001 --version` |
@@ -73,14 +76,14 @@ from Home through the installed product; upgrades use only an archive and
 network or guess a version.
 
 Commands have two roles: the release-bundle root accepts `./SOP-GEO-001
---install`; Home and the installed launcher accept analysis, help, version,
+--install` and the one-time `./SOP-GEO-001 --upgrade`; Home and the installed launcher accept analysis, help, version,
 Doctor, `--maintain`, `--upgrade` and `--uninstall`. Maintenance is
 maintainer-only and does not modify repository validation records, Git,
 Release, scientific code, or GEO results.
 
 | Location | Commands |
 |---|---|
-| Release bundle root | `./SOP-GEO-001 --install` |
+| Release bundle root | `./SOP-GEO-001 --install`, `./SOP-GEO-001 --upgrade` (one-time v1.5.0 adoption only) |
 | Home / installed launcher | analysis, `--help`, `--version`, `--doctor`, `--maintain`, `--upgrade [--from]`, `--uninstall` |
 
 ## 5. Where to go after a run

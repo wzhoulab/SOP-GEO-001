@@ -184,6 +184,40 @@ maintenance_project_display_path <- function(project_root, public_root) {
                   "", normalizePath(project_root, winslash = "/", mustWork = TRUE))
   file.path("~/Lab_Project/Public_GEO", relative)
 }
+# The accepted real-GEO coverage mapping now lives with the product validation
+# records. It resolves the canonical evidence identity only for datasets that
+# genuinely have accepted evidence; it never invents a project-local ID.
+maintenance_canonical_coverage_row <- function(gse_id) {
+  if (!nzchar(SOFTWARE_RUNTIME_ROOT)) return(NULL)
+  path <- file.path(
+    SOFTWARE_RUNTIME_ROOT, "validation", "validated_real_geo_coverage.tsv"
+  )
+  if (!file.exists(path) || dir.exists(path)) return(NULL)
+  table <- tryCatch(read_canonical_tsv(path), error = function(error) NULL)
+  if (is.null(table) ||
+      !all(c("gse_id", "register_record_id", "formal_artifact_id", "platform") %in%
+             colnames(table))) {
+    return(NULL)
+  }
+  rows <- which(
+    toupper(as.character(table$gse_id)) == toupper(as.character(gse_id))
+  )
+  if (length(rows) != 1L) return(NULL)
+  row <- table[rows[[1L]], , drop = FALSE]
+  value <- as.character(row$register_record_id[[1L]])
+  if (length(value) != 1L || is.na(value) ||
+      !grepl("^EVD-[A-Z0-9._-]+$", value)) {
+    return(NULL)
+  }
+  row
+}
+
+maintenance_canonical_coverage_identity <- function(gse_id) {
+  row <- maintenance_canonical_coverage_row(gse_id)
+  if (is.null(row)) return(NULL)
+  as.character(row$register_record_id[[1L]])
+}
+
 maintenance_register_identity_from_project <- function(project_root, gse_id) {
   roots <- c(file.path(project_root, "08_manifest"), file.path(project_root, "register"))
   paths <- unlist(lapply(roots, function(root) if (dir.exists(root))
@@ -203,7 +237,7 @@ maintenance_register_identity_from_project <- function(project_root, gse_id) {
       if (length(values)) return(sort(unique(values), method = "radix")[[1L]])
     }
   }
-  NULL
+  maintenance_canonical_coverage_identity(gse_id)
 }
 maintenance_project_record_paths <- function(project_root, gse_id, unit_ids,
                                              manifest_root = "08_manifest",
@@ -322,17 +356,28 @@ maintenance_read_project_fact <- function(project_root, public_root = dirname(pr
   route <- vapply(units, function(unit) as.character(unit$route_id), character(1))
   scale <- vapply(units, function(unit) as.character(unit$scale_id), character(1))
   register_id <- maintenance_register_identity_from_project(project_root, gse)
+  canonical_row <- if (is.null(register_id)) NULL else
+    maintenance_canonical_coverage_row(gse)
+  canonical_field <- function(name, fallback) {
+    if (!is.null(canonical_row)) {
+      value <- as.character(canonical_row[[name]][[1L]])
+      if (length(value) == 1L && !is.na(value) && nzchar(value)) return(value)
+    }
+    fallback
+  }
   if (is.null(register_id)) {
     result <- review(gse, terminal, "canonical_register_identity_missing",
-                     "project-local register/evidence records")
+                     "project-local register/evidence records; canonical coverage mapping has no entry")
     result$record_relative_paths <- maintenance_project_record_paths(project_root, gse, ids)
     return(result)
   }
   list(kind = "SUCCESS", gse_id = gse, project_root = project_root,
     project_path = maintenance_project_display_path(project_root, public_root),
     canonical_terminal = "SUCCESS",
-    formal_artifact_id = maintenance_artifact_for_version(version),
-    platform = maintenance_platform_for_version(version),
+    formal_artifact_id = canonical_field(
+      "formal_artifact_id", maintenance_artifact_for_version(version)),
+    platform = canonical_field(
+      "platform", maintenance_platform_for_version(version)),
     source_set = maintenance_sorted_set(source), route_set = maintenance_sorted_set(route),
     scale_set = maintenance_sorted_set(scale), unit_count = as.character(length(units)),
     gene_capable_unit_count = as.character(sum(gene)), feature_only_unit_count = as.character(sum(!gene)),

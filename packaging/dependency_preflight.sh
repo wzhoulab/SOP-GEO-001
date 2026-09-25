@@ -88,6 +88,7 @@ dependency_preflight_hosts() {
   shift
   local -a requested=("$@")
   local header line field_count=0 previous='' component command minimum notes
+  local matched_components=' '
   local -a fields
   [[ -f $hosts && ! -L $hosts && -r $hosts ]] ||
     dependency_preflight_fail "host dependency checklist is missing or unsafe: $hosts" || return 1
@@ -122,15 +123,25 @@ dependency_preflight_hosts() {
     fi
     previous=$component
     if [[ ${#requested[@]} -gt 0 ]]; then
-      local matched=0 wanted
+      local selected=0 wanted
       for wanted in "${requested[@]}"; do
-        [[ $wanted == "$component" ]] && matched=1
+        [[ $wanted == "$component" ]] && selected=1
       done
-      [[ $matched -eq 1 ]] || continue
+      [[ $selected -eq 1 ]] || continue
+      matched_components="$matched_components$component "
     fi
     dependency_preflight_require_command "$command" 'product.host' || return 1
     dependency_preflight_floor_ok "$command" "$minimum" || return 1
   done < <(tail -n +2 "$hosts")
+  # Every explicitly requested component must be declared and checked. Silently
+  # skipping an absent request would report success for a missing capability.
+  if [[ ${#requested[@]} -gt 0 ]]; then
+    local wanted
+    for wanted in "${requested[@]}"; do
+      [[ " $matched_components " == *" $wanted "* ]] ||
+        dependency_preflight_fail "requested host dependency is not declared: $wanted" || return 1
+    done
+  fi
   return 0
 }
 
