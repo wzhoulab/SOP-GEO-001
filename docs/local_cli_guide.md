@@ -4,11 +4,12 @@ The latest closed formal product is `ART-FORMAL-V150` (v1.5.0), qualified for WS
 
 Historical product facts remain bound to recorded snapshot `S3R-20260817-340dc62644c4`; the v1.5.0 formal artifact and platform relations are recorded in the canonical [validation records](../validation/records).
 
-Source-versus-release boundary: this repository carries the current v1.5.0
+Source-versus-release boundary: this repository carries the current v1.6.0
 development source. A checkout or source-built candidate does not, by itself,
-establish formal release status. Formal v1.0.0 installation and historical
-verification must use the exact formal artifact and its release record; that
-identity remains historical and unchanged.
+establish formal release status, and v1.6.0 has not been qualified on native
+macOS arm64. Formal v1.0.0 installation and historical verification must use the
+exact formal artifact and its release record; that identity remains historical
+and unchanged.
 
 v1.5.0 is the latest closed formal product, qualified for WSL x86_64 and native
 macOS arm64. Native Linux remains outside the formal support scope.
@@ -20,27 +21,31 @@ asset for the current VERSION-derived source identity. Its lifecycle entrypoint
 is the executable `SOP-GEO-001` at the bundle root:
 
 ```text
-SOP-GEO-001-v1.5.0/
+SOP-GEO-001-v1.6.0/
 ├── SOP-GEO-001
 ├── README.md
-├── uninstall.sh
+├── lifecycle.py
+├── dependency_preflight.sh
+├── VERSION
+├── release_inventory.tsv
 ├── bin/
 │   └── SOP-GEO-001
 ├── engine/
-│   └── SOP_GEO_001_v1.5.0.R
+│   └── SOP_GEO_001_v1.6.0.R
 ├── SHA256SUMS
-├── RELEASE_MANIFEST.json
-└── release_inventory.tsv
+└── RELEASE_MANIFEST.json
 ```
 
 Place the archive and its external `.sha256` file in the same directory, then
 verify before extraction:
 
 ```bash
-sha256sum -c SOP-GEO-001-v1.5.0.tar.gz.sha256
-tar -xzf SOP-GEO-001-v1.5.0.tar.gz
-cd SOP-GEO-001-v1.5.0
+sha256sum -c SOP-GEO-001-v1.6.0.tar.gz.sha256
+tar -xzf SOP-GEO-001-v1.6.0.tar.gz
+cd SOP-GEO-001-v1.6.0
 ./SOP-GEO-001 --install
+cd ~
+SOP-GEO-001 --version
 SOP-GEO-001 --doctor
 ```
 
@@ -172,17 +177,22 @@ command for the current shell. It deliberately does not edit `.bashrc`,
 
 ## Use
 
+Information commands are Home-only; run analysis from Home as well:
+
 ```bash
+cd ~
 SOP-GEO-001 --version
 SOP-GEO-001 --help
 SOP-GEO-001 --doctor
 SOP-GEO-001 GSEXXXXX
 ```
 
-The launcher may be called from any directory. Exact single-argument `--help`
-and `--version` commands return directly from the launcher before checking
-HOME, the installed engine, or Rscript. Their output is generated from the same
-approved help and version sources used by the R executable.
+The launcher checks the caller's working directory against the resolved Home
+root before printing `--help`/`--version` or starting Doctor. Elsewhere,
+including a Home subdirectory, it refuses with a nonzero status and asks you to
+run `cd ~` first; it never changes directory on its own. The three information
+commands remain independent of the installed engine, Rscript, R packages,
+analysis results and the network.
 
 For Doctor and analysis operations the launcher enters `$HOME` and executes
 only:
@@ -191,15 +201,24 @@ only:
 Rscript --vanilla <fixed-approved-engine> <original-arguments>
 ```
 
-During analysis, coarse unnumbered `[STAGE]` boundaries are written to stderr
-and flushed before long operations. They remain visible in non-interactive and
-redirected runs without changing stdout, final outcome text, machine records,
-or exit status. They do not represent percentages or time estimates.
+The normal scientific task summarizes the requested action, the input accession
+and the intended output directory, then asks `Proceed [P] / Quit [Q]`. `P` or
+`Proceed` starts the run; `Q` or `Quit` cancels it without a scientific
+outcome, and empty input, end of input or interruption does not start it.
+
+During analysis, coarse unnumbered `[STAGE]` boundaries and progress lines with
+actual completed counts are written to stderr and flushed before long
+operations. They remain visible in non-interactive and redirected runs without
+changing stdout, final outcome text, machine records, or exit status. They do
+not represent percentages or time estimates.
 
 The R engine remains solely responsible for GSE validation, Doctor output,
-stage messages, scientific terminal states and exits 0/1/2/3. Direct Rscript
-invocation retains matching `--help` and `--version` support. The launcher
-never scans release directories or selects a highest version.
+stage messages, scientific terminal states and the exit status. Success is 0
+and `STOPPED_FOR_REVIEW` is 3; `FAILED` propagates as 1; invalid usage and a
+non-Home information-command invocation are 2; cancelling at the
+Proceed/Quit confirmation is 130 and is not a scientific failure. Direct
+Rscript invocation retains matching `--help` and `--version` support. The
+launcher never scans release directories or selects a highest version.
 `SOP-GEO-001 --help` is the lasting installed runtime reference. It states the
 SOP scope, the single-GSE command, the meaning and next action for each run
 outcome, and where to begin reviewing a successful final project.

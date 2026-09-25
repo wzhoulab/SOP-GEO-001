@@ -9,7 +9,7 @@ provenance, and publishes reviewable matrices and machine records. It does not
 download raw FASTQ/SRA reads, perform differential expression or other
 downstream statistics, or replace study-specific scientific interpretation.
 
-## 2. Supported scope
+## 2. Supported scope and version status
 
 The supported user platforms are WSL x86_64 and native macOS arm64. Inputs are GEO Series studies with
 supported processed bulk-expression organization: NCBI uniformly computed
@@ -18,6 +18,11 @@ microarray Series Matrix route. Mixed organisms, platforms, units, and
 out-of-scope GSMs are recorded explicitly. Raw-read alignment and
 quantification, arbitrary GEO layouts, per-GSM aggregation, PSI/splicing
 matrices, and downstream statistical analysis are outside this product.
+
+**Version status:** v1.5.0 is the Current Formal release and remains the
+supported product. The current development source is v1.6.0; it has no Formal
+identity and has not been qualified on native macOS arm64. Development behavior
+described in this document is not a support claim.
 
 ## 3. Quick Start
 
@@ -37,6 +42,8 @@ shasum -a 256 -c SOP-GEO-001-v1.5.0.tar.gz.sha256
 tar -xzf SOP-GEO-001-v1.5.0.tar.gz
 cd SOP-GEO-001-v1.5.0
 ./SOP-GEO-001 --install
+cd ~
+SOP-GEO-001 --version
 SOP-GEO-001 --doctor
 SOP-GEO-001 GSE325374
 ```
@@ -55,25 +62,58 @@ SOP-GEO-001 --upgrade
 SOP-GEO-001 --upgrade --from "$HOME/Downloads/SOP-GEO-001-v1.6.0.tar.gz"
 ```
 
-## 4. Common commands
+## 4. Routine use
 
-| Command | Purpose | Example |
+Run one dataset from Home:
+
+```bash
+cd ~
+SOP-GEO-001 GSE325374
+```
+
+Before formal execution, the run summarizes the requested action, the input
+accession and the intended output directory, then asks:
+
+```text
+Proceed [P] / Quit [Q]
+```
+
+`P` or `Proceed` starts the run. `Q` or `Quit` cancels it without a scientific
+outcome; empty input, end of input and interruption do not start it. During
+execution, unnumbered `[STAGE]` lines name the current step, and progress lines
+report actual completed counts for operations that have a known total.
+
+The run ends with a human-facing summary derived from the authoritative result:
+`[SUCCESS]` with the real result location, or `[FAIL]` with a short cause, the
+retained evidence location when one exists, and the supported Doctor command.
+`STOPPED_FOR_REVIEW`, `FAILED`, completeness and the display markers remain
+distinct; `[FAIL]` does not replace the recorded scientific state.
+
+## 5. Common commands
+
+| Command | Purpose | Run from / example |
 |---|---|---|
 | `--install` | Install a fresh user-level release from the current bundle. | `cd SOP-GEO-001-v1.6.0 && ./SOP-GEO-001 --install` |
 | bundle `--upgrade` | One-time adoption of the supported v1.5.0 installation. | `cd SOP-GEO-001-v1.6.0 && ./SOP-GEO-001 --upgrade` |
 | `--upgrade` | Verify and activate one archive from Home through the installed command. | `cd ~ && SOP-GEO-001 --upgrade` |
-| `--doctor` | Show the latest retained failure and technical handoff. | `SOP-GEO-001 --doctor` |
-| `--version` | Print the installed runtime version. | `SOP-GEO-001 --version` |
-| `--help` | Print the runtime command and outcome guide. | `SOP-GEO-001 --help` |
-| `--maintain` | Upgrade declared R dependencies, inspect Public_GEO, and write one evidence bundle. | `SOP-GEO-001 --maintain` |
-| normal run | Process one GEO Series accession. | `SOP-GEO-001 GSE325374` |
-| uninstall | Remove the verified user installation after confirmation. | `SOP-GEO-001 --uninstall` |
+| `--doctor` | Read retained evidence and report the recorded status, cause and next action. | `cd ~ && SOP-GEO-001 --doctor` |
+| `--version` | Print the invoked product version. | `cd ~ && SOP-GEO-001 --version` |
+| `--help` | Print the command-line reference and outcome guide. | `cd ~ && SOP-GEO-001 --help` |
+| `--maintain` | Upgrade declared R dependencies, inspect Public_GEO, and write one evidence bundle. | `cd ~ && SOP-GEO-001 --maintain` |
+| normal run | Process one GEO Series accession after the Proceed/Quit confirmation. | `cd ~ && SOP-GEO-001 GSE325374` |
+| uninstall | Remove the verified user installation after confirmation. | `cd ~ && SOP-GEO-001 --uninstall` |
 
 The installed `~/.local/bin/SOP-GEO-001` is the analysis launcher and the
 lifecycle entry. `--upgrade [--from <archive.tar.gz>]` and `--uninstall` run
 from Home through the installed product; upgrades use only an archive and
 `.sha256` sidecar already in Home or named explicitly, and never contact the
 network or guess a version.
+
+`--help`, `--version` and `--doctor` are Home-only. Invoked from another
+directory, including a Home subdirectory, the product refuses with a nonzero
+status and asks you to run `cd ~` first; it never changes directory by itself.
+Doctor is read-only: it explains retained run evidence and never resumes,
+repairs, reruns or modifies a result.
 
 Commands have two roles: the release-bundle root accepts `./SOP-GEO-001
 --install` and the one-time `./SOP-GEO-001 --upgrade`; Home and the installed launcher accept analysis, help, version,
@@ -86,7 +126,7 @@ Release, scientific code, or GEO results.
 | Release bundle root | `./SOP-GEO-001 --install`, `./SOP-GEO-001 --upgrade` (one-time v1.5.0 adoption only) |
 | Home / installed launcher | analysis, `--help`, `--version`, `--doctor`, `--maintain`, `--upgrade [--from]`, `--uninstall` |
 
-## 5. Where to go after a run
+## 6. Where to go after a run
 
 After `SUCCESS`, start at:
 
@@ -94,13 +134,29 @@ After `SUCCESS`, start at:
 ~/Lab_Project/Public_GEO/<GSE_ACCESSION>/
 ```
 
-Confirm the `SUCCESS` marker, then read that run's `README.md`, overview,
-per-unit facts, methods, limitations, terminal status, and next action. When a
-run is `STOPPED_FOR_REVIEW` or `FAILED`, first run `SOP-GEO-001 --doctor` and
-follow the reported status and action guidance. A failed or review-stopped run
-does not publish a final project.
+Confirm the `SUCCESS` marker, then open that run's `README.md`. The run report
+is the researcher-first result report and follows this fixed order:
 
-## 6. How to read output help
+1. Run summary
+2. Methods draft
+3. Key outputs
+4. Next steps
+5. Inputs and task scope
+6. Processing and interpretation
+7. Checks and limitations
+
+Start with the Run summary and its Start-here link, use the Key outputs to
+choose the right matrix, and read the Checks and limitations before downstream
+use. The Methods draft is researcher-editable suggested wording that describes
+only the processing actually performed; it is not automatically publishable
+text.
+
+When a run is `STOPPED_FOR_REVIEW` or `FAILED`, no final project was published.
+Run `cd ~` then `SOP-GEO-001 --doctor` first and follow the reported status and
+action guidance. A failed or review-stopped run does not publish a final
+project.
+
+## 7. How to read output help
 
 The run README and machine records explain the delivery at the same time:
 
@@ -143,7 +199,7 @@ The run README and machine records explain the delivery at the same time:
   `resolved_annotation_mapping.tsv.gz` with one row for every feature matrix
   row.
 
-## 7. More help
+## 8. More help
 
 - [Local CLI guide](docs/local_cli_guide.md)
 - [Installation contract](docs/installation_contract_v1.md)
@@ -152,6 +208,9 @@ The run README and machine records explain the delivery at the same time:
 - Maintainers: from Home, run `SOP-GEO-001 --maintain` through the installed
   launcher; it creates one transferable maintenance evidence bundle. See
   [the maintenance-window note](docs/maintenance_mode_v1.md).
+- Maintainers: `bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY` builds a
+  development-evaluation bundle from the current VERSION-derived source. Such a
+  bundle is never a Formal release or a native macOS qualification.
 
 The v1.5.0 release bundle supports WSL x86_64 and native macOS arm64. Formal
 identity is established only by the annotated v1.5.0 tag and the two exact

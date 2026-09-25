@@ -167,10 +167,13 @@ Linux/GNU builder remains maintainer-only.
 Native Linux, native Windows, bundled R, automatic update/rollback, and
 private-GitHub authentication remain outside the contract.
 
-The installed launcher handles exact single-argument `--help` and `--version`
-before HOME, engine, Rscript and Python checks; those static commands do not
-require R or Python. `--upgrade [--from <archive>]` and `--uninstall` run from
-Home and dispatch to the installed lifecycle component. `--doctor`, a valid GSE
+The installed launcher handles exact single-argument `--help`, `--version` and
+`--doctor` as Home-only information commands: the caller's working directory is
+checked before any output or diagnosis, and a caller elsewhere is refused with
+a nonzero status and a `cd ~` instruction. `--help` and `--version` remain
+static and do not require R, Python or the engine; Doctor uses the fixed R
+engine and stays read-only. `--upgrade [--from <archive>]` and `--uninstall`
+run from Home and dispatch to the installed lifecycle component. A valid GSE
 accession and every other input use the fixed R engine and retain its existing
 behavior.
 

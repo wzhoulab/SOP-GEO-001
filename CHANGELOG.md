@@ -49,6 +49,17 @@ All notable repository-governance and pipeline changes will be documented here.
   binding. Accepted coverage records remain historical records of their own
   runs and are never transplanted to another project by accession, version or
   summary-fact equality.
+- Aligned researcher-facing interaction and reporting (Stage D): the routine
+  run asks one `Proceed [P] / Quit [Q]` confirmation before formal execution;
+  `--help`, `--version` and `--doctor` operate only from the Home root; stage
+  and progress lines report actual work units and counts; the run README uses
+  the adopted seven-section researcher-first order with its Methods draft
+  limited to processing actually performed; and cancellation is reported as
+  cancellation rather than a scientific failure.
+- Diagnosed challenge-HTML acquisition responses at the acquisition boundary
+  (Stage D): a bot-challenge page received with HTTP 200 is reported as an
+  external access condition instead of a parser, source or scale error, and a
+  retained challenge file is not silently reused as source data.
 - v1.6.0 remains a development version; v1.5.0 remains the Current Formal
   product.
 
