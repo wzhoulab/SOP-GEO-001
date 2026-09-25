@@ -36,6 +36,18 @@ grep -Fq "\"version\": \"$version\"" "$bundle/RELEASE_MANIFEST.json"
 grep -Fq '"supported_platform": "development evaluation only"' "$bundle/RELEASE_MANIFEST.json"
 (cd "$bundle" && sha256sum -c SHA256SUMS >/dev/null)
 
+# A requested host component that is not declared must fail, not pass silently.
+HOSTS_TMP="$tmp_root/hosts-minimal.tsv"
+printf 'component\tcommand\tmin_version\tnotes\nBash\tbash\t3.2\tlauncher\n' > "$HOSTS_TMP"
+set +e
+bash "$repo_root/packaging/dependency_preflight.sh" --hosts "$HOSTS_TMP" Python \
+  >"$tmp_root/hosts-missing.out" 2>"$tmp_root/hosts-missing.err"
+hosts_missing_status=$?
+set -e
+[[ $hosts_missing_status -eq 1 ]]
+grep -Fq 'requested host dependency is not declared: Python' "$tmp_root/hosts-missing.err"
+bash "$repo_root/packaging/dependency_preflight.sh" --hosts "$repo_root/config/product_dependencies.tsv" Bash R
+
 HOME_ROOT="$tmp_root/home-fresh"
 mkdir -p "$HOME_ROOT"
 (cd "$bundle" && HOME="$HOME_ROOT" ./SOP-GEO-001 --install) >"$tmp_root/install.out"

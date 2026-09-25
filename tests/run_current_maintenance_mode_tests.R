@@ -54,6 +54,42 @@ run_test("coverage schema, stable sets, unique key and count closure", function(
     "Coverage counts do not close.")
 })
 
+run_test("canonical coverage mapping resolves genuine evidence only", function() {
+  root <- tempfile("canonical-coverage-")
+  dir.create(file.path(root, "validation"), recursive = TRUE)
+  writeLines(c(
+    paste(
+      "gse_id", "formal_artifact_id", "platform", "source_set", "route_set",
+      "scale_set", "unit_count", "gene_capable_unit_count",
+      "feature_only_unit_count", "terminal_status", "register_record_id",
+      sep = "\t"
+    ),
+    paste(
+      "GSE990099", "ART-FORMAL-V130", "PLAT-FORMAL-V130-WSL",
+      "validated_author_source", "PR-03", "tpm", "1", "1", "0", "SUCCESS",
+      "EVD-S2-REAL-04",
+      sep = "\t"
+    )
+  ), file.path(root, "validation", "validated_real_geo_coverage.tsv"))
+  previous <- pipeline$SOFTWARE_RUNTIME_ROOT
+  assign("SOFTWARE_RUNTIME_ROOT", root, envir = pipeline)
+  on.exit(assign("SOFTWARE_RUNTIME_ROOT", previous, envir = pipeline), add = TRUE)
+  expect_identical(
+    pipeline$maintenance_canonical_coverage_identity("GSE990099"),
+    "EVD-S2-REAL-04",
+    "Genuine canonical coverage evidence was not resolved."
+  )
+  row <- pipeline$maintenance_canonical_coverage_row("GSE990099")
+  expect_identical(
+    as.character(row$formal_artifact_id[[1L]]), "ART-FORMAL-V130",
+    "Canonical artifact identity was not returned."
+  )
+  expect_true(
+    is.null(pipeline$maintenance_canonical_coverage_identity("GSE000000")),
+    "An uncovered dataset must not receive a fabricated canonical identity."
+  )
+})
+
 run_test("coverage merge is idempotent and rejects conflicting facts", function() {
   empty <- data.frame(matrix(nrow = 0L, ncol = length(pipeline$MAINTENANCE_COVERAGE_COLUMNS),
     dimnames = list(NULL, pipeline$MAINTENANCE_COVERAGE_COLUMNS)))
