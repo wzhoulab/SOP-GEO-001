@@ -39,6 +39,14 @@ All notable repository-governance and pipeline changes will be documented here.
 - Registered the available v1.5.0-era outcome inventory (17 published successes
   and 15 retained review/failure attempts) with cause groups and scoped
   follow-ups, and retired the `v1-current-source-required` workflow.
+- Derived v1.5.0 adoption membership from the authentic release declaration and
+  its old-installer mapping, rejected missing, extra or inconsistent claimed
+  members, and refuse before publication when product locations contain
+  unclaimed user content instead of adopting or deleting it.
+- Removed accession-only maintenance coverage attribution: an accepted coverage
+  record is attributed to a project only through a project-local evidence
+  binding or established correspondence of the original run version, observed
+  platform and recorded unit/source facts.
 - v1.6.0 remains a development version; v1.5.0 remains the Current Formal
   product.
 

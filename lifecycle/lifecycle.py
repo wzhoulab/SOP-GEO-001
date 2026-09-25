@@ -428,31 +428,98 @@ def legacy_installation(home: Path) -> dict | None:
     return record
 
 
-def legacy_owned_path(relative: str) -> bool:
-    """Membership in the approved v1.5.0 installation layout.
+def legacy_release_members(home: Path) -> dict[str, dict]:
+    """Derive the expected v1.5.0 installed membership from its own declaration.
 
-    Matching a file's bytes to a self-declared record entry does not establish
-    product ownership. Only the documented v1.5.0 control paths and the 1.5.0
-    release directory are accepted.
+    The old installer mapped the release declaration's installed members onto
+    the documented targets and handled the builder-generated release manifest
+    and the installation record itself specially. A path inside the old release
+    directory, or a hash that merely matches a self-declared record entry, does
+    not establish membership.
     """
     product_root = f'.local/share/{PRODUCT}'
     release_prefix = f'{product_root}/releases/{LEGACY_VERSION}/'
-    return relative in {
-        f'.local/bin/{PRODUCT}',
-        f'{product_root}/dependency_preflight.sh',
-        f'{product_root}/uninstall.sh',
-        LEGACY_INSTALL_RECORD,
-    } or relative.startswith(release_prefix)
+    release_record = f'{release_prefix}{RELEASE_RECORD_NAME}'
+    release = read_json(home / release_record)
+    if validate_identity(release) != (PRODUCT, LEGACY_VERSION):
+        raise InstallError('Existing v1.5.0 release declaration identity conflict.')
+    members = release.get('members')
+    if not isinstance(members, list) or not members:
+        raise InstallError('Existing v1.5.0 release declaration has no members.')
+    expected: dict[str, dict] = {}
+    for member in members:
+        if not isinstance(member, dict):
+            raise InstallError('Existing v1.5.0 release declaration member is invalid.')
+        disposition = member.get('install_disposition')
+        if disposition == 'bundle_only':
+            continue
+        if disposition != 'installed':
+            raise InstallError('Existing v1.5.0 release declaration has an invalid installation disposition.')
+        relative = safe_relative(member.get('installed_relative_path'))
+        if relative in expected:
+            raise InstallError(f'Existing v1.5.0 release declaration has a duplicate member: {relative}')
+        if member.get('mode') not in {'0644', '0755'}:
+            raise InstallError(f'Existing v1.5.0 release declaration has an invalid mode: {relative}')
+        digest = member.get('bundle_sha256')
+        if relative == release_record:
+            # The declaration cannot carry its own digest; its bytes are
+            # verified through the installation record's entry.
+            expected[relative] = {'path': relative, 'sha256': None, 'mode': member['mode']}
+            continue
+        if not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest):
+            raise InstallError(f'Existing v1.5.0 release declaration has an invalid file identity: {relative}')
+        expected[relative] = {'path': relative, 'sha256': digest, 'mode': member['mode']}
+    if release_record not in expected:
+        raise InstallError('Existing v1.5.0 release declaration omits itself.')
+    expected[LEGACY_INSTALL_RECORD] = {'path': LEGACY_INSTALL_RECORD, 'sha256': None, 'mode': '0644'}
+    return expected
+
+
+def legacy_unclaimed_content(home: Path, expected: dict[str, dict]) -> list[str]:
+    """Report content in v1.5.0 product locations that no declaration owns.
+
+    User-added or foreign content must survive migration. The bounded adoption
+    refuses before publication when it cannot distinguish such content from
+    product files instead of adopting or deleting it.
+    """
+    product_root = home / f'.local/share/{PRODUCT}'
+    if not product_root.is_dir():
+        return []
+    owned_directories = set()
+    for relative in expected:
+        parent = Path(relative).parent
+        while parent != Path('.'):
+            owned_directories.add(parent.as_posix())
+            parent = parent.parent
+    unclaimed = []
+    for path in sorted(product_root.rglob('*')):
+        relative = path.relative_to(home).as_posix()
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            unclaimed.append(relative)
+        elif path.is_dir():
+            if relative not in owned_directories:
+                unclaimed.append(relative)
+        elif relative not in expected:
+            unclaimed.append(relative)
+    return unclaimed
 
 
 def verify_legacy_installation(home: Path, legacy: dict) -> list[dict]:
-    """Verify the exact known v1.5.0 layout against its own records."""
-    product_root = f'.local/share/{PRODUCT}'
-    release_prefix = f'{product_root}/releases/{LEGACY_VERSION}/'
+    """Verify the exact known v1.5.0 layout against its declared membership.
+
+    Expected installed membership comes from the release declaration and the
+    old installer's mapping, never from the installation record's self-declared
+    paths alone. Claimed files are cross-checked against declared paths,
+    digests and modes; unclaimed content refuses the adoption before any
+    installed bytes change.
+    """
+    release_prefix = f'.local/share/{PRODUCT}/releases/{LEGACY_VERSION}/'
+    release_record = f'{release_prefix}{RELEASE_RECORD_NAME}'
     if legacy.get('product') != PRODUCT or legacy.get('version') != LEGACY_VERSION:
         raise InstallError('Existing installation is not the supported v1.5.0 layout.')
     if legacy.get('install_scope') != 'user' or legacy.get('active_release') != LEGACY_VERSION:
         raise InstallError('Existing v1.5.0 installation record is inconsistent.')
+    expected = legacy_release_members(home)
     files = legacy.get('files')
     if not isinstance(files, list) or not files:
         raise InstallError('Existing v1.5.0 installation has no owned files.')
@@ -464,17 +531,35 @@ def verify_legacy_installation(home: Path, legacy: dict) -> list[dict]:
         if relative in seen:
             raise InstallError(f'Existing v1.5.0 installation record has a duplicate path: {relative}')
         seen.add(relative)
-        if not legacy_owned_path(relative):
+        declared = expected.get(relative)
+        if declared is None:
             raise InstallError(
-                f'Existing v1.5.0 installation record owns an unexpected path: {relative}'
+                'Existing v1.5.0 installation record owns a path that is not a declared '
+                f'release member: {relative}'
+            )
+        if declared['sha256'] is not None and entry.get('sha256') != declared['sha256']:
+            raise InstallError(
+                f'Existing v1.5.0 installation record disagrees with the release declaration: {relative}'
+            )
+        if entry.get('mode') != declared['mode']:
+            raise InstallError(
+                f'Existing v1.5.0 installation record disagrees with the declared mode: {relative}'
             )
         if relative == LEGACY_INSTALL_RECORD:
             continue
         target = owned_path(home, relative)
         check_file(target, entry)
         verified.append({'path': relative, 'sha256': entry['sha256'], 'mode': entry['mode']})
-    if LEGACY_INSTALL_RECORD not in seen:
-        raise InstallError('Existing v1.5.0 installation record omits itself.')
+    missing = sorted(set(expected) - seen)
+    if missing:
+        raise InstallError(
+            'Existing v1.5.0 installation record omits declared release members: '
+            + ', '.join(missing)
+        )
+    release_entry = next((item for item in verified if item['path'] == release_record), None)
+    if release_entry is None or not isinstance(release_entry['sha256'], str) or \
+            not re.fullmatch(r'[0-9a-f]{64}', release_entry['sha256']):
+        raise InstallError('Existing v1.5.0 release declaration is not verified by its installation record.')
     for path_key, digest_key in (
         ('launcher_path', 'launcher_sha256'),
         ('engine_path', 'engine_sha256'),
@@ -484,13 +569,16 @@ def verify_legacy_installation(home: Path, legacy: dict) -> list[dict]:
         entry = next((item for item in verified if item['path'] == declared_path), None)
         if entry is None or entry['sha256'] != declared_digest:
             raise InstallError(f'Existing v1.5.0 {path_key} is missing or inconsistent.')
-    # Bind the known v1.5.0 baseline: the documented engine filename and the
-    # old release declaration must themselves identify product 1.5.0.
+    # Bind the known v1.5.0 baseline: the documented engine filename must be a
+    # declared member at the documented path.
     if legacy.get('engine_path') != f'{release_prefix}SOP_GEO_001_v{LEGACY_VERSION}.R':
         raise InstallError('Existing v1.5.0 installation does not use the documented engine path.')
-    old_release = read_json(home / f'{release_prefix}{RELEASE_RECORD_NAME}')
-    if validate_identity(old_release) != (PRODUCT, LEGACY_VERSION):
-        raise InstallError('Existing v1.5.0 release declaration identity conflict.')
+    unclaimed = legacy_unclaimed_content(home, expected)
+    if unclaimed:
+        raise InstallError(
+            'Existing v1.5.0 locations contain content that no release declaration owns; '
+            'adoption refused and content preserved: ' + ', '.join(unclaimed)
+        )
     return verified
 
 

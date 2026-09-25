@@ -184,9 +184,11 @@ maintenance_project_display_path <- function(project_root, public_root) {
                   "", normalizePath(project_root, winslash = "/", mustWork = TRUE))
   file.path("~/Lab_Project/Public_GEO", relative)
 }
-# The accepted real-GEO coverage mapping now lives with the product validation
-# records. It resolves the canonical evidence identity only for datasets that
-# genuinely have accepted evidence; it never invents a project-local ID.
+# The accepted real-GEO coverage mapping lives with the product validation
+# records. A coverage row records prior validation of a dataset under its own
+# run conditions; it is not the identity of every later run of that accession.
+# It is consulted only to confirm correspondence when a project has no
+# project-local evidence binding of its own.
 maintenance_canonical_coverage_row <- function(gse_id) {
   if (!nzchar(SOFTWARE_RUNTIME_ROOT)) return(NULL)
   path <- file.path(
@@ -212,10 +214,28 @@ maintenance_canonical_coverage_row <- function(gse_id) {
   row
 }
 
-maintenance_canonical_coverage_identity <- function(gse_id) {
+# Correspondence is established only from the project's own recorded facts:
+# the run version must be the coverage artifact's version, the observed
+# platform must be the recorded qualified platform, and the recorded
+# unit/source facts must equal the row's. Accession equality alone never
+# attaches another run's evidence.
+maintenance_coverage_correspondence <- function(gse_id, version, source, route, scale, gene) {
   row <- maintenance_canonical_coverage_row(gse_id)
   if (is.null(row)) return(NULL)
-  as.character(row$register_record_id[[1L]])
+  matches <- function(field, value) {
+    recorded <- as.character(row[[field]][[1L]])
+    length(recorded) == 1L && !is.na(recorded) && nzchar(recorded) &&
+      identical(recorded, value)
+  }
+  if (!matches("formal_artifact_id", maintenance_artifact_for_version(version))) return(NULL)
+  if (!matches("platform", maintenance_platform_for_version(version))) return(NULL)
+  if (!matches("source_set", maintenance_sorted_set(source))) return(NULL)
+  if (!matches("route_set", maintenance_sorted_set(route))) return(NULL)
+  if (!matches("scale_set", maintenance_sorted_set(scale))) return(NULL)
+  if (!matches("unit_count", as.character(length(source)))) return(NULL)
+  if (!matches("gene_capable_unit_count", as.character(sum(gene)))) return(NULL)
+  if (!matches("feature_only_unit_count", as.character(sum(!gene)))) return(NULL)
+  row
 }
 
 maintenance_register_identity_from_project <- function(project_root, gse_id) {
@@ -237,7 +257,7 @@ maintenance_register_identity_from_project <- function(project_root, gse_id) {
       if (length(values)) return(sort(unique(values), method = "radix")[[1L]])
     }
   }
-  maintenance_canonical_coverage_identity(gse_id)
+  NULL
 }
 maintenance_project_record_paths <- function(project_root, gse_id, unit_ids,
                                              manifest_root = "08_manifest",
@@ -356,28 +376,24 @@ maintenance_read_project_fact <- function(project_root, public_root = dirname(pr
   route <- vapply(units, function(unit) as.character(unit$route_id), character(1))
   scale <- vapply(units, function(unit) as.character(unit$scale_id), character(1))
   register_id <- maintenance_register_identity_from_project(project_root, gse)
-  canonical_row <- if (is.null(register_id)) NULL else
-    maintenance_canonical_coverage_row(gse)
-  canonical_field <- function(name, fallback) {
-    if (!is.null(canonical_row)) {
-      value <- as.character(canonical_row[[name]][[1L]])
-      if (length(value) == 1L && !is.na(value) && nzchar(value)) return(value)
-    }
-    fallback
+  if (is.null(register_id)) {
+    corresponding <- maintenance_coverage_correspondence(
+      gse, version, source, route, scale, gene
+    )
+    if (!is.null(corresponding))
+      register_id <- as.character(corresponding$register_record_id[[1L]])
   }
   if (is.null(register_id)) {
     result <- review(gse, terminal, "canonical_register_identity_missing",
-                     "project-local register/evidence records; canonical coverage mapping has no entry")
+                     "project-local register/evidence records; no corresponding accepted coverage record")
     result$record_relative_paths <- maintenance_project_record_paths(project_root, gse, ids)
     return(result)
   }
   list(kind = "SUCCESS", gse_id = gse, project_root = project_root,
     project_path = maintenance_project_display_path(project_root, public_root),
     canonical_terminal = "SUCCESS",
-    formal_artifact_id = canonical_field(
-      "formal_artifact_id", maintenance_artifact_for_version(version)),
-    platform = canonical_field(
-      "platform", maintenance_platform_for_version(version)),
+    formal_artifact_id = maintenance_artifact_for_version(version),
+    platform = maintenance_platform_for_version(version),
     source_set = maintenance_sorted_set(source), route_set = maintenance_sorted_set(route),
     scale_set = maintenance_sorted_set(scale), unit_count = as.character(length(units)),
     gene_capable_unit_count = as.character(sum(gene)), feature_only_unit_count = as.character(sum(!gene)),

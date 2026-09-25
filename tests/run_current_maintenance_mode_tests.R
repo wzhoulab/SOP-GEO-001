@@ -54,40 +54,232 @@ run_test("coverage schema, stable sets, unique key and count closure", function(
     "Coverage counts do not close.")
 })
 
-run_test("canonical coverage mapping resolves genuine evidence only", function() {
-  root <- tempfile("canonical-coverage-")
-  dir.create(file.path(root, "validation"), recursive = TRUE)
+# Controlled full-reader fixtures for evidence attribution. These are local
+# synthetic projects built through the existing record builders, not historical
+# validation: they exist only to exercise the production maintenance reader.
+historical_identities <- local({
+  table <- utils::read.delim(
+    "validation/historical_runtime_identity.tsv", sep = "\t",
+    stringsAsFactors = FALSE, colClasses = "character"
+  )
+  stats::setNames(lapply(seq_len(nrow(table)), function(i) list(
+    filename = table$entrypoint_filename[[i]],
+    sha256 = table$entrypoint_sha256[[i]]
+  )), table$product_version)
+})
+
+make_reader_project <- function(accession, version, source_id, route_id,
+    scale_id, technology, expression_scale, local_evidence = NULL) {
+  identity <- historical_identities[[version]]
+  root <- tempfile(paste0("maintenance-reader-", accession, "-", version, "-"))
+  for (directory in sprintf("%02d_%s", 0:8, c(
+    "source", "metadata", "annotation", "expression", "results", "figures",
+    "reports", "logs", "manifest"
+  ))) dir.create(file.path(root, directory), recursive = TRUE)
+  writeLines("SUCCESS", file.path(root, "SUCCESS"), useBytes = TRUE)
+  writeLines("synthetic fixture log",
+             file.path(root, "07_logs", paste0(accession, "_run.log")),
+             useBytes = TRUE)
+  writeLines(paste0("# ", accession), file.path(root, "README.md"), useBytes = TRUE)
+  paths <- list(
+    run_manifest = file.path(root, "08_manifest", paste0(accession, "_run_manifest.tsv")),
+    qc_summary = file.path(root, "08_manifest", paste0(accession, "_qc_summary.tsv")),
+    configuration_snapshot = file.path(root, "08_manifest",
+      paste0(accession, "_configuration_snapshot.tsv")),
+    artifact_inventory = file.path(root, "08_manifest",
+      paste0(accession, "_artifact_inventory.tsv")))
+  source_relative <- "00_source/fixture_source.tsv"
+  pipeline$stage1_write_tsv(
+    data.frame(sample = c("GSM900001", "GSM900002"), stringsAsFactors = FALSE),
+    file.path(root, source_relative))
+  feature_relative <- file.path("03_expression",
+    paste0(accession, "_feature_expression_matrix.tsv"))
+  gene_relative <- file.path("03_expression",
+    paste0(accession, "_gene_expression_matrix.tsv"))
+  pipeline$stage1_write_tsv(data.frame(
+    feature_row_id = c("f1", "f2"), GSM900001 = c(1L, 2L), GSM900002 = c(3L, 4L),
+    check.names = FALSE), file.path(root, feature_relative))
+  pipeline$stage1_write_tsv(data.frame(
+    gene_key = "g1", GSM900001 = 1L, GSM900002 = 2L, check.names = FALSE),
+    file.path(root, gene_relative))
+  for (report in c("_data_type_report.tsv", "_source_decision.tsv",
+                   "_sample_bijection_report.tsv"))
+    writeLines("synthetic report",
+               file.path(root, "06_reports", paste0(accession, report)),
+               useBytes = TRUE)
+  pipeline$stage1_write_gzip_tsv(data.frame(
+    feature_row_id = "f1", gene_key = "g1", stringsAsFactors = FALSE),
+    file.path(root, "02_annotation/resolved_annotation_mapping.tsv.gz"))
+  pipeline$stage1_write_tsv(data.frame(
+    gsm = c("GSM900001", "GSM900002"), stringsAsFactors = FALSE),
+    file.path(root, "08_manifest/delivery/gsm_manifest.tsv"))
+  pipeline$stage1_write_tsv(data.frame(
+    original_filename = "fixture_source.tsv", relative_path = source_relative,
+    byte_size = NA_integer_, sha256 = NA_character_, stringsAsFactors = FALSE),
+    file.path(root, "08_manifest/delivery/source_manifest.tsv"))
+  pipeline$stage1_write_json(list(
+    gse_id = accession, schema_id = "sop-geo-001/expression-units/1",
+    terminal_status = "SUCCESS", exit_code = 0L, reason_codes = list()),
+    file.path(root, "08_manifest/delivery/run_status.json"))
+  unit <- list(
+    schema_id = "sop-geo-001/expression-units/1", unit_id = "unit_fixture",
+    unit_digest_sha256 = paste(rep("a", 64), collapse = ""), unit_ordinal = 1L,
+    gse_id = accession, organism = "Homo sapiens", taxid = 9606L,
+    assay_class = technology, platform_accession = "GPL00000",
+    processing_semantics = "synthetic fixture",
+    experiment_membership_authority = "synthetic_fixture",
+    gsm_roster = list("GSM900001", "GSM900002"), gsm_count = 2L,
+    route_id = route_id, source_id = source_id,
+    source_display_name = "Synthetic fixture source",
+    source_instance_id = "source-unit_fixture",
+    source_instance_digest_sha256 = paste(rep("b", 64), collapse = ""),
+    source_type = "author_source", source_files = list(source_relative),
+    scale_id = scale_id, scale_label = "synthetic scale",
+    source_declared_scale = "synthetic", transform_state = "raw",
+    feature_identity_type = "source_feature_id",
+    reference_identity = "synthetic-reference/1", annotation_level = "gene_level",
+    unit_completeness = "COMPLETE", source_preservation_state = "PRESERVED",
+    artifacts = list(
+      feature_expression_matrix = feature_relative,
+      gene_expression_matrix = gene_relative,
+      resolved_annotation_mapping = "02_annotation/resolved_annotation_mapping.tsv.gz"),
+    stage4_collapse_method = "synthetic_sum", stage4_limitation = NA_character_)
+  pipeline$stage1_write_json(unit, file.path(root, "02_annotation/unit_manifest.json"))
+  pipeline$stage1_write_json(list(
+    gse_id = accession, schema_id = "sop-geo-001/expression-units/1",
+    authoritative_roster = list("GSM900001", "GSM900002"),
+    in_scope_roster = list("GSM900001", "GSM900002"), excluded_roster = list(),
+    expression_units = list(list(
+      unit_id = "unit_fixture", unit_ordinal = 1L,
+      gsm_roster = list("GSM900001", "GSM900002"), route_id = route_id,
+      source_id = source_id, unit_completeness = "COMPLETE")),
+    terminal_status = "SUCCESS", exit_code = 0L, reason_codes = list(),
+    source_inventory = "08_manifest/delivery/source_manifest.tsv",
+    provenance = list(
+      gsm_manifest = "08_manifest/delivery/gsm_manifest.tsv",
+      unit_manifest = "02_annotation/unit_manifest.json")),
+    file.path(root, "08_manifest/delivery/gse_manifest.json"))
+  qc <- pipeline$build_success_qc_summary(
+    accession = accession, technology = technology,
+    selected_source_type = "validated_author_source",
+    expression_scale = expression_scale, sample_count = 2L,
+    annotation_reference_status = "AVAILABLE", gene_level_status = "GENERATED",
+    feature_row_count = 2L, gene_row_count = 1L)
+  pipeline$write_canonical_tsv(qc, paths$qc_summary)
+  overall <- pipeline$derive_overall_qc_status("SUCCESS", qc$status)
+  actions <- unique(qc$action_required_code)
+  action <- if ("MANUAL_SCIENTIFIC_REVIEW" %in% actions) {
+    "MANUAL_SCIENTIFIC_REVIEW"
+  } else if ("REVIEW_NOTES" %in% actions) {
+    "REVIEW_NOTES"
+  } else {
+    "NONE"
+  }
+  pipeline$write_canonical_tsv(pipeline$build_configuration_snapshot(
+    accession, annotation_reference_filename = "gencode_v36_gene_table.tsv",
+    annotation_reference_sha256 =
+      "ae202ea47fcb72eb926887bb4e52979f5b8650b29d4fe5ae499f20de8b841355",
+    annotation_reference_release = "36"), paths$configuration_snapshot)
+  pipeline$write_canonical_tsv(pipeline$build_run_manifest_record(
+    accession = accession, run_id = paste0("synthetic_", tolower(accession)),
+    run_status = "SUCCESS", overall_qc_status = overall,
+    action_required_code = action, pipeline_name = pipeline$PIPELINE_NAME,
+    pipeline_version = version, script_filename = identity$filename,
+    script_sha256 = identity$sha256,
+    run_started_at = as.POSIXct("2026-07-27 12:00:00", tz = "UTC"),
+    run_completed_at = as.POSIXct("2026-07-27 12:01:00", tz = "UTC"),
+    technology = technology, expression_scale = expression_scale,
+    selected_source_type = "validated_author_source",
+    selected_source_name = "Synthetic author source", sample_count = 2L,
+    sample_mapping_status = "COMPLETE", feature_row_count = 2L,
+    gene_row_count = 1L, annotation_reference_status = "AVAILABLE",
+    annotation_reference_id = pipeline$ANNOTATION_REFERENCE_ID,
+    annotation_reference_release = "36", gene_level_status = "GENERATED",
+    qc_summary_path = file.path("08_manifest", basename(paths$qc_summary)),
+    configuration_snapshot_path = file.path("08_manifest",
+      basename(paths$configuration_snapshot)),
+    artifact_inventory_path = file.path("08_manifest",
+      basename(paths$artifact_inventory)),
+    run_log_path = file.path("07_logs", paste0(accession, "_run.log"))),
+    paths$run_manifest)
+  if (!is.null(local_evidence))
+    pipeline$write_canonical_tsv(local_evidence,
+      file.path(root, "08_manifest", paste0(accession, "_evidence_link.tsv")))
+  pipeline$write_canonical_tsv(pipeline$build_artifact_inventory(
+    root, accession, "SUCCESS", paths$artifact_inventory,
+    data.frame(relative_path = c(feature_relative, gene_relative),
+      rows = c(2L, 1L), columns = c(2L, 2L),
+      data_level = c("feature", "gene"),
+      expression_scale = c(expression_scale, expression_scale),
+      stringsAsFactors = FALSE)), paths$artifact_inventory)
+  root
+}
+
+run_test("full reader does not attribute another run's accepted evidence", function() {
+  root <- make_reader_project(
+    "GSE186775", "1.4.0", "validated_author_source", "PR-03",
+    "rnaseq_raw_counts", "rnaseq", "rnaseq_raw_counts")
+  on.exit(unlink(root, recursive = TRUE), add = TRUE)
+  fact <- pipeline$maintenance_read_project_fact(root)
+  expect_identical(fact$kind, "STOPPED_FOR_REVIEW",
+                   "A v1.4.0 run inherited the v1.3.0 coverage evidence.")
+  expect_identical(fact$canonical_terminal, "SUCCESS",
+                   "The original canonical terminal fact was lost.")
+  expect_identical(fact$reason, "canonical_register_identity_missing",
+                   "The cross-run limitation reason changed.")
+})
+
+run_test("full reader attaches genuinely corresponding coverage evidence", function() {
+  version <- "1.3.0"
+  platform <- pipeline$maintenance_platform_for_version(version)
+  coverage_root <- tempfile("reader-coverage-")
+  dir.create(file.path(coverage_root, "validation"), recursive = TRUE)
   writeLines(c(
-    paste(
-      "gse_id", "formal_artifact_id", "platform", "source_set", "route_set",
-      "scale_set", "unit_count", "gene_capable_unit_count",
-      "feature_only_unit_count", "terminal_status", "register_record_id",
-      sep = "\t"
-    ),
-    paste(
-      "GSE990099", "ART-FORMAL-V130", "PLAT-FORMAL-V130-WSL",
-      "validated_author_source", "PR-03", "tpm", "1", "1", "0", "SUCCESS",
-      "EVD-S2-REAL-04",
-      sep = "\t"
-    )
-  ), file.path(root, "validation", "validated_real_geo_coverage.tsv"))
+    paste(c("gse_id", "formal_artifact_id", "platform", "source_set",
+      "route_set", "scale_set", "unit_count", "gene_capable_unit_count",
+      "feature_only_unit_count", "terminal_status", "register_record_id"),
+      collapse = "\t"),
+    paste("GSE990099", "ART-FORMAL-V130", platform, "validated_author_source",
+      "PR-03", "rnaseq_raw_counts", "1", "1", "0", "SUCCESS",
+      "EVD-FIXTURE-01", sep = "\t")
+  ), file.path(coverage_root, "validation", "validated_real_geo_coverage.tsv"))
   previous <- pipeline$SOFTWARE_RUNTIME_ROOT
-  assign("SOFTWARE_RUNTIME_ROOT", root, envir = pipeline)
+  assign("SOFTWARE_RUNTIME_ROOT", coverage_root, envir = pipeline)
   on.exit(assign("SOFTWARE_RUNTIME_ROOT", previous, envir = pipeline), add = TRUE)
-  expect_identical(
-    pipeline$maintenance_canonical_coverage_identity("GSE990099"),
-    "EVD-S2-REAL-04",
-    "Genuine canonical coverage evidence was not resolved."
-  )
-  row <- pipeline$maintenance_canonical_coverage_row("GSE990099")
-  expect_identical(
-    as.character(row$formal_artifact_id[[1L]]), "ART-FORMAL-V130",
-    "Canonical artifact identity was not returned."
-  )
-  expect_true(
-    is.null(pipeline$maintenance_canonical_coverage_identity("GSE000000")),
-    "An uncovered dataset must not receive a fabricated canonical identity."
-  )
+  root <- make_reader_project(
+    "GSE990099", version, "validated_author_source", "PR-03",
+    "rnaseq_raw_counts", "rnaseq", "rnaseq_raw_counts")
+  on.exit(unlink(root, recursive = TRUE), add = TRUE)
+  fact <- pipeline$maintenance_read_project_fact(root)
+  expect_identical(fact$kind, "SUCCESS",
+                   "Corresponding accepted evidence was not resolved.")
+  expect_identical(fact$register_record_id, "EVD-FIXTURE-01",
+                   "The corresponding evidence identity was not attached.")
+  expect_identical(fact$formal_artifact_id, "ART-FORMAL-V130",
+                   "The run-derived artifact identity changed.")
+  expect_identical(fact$platform, platform,
+                   "The run-derived platform identity changed.")
+})
+
+run_test("full reader preserves a project-local evidence binding", function() {
+  local_evidence <- data.frame(
+    dataset_id = "GSE186775", register_record_id = "EVD-LOCAL-FIXTURE",
+    stringsAsFactors = FALSE)
+  root <- make_reader_project(
+    "GSE186775", "1.4.0", "validated_author_source", "PR-03",
+    "rnaseq_raw_counts", "rnaseq", "rnaseq_raw_counts",
+    local_evidence = local_evidence)
+  on.exit(unlink(root, recursive = TRUE), add = TRUE)
+  fact <- pipeline$maintenance_read_project_fact(root)
+  expect_identical(fact$kind, "SUCCESS",
+                   "Project-local evidence did not resolve.")
+  expect_identical(fact$register_record_id, "EVD-LOCAL-FIXTURE",
+                   "An unrelated accession-matching coverage row overwrote the local identity.")
+  expect_identical(fact$formal_artifact_id, "ART-FORMAL-V140",
+                   "The project-local binding changed the run artifact identity.")
+  expect_identical(fact$platform,
+                   pipeline$maintenance_platform_for_version("1.4.0"),
+                   "The project-local binding changed the observed platform.")
 })
 
 run_test("coverage merge is idempotent and rejects conflicting facts", function() {

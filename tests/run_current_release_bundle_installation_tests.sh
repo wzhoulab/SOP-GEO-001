@@ -158,6 +158,9 @@ grep -Fq 'checksum mismatch' "$tmp_root/tampered.err"
 # Bounded v1.5.0 adoption fixture: the documented v1.5.0 record and layout.
 # It exercises the reader and refusal boundaries; the authentic v1.5.0 Formal
 # bundle transition is retained as focused durable evidence outside this suite.
+# The fixture mirrors the authentic v1.5.0 release declaration shape: installed
+# members carry their real paths, digests and modes; bundle-only members and the
+# builder-generated release manifest follow the old installer's mapping.
 make_legacy_home() {
   local home=$1
   mkdir -p "$home/.local/share/SOP-GEO-001/releases/1.5.0" "$home/.local/bin"
@@ -169,10 +172,8 @@ make_legacy_home() {
     > "$home/.local/share/SOP-GEO-001/dependency_preflight.sh"
   printf '%s\n' '#!/usr/bin/env bash' 'echo SOP-GEO-001 1.5.0' \
     > "$home/.local/bin/SOP-GEO-001"
-  printf '%s\n' '{"product": "SOP-GEO-001", "version": "1.5.0"}' \
-    > "$home/.local/share/SOP-GEO-001/releases/1.5.0/RELEASE_MANIFEST.json"
-  chmod 0755 "$home/.local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R" \
-    "$home/.local/share/SOP-GEO-001/uninstall.sh" \
+  chmod 0644 "$home/.local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R"
+  chmod 0755 "$home/.local/share/SOP-GEO-001/uninstall.sh" \
     "$home/.local/share/SOP-GEO-001/dependency_preflight.sh" \
     "$home/.local/bin/SOP-GEO-001"
   python3 - "$home" <<'LEGACY_FIXTURE'
@@ -183,20 +184,60 @@ import sys
 from pathlib import Path
 
 home = Path(sys.argv[1])
+product_root = home / ".local/share/SOP-GEO-001"
+release_dir = product_root / "releases/1.5.0"
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def mode(path):
+    return format(stat.S_IMODE(path.stat().st_mode), "04o")
+
+
+payload = [
+    ("bin/SOP-GEO-001", ".local/bin/SOP-GEO-001"),
+    ("uninstall.sh", ".local/share/SOP-GEO-001/uninstall.sh"),
+    ("dependency_preflight.sh", ".local/share/SOP-GEO-001/dependency_preflight.sh"),
+    ("engine/SOP_GEO_001_v1.5.0.R",
+     ".local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R"),
+]
+members = [
+    {"stable_id": "checksums", "bundle_path": "SHA256SUMS", "bundle_sha256": None,
+     "install_disposition": "bundle_only", "installed_relative_path": "-",
+     "mode": "0644"},
+]
+members += [
+    {"stable_id": source, "bundle_path": source,
+     "bundle_sha256": digest(home / target),
+     "install_disposition": "installed", "installed_relative_path": target,
+     "mode": mode(home / target)}
+    for source, target in payload
+]
+members.append({
+    "stable_id": "release_manifest", "bundle_path": "RELEASE_MANIFEST.json",
+    "bundle_sha256": None, "install_disposition": "installed",
+    "installed_relative_path":
+        ".local/share/SOP-GEO-001/releases/1.5.0/RELEASE_MANIFEST.json",
+    "mode": "0644",
+})
+release = {
+    "schema_version": "sop-geo-001-release-manifest-v1",
+    "product": "SOP-GEO-001", "version": "1.5.0",
+    "supported_platform": "development evaluation only", "members": members,
+}
+(release_dir / "RELEASE_MANIFEST.json").write_text(json.dumps(release) + "\n")
 files = []
-for relative in (
-    ".local/bin/SOP-GEO-001",
-    ".local/share/SOP-GEO-001/uninstall.sh",
-    ".local/share/SOP-GEO-001/dependency_preflight.sh",
-    ".local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R",
-    ".local/share/SOP-GEO-001/releases/1.5.0/RELEASE_MANIFEST.json",
-):
+for member in members:
+    if member["install_disposition"] != "installed":
+        continue
+    relative = member["installed_relative_path"]
     path = home / relative
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    mode = format(stat.S_IMODE(path.stat().st_mode), "04o")
-    files.append({"path": relative, "bundle_path": None, "sha256": digest, "mode": mode})
-files.append({"path": ".local/share/SOP-GEO-001/INSTALL_MANIFEST.json", "bundle_path": None,
-              "sha256": None, "mode": "0644"})
+    files.append({"path": relative, "bundle_path": None,
+                  "sha256": digest(path), "mode": mode(path)})
+files.append({"path": ".local/share/SOP-GEO-001/INSTALL_MANIFEST.json",
+              "bundle_path": None, "sha256": None, "mode": "0644"})
 record = {
     "schema_version": "sop-geo-001-install-manifest-v1",
     "product": "SOP-GEO-001",
@@ -204,14 +245,15 @@ record = {
     "active_release": "1.5.0",
     "install_scope": "user",
     "launcher_path": ".local/bin/SOP-GEO-001",
-    "launcher_sha256": files[0]["sha256"],
+    "launcher_sha256": digest(home / ".local/bin/SOP-GEO-001"),
     "engine_path": ".local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R",
-    "engine_sha256": files[3]["sha256"],
+    "engine_sha256": digest(
+        home / ".local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R"),
     "uninstaller_path": ".local/share/SOP-GEO-001/uninstall.sh",
-    "uninstaller_sha256": files[1]["sha256"],
+    "uninstaller_sha256": digest(home / ".local/share/SOP-GEO-001/uninstall.sh"),
     "files": files,
 }
-(home / ".local/share/SOP-GEO-001/INSTALL_MANIFEST.json").write_text(json.dumps(record) + "\n")
+(product_root / "INSTALL_MANIFEST.json").write_text(json.dumps(record) + "\n")
 LEGACY_FIXTURE
 }
 
@@ -269,10 +311,92 @@ set +e
 legacy_foreign_status=$?
 set -e
 [[ $legacy_foreign_status -eq 1 ]]
-grep -Fq 'owns an unexpected path' "$tmp_root/legacy-foreign.err"
+grep -Fq 'not a declared release member' "$tmp_root/legacy-foreign.err"
 [[ -f "$FOREIGN_HOME/Lab_Project/review_sentinel.txt" ]]
 [[ -f "$FOREIGN_HOME/.local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R" ]]
 [[ ! -e "$FOREIGN_HOME/.local/share/SOP-GEO-001/lifecycle.py" ]]
+
+# A nonmember sentinel inside the old release directory cannot be authorized by
+# adding it to the installation record with matching bytes and mode.
+SENTINEL_HOME="$tmp_root/home-legacy-sentinel"
+make_legacy_home "$SENTINEL_HOME"
+SENTINEL_PATH="$SENTINEL_HOME/.local/share/SOP-GEO-001/releases/1.5.0/review_sentinel.txt"
+printf 'sentinel\n' > "$SENTINEL_PATH"
+python3 - "$SENTINEL_HOME" <<'SENTINEL_FIXTURE'
+import hashlib
+import json
+import stat
+import sys
+from pathlib import Path
+
+home = Path(sys.argv[1])
+sentinel = home / ".local/share/SOP-GEO-001/releases/1.5.0/review_sentinel.txt"
+record_path = home / ".local/share/SOP-GEO-001/INSTALL_MANIFEST.json"
+record = json.loads(record_path.read_text())
+record["files"].insert(0, {
+    "path": ".local/share/SOP-GEO-001/releases/1.5.0/review_sentinel.txt",
+    "bundle_path": None,
+    "sha256": hashlib.sha256(sentinel.read_bytes()).hexdigest(),
+    "mode": format(stat.S_IMODE(sentinel.stat().st_mode), "04o"),
+})
+record_path.write_text(json.dumps(record) + "\n")
+SENTINEL_FIXTURE
+set +e
+(cd "$bundle" && HOME="$SENTINEL_HOME" ./SOP-GEO-001 --upgrade) \
+  >"$tmp_root/legacy-sentinel.out" 2>"$tmp_root/legacy-sentinel.err"
+legacy_sentinel_status=$?
+set -e
+[[ $legacy_sentinel_status -eq 1 ]]
+grep -Fq 'not a declared release member' "$tmp_root/legacy-sentinel.err"
+[[ -f "$SENTINEL_PATH" ]]
+[[ -f "$SENTINEL_HOME/.local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R" ]]
+[[ ! -e "$SENTINEL_HOME/.local/share/SOP-GEO-001/lifecycle.py" ]]
+
+# A record that omits a declared release member is refused before any change.
+OMITTED_HOME="$tmp_root/home-legacy-omitted"
+make_legacy_home "$OMITTED_HOME"
+python3 - "$OMITTED_HOME" <<'OMITTED_FIXTURE'
+import json
+import sys
+from pathlib import Path
+
+home = Path(sys.argv[1])
+record_path = home / ".local/share/SOP-GEO-001/INSTALL_MANIFEST.json"
+record = json.loads(record_path.read_text())
+record["files"] = [
+    entry for entry in record["files"]
+    if entry["path"] != ".local/share/SOP-GEO-001/uninstall.sh"
+]
+record_path.write_text(json.dumps(record) + "\n")
+OMITTED_FIXTURE
+set +e
+(cd "$bundle" && HOME="$OMITTED_HOME" ./SOP-GEO-001 --upgrade) \
+  >"$tmp_root/legacy-omitted.out" 2>"$tmp_root/legacy-omitted.err"
+legacy_omitted_status=$?
+set -e
+[[ $legacy_omitted_status -eq 1 ]]
+grep -Fq 'omits declared release members' "$tmp_root/legacy-omitted.err"
+[[ -f "$OMITTED_HOME/.local/share/SOP-GEO-001/uninstall.sh" ]]
+[[ -f "$OMITTED_HOME/.local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R" ]]
+[[ ! -e "$OMITTED_HOME/.local/share/SOP-GEO-001/lifecycle.py" ]]
+
+# Unclaimed user content inside product locations is preserved by refusing the
+# adoption before publication instead of adopting or deleting it.
+UNCLAIMED_HOME="$tmp_root/home-legacy-unclaimed"
+make_legacy_home "$UNCLAIMED_HOME"
+UNCLAIMED_PATH="$UNCLAIMED_HOME/.local/share/SOP-GEO-001/releases/1.5.0/user_notes.txt"
+printf 'user notes\n' > "$UNCLAIMED_PATH"
+set +e
+(cd "$bundle" && HOME="$UNCLAIMED_HOME" ./SOP-GEO-001 --upgrade) \
+  >"$tmp_root/legacy-unclaimed.out" 2>"$tmp_root/legacy-unclaimed.err"
+legacy_unclaimed_status=$?
+set -e
+[[ $legacy_unclaimed_status -eq 1 ]]
+grep -Fq 'no release declaration owns' "$tmp_root/legacy-unclaimed.err"
+grep -Fq 'user_notes.txt' "$tmp_root/legacy-unclaimed.err"
+[[ -f "$UNCLAIMED_PATH" ]]
+[[ -f "$UNCLAIMED_HOME/.local/share/SOP-GEO-001/releases/1.5.0/SOP_GEO_001_v1.5.0.R" ]]
+[[ ! -e "$UNCLAIMED_HOME/.local/share/SOP-GEO-001/lifecycle.py" ]]
 
 # A post-switch failure restores the replaced controls and removes this
 # attempt's new objects while the v1.5.0 installation remains intact.
