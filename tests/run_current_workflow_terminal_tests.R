@@ -346,6 +346,40 @@ run_test("challenge HTML responses are diagnosed at the acquisition boundary", f
          "challenge response bytes were not retained as evidence")
 })
 
+run_test("assay-roster report and stop message distinguish out-of-scope series", function() {
+  accessions <- c("GSM9000001", "GSM9000002")
+  metadata <- data.frame(
+    geo_accession = accessions,
+    title = c("first sample", "second sample"),
+    library_strategy = c("RNA-Seq", "RNA-Seq"),
+    library_source = rep("transcriptomic single cell", 2L),
+    library_selection = rep("cDNA", 2L),
+    stringsAsFactors = FALSE
+  )
+  occurrences <- api$make_gsm_occurrences(
+    accessions, "Series_SOFT_full", "full"
+  )
+  roster <- list(
+    occurrences = occurrences,
+    canonical = sort(unique(occurrences$canonical_gsm))
+  )
+  result <- api$classify_series_soft_sample_assay_roster(metadata, roster)
+  report <- api$build_series_soft_assay_roster_report(result)
+  summary <- report[report$record_type == "roster_summary", , drop = FALSE]
+  expect(nrow(summary) == 1L &&
+           identical(summary$status[[1L]], "no_eligible_expression_samples"),
+         "assay roster report did not carry the out-of-scope status")
+  expect(all(report$status[report$record_type == "assay_roster"] ==
+               "explicitly_out_of_scope_assay"),
+         "per-sample report status does not mark the out-of-scope samples")
+  message <- api$series_soft_assay_roster_error_message(result)
+  expect(grepl("found no eligible bulk-expression samples", message,
+               fixed = TRUE),
+         "engine stop message is not an explicit out-of-scope explanation")
+  expect(grepl("excluded_assay_evidence=single cell", message, fixed = TRUE),
+         "engine stop message omitted the exclusion evidence")
+})
+
 cat("\nWorkflow/terminal summary\n")
 cat("tests_passed=", passed, " tests_failed=", failed, "\n", sep = "")
 if (failed) quit(save = "no", status = 1L)

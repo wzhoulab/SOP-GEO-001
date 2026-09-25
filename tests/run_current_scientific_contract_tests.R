@@ -153,6 +153,106 @@ run_test("stale matrix/header identity is rejected before scale interpretation",
          "stale matrix/header identity was accepted")
 })
 
+series_roster <- function(accessions) {
+  occurrences <- owner$make_gsm_occurrences(
+    accessions, "Series_SOFT_full", "full"
+  )
+  list(
+    occurrences = occurrences,
+    canonical = sort(unique(occurrences$canonical_gsm))
+  )
+}
+
+run_test("single-cell metadata is an explicit out-of-scope sample, not unresolved", function() {
+  accessions <- c("GSM6112209", "GSM6112210", "GSM6112211")
+  metadata <- data.frame(
+    geo_accession = accessions,
+    title = c(
+      "P70-NASH w/o cirrhosis-B-SITTA3", "P70-NASH w/o cirrhosis-B-SITTA8",
+      "P70-NASH w/o cirrhosis-B-SITTA9"
+    ),
+    library_strategy = rep("RNA-Seq", 3L),
+    library_source = rep("transcriptomic single cell", 3L),
+    library_selection = rep("cDNA", 3L),
+    stringsAsFactors = FALSE
+  )
+  result <- owner$classify_series_soft_sample_assay_roster(
+    metadata, series_roster(accessions)
+  )
+  expect_equal(result$status, "no_eligible_expression_samples",
+               "all single-cell roster status is not explicit")
+  expect_equal(result$summary$unresolved_samples, 0L,
+               "single-cell samples remained unresolved")
+  expect_equal(result$summary$eligible_expression_samples, 0L,
+               "single-cell samples became eligible")
+  expect_equal(result$summary$excluded_other_assay_samples, 3L,
+               "single-cell samples were not excluded")
+  expect(all(result$audit$status == "explicitly_out_of_scope_assay"),
+         "single-cell samples were not classified as out of scope")
+  expect(all(grepl("sample_out_of_scope_assay=single cell",
+                   result$audit$direct_evidence, fixed = TRUE)),
+         "single-cell evidence was not recorded")
+  expect(grepl("excluded_assay_evidence=single cell", result$detail,
+               fixed = TRUE),
+         "all-out-of-scope roster detail omitted the exclusion evidence")
+  expect(!isTRUE(result$valid), "an all-out-of-scope roster was accepted")
+  message <- owner$series_soft_assay_roster_error_message(result)
+  expect(grepl("found no eligible bulk-expression samples", message,
+               fixed = TRUE),
+         "all-out-of-scope error message is not explicit")
+  expect(grepl("explicitly outside the supported bulk-expression scope",
+               message, fixed = TRUE),
+         "all-out-of-scope error message omitted the scope explanation")
+  expect(!grepl("conflict-free eligible expression roster", message,
+                fixed = TRUE),
+         "all-out-of-scope error message kept the generic unresolved wording")
+})
+
+run_test("mixed bulk and single-cell series narrow to the eligible bulk roster", function() {
+  accessions <- c("GSM9000001", "GSM9000002")
+  metadata <- data.frame(
+    geo_accession = accessions,
+    title = c("bulk control", "single-cell pilot"),
+    library_strategy = c("RNA-Seq", "RNA-Seq"),
+    library_source = c("transcriptomic", "transcriptomic single cell"),
+    library_selection = c("cDNA", "cDNA"),
+    stringsAsFactors = FALSE
+  )
+  result <- owner$classify_series_soft_sample_assay_roster(
+    metadata, series_roster(accessions)
+  )
+  expect(isTRUE(result$valid), "mixed series roster was rejected")
+  expect_equal(result$status, "accepted_eligible_expression_roster",
+               "mixed series roster status changed")
+  expect_equal(result$summary$eligible_expression_samples, 1L,
+               "bulk sample was not eligible")
+  expect_equal(result$summary$excluded_other_assay_samples, 1L,
+               "single-cell sample was not excluded")
+  expect_equal(result$summary$unresolved_samples, 0L,
+               "mixed series retained an unresolved sample")
+  expect(result$audit$status[[1L]] == "eligible_bulk_expression" &&
+           result$audit$status[[2L]] == "explicitly_out_of_scope_assay",
+         "mixed series sample statuses changed")
+})
+
+run_test("conflicting single-cell and structured bulk evidence stays unresolved", function() {
+  metadata <- data.frame(
+    geo_accession = "GSM9000003",
+    title = "scRNA-seq pilot",
+    library_strategy = "RNA-Seq",
+    library_source = "transcriptomic",
+    library_selection = "cDNA",
+    stringsAsFactors = FALSE
+  )
+  result <- owner$classify_series_soft_sample_assay_roster(
+    metadata, series_roster("GSM9000003")
+  )
+  expect_equal(result$audit$status, "unresolved",
+               "conflicting single-cell evidence was resolved")
+  expect(isTRUE(result$audit$conflict),
+         "conflicting single-cell evidence was not marked as a conflict")
+})
+
 cat("\nScientific contract summary\n")
 cat("tests_passed=", passed, " tests_failed=", failed, "\n", sep = "")
 if (failed) quit(save = "no", status = 1L)

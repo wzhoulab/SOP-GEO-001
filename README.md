@@ -15,9 +15,12 @@ The supported user platforms are WSL x86_64 and native macOS arm64. Inputs are G
 supported processed bulk-expression organization: NCBI uniformly computed
 RNA-seq counts, validated author-provided count/TPM tables, and the supported
 microarray Series Matrix route. Mixed organisms, platforms, units, and
-out-of-scope GSMs are recorded explicitly. Raw-read alignment and
-quantification, arbitrary GEO layouts, per-GSM aggregation, PSI/splicing
-matrices, and downstream statistical analysis are outside this product.
+out-of-scope GSMs are recorded explicitly: a sample whose direct assay metadata
+or direct assay text establish a single-cell assay is an excluded unsupported
+sample, not an unresolved one. Raw-read alignment and quantification,
+single-cell processing, arbitrary GEO layouts, per-GSM aggregation,
+PSI/splicing matrices, and downstream statistical analysis are outside this
+product.
 
 **Version status:** v1.5.0 is the Current Formal release and remains the
 supported product. The current development source is v1.6.0; it has no Formal

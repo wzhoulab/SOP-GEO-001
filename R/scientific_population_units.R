@@ -109,6 +109,17 @@ classify_series_soft_sample_assay_roster <- function(metadata, full_roster) {
     "atac[[:space:]_-]*seq|chromatin[[:space:]_-]*accessibility|",
     "methylation|bisulfite|cpg[[:space:]_-]*(array|profil|probe)"
   )
+  # Single-cell assays are outside the supported processed bulk-expression
+  # scope (formal v1.5.0 engine supported-scope declaration and the accepted
+  # contract rule that explicitly unsupported assay samples remain audited but
+  # are not required in the expression matrix). Direct structured assay
+  # metadata or direct assay text therefore marks an explicit out-of-scope
+  # sample. Narrative-only single-cell wording that conflicts with structured
+  # bulk evidence stays unresolved.
+  single_cell_pattern <- paste0(
+    "single[[:space:]_-]*cell|",
+    "(^|[^a-z0-9])scrna([^a-z0-9]|$)"
+  )
 
   rows <- lapply(seq_len(nrow(metadata)), function(i) {
     direct_text <- tolower(collapse_row(i, direct_fields))
@@ -135,6 +146,18 @@ classify_series_soft_sample_assay_roster <- function(metadata, full_roster) {
     } else {
       ""
     }
+    single_cell_source <- nzchar(library_source) &&
+      grepl(single_cell_pattern, tolower(library_source), perl = TRUE)
+    single_cell_text <- nzchar(direct_text) &&
+      grepl(single_cell_pattern, direct_text, perl = TRUE)
+    single_cell_out_of_scope <- single_cell_source || single_cell_text
+    single_cell_term <- if (single_cell_source) {
+      matched_term(tolower(library_source), single_cell_pattern)
+    } else if (single_cell_text) {
+      matched_term(direct_text, single_cell_pattern)
+    } else {
+      ""
+    }
     strategy_rnaseq <- identical(
       gsub("[^a-z0-9]", "", strategy), "rnaseq"
     )
@@ -146,13 +169,18 @@ classify_series_soft_sample_assay_roster <- function(metadata, full_roster) {
     )
     structured_bulk <- strategy_rnaseq && transcriptomic_source &&
       (cdna_selection || direct_bulk)
+    single_cell_conflict <- single_cell_out_of_scope && structured_bulk
     conflict <- (direct_bulk && direct_out_of_scope) ||
-      (strategy_rnaseq && direct_out_of_scope)
+      (strategy_rnaseq && direct_out_of_scope) || single_cell_conflict
 
     status <- if (
       structured_bulk && !conflict
     ) {
       "eligible_bulk_expression"
+    } else if (
+      single_cell_out_of_scope && !conflict
+    ) {
+      "explicitly_out_of_scope_assay"
     } else if (
       direct_out_of_scope && !direct_bulk && !strategy_rnaseq && !conflict
     ) {
@@ -173,15 +201,25 @@ classify_series_soft_sample_assay_roster <- function(metadata, full_roster) {
       },
       if (direct_out_of_scope) {
         paste0("sample_out_of_scope_assay=", out_of_scope_term)
+      },
+      if (single_cell_out_of_scope) {
+        paste0("sample_out_of_scope_assay=", single_cell_term)
       }
     )
     detail <- if (identical(status, "eligible_bulk_expression")) {
       "Direct GSM metadata establish transcriptomic RNA-seq expression."
     } else if (identical(status, "explicitly_out_of_scope_assay")) {
-      paste0(
-        "Direct GSM metadata establish an assay outside bulk-expression ",
-        "abundance analysis."
-      )
+      if (single_cell_out_of_scope) {
+        paste0(
+          "Direct GSM metadata establish a single-cell assay outside ",
+          "bulk-expression abundance analysis."
+        )
+      } else {
+        paste0(
+          "Direct GSM metadata establish an assay outside bulk-expression ",
+          "abundance analysis."
+        )
+      }
     } else if (conflict) {
       "Direct GSM assay evidence is conflicting."
     } else {
@@ -225,20 +263,58 @@ classify_series_soft_sample_assay_roster <- function(metadata, full_roster) {
     excluded_other_assay_samples = as.integer(length(excluded)),
     unresolved_samples = as.integer(length(unresolved))
   )
+  # An all-excluded series is resolved out of scope, not unresolved: the same
+  # distinction the per-sample audit already makes. It still cannot be accepted
+  # as an expression roster, so the terminal stop authority is unchanged.
+  status <- if (valid) {
+    "accepted_eligible_expression_roster"
+  } else if (!length(unresolved) && !length(eligible) && length(excluded)) {
+    "no_eligible_expression_samples"
+  } else {
+    "unresolved_assay_roster"
+  }
+  excluded_evidence <- unique(vapply(
+    audit$direct_evidence[audit$status == "explicitly_out_of_scope_assay"],
+    function(text) {
+      match <- regexpr("sample_out_of_scope_assay=[^|]+", text, perl = TRUE)
+      if (match[[1L]] < 0L) {
+        NA_character_
+      } else {
+        trimws(sub(
+          "^sample_out_of_scope_assay=", "", regmatches(text, match)
+        ))
+      }
+    }, character(1)
+  ))
+  excluded_evidence <- excluded_evidence[
+    !is.na(excluded_evidence) & nzchar(excluded_evidence)
+  ]
   detail <- paste0(
     "full_series_samples=", summary$full_series_samples,
     "; eligible_expression_samples=", summary$eligible_expression_samples,
     "; excluded_other_assay_samples=",
     summary$excluded_other_assay_samples,
-    "; unresolved_samples=", summary$unresolved_samples
+    "; unresolved_samples=", summary$unresolved_samples,
+    if (identical(status, "no_eligible_expression_samples")) {
+      paste0(
+        "; all samples are explicitly outside the supported ",
+        "bulk-expression scope",
+        if (length(excluded_evidence)) {
+          paste0(
+            " (excluded_assay_evidence=",
+            paste(excluded_evidence, collapse = ";"), ")"
+          )
+        } else {
+          ""
+        }
+      )
+    } else {
+      ""
+    }
   )
   list(
     valid = valid,
-    status = if (valid) {
-      "accepted_eligible_expression_roster"
-    } else {
-      "unresolved_assay_roster"
-    },
+    status = status,
     detail = detail,
     summary = summary,
     audit = audit,
@@ -253,6 +329,34 @@ classify_series_soft_sample_assay_roster <- function(metadata, full_roster) {
       unresolved, "Series_SOFT_unresolved_assay", "unresolved"
     )
   )
+}
+
+# One error-message authority for an unacceptable Series SOFT assay roster.
+# An all-excluded series is reported as an explicit out-of-scope stop; every
+# other invalid roster keeps the conservative unresolved wording. The terminal
+# reason code and route handling remain unchanged.
+series_soft_assay_roster_error_message <- function(classification_result) {
+  if (!is.list(classification_result) ||
+      !is.character(classification_result$status) ||
+      length(classification_result$status) != 1L ||
+      is.na(classification_result$status) ||
+      !is.character(classification_result$detail)) {
+    stop("Series SOFT assay-roster error requires a classifier result.")
+  }
+  if (identical(
+    classification_result$status, "no_eligible_expression_samples"
+  )) {
+    paste0(
+      "Series SOFT GSM assay classification found no eligible ",
+      "bulk-expression samples: ", classification_result$detail, "."
+    )
+  } else {
+    paste0(
+      "Series SOFT GSM assay classification did not establish one ",
+      "complete conflict-free eligible expression roster: ",
+      classification_result$detail, "."
+    )
+  }
 }
 
 subset_series_soft_metadata_by_roster <- function(metadata, roster) {
@@ -456,11 +560,7 @@ derive_authoritative_population_facts <- function(
     stop("Series SOFT GSM assay classification result is invalid.")
   }
   if (!isTRUE(classification_result$valid)) {
-    stop(paste0(
-      "Series SOFT GSM assay classification did not establish one ",
-      "complete conflict-free eligible expression roster: ",
-      classification_result$detail, "."
-    ))
+    stop(series_soft_assay_roster_error_message(classification_result))
   }
 
   authoritative <- sort(unique(full_roster$canonical), method = "radix")
@@ -489,11 +589,7 @@ derive_authoritative_population_facts <- function(
       !identical(authoritative, sort(unique(c(
         in_scope, excluded$gsm
       )), method = "radix")) || length(intersect(in_scope, excluded$gsm))) {
-    stop(paste0(
-      "Series SOFT GSM assay classification did not establish one ",
-      "complete conflict-free eligible expression roster: ",
-      classification_result$detail, "."
-    ))
+    stop(series_soft_assay_roster_error_message(classification_result))
   }
   list(
     authoritative_roster = authoritative,

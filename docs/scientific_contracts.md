@@ -8,6 +8,10 @@ frozen scientific result contract.
 
 - Series SOFT defines authoritative roster `T`. Every GSM is classified as
   in-scope `A` or excluded `X`, with a machine-readable reason for every `X`.
+- Single-cell assays are outside the supported processed bulk-expression scope.
+  A sample whose direct assay metadata or direct assay text establish a
+  single-cell assay is an excluded unsupported sample, not an unresolved one;
+  conflicting single-cell and structured bulk evidence remains unresolved.
 - Final expression units are nonempty and disjoint, and their GSM union equals
   `A`. Different organisms and GPLs are separate; complete author-declared
   experiment or processing semantics may separate experiments on one GPL.

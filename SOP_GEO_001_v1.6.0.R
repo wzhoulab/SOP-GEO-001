@@ -11808,11 +11808,9 @@ if (study_class$technology == "microarray") {
           roster_summary_detail
         )
         if (!isTRUE(assay_roster_result$valid)) {
-          roster_error <- simpleError(paste0(
-            "Series SOFT GSM assay classification did not establish one ",
-            "complete conflict-free eligible expression roster: ",
-            roster_summary_detail, "."
-          ))
+          roster_error <- simpleError(
+            series_soft_assay_roster_error_message(assay_roster_result)
+          )
         } else {
           stage1_population_facts <- derive_authoritative_population_facts(
             population_authority = "series_soft_membership",

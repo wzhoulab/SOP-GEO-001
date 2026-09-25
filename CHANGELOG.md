@@ -60,6 +60,14 @@ All notable repository-governance and pipeline changes will be documented here.
   (Stage D): a bot-challenge page received with HTTP 200 is reported as an
   external access condition instead of a parser, source or scale error, and a
   retained challenge file is not silently reused as source data.
+- Aligned the Series SOFT assay classifier with the frozen single-cell scope
+  (Stage D review): a sample whose direct assay metadata or direct assay text
+  establish a single-cell assay is now an explicitly out-of-scope sample rather
+  than an unresolved one, and a series with no eligible bulk-expression samples
+  stops with an explicit out-of-scope explanation. Mixed bulk and single-cell
+  series retain only their eligible bulk samples; conflicting single-cell and
+  structured bulk evidence stays unresolved. No new source route, per-GSM
+  aggregation or eligibility expansion is introduced.
 - v1.6.0 remains a development version; v1.5.0 remains the Current Formal
   product.
 
