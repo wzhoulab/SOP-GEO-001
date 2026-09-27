@@ -399,6 +399,12 @@ run_test("single-unit final layout and compressed mapping", function() {
   readme <- paste(pipeline$render_stage4_readme(view), collapse = "\n")
   expect_true(grepl("03_expression/GSE186775_gene_expression_matrix.tsv", readme, fixed = TRUE),
               "Single-unit README did not recommend the gene matrix.")
+  expect_true(grepl("readable column headers may use GEO sample titles", readme,
+                   fixed = TRUE),
+              "README must distinguish readable headers from canonical GSM identity.")
+  expect_true(!grepl("Columns are canonical GSM accessions", readme, fixed = TRUE) &&
+                !grepl("Matrix columns are canonical GSMs", readme, fixed = TRUE),
+              "README must not claim that every rendered matrix header is a GSM.")
 })
 
 run_test("multi-unit final layout, feature-only unit and README recommendations", function() {

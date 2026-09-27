@@ -4740,7 +4740,8 @@ render_stage4_readme <- function(view_model) {
       paste0(
         "| Sample identity mapping | Each expression column was mapped ",
         "one-to-one to GEO sample metadata by canonical GSM accession. | ",
-        "Matrix columns are canonical GSMs, not inferred group labels. |"
+        "Each column is linked to one canonical GSM; readable headers may ",
+        "use GEO sample titles, which are not inferred biological groups. |"
       ),
       paste0(
         "| Feature annotation | Reference identity: ",
@@ -4778,7 +4779,9 @@ render_stage4_readme <- function(view_model) {
     c(
       paste0("- **Reference used:** ", reference_text, "."),
       paste0(
-        "- **Data organization:** Columns are canonical GSM accessions. ",
+        "- **Data organization:** Each sample column is linked to a canonical ",
+        "GSM accession through the retained sample mapping; readable column ",
+        "headers may use GEO sample titles. ",
         if (has_gene) {
           paste0(
             "Feature-level rows retain the original source feature ",
