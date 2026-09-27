@@ -2,9 +2,10 @@
 
 ## Scope
 
-The v1.5.0 formal runtime is the current product authority. Its exact runtime
-tree is qualified for WSL x86_64 and native macOS arm64; native Linux remains
-outside formal support.
+The v1.6.0 release line is the current product source. Its exact runtime tree
+is qualified for WSL x86_64 and native macOS arm64; native Linux remains
+outside the supported platform target. The published v1.5.0 runtime remains
+bound to its own artifact.
 
 `SOP_GEO_SOFTWARE_TREE_SHA256_V1` identifies the exact first-party analysis
 runtime closure used by a run. It is independent of Git identity, third-party
@@ -15,7 +16,7 @@ The sole canonical runtime member list is the repository-root [`software_tree_ma
 
 For exact formal product `ART-FORMAL-V100`, the historical tagged manifest has 16 runtime components and SHA-256 `639501046d55644f9df2e86e0a606a517993e1dadf4806a564703c82bb734266`. The deterministic non-authoritative projection is [`validation/generated/runtime_identity.tsv`](../validation/generated/runtime_identity.tsv), bound to recorded snapshot `S3R-20260817-340dc62644c4`. The current root manifest is checked separately and never substitutes for this formal object.
 
-Register tools, generated views, validation output, snapshots, docs, and tests are outside `SOP_GEO_SOFTWARE_TREE_SHA256_V1`.
+Historical record tooling, generated views, validation output, snapshots, docs, and tests are outside `SOP_GEO_SOFTWARE_TREE_SHA256_V1`.
 
 ## Canonical manifest and digest
 

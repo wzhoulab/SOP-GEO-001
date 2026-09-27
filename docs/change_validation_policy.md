@@ -6,9 +6,11 @@ This policy assigns validation evidence according to the highest risk implied
 by a repository change. It does not replace PI approval, dataset-specific
 scientific review, or controlled real-GEO validation.
 
-The current formal identity is v1.5.0. Its WSL x86_64 and native macOS arm64
-platform evidence is bound to the exact tagged artifact and formal Register
-relations. Native Linux remains outside the formal support scope.
+The current release line is v1.6.0, qualified for WSL x86_64 and native macOS
+arm64; native Linux remains outside the supported platform target. The v1.5.0
+formal identity remains bound to its exact tagged artifact and validation
+records. Formal identity for v1.6.0 requires the separately authorized
+annotated tag and published assets.
 
 ## Permanent boundaries
 
@@ -179,8 +181,8 @@ final gate proportionate to all accumulated changes:
   SHA-256, and provenance;
 - run the six current responsibility domains (scientific contract; workflow
   and terminal state; output and machine records; CLI and Doctor; release,
-  bundle and installation; Register current consistency), the explicit
-  frozen-candidate archive authority where requested, the Linux/WSL builder
+  bundle and installation; validation-records consistency), the explicit
+  frozen-candidate archive authority where requested, the release-builder
   authority where requested, and the independent v1.0.0 formal identity gate;
 - rerun real-GEO evidence required by the highest included risk;
 - verify repository hygiene and absence of prohibited data;

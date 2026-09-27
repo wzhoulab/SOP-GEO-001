@@ -4,7 +4,7 @@
 
 This is the current PI-approved annotation scientific contract. It was first
 established for v0.6.0 and retained by the historical formal releases through
-v1.5.0. The v1.6.0 development stage replaces the Ensembl r110 reference with
+v1.5.0. The v1.6.0 release source replaces the Ensembl r110 reference with
 the frozen GENCODE gene tables and adopts the common gene-level layout described
 in Section 10; the mapping, eligibility, aggregation and provenance rules are
 retained. Its contract identifiers are:

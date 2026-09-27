@@ -23,7 +23,7 @@ file does not maintain a task history.
 | Identity or protected object | Existing authority | Project-specific handling |
 | --- | --- | --- |
 | Current development source | `VERSION` (1.6.0), `SOP_GEO_001_v1.6.0.R`, `software_tree_manifest.tsv` | Edit the VERSION-named engine and its manifest-listed modules; `software_tree_manifest.tsv` is the runtime membership and digest authority. Refresh its digests and re-render `bin/SOP-GEO-001` after any listed runtime file changes. |
-| Candidate, Formal or support artifact | v1.5.0 annotated tag, its published assets, [validation/v1.5.0_formal_release_identity.md](validation/v1.5.0_formal_release_identity.md) and [validation/records](validation/records) | v1.5.0 remains the Current Formal product with WSL x86_64 and native macOS arm64 support. A development candidate or source checkout never establishes Formal status, and v1.6.0 has no Formal identity or native macOS qualification. |
+| Candidate, Formal or support artifact | v1.5.0 annotated tag and its published assets; the v1.6.0 release candidate; [validation/v1.5.0_formal_release_identity.md](validation/v1.5.0_formal_release_identity.md) and [validation/records](validation/records) | v1.6.0 has completed WSL x86_64 and native macOS arm64 qualification. Formal identity is established only by the annotated v1.6.0 tag plus matching GitHub Release assets; a source checkout, candidate build or maintenance projection never establishes Formal status. v1.5.0 remains the latest published Formal release until that publication. |
 | Protected historical assets | v0.4.15 annotated tag blob `SOP_GEO_expression_pipeline_v0.4.15.R` (approved SHA-256 `4471ff14c0621ad9e26f5c2f5e2ae50f10b812d06838d664f6acba1a6cd2fd0d`, 5525 lines); [tests/fixtures/historical_release_identity.tsv](tests/fixtures/historical_release_identity.tsv); snapshot `S3R-20260817-340dc62644c4` | Annotated tags, tagged commits, historical script blobs and their fixed line counts and SHA-256 identities must not be moved, rebuilt, overwritten or deleted. Superseded executable copies are not restored as current execution. |
 
 ## Scientific and product boundaries
@@ -43,9 +43,10 @@ file does not maintain a task history.
 - `STOPPED_FOR_REVIEW`, `FAILED`, completeness terms and human display markers
   (`[SUCCESS]`, `[FAIL]`) remain distinct concepts; display text never replaces
   the recorded scientific state.
-- The accepted Stage A–C local implementation and evidence remain the
-  development baseline until the active Issue records a new accepted state. Do
-  not substitute remote `main` (the v1.5.0 closure source) for that baseline.
+- The accepted Stage A–E local implementation and evidence remain the
+  baseline; the accepted pre-Stage-F source is
+  `c7e13a450421edc32005a5b0d76ed06b97491072`. Do not substitute remote `main`
+  (the v1.5.0 closure source) for that baseline.
 
 ## Development and verification entrypoints
 
@@ -54,7 +55,7 @@ file does not maintain a task history.
 | Formal user entry | Installed `SOP-GEO-001` from Home (`~`): analysis, `--help`, `--version`, `--doctor`, `--maintain`, `--upgrade`, `--uninstall` | The supported wet-lab path. `--help`, `--version` and `--doctor` are Home-only; Doctor is read-only. |
 | Main implementation | `SOP_GEO_001_v1.6.0.R` and the manifest-listed `R/*.R` modules, `lifecycle/lifecycle.py`, `packaging/`, `scripts/` | Engine orchestration, scientific owners, lifecycle and release assembly. |
 | Relevant verification | `bash tests/run_all_offline_tests.sh`; focused runners under `tests/` (for example `tests/run_current_workflow_terminal_tests.sh`, `tests/run_current_cli_doctor_contract_tests.sh`, `tests/run_current_release_bundle_installation_tests.sh`) | Default offline portfolio and affected-domain checks. Candidate, platform and real-GEO runners remain explicit. |
-| Development candidate | `bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY`; install into an isolated Home | Builds a development-evaluation bundle tied to the exact VERSION-derived source. It is not a Formal release or a macOS qualification. |
+| Release candidate build | `bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY`; install into an isolated Home | Builds the platform-local release candidate from the exact VERSION-derived source with the declared build tools. It is not a Formal release, a publication action or a platform-qualification claim by itself. |
 
 After editing any runtime file listed in `software_tree_manifest.tsv`, refresh
 its digests and run `bash scripts/render_launcher.sh bin/SOP-GEO-001` so the
@@ -62,24 +63,28 @@ committed launcher matches a fresh render before building or testing.
 
 ## Project decisions and execution authorization
 
-- **Effective project decision:** v1.5.0 remains the Current Formal product;
-  v1.6.0 is the development line. The frozen scientific decisions above and the
-  accepted Stage A–C state remain authoritative for current work.
+- **Effective project decision:** Stage A–E are accepted; the accepted
+  pre-Stage-F source is `c7e13a450421edc32005a5b0d76ed06b97491072`; v1.6.0 has
+  completed WSL x86_64 and native macOS arm64 qualification. The frozen
+  scientific decisions above remain authoritative. The current task is Stage F
+  / F1 — release reconciliation and Candidate freeze. Formal publication (F2:
+  main integration, annotated `v1.6.0` tag, GitHub Release assets, Current
+  Formal replacement) requires separate explicit owner authorization.
 - **Current execution authorization:** the active GitHub Issue, its comments,
   and the explicit `/goal` instruction authorize continuing inspection,
   implementation, directly related test/fixture/documentation/configuration
-  correction, isolated development-candidate builds and installs, diagnosis,
-  repair, local checkpoint/final commits, and Issue comments through the
-  authorized stage target. Ordinary implementation, test-count, output-wording,
-  fixture, evidence-format and locally resolvable differences are resolved
-  within that authorization rather than returned for approval.
+  correction, isolated release-candidate builds, installs and maintenance
+  checks, diagnosis, repair, local checkpoint/final commits, and Issue comments
+  through the authorized stage target. Ordinary implementation, test-count,
+  output-wording, fixture, evidence-format and locally resolvable differences
+  are resolved within that authorization rather than returned for approval.
 - **Additional project restrictions:** without the active Issue's explicit
   authorization, do not push, create or merge a pull request, modify remote
   `main`, tag or publish a release, replace the Formal product, change remote
-  CI or rulesets, claim native macOS qualification, close the active Issue, or
-  start a later stage. Network downloads, package installation, credentials and
-  protected data follow the active Issue's authorization. Keep credentials and
-  personal machine paths out of this file.
+  CI or rulesets, close the active Issue, or start a later stage. Network
+  downloads, package installation, credentials and protected data follow the
+  active Issue's authorization. Keep credentials and personal machine paths
+  out of this file.
 
 ---
 

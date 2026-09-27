@@ -1,8 +1,11 @@
 # Current documentation
 
-The current formal product authority is v1.5.0, qualified for WSL x86_64 and
-native macOS arm64. Native Linux remains outside formal support. Historical
-formal reports, gates and Register evidence remain immutable audit material.
+The current release line is v1.6.0, qualified for WSL x86_64 and native macOS
+arm64; native Linux remains outside the supported platform target. Formal
+identity is established only by the annotated v1.6.0 tag together with the
+matching GitHub Release assets; v1.5.0 remains the latest published Formal
+release until that publication. Historical formal reports, gates and
+validation records remain immutable audit material.
 
 The `docs/` directory contains only current SOP-GEO-001 contracts and guides.
 Historical development sequence and retired plans remain available through Git
@@ -42,7 +45,7 @@ The deterministic historical Stage 2 evidence projection is
 bound to recorded snapshot `S3R-20260817-340dc62644c4`.
 
 It covers accepted Stage 2.1 through Stage 2.10 as historical foundation.
-Formal v1.5.0 (`ART-FORMAL-V150`) is the latest closed product layer;
+Formal v1.5.0 (`ART-FORMAL-V150`) is the latest published product layer;
 historical source, archive, WSL qualification and RC evidence remain bound to
 their exact artifact relations in [`validation/records`](../validation/records).
 

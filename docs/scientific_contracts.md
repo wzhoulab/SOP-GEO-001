@@ -1,11 +1,13 @@
 # Scientific contracts
 
-These are the scientific boundaries carried by the current v1.6.0 development
-source. They include the two expression-scale identities approved by the
-v1.6.0 Stage E scientific amendment in Issue #44 (see "Technology and
-expression scale"). The v1.5.0 formal product remains the Current Formal
-release and does not include those two scale identities; the v1.6.0 release
-does not otherwise change the scientific method or any frozen result contract.
+These are the scientific boundaries carried by the current v1.6.0 release
+source, qualified for WSL x86_64 and native macOS arm64. They include the two
+expression-scale identities approved by the v1.6.0 Stage E scientific amendment
+in Issue #44 (see "Technology and expression scale"). The published v1.5.0
+product does not include those two scale identities; the v1.6.0 release does
+not otherwise change the scientific method or any frozen result contract.
+Formal identity is established only by the authorized release, not by this
+source document.
 
 ## Platform and source selection
 

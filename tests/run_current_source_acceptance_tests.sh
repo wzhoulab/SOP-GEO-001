@@ -93,7 +93,7 @@ else
       add_domain "$domain" || exit 1
     done
     if [[ ${CURRENT_IMPACT_LABELS:-} == *candidate-or-formal-special* ]]; then
-      printf '%s\n' 'SPECIAL_SCOPE_REQUIRED: candidate/formal validation is explicit and not part of current CI.'
+      printf '%s\n' 'SPECIAL_SCOPE_REQUIRED: candidate/formal validation is explicit and not part of the current offline portfolio.'
     fi
   fi
 fi

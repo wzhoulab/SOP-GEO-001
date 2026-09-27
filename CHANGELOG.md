@@ -2,7 +2,7 @@
 
 All notable repository-governance and pipeline changes will be documented here.
 
-## 1.6.0 (development)
+## 1.6.0
 
 - Repaired the maintainer `--maintain` record-copy path and the maintenance
   manifest self-digest defect, and restored the installed maintenance entry
@@ -77,8 +77,23 @@ All notable repository-governance and pipeline changes will be documented here.
   labels, Methods/limitations wording and focused positive/rejection tests;
   they remain distinct from raw RNA-seq counts, microarray fluorescence
   intensity and quantile normalization.
-- v1.6.0 remains a development version; v1.5.0 remains the Current Formal
-  product.
+- Qualified the release on WSL x86_64 and native macOS arm64 through the
+  installed command (Stage E): real-GEO runs, lifecycle and maintenance
+  evidence on both platforms, and exact cross-platform scientific equality for
+  GSE186775, GSE62362 and GSE202379. GSE126848 remains a truthful
+  external-access limitation at the NCBI annotation challenge; GSE111585
+  remains a truthful safe stop for generic `Normalized signal intensity`.
+- Corrected the Run README sample-identity wording (Stage E review): each
+  expression column is described as linked to one canonical GSM through the
+  retained sample mapping, readable headers may use GEO sample titles, and
+  sample titles are not interpreted as biological groups.
+- Prepared the v1.6.0 release Candidate (Stage F / F1): corrected the engine
+  header version, made the installed maintenance projection carry the intended
+  release identities (`ART-FORMAL-V160`, `PLAT-FORMAL-V160-WSL` /
+  `PLAT-FORMAL-V160-MAC`, `USER_INSTALL_USE`) for the current release source,
+  and projected the qualified support scope `WSL x86_64 + native macOS arm64`
+  in the release manifest. A Candidate or source checkout does not establish
+  Formal identity; that requires the separately authorized release.
 
 ## 1.5.0
 

@@ -1,18 +1,18 @@
 # Local CLI guide
 
-The latest closed formal product is `ART-FORMAL-V150` (v1.5.0), qualified for WSL x86_64 and native macOS arm64 under its exact artifact. Native Linux remains outside formal support.
+The current release line is v1.6.0, qualified for WSL x86_64 and native macOS
+arm64. Formal identity is established only by the annotated v1.6.0 tag with the
+matching GitHub Release assets; a source checkout or source-built candidate
+does not establish formal release status. v1.5.0 remains the latest published
+Formal release until that publication. Native Linux remains outside the
+supported platform target.
 
-Historical product facts remain bound to recorded snapshot `S3R-20260817-340dc62644c4`; the v1.5.0 formal artifact and platform relations are recorded in the canonical [validation records](../validation/records).
-
-Source-versus-release boundary: this repository carries the current v1.6.0
-development source. A checkout or source-built candidate does not, by itself,
-establish formal release status, and v1.6.0 has not been qualified on native
-macOS arm64. Formal v1.0.0 installation and historical verification must use the
-exact formal artifact and its release record; that identity remains historical
-and unchanged.
-
-v1.5.0 is the latest closed formal product, qualified for WSL x86_64 and native
-macOS arm64. Native Linux remains outside the formal support scope.
+Historical product facts remain bound to recorded snapshot
+`S3R-20260817-340dc62644c4`; the v1.5.0 formal artifact and platform relations
+are recorded in the canonical [validation records](../validation/records).
+Historical formal installation and verification must use the exact formal
+artifact and its release record; that identity remains historical and
+unchanged.
 
 ## Current source bundle
 
@@ -51,19 +51,20 @@ SOP-GEO-001 --doctor
 
 On macOS, use `shasum -a 256 -c` in place of `sha256sum -c`.
 
-Linux/WSL release maintainers with GNU tar can build a source-validation
-asset offline with:
+Release maintainers on WSL x86_64 or native macOS arm64 with the declared GNU
+tools can build a platform-local candidate offline with:
 
 ```bash
 bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY
 ```
 
-The builder is intentionally a Linux/WSL maintainer authority, not a product
-platform requirement. It refuses non-Linux or non-GNU-tar environments and
-existing outputs, verifies the VERSION-derived current engine identity, renders
-the launcher from `VERSION` and the engine-owned
-`CLI_USAGE`, emits an internally checksummed bundle and writes a separate
-archive SHA-256 file. It does not commit, tag, push or contact GitHub.
+The builder refuses unsupported hosts, a non-GNU `tar` and existing outputs;
+it verifies the VERSION-derived current engine identity, renders the launcher
+from `VERSION` and the engine-owned `CLI_USAGE`, emits an internally
+checksummed bundle and writes a separate archive SHA-256 file. It does not
+commit, tag, push or contact GitHub, and a platform-local build is not by
+itself a Formal release or a support claim. Ordinary Linux tool compatibility
+does not make native Linux a supported platform.
 
 Run the current validation-records consistency contract with:
 
@@ -79,11 +80,14 @@ separate explicit historical-object check.
 
 ## Source verification versus release installation
 
-Formal v1.5.0 support is WSL x86_64 under `PLAT-FORMAL-V150-WSL` and native macOS arm64 under `PLAT-FORMAL-V150-MAC`.
+The v1.6.0 release line is qualified for WSL x86_64 and native macOS arm64. Its
+release-source maintenance projection uses `PLAT-FORMAL-V160-WSL` and
+`PLAT-FORMAL-V160-MAC`; the projection does not itself establish publication.
+The published v1.5.0 artifact remains bound to `PLAT-FORMAL-V150-WSL` /
+`PLAT-FORMAL-V150-MAC` and its own qualification evidence.
 
-Native Linux, native Windows, bundled R, automatic update/upgrade/rollback, and private-GitHub authentication remain outside the contract.
-
-Formal v1.5.0 support is bound to its exact formal artifact on WSL x86_64 and native macOS arm64. Native Linux remains outside the formal support scope, and historical macOS arm64 qualification remains bound only to its exact artifact.
+Native Linux, native Windows, bundled R, automatic update/upgrade/rollback, and
+private-GitHub authentication remain outside the contract.
 
 The release bundle contains the product README, lifecycle entrypoint, analysis
 launcher payload, runtime closure, and release authorities above. It does not
@@ -92,9 +96,13 @@ checksum and the internal `SHA256SUMS`.
 
 ## Prerequisites
 
-- WSL2, ordinary Linux, or macOS with Bash 3.2 or newer;
+- WSL x86_64 or native macOS arm64 as the qualified platforms; the declared
+  shell-syntax floor is Bash 3.2 or newer;
 - `Rscript` already available on `PATH`;
-- either `sha256sum` or `shasum` with SHA-256 support;
+- for install, upgrade and uninstall: either `sha256sum` or `shasum` with
+  SHA-256 support;
+- for `--maintain` additionally: GNU tar and GNU `sha256sum` (declared
+  separately in `dependency_manifest.tsv`);
 - a writable user home directory.
 
 The bundle does not contain an R runtime. Shell installation and uninstallation
@@ -137,24 +145,32 @@ The installed layout is:
 ```text
 ~/.local/bin/SOP-GEO-001
 ~/.local/share/SOP-GEO-001/
-├── releases/0.8.1/
-│   └── SOP_GEO_001_v0.8.1.R
-├── uninstall.sh
-└── INSTALL_MANIFEST.json
+├── lifecycle.py
+├── INSTALL_MANIFEST.json
+└── releases/1.6.0/
+    ├── SOP_GEO_001_v1.6.0.R
+    ├── R/ ...
+    ├── config/ ...
+    ├── references/ ...
+    └── release_inventory.tsv, RELEASE_MANIFEST.json,
+        software_tree_manifest.tsv, ...
 ```
 
-The engine, uninstaller and deterministic manifest are published before the
-launcher. The launcher is published last and checked through `--version`.
-Repeating `./SOP-GEO-001 --install` with the same bundle verifies the existing files
-and succeeds without overwriting them.
+The release payload and the lifecycle controls are verified and staged before
+publication; the launcher is published last and checked through `--version`.
+Repeating `./SOP-GEO-001 --install` with the same bundle verifies the existing
+files and succeeds without overwriting them.
 
-To upgrade, download, verify, and extract the newer formal bundle, then run its
-entrypoint from that new directory:
+The one-time adoption of a supported v1.5.0 installation runs from the newly
+extracted v1.6.0 bundle root:
 
 ```bash
-cd ~/SOP-GEO-001-v1.5.0
+cd ~/SOP-GEO-001-v1.6.0
 ./SOP-GEO-001 --upgrade
 ```
+
+Later upgrades run from Home through the installed command with one matching
+archive and its `.sha256` sidecar (see the main README Quick Start).
 
 For maintenance, use the installed launcher from Home:
 
@@ -165,7 +181,10 @@ SOP-GEO-001 --maintain
 
 This writes one self-validating evidence archive under
 `~/Lab_Project/SOP_GEO_001_Maintenance/`; it does not modify repository
-coverage/Register or project results. See [the maintenance-window note](maintenance_mode_v1.md).
+coverage records or project results. The maintenance archive additionally
+requires GNU tar and GNU `sha256sum`, unlike the ordinary install/upgrade/
+uninstall lifecycle, which accepts `sha256sum` or `shasum -a 256`. See
+[the maintenance-window note](maintenance_mode_v1.md).
 
 The installed launcher does not search for archives or contact the network.
 The new release is staged and validated before the launcher is switched; the
@@ -190,9 +209,10 @@ SOP-GEO-001 GSEXXXXX
 The launcher checks the caller's working directory against the resolved Home
 root before printing `--help`/`--version` or starting Doctor. Elsewhere,
 including a Home subdirectory, it refuses with a nonzero status and asks you to
-run `cd ~` first; it never changes directory on its own. The three information
-commands remain independent of the installed engine, Rscript, R packages,
-analysis results and the network.
+run `cd ~` first; it never changes directory on its own. `--help` and
+`--version` are static launcher output, independent of the installed engine,
+Rscript, R packages, analysis results and the network; `--doctor` requires the
+verified installed engine and `Rscript`.
 
 For Doctor and analysis operations the launcher enters `$HOME` and executes
 only:
@@ -225,9 +245,10 @@ outcome, and where to begin reviewing a successful final project.
 
 ## Uninstall
 
-From any directory:
+From Home:
 
 ```bash
+cd ~
 SOP-GEO-001 --uninstall
 ```
 
@@ -250,13 +271,9 @@ copy reports that the product is already uninstalled. A missing manifest is
 never treated as success while either of those installation entry points
 remains.
 
-If the installed launcher is missing, retain or re-download the exact matching
-release bundle and run:
-
-```bash
-bash uninstall.sh
-```
-
-The release-bundle copy uses the same installed manifest and fixed targets.
-Neither uninstall route deletes `~/Lab_Project`, analysis results, R, R
-packages, a shell profile or another SOP.
+If the installed launcher is missing while the product root remains, restore
+the installation from the exact matching verified bundle first (bundle-root
+adoption/upgrade as documented above), then run `SOP-GEO-001 --uninstall` from
+Home. Uninstall never treats a missing installation record as success and never
+deletes `~/Lab_Project`, analysis results, R, R packages, a shell profile or
+another SOP.

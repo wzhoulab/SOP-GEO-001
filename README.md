@@ -24,28 +24,33 @@ single-cell processing, arbitrary GEO layouts, per-GSM aggregation,
 PSI/splicing matrices, and downstream statistical analysis are outside this
 product.
 
-**Version status:** v1.5.0 is the Current Formal release and remains the
-supported product. The current development source is v1.6.0; it has no Formal
-identity and has not been qualified on native macOS arm64. Development behavior
-described in this document is not a support claim.
+**Version status:** v1.6.0 is the current release line, qualified for WSL
+x86_64 and native macOS arm64. Formal identity is established only by the
+annotated `v1.6.0` tag together with the matching `SOP-GEO-001-v1.6.0.tar.gz`
+and `.sha256` assets published in its GitHub Release. A source checkout, a
+local candidate build or a maintenance projection does not establish Formal
+status. Native Linux remains outside the supported platform target.
 
 ## 3. Quick Start
 
 The `.tar.gz` asset and its `.sha256` sidecar below must come from the same
-formal GitHub Release. Use the formal release bundle, never GitHub's automatic
-“Source code (zip/tar.gz)” archive. In WSL, `~` is the WSL home directory; it
-is not the Windows path `C:\Users\...`.
+`v1.6.0` GitHub Release of this repository. Repository access is required; no
+unauthenticated download route is provided. Use the release bundle, never
+GitHub's automatic “Source code (zip/tar.gz)” archive. In WSL, `~` is the WSL
+home directory; it is not the Windows path `C:\Users\...`.
+
+1. From the `v1.6.0` GitHub Release, download `SOP-GEO-001-v1.6.0.tar.gz` and
+   `SOP-GEO-001-v1.6.0.tar.gz.sha256` into Home.
+2. Verify, extract and install:
 
 ```bash
 cd ~
-curl -fLO https://github.com/wzhoulab/SOP-GEO-001/releases/download/v1.5.0/SOP-GEO-001-v1.5.0.tar.gz
-curl -fLO https://github.com/wzhoulab/SOP-GEO-001/releases/download/v1.5.0/SOP-GEO-001-v1.5.0.tar.gz.sha256
 # WSL or a host with sha256sum
-sha256sum -c SOP-GEO-001-v1.5.0.tar.gz.sha256
+sha256sum -c SOP-GEO-001-v1.6.0.tar.gz.sha256
 # macOS transport verification when shasum is used
-shasum -a 256 -c SOP-GEO-001-v1.5.0.tar.gz.sha256
-tar -xzf SOP-GEO-001-v1.5.0.tar.gz
-cd SOP-GEO-001-v1.5.0
+shasum -a 256 -c SOP-GEO-001-v1.6.0.tar.gz.sha256
+tar -xzf SOP-GEO-001-v1.6.0.tar.gz
+cd SOP-GEO-001-v1.6.0
 ./SOP-GEO-001 --install
 cd ~
 SOP-GEO-001 --version
@@ -56,10 +61,10 @@ SOP-GEO-001 GSE325374
 Proceed to extraction only when checksum verification says `OK`. The archive
 extracts to one top-level directory. A fresh install uses
 `./SOP-GEO-001 --install`. If a supported v1.5.0 installation already exists,
-its one-time adoption uses `./SOP-GEO-001 --upgrade` from the extracted bundle
-root; `--install` refuses to replace an older installation. Later upgrades run
-the installed command from Home with exactly one matching archive and its
-`.sha256` sidecar in Home, or select one archive explicitly:
+its one-time adoption uses `./SOP-GEO-001 --upgrade` from this extracted
+v1.6.0 bundle root; `--install` refuses to replace an older installation.
+Later upgrades run the installed command from Home with exactly one matching
+archive and its `.sha256` sidecar in Home, or select one archive explicitly:
 
 ```bash
 cd ~
@@ -207,17 +212,29 @@ The run README and machine records explain the delivery at the same time:
 
 ## 8. More help
 
-- [Local CLI guide](docs/local_cli_guide.md)
-- [Installation contract](docs/installation_contract_v1.md)
-- [Scientific contracts](docs/scientific_contracts.md)
-- [Formal evidence](validation/v1.0.0_stage8_6_six_domain_rc_audit.md)
-- Maintainers: from Home, run `SOP-GEO-001 --maintain` through the installed
-  launcher; it creates one transferable maintenance evidence bundle. See
-  [the maintenance-window note](docs/maintenance_mode_v1.md).
-- Maintainers: `bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY` builds a
-  development-evaluation bundle from the current VERSION-derived source. Such a
-  bundle is never a Formal release or a native macOS qualification.
+These links point to the `v1.6.0` release source on GitHub; the extracted
+bundle does not carry `docs/` or `validation/`.
 
-The v1.5.0 release bundle supports WSL x86_64 and native macOS arm64. Formal
-identity is established only by the annotated v1.5.0 tag and the two exact
-assets published with that GitHub Release.
+- [Local CLI guide](https://github.com/wzhoulab/SOP-GEO-001/blob/v1.6.0/docs/local_cli_guide.md)
+- [Installation contract](https://github.com/wzhoulab/SOP-GEO-001/blob/v1.6.0/docs/installation_contract_v1.md)
+- [Scientific contracts](https://github.com/wzhoulab/SOP-GEO-001/blob/v1.6.0/docs/scientific_contracts.md)
+- [Change and validation policy](https://github.com/wzhoulab/SOP-GEO-001/blob/v1.6.0/docs/change_validation_policy.md)
+
+Annotation reference provenance: the installed runtime reads the bundled human
+GENCODE v36 (GRCh38.p13) and mouse GENCODE M25 (GRCm38.p6) gene tables from
+`engine/references/`. The exact resource identities, upstream sources and
+checksums are recorded in the bundled `engine/references/resource_identity.tsv`
+and the two `engine/references/*_provenance.json` files
+([repository copy](https://github.com/wzhoulab/SOP-GEO-001/blob/v1.6.0/references/resource_identity.tsv)).
+
+- Maintainers: from Home, run `SOP-GEO-001 --maintain` through the installed
+  launcher; it creates one transferable maintenance evidence bundle. See the
+  [maintenance-window note](https://github.com/wzhoulab/SOP-GEO-001/blob/v1.6.0/docs/maintenance_mode_v1.md).
+- Maintainers: `bash scripts/build_release_bundle.sh OUTPUT_DIRECTORY` builds
+  the platform-local release candidate from the current VERSION-derived source
+  with the declared build tools. It does not commit, tag, push or publish, and
+  it does not by itself establish a Formal release.
+
+The qualified platforms are WSL x86_64 and native macOS arm64. Formal identity
+is established only by the annotated `v1.6.0` tag and the two exact assets
+published with its GitHub Release.

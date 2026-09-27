@@ -17,8 +17,8 @@ analysis, modify scientific code, or perform Git/Release actions.
 
 The fixed project root is \`~/Lab_Project/Public_GEO\`. The command reads
 canonical run manifests, machine-record closure, GSE manifests, and unit
-manifests. It never edits a GEO project, repository coverage, the Register,
-version files, or a Release.
+manifests. It never edits a GEO project, repository coverage, version files, or
+a Release.
 
 A successful collection writes exactly one transferable archive in:
 
@@ -39,11 +39,14 @@ files.sha256
 ~~~
 
 \`maintenance_manifest.json\` binds the installed runtime, software-tree
-manifest, product identity, any established Formal artifact identity, observed
-platform facts, R and
+manifest, product identity, the release-source Formal artifact and platform
+projection, observed platform facts, R and
 Bioconductor facts, scan counts, check results, and the bundle inventory.
-For a v1.6.0 development bundle, Formal artifact and platform IDs are null;
-the installed development runtime and its archive SHA-256 identify that evaluation.
+For the v1.6.0 release source the projection is \`ART-FORMAL-V160\` with
+\`PLAT-FORMAL-V160-WSL\` or \`PLAT-FORMAL-V160-MAC\` and runtime role
+\`USER_INSTALL_USE\`. That projection is a property of the maintained release
+source; it does not publish or designate a Formal release, which still requires
+the authorized annotated tag and published assets.
 \`files.sha256\` covers every other member. The runtime extracts and re-reads the
 archive before reporting its absolute path and SHA-256.
 The manifest's \`bundle_files\` entries cover the remaining members; the
@@ -63,8 +66,8 @@ remain review observations. Their available machine and unit records are copied
 under \`records/<project directory>/\` for inspection without changing the
 original projects or turning them into coverage candidates.
 
-The archive is evidence for the development environment. A maintainer transfers
-it to the development worktree, validates its checksums and canonical records,
-and then uses the existing Register/coverage process to import accepted facts.
-There is no public importer CLI, synchronization service, second records
-system, or persistent review queue.
+The archive is maintenance evidence. A maintainer transfers it to the
+development worktree, validates its checksums and canonical records, and then
+incorporates accepted facts through the existing \`validation/\` coverage
+process. There is no public importer CLI, synchronization service, second
+records system, or persistent review queue.

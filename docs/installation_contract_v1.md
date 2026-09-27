@@ -2,21 +2,21 @@
 
 This contract is interpreted through the recorded validation revision
 `S3R-REV-20260817-10` and snapshot `S3R-20260817-340dc62644c4`
-(`PROPOSED_FOR_PI_REVIEW`). Formal v1.5.0 (`ART-FORMAL-V150`) is the latest
-closed product.
+(`PROPOSED_FOR_PI_REVIEW`). The current release line is v1.6.0, qualified for
+WSL x86_64 and native macOS arm64; v1.5.0 (`ART-FORMAL-V150`) is the latest
+published Formal product until the v1.6.0 release is published.
 
 Installation lifecycle capability (`CAP-OPS-004` through `CAP-OPS-006`) is
 conditional, and platform claims require exact artifact, OS, architecture,
 runtime role, and accepted evidence.
 
 Source-versus-release boundary: this repository carries the current v1.6.0
-development source. A checkout or source-built candidate does not, by itself,
-establish formal release status; installation must use an explicitly frozen
-candidate or exact formal artifact and its release record. The formal v1.0.0
-identity remains historical and unchanged.
-
-v1.5.0 is the latest closed formal product, qualified for WSL x86_64 and native
-macOS arm64. Native Linux remains outside the formal support scope.
+release source. A checkout or source-built candidate does not, by itself,
+establish formal release status; Formal identity is established only by the
+annotated v1.6.0 tag with the matching GitHub Release assets, and installation
+must use an explicitly frozen candidate or exact formal artifact and its release
+record. The formal v1.0.0 identity remains historical and unchanged. Native
+Linux remains outside the supported platform target.
 
 ## One lifecycle implementation
 
@@ -30,7 +30,7 @@ lifecycle actions and is enforced by the component itself.
 
 ## Release inventory and fixed identities
 
-The current VERSION-derived development bundle is one top-level directory:
+The current VERSION-derived release-candidate bundle is one top-level directory:
 
 ```text
 SOP-GEO-001-v1.6.0/
@@ -160,9 +160,12 @@ The fixed historical v0.8.1 launcher target remains exactly:
 ~/.local/share/SOP-GEO-001/releases/0.8.1/SOP_GEO_001_v0.8.1.R
 ```
 
-Formal v1.5.0 WSL x86_64 installation/use is bound to `PLAT-FORMAL-V150-WSL`,
-and native macOS arm64 installation/use is bound to `PLAT-FORMAL-V150-MAC`; the
-Linux/GNU builder remains maintainer-only.
+The v1.6.0 release target qualifies WSL x86_64 under `PLAT-FORMAL-V160-WSL` and
+native macOS arm64 under `PLAT-FORMAL-V160-MAC`; the maintenance projection
+uses those identities, but only the authorized publication establishes them as
+Formal. The published v1.5.0 installation remains bound to
+`PLAT-FORMAL-V150-WSL` / `PLAT-FORMAL-V150-MAC`. The GNU-tool builder remains
+maintainer-only.
 
 Native Linux, native Windows, bundled R, automatic update/rollback, and
 private-GitHub authentication remain outside the contract.
@@ -183,5 +186,8 @@ behavior.
 or newer (bundle entry and launcher), Python 3.11 or newer (lifecycle), and
 `Rscript` (scientific engine). The lifecycle enforces the Python floor itself;
 the dependency preflight checks the declared commands and floors for the
-actions that use it. R package and route-specific requirements remain in
+actions that use it. GNU tar and GNU `sha256sum` requirements for the release
+builder and the maintenance evidence archive are declared separately in
+`dependency_manifest.tsv`; the ordinary lifecycle path uses `sha256sum` or
+`shasum -a 256`. R package and route-specific requirements remain in
 `dependency_manifest.tsv`.
