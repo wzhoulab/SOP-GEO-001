@@ -33,7 +33,7 @@ grep -Fq 'engine/SOP_GEO_001_v' "$bundle/SHA256SUMS"
 grep -Fq 'engine/software_tree_manifest.tsv' "$bundle/SHA256SUMS"
 grep -Fq 'engine/config/product_dependencies.tsv' "$bundle/SHA256SUMS"
 grep -Fq "\"version\": \"$version\"" "$bundle/RELEASE_MANIFEST.json"
-grep -Fq '"supported_platform": "development evaluation only"' "$bundle/RELEASE_MANIFEST.json"
+grep -Fq '"supported_platform": "WSL x86_64 + native macOS arm64"' "$bundle/RELEASE_MANIFEST.json"
 (cd "$bundle" && sha256sum -c SHA256SUMS >/dev/null)
 
 # A requested host component that is not declared must fail, not pass silently.
@@ -270,7 +270,7 @@ members.append({
 release = {
     "schema_version": "sop-geo-001-release-manifest-v1",
     "product": "SOP-GEO-001", "version": "1.5.0",
-    "supported_platform": "development evaluation only", "members": members,
+    "supported_platform": "WSL x86_64 + macOS arm64", "members": members,
 }
 (release_dir / "RELEASE_MANIFEST.json").write_text(json.dumps(release) + "\n")
 files = []

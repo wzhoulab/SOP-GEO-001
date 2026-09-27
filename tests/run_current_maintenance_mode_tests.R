@@ -39,6 +39,23 @@ run_test("maintenance platform facts distinguish native Mac arm64 from WSL x86_6
   expect_identical(wsl, list(platform_id = "PLAT-FORMAL-V150-WSL",
     os_class = "WSL", architecture = "x86_64",
     runtime_role = "USER_INSTALL_USE"), "WSL x86_64 facts changed.")
+  mac160 <- pipeline$maintenance_host_platform("1.6.0", "Darwin", "aarch64")
+  expect_identical(mac160, list(platform_id = "PLAT-FORMAL-V160-MAC",
+    os_class = "MACOS_NATIVE", architecture = "arm64",
+    runtime_role = "USER_INSTALL_USE"), "Native Mac v1.6.0 facts are not canonical.")
+  wsl160 <- pipeline$maintenance_host_platform("1.6.0", "Linux", "x86_64")
+  expect_identical(wsl160, list(platform_id = "PLAT-FORMAL-V160-WSL",
+    os_class = "WSL", architecture = "x86_64",
+    runtime_role = "USER_INSTALL_USE"), "WSL v1.6.0 facts changed.")
+})
+
+run_test("product Formal source authority covers the maintained release lines", function() {
+  expect_identical(pipeline$maintenance_current_formal_artifact(), "ART-FORMAL-V160",
+                   "The current release source did not project its Formal artifact identity.")
+  expect_true(all(c("1.5.0", "1.6.0") %in% pipeline$MAINTENANCE_FORMAL_RELEASE_VERSIONS),
+              "A maintained release line was dropped from the Formal source authority.")
+  expect_true(!pipeline$maintenance_formal_source("1.7.0"),
+              "An unlisted version claimed Formal release source status.")
 })
 
 run_test("coverage schema, stable sets, unique key and count closure", function() {
@@ -72,6 +89,17 @@ make_reader_project <- function(accession, version, source_id, route_id,
     scale_id, technology, expression_scale, local_evidence = NULL,
     run_id = paste0("synthetic_", tolower(accession))) {
   identity <- historical_identities[[version]]
+  if (is.null(identity) && identical(version, pipeline$PIPELINE_VERSION)) {
+    # The current release source is verified by the runtime tree itself; only
+    # released historical versions resolve through the historical identity
+    # record.
+    filename <- paste0("SOP_GEO_001_v", version, ".R")
+    path <- file.path(repo_root, filename)
+    if (file.exists(path)) identity <- list(filename = filename,
+      sha256 = pipeline$maintenance_sha256(path))
+  }
+  if (is.null(identity))
+    stop("No verified runtime identity is available for version ", version, ".")
   root <- tempfile(paste0("maintenance-reader-", accession, "-", version, "-"))
   for (directory in sprintf("%02d_%s", 0:8, c(
     "source", "metadata", "annotation", "expression", "results", "figures",
@@ -266,6 +294,39 @@ run_test("full reader resolves only an explicit project-local evidence binding",
                    "The project-local binding changed the existing platform fact.")
 })
 
+run_test("current-version projects state the evidence limitation, not the version", function() {
+  # A project produced by the current release source is not a development
+  # runtime merely because its version equals PIPELINE_VERSION. Without a
+  # project-local evidence binding it stops for that accurate evidence reason;
+  # with one it resolves under the v1.6.0 release-target Formal projections.
+  settings <- list("GSE990010", pipeline$PIPELINE_VERSION, "validated_author_source",
+    "PR-03", "rnaseq_raw_counts", "rnaseq", "rnaseq_raw_counts")
+  unbound <- do.call(make_reader_project, c(settings, list(run_id = "fixture_current_unbound")))
+  on.exit(unlink(unbound, recursive = TRUE), add = TRUE)
+  fact <- pipeline$maintenance_read_project_fact(unbound)
+  expect_identical(fact$kind, "STOPPED_FOR_REVIEW",
+                   "A current-version run without an evidence binding became coverage.")
+  expect_identical(fact$canonical_terminal, "SUCCESS",
+                   "The canonical terminal fact was lost.")
+  expect_identical(fact$reason, "canonical_register_identity_missing",
+                   "The current-version stop did not state the missing project-local evidence.")
+  expect_true(!identical(fact$reason, "development_runtime_not_formal"),
+              "A current-version run was rejected as a development runtime.")
+  local_evidence <- data.frame(dataset_id = "GSE990010",
+    register_record_id = "EVD-LOCAL-FIXTURE", stringsAsFactors = FALSE)
+  bound <- do.call(make_reader_project, c(settings, list(
+    local_evidence = local_evidence, run_id = "fixture_current_bound")))
+  on.exit(unlink(bound, recursive = TRUE), add = TRUE)
+  resolved <- pipeline$maintenance_read_project_fact(bound)
+  expect_identical(resolved$kind, "SUCCESS",
+                   "A current-version run with a project-local binding did not resolve.")
+  expect_identical(resolved$formal_artifact_id, "ART-FORMAL-V160",
+                   "The current-version release-target artifact fact changed.")
+  expect_identical(resolved$platform,
+                   pipeline$maintenance_platform_for_version(pipeline$PIPELINE_VERSION),
+                   "The current-version release-target platform fact changed.")
+})
+
 run_test("coverage merge is idempotent and rejects conflicting facts", function() {
   empty <- data.frame(matrix(nrow = 0L, ncol = length(pipeline$MAINTENANCE_COVERAGE_COLUMNS),
     dimnames = list(NULL, pipeline$MAINTENANCE_COVERAGE_COLUMNS)))
@@ -393,10 +454,15 @@ run_test("installed-role collection creates one self-checked zero/three fixture 
     expect_identical(item$sha256,
                      pipeline$maintenance_sha256(file.path(roots[[1L]], item$path)),
                      "Bundle inventory digest does not match its member.")
-  expect_true(is.null(manifest$formal_artifact_id) && is.null(manifest$platform$platform_id),
-              "Development bundle claimed a Formal artifact or platform ID.")
-  expect_identical(manifest$platform$runtime_role, "DEVELOPMENT_EVALUATION",
-                   "Development runtime role was not recorded.")
+  mac_arm64 <- identical(tolower(Sys.info()[["sysname"]]), "darwin") &&
+    tolower(R.version$arch) %in% c("aarch64", "arm64")
+  expected_platform_id <- if (mac_arm64) "PLAT-FORMAL-V160-MAC" else "PLAT-FORMAL-V160-WSL"
+  expect_identical(manifest$formal_artifact_id, "ART-FORMAL-V160",
+                   "The maintenance manifest did not project the release-target Formal artifact.")
+  expect_identical(manifest$platform$platform_id, expected_platform_id,
+                   "The maintenance manifest did not project the release-target platform.")
+  expect_identical(manifest$platform$runtime_role, "USER_INSTALL_USE",
+                   "The maintenance manifest did not project the user-install runtime role.")
   expected_records <- c(
     "records/GSE990001/02_annotation/unit_manifest.json",
     "records/GSE990001/08_manifest/GSE990001_run_manifest.tsv",

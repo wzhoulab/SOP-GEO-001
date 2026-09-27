@@ -1,4 +1,4 @@
 component	command	min_version	notes
-Bash	bash	3.2	Bundle entry, installed launcher and build/render scripts. The declared floor is Bash 3.2 or newer; the scripts avoid GNU-only options so macOS Bash 3.2 remains usable.
+Bash	bash	3.2	Bundle entry, installed launcher and build/render scripts. The declared floor is Bash 3.2 or newer and describes shell-syntax compatibility only (macOS Bash 3.2 remains usable); it does not replace the separate GNU-specific tool requirements for the release builder and maintenance evidence archive declared in dependency_manifest.tsv (GNU tar, GNU sha256sum).
 Python	python3	3.11	Lifecycle install/upgrade/uninstall implementation. Python standard library only; no third-party packages. The lifecycle component enforces this floor before any action.
 R	Rscript		Scientific engine interpreter. Rscript must be on PATH and provide the declared R package set; no numeric interpreter floor is declared. The exact tested interpreter is reported in run and maintenance diagnostics.

@@ -1,6 +1,6 @@
 # SOP-GEO-001 maintainer-only maintenance-window mode.
 #
-# Installed-runtime maintenance only: no repository, Register or Git writes.
+# Installed-runtime maintenance only: no repository or Git writes.
 # The sole transferable output is one self-checking evidence archive.
 
 MAINTENANCE_COVERAGE_COLUMNS <- c(
@@ -52,8 +52,21 @@ maintenance_host_platform <- function(version, sysname = Sys.info()[["sysname"]]
 maintenance_platform_for_version <- function(version) {
   maintenance_host_platform(version)$platform_id
 }
+# Product-owned Formal release source authority.
+#
+# Membership lists maintained release lines whose product source carries an
+# intended Formal release identity. It is a property of the source version, not
+# proof of publication: the authoritative Formal transition is the reviewed
+# release record (annotated tag plus matching published assets), and a
+# pre-release Candidate must never be described as Formal merely because its
+# version is listed here.
+MAINTENANCE_FORMAL_RELEASE_VERSIONS <- c("1.5.0", "1.6.0")
+maintenance_formal_source <- function(version) {
+  version <- maintenance_scalar(version, "version")
+  version %in% MAINTENANCE_FORMAL_RELEASE_VERSIONS
+}
 maintenance_current_formal_artifact <- function() {
-  if (identical(PIPELINE_VERSION, "1.5.0")) maintenance_artifact_for_version(PIPELINE_VERSION)
+  if (maintenance_formal_source(PIPELINE_VERSION)) maintenance_artifact_for_version(PIPELINE_VERSION)
   else NA_character_
 }
 
@@ -402,7 +415,7 @@ maintenance_write_manifest <- function(root, generated, checks, facts, candidate
       software_manifest_sha256 = maintenance_sha256(SOFTWARE_RUNTIME$manifest_path)),
     formal_artifact_id = maintenance_current_formal_artifact(),
     platform = maintenance_host_platform(PIPELINE_VERSION, formal =
-      identical(PIPELINE_VERSION, "1.5.0")),
+      maintenance_formal_source(PIPELINE_VERSION)),
     r_environment = list(r_version = R.version.string,
       bioconductor_release = tryCatch(
         if (requireNamespace("BiocManager", quietly = TRUE)) as.character(BiocManager::version())
