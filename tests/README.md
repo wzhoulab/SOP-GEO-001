@@ -41,8 +41,19 @@ Mac ARM or native-Linux qualification.
 
 ## Explicit historical and candidate checks
 
-The formal v1.0.0 identity gate is independent of current files and requires
-an authoritative Git repository plus an explicit absolute archive and SHA:
+The current formal v1.6.0 identity gate is offline and binds the published
+archive and sidecar to the recorded formal identity report and the immutable
+annotated tag:
+
+```sh
+bash tests/run_v1.6.0_formal_identity_gate.sh \
+  /absolute/path/SOP-GEO-001-v1.6.0.tar.gz \
+  d2498e554d0c428573353fb004a49cbe6b7c6e94d5422033df76e76d9cde5536
+```
+
+Historical formal identity gates (for example v1.0.0) are independent of
+current files and require an authoritative Git repository plus an explicit
+absolute archive and SHA:
 
 ```sh
 bash tests/run_v1.0.0_formal_identity_gate.sh \

@@ -87,13 +87,15 @@ All notable repository-governance and pipeline changes will be documented here.
   expression column is described as linked to one canonical GSM through the
   retained sample mapping, readable headers may use GEO sample titles, and
   sample titles are not interpreted as biological groups.
-- Prepared the v1.6.0 release Candidate (Stage F / F1): corrected the engine
+- Prepared and published the v1.6.0 release (Stage F): corrected the engine
   header version, made the installed maintenance projection carry the intended
   release identities (`ART-FORMAL-V160`, `PLAT-FORMAL-V160-WSL` /
   `PLAT-FORMAL-V160-MAC`, `USER_INSTALL_USE`) for the current release source,
   and projected the qualified support scope `WSL x86_64 + native macOS arm64`
-  in the release manifest. A Candidate or source checkout does not establish
-  Formal identity; that requires the separately authorized release.
+  in the release manifest. v1.6.0 is published as Current Formal through the
+  annotated `v1.6.0` tag and its GitHub Release assets
+  (`validation/v1.6.0_formal_release_identity.md`); a Candidate or source
+  checkout does not establish Formal identity by itself.
 
 ## 1.5.0
 

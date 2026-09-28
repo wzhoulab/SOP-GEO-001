@@ -23,7 +23,7 @@ file does not maintain a task history.
 | Identity or protected object | Existing authority | Project-specific handling |
 | --- | --- | --- |
 | Current development source | `VERSION` (1.6.0), `SOP_GEO_001_v1.6.0.R`, `software_tree_manifest.tsv` | Edit the VERSION-named engine and its manifest-listed modules; `software_tree_manifest.tsv` is the runtime membership and digest authority. Refresh its digests and re-render `bin/SOP-GEO-001` after any listed runtime file changes. |
-| Candidate, Formal or support artifact | v1.5.0 annotated tag and its published assets; the v1.6.0 release candidate; [validation/v1.5.0_formal_release_identity.md](validation/v1.5.0_formal_release_identity.md) and [validation/records](validation/records) | v1.6.0 has completed WSL x86_64 and native macOS arm64 qualification. Formal identity is established only by the annotated v1.6.0 tag plus matching GitHub Release assets; a source checkout, candidate build or maintenance projection never establishes Formal status. v1.5.0 remains the latest published Formal release until that publication. |
+| Candidate, Formal or support artifact | v1.6.0 annotated tag and its published assets (Current Formal); [validation/v1.6.0_formal_release_identity.md](validation/v1.6.0_formal_release_identity.md); historical [validation/v1.5.0_formal_release_identity.md](validation/v1.5.0_formal_release_identity.md) and [validation/records](validation/records) | v1.6.0 is the Current Formal release, qualified for WSL x86_64 and native macOS arm64. Formal identity is established only by the annotated v1.6.0 tag plus matching GitHub Release assets; a source checkout, candidate build or maintenance projection never establishes Formal status. v1.0.0–v1.5.0 tags, assets and records remain immutable historical authorities. |
 | Protected historical assets | v0.4.15 annotated tag blob `SOP_GEO_expression_pipeline_v0.4.15.R` (approved SHA-256 `4471ff14c0621ad9e26f5c2f5e2ae50f10b812d06838d664f6acba1a6cd2fd0d`, 5525 lines); [tests/fixtures/historical_release_identity.tsv](tests/fixtures/historical_release_identity.tsv); snapshot `S3R-20260817-340dc62644c4` | Annotated tags, tagged commits, historical script blobs and their fixed line counts and SHA-256 identities must not be moved, rebuilt, overwritten or deleted. Superseded executable copies are not restored as current execution. |
 
 ## Scientific and product boundaries
@@ -44,9 +44,10 @@ file does not maintain a task history.
   (`[SUCCESS]`, `[FAIL]`) remain distinct concepts; display text never replaces
   the recorded scientific state.
 - The accepted Stage A–E local implementation and evidence remain the
-  baseline; the accepted pre-Stage-F source is
-  `c7e13a450421edc32005a5b0d76ed06b97491072`. Do not substitute remote `main`
-  (the v1.5.0 closure source) for that baseline.
+  baseline; the accepted pre-Stage-F development source was
+  `c7e13a450421edc32005a5b0d76ed06b97491072`, superseded as the release source
+  by the published Stage F commit `f96712f115b5d8b4eb4db7886ee3025a74aba85c`
+  (v1.6.0 Current Formal).
 
 ## Development and verification entrypoints
 
@@ -63,13 +64,15 @@ committed launcher matches a fresh render before building or testing.
 
 ## Project decisions and execution authorization
 
-- **Effective project decision:** Stage A–E are accepted; the accepted
-  pre-Stage-F source is `c7e13a450421edc32005a5b0d76ed06b97491072`; v1.6.0 has
-  completed WSL x86_64 and native macOS arm64 qualification. The frozen
-  scientific decisions above remain authoritative. The current task is Stage F
-  / F1 — release reconciliation and Candidate freeze. Formal publication (F2:
-  main integration, annotated `v1.6.0` tag, GitHub Release assets, Current
-  Formal replacement) requires separate explicit owner authorization.
+- **Effective project decision:** Stage A–F are accepted and complete. The
+  published product source is `f96712f115b5d8b4eb4db7886ee3025a74aba85c`
+  (v1.6.0). v1.6.0 is the Current Formal release — annotated `v1.6.0` tag,
+  GitHub Release assets and
+  [validation/v1.6.0_formal_release_identity.md](validation/v1.6.0_formal_release_identity.md)
+  — qualified for WSL x86_64 and native macOS arm64; native Linux remains
+  outside Formal support. The frozen scientific decisions above remain
+  authoritative. A later stage (for example v1.7 development) requires
+  separate explicit owner authorization.
 - **Current execution authorization:** the active GitHub Issue, its comments,
   and the explicit `/goal` instruction authorize continuing inspection,
   implementation, directly related test/fixture/documentation/configuration

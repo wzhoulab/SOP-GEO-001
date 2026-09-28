@@ -7,10 +7,12 @@ by a repository change. It does not replace PI approval, dataset-specific
 scientific review, or controlled real-GEO validation.
 
 The current release line is v1.6.0, qualified for WSL x86_64 and native macOS
-arm64; native Linux remains outside the supported platform target. The v1.5.0
-formal identity remains bound to its exact tagged artifact and validation
-records. Formal identity for v1.6.0 requires the separately authorized
-annotated tag and published assets.
+arm64; native Linux remains outside the supported platform target. v1.6.0 is
+the Current Formal release: its formal identity is established by the annotated
+`v1.6.0` tag and the published assets recorded in
+[validation/v1.6.0_formal_release_identity.md](../validation/v1.6.0_formal_release_identity.md).
+The v1.5.0 formal identity remains bound to its exact tagged artifact and
+validation records.
 
 ## Permanent boundaries
 

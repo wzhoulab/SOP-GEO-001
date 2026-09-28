@@ -1,11 +1,10 @@
 # Local CLI guide
 
 The current release line is v1.6.0, qualified for WSL x86_64 and native macOS
-arm64. Formal identity is established only by the annotated v1.6.0 tag with the
-matching GitHub Release assets; a source checkout or source-built candidate
-does not establish formal release status. v1.5.0 remains the latest published
-Formal release until that publication. Native Linux remains outside the
-supported platform target.
+arm64, and published as the Current Formal release. Formal identity is
+established by the annotated v1.6.0 tag with the matching GitHub Release
+assets; a source checkout or source-built candidate does not establish formal
+release status. Native Linux remains outside the supported platform target.
 
 Historical product facts remain bound to recorded snapshot
 `S3R-20260817-340dc62644c4`; the v1.5.0 formal artifact and platform relations
