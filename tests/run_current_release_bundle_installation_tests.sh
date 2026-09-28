@@ -32,6 +32,9 @@ cmp -s "$tmp_root/output/SOP-GEO-001-v$version.tar.gz" \
 grep -Fq 'engine/SOP_GEO_001_v' "$bundle/SHA256SUMS"
 grep -Fq 'engine/software_tree_manifest.tsv' "$bundle/SHA256SUMS"
 grep -Fq 'engine/config/product_dependencies.tsv' "$bundle/SHA256SUMS"
+grep -Fq 'engine/config/dependency_manifest.tsv' "$bundle/SHA256SUMS"
+[[ -f "$bundle/engine/config/dependency_manifest.tsv" ]]
+[[ ! -e "$bundle/engine/dependency_manifest.tsv" ]]
 grep -Fq "\"version\": \"$version\"" "$bundle/RELEASE_MANIFEST.json"
 grep -Fq '"supported_platform": "WSL x86_64 + native macOS arm64"' "$bundle/RELEASE_MANIFEST.json"
 (cd "$bundle" && sha256sum -c SHA256SUMS >/dev/null)
@@ -60,6 +63,8 @@ grep -Fq 'SOP-GEO-001 --upgrade' "$tmp_root/help.out"
 grep -Fq 'Proceed [P] / Quit [Q]' "$tmp_root/help.out"
 [[ -f "$HOME_ROOT/.local/share/SOP-GEO-001/lifecycle.py" ]]
 [[ -f "$HOME_ROOT/.local/share/SOP-GEO-001/releases/$version/config/product_dependencies.tsv" ]]
+[[ -f "$HOME_ROOT/.local/share/SOP-GEO-001/releases/$version/config/dependency_manifest.tsv" ]]
+[[ ! -e "$HOME_ROOT/.local/share/SOP-GEO-001/releases/$version/dependency_manifest.tsv" ]]
 (cd "$bundle" && HOME="$HOME_ROOT" ./SOP-GEO-001 --install) >"$tmp_root/reinstall.out"
 grep -Fq "ALREADY_INSTALLED: SOP-GEO-001 $version" "$tmp_root/reinstall.out"
 

@@ -188,6 +188,6 @@ or newer (bundle entry and launcher), Python 3.11 or newer (lifecycle), and
 the dependency preflight checks the declared commands and floors for the
 actions that use it. GNU tar and GNU `sha256sum` requirements for the release
 builder and the maintenance evidence archive are declared separately in
-`dependency_manifest.tsv`; the ordinary lifecycle path uses `sha256sum` or
+`config/dependency_manifest.tsv`; the ordinary lifecycle path uses `sha256sum` or
 `shasum -a 256`. R package and route-specific requirements remain in
-`dependency_manifest.tsv`.
+`config/dependency_manifest.tsv`.

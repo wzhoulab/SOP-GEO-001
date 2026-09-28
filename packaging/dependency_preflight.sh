@@ -3,7 +3,7 @@
 # Canonical dependency validator and system-tool preflight.
 # Two declarations are consumed here:
 #   * config/product_dependencies.tsv  — required host runtimes/commands
-#   * dependency_manifest.tsv          — action-specific R packages and tools
+#   * config/dependency_manifest.tsv   — action-specific R packages and tools
 # This file intentionally has no product-specific command list: the declaration
 # files are the only authority for their respective requirements.
 

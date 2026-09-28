@@ -18,7 +18,7 @@ template="$repo_root/packaging/SOP-GEO-001.launcher.in"
 extractor="$script_dir/extract_cli_help.R"
 software_manifest="$repo_root/software_tree_manifest.tsv"
 release_inventory="$repo_root/packaging/release_inventory.tsv"
-dependency_manifest="$repo_root/dependency_manifest.tsv"
+dependency_manifest="$repo_root/config/dependency_manifest.tsv"
 host_dependencies="$repo_root/config/product_dependencies.tsv"
 dependency_preflight="$repo_root/packaging/dependency_preflight.sh"
 

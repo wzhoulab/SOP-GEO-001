@@ -585,7 +585,7 @@ verify_composite_identity <- function(project_root) {
                      "R/scientific_route_source_resolution.R",
                      "R/scientific_scale_authority.R",
                      "R/terminal_contract.R",
-                     c(basename(engine_path), "dependency_manifest.tsv")
+                     c(basename(engine_path), "config/dependency_manifest.tsv")
                    )),
          "captured runtime closure differs from the authorized closure: ", project_root)
   for (i in seq_len(nrow(manifest))) {

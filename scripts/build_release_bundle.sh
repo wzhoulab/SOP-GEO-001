@@ -41,7 +41,7 @@ archive_checksum_destination="$output_dir/$bundle_name.tar.gz.sha256"
 engine_filename="SOP_GEO_001_v${version}.R"
 software_manifest_source="$repo_root/software_tree_manifest.tsv"
 release_inventory_source="$repo_root/packaging/release_inventory.tsv"
-dependency_manifest_source="$repo_root/dependency_manifest.tsv"
+dependency_manifest_source="$repo_root/config/dependency_manifest.tsv"
 host_dependencies_source="$repo_root/config/product_dependencies.tsv"
 dependency_preflight="$repo_root/packaging/dependency_preflight.sh"
 

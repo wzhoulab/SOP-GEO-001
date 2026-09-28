@@ -62,15 +62,15 @@ current_impact_select() {
         selector_add_domain release-bundle-installation
         selector_add_default_domains
         ;;
+      config/dependency_manifest.tsv|dependency_manifest.tsv|config/product_dependencies.tsv|R/*dependency*|packaging/dependency_preflight.sh)
+        selector_add_impact package-dependency
+        selector_add_domain cli-doctor
+        selector_add_domain scientific-contract
+        ;;
       bin/*|packaging/*|scripts/render_launcher.sh|scripts/build_release_bundle.sh)
         selector_add_impact installer-launcher
         selector_add_domain cli-doctor
         selector_add_domain release-bundle-installation
-        ;;
-      dependency_manifest.tsv|R/*dependency*|packaging/dependency_preflight.sh)
-        selector_add_impact package-dependency
-        selector_add_domain cli-doctor
-        selector_add_domain scientific-contract
         ;;
       R/maintenance_mode.R|validation/validated_real_geo_coverage.tsv)
         selector_add_impact package-dependency

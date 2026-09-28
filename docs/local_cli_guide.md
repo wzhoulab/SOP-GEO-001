@@ -102,7 +102,7 @@ checksum and the internal `SHA256SUMS`.
 - for install, upgrade and uninstall: either `sha256sum` or `shasum` with
   SHA-256 support;
 - for `--maintain` additionally: GNU tar and GNU `sha256sum` (declared
-  separately in `dependency_manifest.tsv`);
+  separately in `config/dependency_manifest.tsv`);
 - a writable user home directory.
 
 The bundle does not contain an R runtime. Shell installation and uninstallation

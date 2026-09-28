@@ -385,7 +385,7 @@ CLI_USAGE <- c(
 # Explicit first-party runtime inventory. The manifest is verified before any
 # production request can reach dependency, GEO, network or analysis effects.
 SOFTWARE_TREE_MANIFEST_FILENAME <- "software_tree_manifest.tsv"
-DEPENDENCY_MANIFEST_FILENAME <- "dependency_manifest.tsv"
+DEPENDENCY_MANIFEST_FILENAME <- "config/dependency_manifest.tsv"
 DEPENDENCY_WORKER_MODE <- identical(
   Sys.getenv("SOP_GEO_DEPENDENCY_WORKER", unset = ""), "1"
 )

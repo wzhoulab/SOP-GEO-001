@@ -29,7 +29,7 @@ All notable repository-governance and pipeline changes will be documented here.
   (install refuses to replace an older installation), and confirmation-based
   uninstall. The superseded shell installer/uninstaller were retired (Stage C).
 - Added `config/product_dependencies.tsv` (Bash 3.2, Python 3.11, Rscript) and
-  aligned the dependency preflight and `dependency_manifest.tsv` with the
+  aligned the dependency preflight and `config/dependency_manifest.tsv` with the
   adopted lifecycle; retired installer/uninstaller-only shell declarations.
 - Migrated the accepted Register records, generated views and snapshot binding
   into `validation/` and retired the Register generator/validator/schema
